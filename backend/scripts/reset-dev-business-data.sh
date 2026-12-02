@@ -112,12 +112,29 @@ command -v mongosh >/dev/null 2>&1 || die "未找到 mongosh；请先安装 Mong
 [[ -f "${CONFIG_FILE}" ]] || die "配置文件不存在: ${CONFIG_FILE}"
 [[ -f "${MONGOSH_SCRIPT}" ]] || die "MongoDB 重置脚本不存在: ${MONGOSH_SCRIPT}"
 
-read_database_value() {
-    local key="$1"
-    python3 - "${CONFIG_FILE}" "${key}" <<'PY'
+if [[ "${EXECUTE}" -eq 1 && "${VERIFY}" -eq 1 ]]; then
+    die "--execute 与 --verify 不能同时使用"
+fi
+
+# 单次 python3 -B 进程完成配置解析、拓扑/白名单校验、摘要核对并直接 exec mongosh，避免 URI 进入 bash 变量。
+exec env \
+    ERP_RESET_CONFIG_FILE="${CONFIG_FILE}" \
+    ERP_RESET_MONGOSH_SCRIPT="${MONGOSH_SCRIPT}" \
+    ERP_RESET_EXECUTE="${EXECUTE}" \
+    ERP_RESET_VERIFY="${VERIFY}" \
+    ERP_RESET_CONFIRMED_DB="${CONFIRM_DB}" \
+    ERP_RESET_EXPECT_SUMMARY="${EXPECT_SUMMARY}" \
+    ERP_RESET_ALLOW_REMOTE="${ALLOW_REMOTE}" \
+    ERP_RESET_INCLUDE_CATALOG="${ERP_RESET_INCLUDE_CATALOG:-0}" \
+    ERP_RESET_E2E="${ERP_RESET_E2E:-0}" \
+    python3 -B - <<'PY'
+import hashlib
+import ipaddress
+import os
 import pathlib
 import re
 import sys
+import urllib.parse
 
 try:
     import tomllib
@@ -125,120 +142,39 @@ except ImportError:
     print("错误: 当前 python3 不包含 tomllib，需要 Python 3.11+", file=sys.stderr)
     raise SystemExit(1)
 
-path = pathlib.Path(sys.argv[1])
-key = sys.argv[2]
-try:
-    with path.open("rb") as handle:
-        value = tomllib.load(handle)["database"][key]
-except Exception:
-    print(f"错误: 无法从配置读取 database.{key}", file=sys.stderr)
+
+def fail(msg: str) -> None:
+    print(f"错误: {msg}", file=sys.stderr)
     raise SystemExit(1)
 
-if not isinstance(value, str) or not value or "\n" in value or "\r" in value:
-    print(f"错误: database.{key} 必须是非空单行字符串", file=sys.stderr)
-    raise SystemExit(1)
-if key == "uri" and not (value.startswith("mongodb://") or value.startswith("mongodb+srv://")):
-    print("错误: database.uri 必须使用 mongodb:// 或 mongodb+srv://", file=sys.stderr)
-    raise SystemExit(1)
-if key == "db_name" and not re.fullmatch(r"[A-Za-z0-9_.-]+", value):
-    print("错误: database.db_name 含不受支持字符", file=sys.stderr)
-    raise SystemExit(1)
 
-sys.stdout.write(value)
-PY
-}
+def read_database_value(cfg: dict, key: str) -> str:
+    try:
+        value = cfg["database"][key]
+    except Exception:
+        fail(f"无法从配置读取 database.{key}")
+    if not isinstance(value, str) or not value or "\n" in value or "\r" in value:
+        fail(f"database.{key} 必须是非空单行字符串")
+    if key == "uri" and not (value.startswith("mongodb://") or value.startswith("mongodb+srv://")):
+        fail("database.uri 必须使用 mongodb:// 或 mongodb+srv://")
+    if key == "db_name" and not re.fullmatch(r"[A-Za-z0-9_.-]+", value):
+        fail("database.db_name 含不受支持字符")
+    return value
 
-MONGO_URI="$(read_database_value uri)"
-DB_NAME="$(read_database_value db_name)"
-trap 'unset MONGO_URI DB_NAME' EXIT
 
-if [[ "${EXECUTE}" -eq 1 && "${VERIFY}" -eq 1 ]]; then
-    die "--execute 与 --verify 不能同时使用"
-fi
-
-case "${DB_NAME}" in
-    admin|config|local)
-        die "拒绝以 MongoDB 系统数据库 ${DB_NAME} 作为重置目标"
-        ;;
-esac
-
-SCOPE_DIGEST="$(
-    ERP_RESET_INCLUDE_CATALOG="${ERP_RESET_INCLUDE_CATALOG:-0}" \
-    ERP_RESET_E2E="${ERP_RESET_E2E:-0}" python3 - "${DB_NAME}" "${MONGOSH_SCRIPT}" <<'PY'
-import hashlib
-import os
-import pathlib
-import sys
-
-db_name = sys.argv[1]
-script = pathlib.Path(sys.argv[2]).read_bytes()
-flag = b"1" if os.environ.get("ERP_RESET_INCLUDE_CATALOG", "0") == "1" else b"0"
-e2e = b"1" if os.environ.get("ERP_RESET_E2E", "0") == "1" else b"0"
-sys.stdout.write(
-    hashlib.sha256(
-        db_name.encode("utf-8")
-        + b"\n"
-        + script
-        + b"\ninclude-catalog="
-        + flag
-        + b"\ne2e="
-        + e2e
-    ).hexdigest()
-)
-PY
-)"
-
-TARGET_HOSTS="$(
-    ERP_RESET_MONGO_URI="${MONGO_URI}" python3 - <<'PY'
-import os
-import sys
-import urllib.parse
-
-uri = os.environ["ERP_RESET_MONGO_URI"]
-if "://" not in uri:
-    print("错误: 无法解析目标主机（URI 已隐藏）", file=sys.stderr)
-    raise SystemExit(1)
-_scheme, rest = uri.split("://", 1)
-authority = rest.split("/", 1)[0].rsplit("@", 1)[-1]
-hosts = []
-for endpoint in authority.split(","):
+def extract_host(endpoint: str) -> str:
     endpoint = endpoint.strip()
     if not endpoint:
-        continue
+        return ""
     if endpoint.startswith("["):
-        host = endpoint[1:endpoint.find("]")]
+        end = endpoint.find("]")
+        host = endpoint[1:end] if end > 0 else ""
     else:
         host = endpoint.rsplit(":", 1)[0] if endpoint.count(":") == 1 else endpoint
-    host = urllib.parse.unquote(host).rstrip(".").lower()
-    if not host or any(token in host for token in ("@", "://", "/", "*")):
-        print("错误: 无法解析目标主机（URI 已隐藏）", file=sys.stderr)
-        raise SystemExit(1)
-    hosts.append(host)
-if not hosts:
-    print("错误: 无法解析目标主机（URI 已隐藏）", file=sys.stderr)
-    raise SystemExit(1)
-sys.stdout.write(",".join(hosts))
-PY
-)"
+    return urllib.parse.unquote(host).rstrip(".").lower()
 
-IS_REMOTE=0
-if ! ERP_RESET_MONGO_URI="${MONGO_URI}" python3 - <<'PY'
-import ipaddress
-import os
-import urllib.parse
 
-uri = os.environ["ERP_RESET_MONGO_URI"]
-scheme, rest = uri.split("://", 1)
-authority = rest.split("/", 1)[0].rsplit("@", 1)[-1]
-hosts = authority.split(",")
-
-def is_loopback(endpoint: str) -> bool:
-    endpoint = endpoint.strip()
-    if endpoint.startswith("["):
-        host = endpoint[1:endpoint.find("]")]
-    else:
-        host = endpoint.rsplit(":", 1)[0] if endpoint.count(":") == 1 else endpoint
-    host = urllib.parse.unquote(host).rstrip(".").lower()
+def is_loopback_host(host: str) -> bool:
     if host in {"localhost", "host.docker.internal"}:
         return True
     try:
@@ -246,100 +182,107 @@ def is_loopback(endpoint: str) -> bool:
     except ValueError:
         return False
 
-raise SystemExit(0 if scheme == "mongodb" and hosts and all(is_loopback(host) for host in hosts) else 1)
-PY
-then
-    IS_REMOTE=1
-fi
 
-if [[ "${EXECUTE}" -eq 1 ]]; then
-    [[ -n "${CONFIRM_DB}" ]] || die "执行必须提供 --confirm-db ${DB_NAME}"
-    [[ "${CONFIRM_DB}" == "${DB_NAME}" ]] || die "--confirm-db 与配置中的 database.db_name 不一致"
-    if [[ "${IS_REMOTE}" -eq 1 && "${ALLOW_REMOTE}" -ne 1 ]]; then
-        die "目标不是 loopback MongoDB；远程开发库执行必须显式提供 --allow-remote"
-    fi
-    if [[ "${IS_REMOTE}" -eq 1 ]]; then
-        [[ -n "${ERP_RESET_ALLOWED_REMOTE_HOSTS:-}" ]] ||
-            die "远程执行必须通过 ERP_RESET_ALLOWED_REMOTE_HOSTS 提供精确主机白名单"
-        if ! ERP_RESET_MONGO_URI="${MONGO_URI}" \
-            ERP_RESET_REMOTE_HOST_ALLOWLIST="${ERP_RESET_ALLOWED_REMOTE_HOSTS}" python3 - <<'PY'
-import ipaddress
-import os
-import urllib.parse
-
-uri = os.environ["ERP_RESET_MONGO_URI"]
-allowlist = os.environ["ERP_RESET_REMOTE_HOST_ALLOWLIST"]
-allowed = set()
-for raw in allowlist.split(","):
-    host = raw.strip().rstrip(".").lower()
-    if not host or any(token in host for token in ("*", "/", "@", "://")):
-        raise SystemExit(1)
+def normalize_host(host: str) -> str:
     try:
-        host = ipaddress.ip_address(host.strip("[]")).compressed
+        return ipaddress.ip_address(host.strip("[]")).compressed
     except ValueError:
-        pass
-    allowed.add(host)
+        return host
 
-_scheme, rest = uri.split("://", 1)
+
+config_path = pathlib.Path(os.environ["ERP_RESET_CONFIG_FILE"])
+try:
+    with config_path.open("rb") as handle:
+        cfg = tomllib.load(handle)
+except Exception:
+    fail("无法读取或解析配置文件")
+
+uri = read_database_value(cfg, "uri")
+db_name = read_database_value(cfg, "db_name")
+if db_name in {"admin", "config", "local"}:
+    fail(f"拒绝以 MongoDB 系统数据库 {db_name} 作为重置目标")
+
+script_path = pathlib.Path(os.environ["ERP_RESET_MONGOSH_SCRIPT"])
+include_catalog = os.environ.get("ERP_RESET_INCLUDE_CATALOG", "0") == "1"
+e2e_fast = os.environ.get("ERP_RESET_E2E", "0") == "1"
+scope_digest = hashlib.sha256(
+    db_name.encode("utf-8")
+    + b"\n"
+    + script_path.read_bytes()
+    + b"\ninclude-catalog="
+    + (b"1" if include_catalog else b"0")
+    + b"\ne2e="
+    + (b"1" if e2e_fast else b"0")
+).hexdigest()
+
+if "://" not in uri:
+    fail("无法解析目标主机（URI 已隐藏）")
+scheme, rest = uri.split("://", 1)
 authority = rest.split("/", 1)[0].rsplit("@", 1)[-1]
-actual = set()
+hosts = []
 for endpoint in authority.split(","):
-    endpoint = endpoint.strip()
-    if endpoint.startswith("["):
-        host = endpoint[1:endpoint.find("]")]
-    else:
-        host = endpoint.rsplit(":", 1)[0] if endpoint.count(":") == 1 else endpoint
-    host = urllib.parse.unquote(host).rstrip(".").lower()
-    try:
-        host = ipaddress.ip_address(host).compressed
-    except ValueError:
-        pass
-    actual.add(host)
+    if not endpoint.strip():
+        continue
+    host = extract_host(endpoint)
+    if not host or any(token in host for token in ("@", "://", "/", "*")):
+        fail("无法解析目标主机（URI 已隐藏）")
+    hosts.append(host)
+if not hosts:
+    fail("无法解析目标主机（URI 已隐藏）")
 
-raise SystemExit(0 if actual and actual.issubset(allowed) else 1)
+is_remote = not (scheme == "mongodb" and all(is_loopback_host(host) for host in hosts))
+execute = os.environ.get("ERP_RESET_EXECUTE") == "1"
+verify = os.environ.get("ERP_RESET_VERIFY") == "1"
+confirm_db = os.environ.get("ERP_RESET_CONFIRMED_DB", "")
+expect_summary = os.environ.get("ERP_RESET_EXPECT_SUMMARY", "")
+allow_remote = os.environ.get("ERP_RESET_ALLOW_REMOTE") == "1"
+
+if execute:
+    if not confirm_db:
+        fail(f"执行必须提供 --confirm-db {db_name}")
+    if confirm_db != db_name:
+        fail("--confirm-db 与配置中的 database.db_name 不一致")
+    if is_remote and not allow_remote:
+        fail("目标不是 loopback MongoDB；远程开发库执行必须显式提供 --allow-remote")
+    if is_remote:
+        allowlist = os.environ.get("ERP_RESET_ALLOWED_REMOTE_HOSTS", "")
+        if not allowlist:
+            fail("远程执行必须通过 ERP_RESET_ALLOWED_REMOTE_HOSTS 提供精确主机白名单")
+        allowed = set()
+        for raw in allowlist.split(","):
+            entry = raw.strip().rstrip(".").lower()
+            if not entry or any(token in entry for token in ("*", "/", "@", "://")):
+                fail("MongoDB URI 主机不在 ERP_RESET_ALLOWED_REMOTE_HOSTS 精确白名单中")
+            allowed.add(normalize_host(entry))
+        actual = {normalize_host(host) for host in hosts}
+        if not actual or not actual.issubset(allowed):
+            fail("MongoDB URI 主机不在 ERP_RESET_ALLOWED_REMOTE_HOSTS 精确白名单中")
+
+if execute or verify:
+    if not expect_summary:
+        fail("执行或校验必须提供 --expect-summary <集合摘要>")
+    if expect_summary != scope_digest:
+        fail("集合摘要与当前目标或脚本不一致；请重新预览并使用同一摘要")
+
+print(f"目标数据库: {db_name}")
+print(f"目标主机: {','.join(hosts)}")
+print(f"集合摘要: {scope_digest}")
+if include_catalog:
+    print("主数据范围: 重置供应商/商品/SKU/供给/仓库/分类/品牌/单位（保留账号）")
+else:
+    print("主数据范围: 保留供应商/商品/仓库主数据")
+if e2e_fast:
+    print("E2E 快路径: 保留已发布审批定义，清空集合而不 drop")
+if execute:
+    print("运行模式: EXECUTE（清理已授权）")
+elif verify:
+    print("运行模式: VERIFY（只读后置校验，不执行写入）")
+else:
+    print("运行模式: PREVIEW（只读计数，不执行写入）")
+print(f"目标拓扑: {'非 loopback（URI 已隐藏）' if is_remote else 'loopback（URI 已隐藏）'}", flush=True)
+
+env = os.environ.copy()
+env["ERP_RESET_MONGO_URI"] = uri
+env["ERP_RESET_DB_NAME"] = db_name
+os.execvpe("mongosh", ["mongosh", "--nodb", "--norc", "--quiet", "--file", str(script_path)], env)
 PY
-        then
-            die "MongoDB URI 主机不在 ERP_RESET_ALLOWED_REMOTE_HOSTS 精确白名单中"
-        fi
-    fi
-fi
-
-if [[ "${EXECUTE}" -eq 1 || "${VERIFY}" -eq 1 ]]; then
-    [[ -n "${EXPECT_SUMMARY}" ]] || die "执行或校验必须提供 --expect-summary <集合摘要>"
-    if [[ "${EXPECT_SUMMARY}" != "${SCOPE_DIGEST}" ]]; then
-        die "集合摘要与当前目标或脚本不一致；请重新预览并使用同一摘要"
-    fi
-fi
-
-echo "目标数据库: ${DB_NAME}"
-echo "目标主机: ${TARGET_HOSTS}"
-echo "集合摘要: ${SCOPE_DIGEST}"
-if [[ "${ERP_RESET_INCLUDE_CATALOG:-0}" == "1" ]]; then
-    echo "主数据范围: 重置供应商/商品/SKU/供给/仓库/分类/品牌/单位（保留账号）"
-else
-    echo "主数据范围: 保留供应商/商品/仓库主数据"
-fi
-if [[ "${ERP_RESET_E2E:-0}" == "1" ]]; then
-    echo "E2E 快路径: 保留已发布审批定义，清空集合而不 drop"
-fi
-if [[ "${EXECUTE}" -eq 1 ]]; then
-    echo "运行模式: EXECUTE（清理已授权）"
-elif [[ "${VERIFY}" -eq 1 ]]; then
-    echo "运行模式: VERIFY（只读后置校验，不执行写入）"
-else
-    echo "运行模式: PREVIEW（只读计数，不执行写入）"
-fi
-if [[ "${IS_REMOTE}" -eq 1 ]]; then
-    echo "目标拓扑: 非 loopback（URI 已隐藏）"
-else
-    echo "目标拓扑: loopback（URI 已隐藏）"
-fi
-
-ERP_RESET_MONGO_URI="${MONGO_URI}" \
-ERP_RESET_DB_NAME="${DB_NAME}" \
-ERP_RESET_EXECUTE="${EXECUTE}" \
-ERP_RESET_VERIFY="${VERIFY}" \
-ERP_RESET_CONFIRMED_DB="${CONFIRM_DB}" \
-ERP_RESET_INCLUDE_CATALOG="${ERP_RESET_INCLUDE_CATALOG:-0}" \
-ERP_RESET_E2E="${ERP_RESET_E2E:-0}" \
-    mongosh --nodb --norc --quiet --file "${MONGOSH_SCRIPT}"

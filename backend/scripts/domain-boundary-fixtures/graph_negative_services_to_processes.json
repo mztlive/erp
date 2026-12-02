@@ -1,8 +1,0 @@
-{
-  "packages": [
-    {
-      "name": "services",
-      "deps": [{ "name": "erp-order-to-cash", "kind": "normal" }]
-    }
-  ]
-}

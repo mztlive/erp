@@ -20,10 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
-from cutover_workspace import (
-    active_source_paths, legacy_graph_errors, legacy_source_errors,
-    legacy_tree_errors, workspace_errors,
-)
+from cutover_workspace import active_source_paths, workspace_errors
 from crate_layers import dependency_errors as layer_dependency_errors, load_registry, member_directories
 
 
@@ -54,7 +51,6 @@ BUSINESS_DOMAINS = {
     "erp-supply",
     "erp-commerce",
 }
-OLD_BUSINESS = {"entities", "database", "services"}
 BPM_FORBIDDEN_PACKAGES = {
     "rig-core",
     "rig-agent",
@@ -71,7 +67,7 @@ BPM_FORBIDDEN_PACKAGES = {
 }
 PLANNED_DOMAIN_PACKAGES = FOUNDATION | COMPOSITION | BUSINESS_DOMAINS
 KINDS = ("normal", "build", "dev")
-CUTOVER_REQUIRED_PACKAGES = (
+REQUIRED_PACKAGES = (
     FOUNDATION | {"erp-read-models"} | (BUSINESS_DOMAINS - {"erp-commerce"})
     | {"bpm", "cli", "erp-server", "config", "entity-core", "entity-macros",
        "storage", "aliyun-ocr", CONTRACT_RECOGNITION, "id-generator", "test-support",
@@ -351,8 +347,6 @@ def forbidden_graph_errors(graph: Graph) -> list[str]:
     for edge in graph.edges:
         src, dst, kind = edge.from_package, edge.to_package, edge.kind
         label = f"{src} -[{kind}{f', rename={edge.rename}' if edge.rename else ''}]-> {dst}"
-        if src == "erp-processes" or dst == "erp-processes":
-            errors.append(f"退休 erp-processes 不得进入任何活动依赖图: {label}")
         if src in FOUNDATION | BUSINESS_DOMAINS and dst == "aliyun-ocr":
             errors.append(f"领域和基础 crate 必须通过 Port 使用 OCR，不能依赖供应商客户端: {label}")
         if src in FOUNDATION | BUSINESS_DOMAINS and dst in {"rig-core", "rig-agent"}:
@@ -366,18 +360,14 @@ def forbidden_graph_errors(graph: Graph) -> list[str]:
             errors.append(f"合同识别适配器只可依赖合同 Port 和技术客户端: {label}")
         if src == "aliyun-ocr" and dst in FOUNDATION | BUSINESS_DOMAINS | COMPOSITION | {CONTRACT_RECOGNITION, "config", "erp-server", "cli"}:
             errors.append(f"OCR 技术客户端不得依赖业务或应用组合层: {label}")
-        if src in FOUNDATION | BUSINESS_DOMAINS and dst in OLD_BUSINESS:
-            errors.append(f"新领域/基础 crate 不得依赖旧三层: {label}")
         if forbidden_domain_dependency(src, dst):
             errors.append(f"普通领域 crate 之间禁止直接依赖: {label}")
-        if src in FOUNDATION and dst in BUSINESS_DOMAINS | OLD_BUSINESS | COMPOSITION:
+        if src in FOUNDATION and dst in BUSINESS_DOMAINS | COMPOSITION:
             errors.append(f"基础 crate 不得依赖业务/组合层: {label}")
         if src == "bpm" and dst in BPM_FORBIDDEN_PACKAGES | BUSINESS_DOMAINS | COMPOSITION:
             errors.append(f"BPM 不得依赖 ERP 业务或 I/O crate: {label}")
         if src in BUSINESS_DOMAINS and dst == "test-support":
             errors.append(f"新领域不得依赖共享 test-support 夹具: {label}")
-        if src in OLD_BUSINESS and dst in COMPOSITION:
-            errors.append(f"旧 services 不得依赖 erp-processes/erp-read-models: {label}")
     if present_domains or present_foundations:
         errors.extend(_cycle_notes(graph, present_domains + present_foundations))
     return errors
@@ -468,21 +458,6 @@ def scan_service_mongo(path: str, source: str) -> list[str]:
     return errors
 
 
-# 检查指向旧三层的重导出和 `#[path]`，避免迁移后仍能通过兼容门面引用已退役实现。
-def scan_facade(path: str, source: str) -> list[str]:
-    if "entities" not in source and "database" not in source and "services" not in source:
-        return []
-    errors: list[str] = []
-    pub_uses = re.findall(
-        r"pub\s+use\s+((?:entities|database|services)::[^;]+);", strip_comments(source)
-    )
-    for item in pub_uses:
-        errors.append(f"禁止旧路径 façade `pub use {item}`: {path}")
-    if re.search(r"#\[path\s*=\s*\"[^\"]*(?:entities|database|services)/", source):
-        errors.append(f"禁止 #[path] 指向旧三层: {path}")
-    return errors
-
-
 # 检查 BPM 源码是否引用 ERP、I/O、时钟或 ID 生成符号，防止通用流程计算依赖业务或外部状态。
 def scan_bpm_source(path: str, source: str) -> list[str]:
     if BPM_FORBIDDEN_RE.search(source):
@@ -545,7 +520,6 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
     graph_pos = graph_from_packages(json.loads(read_text(fixture_dir / "graph_positive.json")))
     require_empty("graph_positive", forbidden_graph_errors(graph_pos))
     for name in (
-        "graph_negative_domain_to_old.json",
         "graph_negative_ocr_to_domain.json",
         "graph_negative_domain_to_ocr.json",
         "graph_negative_domain_to_ai.json",
@@ -556,7 +530,6 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
         "graph_negative_platform_to_identity.json",
         "graph_negative_foundation_to_business.json",
         "graph_negative_bpm_io.json",
-        "graph_negative_services_to_processes.json",
         "graph_negative_domain_to_recognition.json",
         "graph_negative_process_to_recognition.json",
         "graph_negative_recognition_to_process.json",
@@ -636,13 +609,6 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
     alias = extract_use_paths(read_text(fixture_dir / "source_alias_use_negative.rs"))
     if "erp_sales::service::SalesOrderService" not in alias:
         result.errors.append(f"别名 use 夹具未解析: {alias}")
-    require_hit(
-        "source_pub_use_facade_negative.rs",
-        scan_facade(
-            "source_pub_use_facade_negative.rs",
-            read_text(fixture_dir / "source_pub_use_facade_negative.rs"),
-        ),
-    )
 
     require_empty("bpm_positive.rs", scan_bpm_source("bpm_positive.rs", read_text(fixture_dir / "bpm_positive.rs")))
     require_hit(
@@ -672,15 +638,6 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
             {"sales_orders"},
         ),
     )
-
-    import tempfile
-    clearance = json.loads(read_text(fixture_dir / "clearance_negative.json"))
-    with tempfile.TemporaryDirectory(prefix="domain-clearance-fixture-") as temporary:
-        fixture_backend = Path(temporary)
-        leftover = fixture_backend / clearance["old_source"]
-        leftover.parent.mkdir(parents=True, exist_ok=True)
-        leftover.write_text("pub struct ResidualEntity;\n")
-        require_hit("clearance_negative", legacy_tree_errors(fixture_backend))
     return result
 
 
@@ -708,66 +665,11 @@ def cargo_metadata(backend: Path) -> dict[str, Any]:
     return json.loads(proc.stdout)
 
 
-# 读取迁移阶段计划，供过渡期门禁仅对已验收阶段核销旧源码。
-def load_plan_manifest(backend: Path) -> dict[str, Any]:
-    path = (
-        backend
-        / "docs/superpowers/plans/domain-crate-migration/plan-manifest.json"
-    )
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-# 读取迁移源路径映射，供过渡期门禁定位已验收阶段移动后不应残留的旧文件。
-def load_source_map(backend: Path) -> list[dict[str, str]]:
-    path = backend / "docs/superpowers/plans/domain-crate-migration/source-map.tsv"
-    rows: list[dict[str, str]] = []
-    lines = path.read_text(encoding="utf-8").splitlines()
-    header = lines[0].split("\t")
-    for line in lines[1:]:
-        parts = line.split("\t")
-        rows.append(dict(zip(header, parts)))
-    return rows
-
-
-# 从旧仓储的 `extensions/<domain>.rs` 提取集合归属，供门禁识别尚未迁移的外域集合。
-def collection_ownership(backend: Path) -> dict[str, str]:
-    owned: dict[str, str] = {}
-    ext_dir = backend / "database/src/repository/extensions"
-    if not ext_dir.is_dir():
-        return owned
-    for path in sorted(ext_dir.glob("*.rs")):
-        if path.name == "mod.rs":
-            continue
-        domain = path.stem
-        for match in COLLECTION_LITERAL.finditer(path.read_text(encoding="utf-8")):
-            owned[match.group(2)] = domain
-    return owned
-
-
-# 遍历指定根下的 Rust 源码并跳过其 `tests` 归档，供生产边界检查限定扫描范围。
-def iter_rs(root: Path) -> Iterable[Path]:
-    if not root.is_dir():
-        return
-    for path in root.rglob("*.rs"):
-        parts = set(path.parts)
-        if "tests" in parts and f"{root.name}/tests" in path.as_posix():
-            continue
-        yield path
-
-
-def check_workspace(backend: Path, metadata: Mapping[str, Any], *, cutover: bool = False) -> CheckResult:
-    """基于实际活动成员执行领域依赖与源码检查；最终切换模式额外拒绝残留旧包、目录和引用。"""
+def check_workspace(backend: Path, metadata: Mapping[str, Any]) -> CheckResult:
+    """基于实际活动成员执行领域依赖与源码检查。"""
     backend = backend.resolve()
     result = CheckResult()
-    # Once old members are absent, the normal CI entry must not silently retain
-    # migration-era composition exemptions. --cutover also catches partial cuts.
-    members = set(metadata.get("workspace_members") or [])
-    old_members = {package.get("name") for package in metadata.get("packages") or []
-                   if package.get("id") in members} & OLD_BUSINESS
-    cutover = cutover or not old_members
-    result.errors.extend(workspace_errors(
-        backend, metadata, CUTOVER_REQUIRED_PACKAGES if cutover else set()
-    ))
+    result.errors.extend(workspace_errors(backend, metadata, REQUIRED_PACKAGES))
     directories, directory_errors = member_directories(backend, metadata)
     result.errors.extend(directory_errors)
     if result.errors:
@@ -781,19 +683,10 @@ def check_workspace(backend: Path, metadata: Mapping[str, Any], *, cutover: bool
             source_cache[path] = text
         return text
 
-    if cutover:
-        result.errors.extend(legacy_graph_errors(metadata))
-        result.errors.extend(legacy_tree_errors(backend))
-        active_paths = active_source_paths(metadata)
-        for path in active_paths:
-            result.errors.extend(legacy_source_errors(path, read_cached(path)))
-        result.notes.append("最终切换模式：所有活动成员/依赖类别/旧源路径均执行零 legacy 检查")
-    else:
-        active_paths = []
+    active_paths = active_source_paths(metadata)
     graph = graph_from_metadata(metadata)
     result.errors.extend(forbidden_graph_errors(graph))
-    if cutover:
-        result.errors.extend(_cycle_notes(graph, sorted(graph.packages)))
+    result.errors.extend(_cycle_notes(graph, sorted(graph.packages)))
     present_planned = sorted(graph.packages & PLANNED_DOMAIN_PACKAGES)
     if not present_planned:
         result.notes.append(
@@ -843,22 +736,12 @@ def check_workspace(backend: Path, metadata: Mapping[str, Any], *, cutover: bool
             if "/repository/" in f"/{rel}/":
                 repo_files.append((rel, text))
             is_entity = "/entity/" in f"/{rel}/" or path.parent.name == "entity" or rel.endswith("/entity.rs")
-            need_uses = (
-                is_entity
-                or name in BUSINESS_DOMAINS
-                or (
-                    name not in COMPOSITION
-                    and ("entities" in text or "database" in text or "services" in text)
-                )
-            )
-            use_paths = extract_use_paths(text) if need_uses else []
+            use_paths = extract_use_paths(text) if (is_entity or name in BUSINESS_DOMAINS) else []
             for used in use_paths:
                 root = root_crate(used)
                 if not root:
                     continue
                 package = ident_map.get(root)
-                if name not in COMPOSITION and package and package in OLD_BUSINESS:
-                    result.errors.append(f"新 crate 源码 use 旧三层 {used}: {rel}")
                 if forbidden_domain_dependency(name, package):
                     result.errors.append(f"领域源码直接 use 其他领域 {used}: {rel}")
             if is_entity:
@@ -868,7 +751,6 @@ def check_workspace(backend: Path, metadata: Mapping[str, Any], *, cutover: bool
                 )
             if ("/service/" in f"/{rel}/" or name in COMPOSITION) and not is_repository_source(rel):
                 result.errors.extend(scan_service_mongo(rel, text))
-            result.errors.extend(scan_facade(rel, text))
         repo_files_by_crate[name] = repo_files
 
     bpm_src = directories.get("bpm", backend / "__missing_bpm__") / "src"
@@ -878,7 +760,6 @@ def check_workspace(backend: Path, metadata: Mapping[str, Any], *, cutover: bool
             rel = path.relative_to(backend).as_posix()
             result.errors.extend(scan_bpm_source(rel, read_cached(path)))
 
-    old_owned = collection_ownership(backend)
     crate_owned: dict[str, set[str]] = {}
     migrated = set()
     for name in present_planned:
@@ -890,37 +771,15 @@ def check_workspace(backend: Path, metadata: Mapping[str, Any], *, cutover: bool
                 owned_set.add(match.group(2))
         crate_owned[name] = owned_set
         migrated |= owned_set
-    leftover_old = set(old_owned) - migrated
     for name in present_planned:
         if name not in BUSINESS_DOMAINS:
             continue
         own = crate_owned.get(name, set())
-        foreign = (migrated | leftover_old) - own
+        foreign = migrated - own
         for rel, text in repo_files_by_crate.get(name, ()):
             result.errors.extend(
                 scan_foreign_collections(rel, text, own, foreign)
             )
-
-    if cutover:
-        # Final mode already checks every active source and legacy source tree.
-        # Phase-specific clearance belongs only to the transitional workspace.
-        result.notes.append("最终切换以全量旧源清零为准，不依赖已归档的阶段迁移计划")
-        return result
-
-    manifest = load_plan_manifest(backend)
-    accepted = {phase["id"] for phase in manifest.get("phases") or [] if phase.get("status") == "已验收"}
-    if accepted:
-        for row in load_source_map(backend):
-            if row.get("phase") not in accepted:
-                continue
-            op = row.get("operation") or ""
-            source = row.get("source") or ""
-            if op.startswith("move") and source:
-                leftover = backend / source
-                if leftover.is_file():
-                    result.errors.append(f"已验收阶段仍残留旧源: {source}")
-    else:
-        result.notes.append("尚无已验收阶段；旧源清零规则已加载，当前不核销业务源文件")
 
     return result
 
@@ -949,15 +808,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     """先验证领域边界规则；常规运行还核验实际依赖图和源码，并以退出码告知 CI 是否阻断。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", type=Path, required=True, help="backend 目录")
-    parser.add_argument("--cutover", action="store_true", help="阶段 17：完整 workspace 与零 legacy 强制验收")
     parser.add_argument("--self-test-only", action="store_true", help="只运行临时纯工具夹具，不调用 Cargo")
     args = parser.parse_args(argv)
     backend = args.backend.resolve()
     fixture_dir = load_fixtures(Path(__file__).resolve().parent)
     fixtures = run_fixture_suite(fixture_dir)
-    from cutover_tool_selftests import run_pure_self_tests
-    if not run_pure_self_tests():
-        fixtures.errors.append("最终切换工具纯夹具失败")
     if args.self_test_only:
         for error in fixtures.errors:
             print(error, file=sys.stderr)
@@ -965,7 +820,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1 if fixtures.errors else 0
     try:
         metadata = cargo_metadata(backend)
-        workspace = check_workspace(backend, metadata, cutover=args.cutover)
+        workspace = check_workspace(backend, metadata)
     except Exception as error:  # noqa: BLE001 — report as checker failure
         workspace = CheckResult(errors=[str(error)])
     sys.stdout.write(format_report(fixtures, workspace))

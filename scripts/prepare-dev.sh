@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 开发开单准备：全量清理业务数据与目录主数据，再恢复可开单的完整基础种子。
 #
-# 本入口委托 reset-db.sh 执行统一编排，并设置 ERP_RESET_INCLUDE_CATALOG=1：
+# 本入口委托 reset-db.sh --include-catalog --stop-after 执行统一编排：
 #   - 清理业务数据、供应商、商品、SKU、供给、仓库与字典；
 #   - 必要时用 CLI init-admin 修复超级管理员 admin / 123456；
 #   - 按 erp-phase-1.md §11 创建全部岗位账号（缺失则建、密码不对则重置）；
@@ -64,44 +64,5 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     exit 2
 }
 
-# 私有 PID 文件只由本次 restart-backend.sh 写入，避免误用共享日志中的旧 PID。
-PROCESS_DIR="$(mktemp -d "${TMPDIR:-/tmp}/erp-prepare-dev.XXXXXX")"
-OWNED_PID_FILE="${PROCESS_DIR}/web-api.pid"
-
-# 正常完成、种子失败或收到退出信号时清理本次服务，并保留原失败退出码。
-cleanup() {
-    local status=$? service_pid="" current_pid="" attempt
-    trap - EXIT INT TERM
-    if [[ -s "${OWNED_PID_FILE}" ]]; then
-        service_pid="$(cat "${OWNED_PID_FILE}")"
-        if [[ "${service_pid}" =~ ^[0-9]+$ ]] && (( service_pid > 1 )); then
-            echo "停止本次准备启动的 web-api: ${service_pid}"
-            kill "${service_pid}" 2>/dev/null || true
-            for ((attempt = 0; attempt < 15; attempt++)); do
-                kill -0 "${service_pid}" 2>/dev/null || break
-                sleep 1
-            done
-            if kill -0 "${service_pid}" 2>/dev/null; then
-                kill -9 "${service_pid}" 2>/dev/null || true
-            fi
-            if [[ -f "${SCRIPT_DIR}/../logs/web-api.pid" ]]; then
-                current_pid="$(cat "${SCRIPT_DIR}/../logs/web-api.pid")"
-                if [[ "${current_pid}" == "${service_pid}" ]]; then
-                    rm -f "${SCRIPT_DIR}/../logs/web-api.pid"
-                fi
-            fi
-        fi
-    fi
-    rm -rf "${PROCESS_DIR}"
-    if (( status == 0 )); then
-        echo "== 准备完成：种子数据已插入，本次启动的 web-api 已关闭 =="
-    fi
-    exit "${status}"
-}
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-
 echo "== 开发开单准备 =="
-E2E_RESET=1 ERP_RESET_ONLY=0 ERP_RESET_INCLUDE_CATALOG=1 \
-    ERP_WEB_API_OWNED_PID_FILE="${OWNED_PID_FILE}" bash "${SCRIPT_DIR}/reset-db.sh"
+exec bash "${SCRIPT_DIR}/reset-db.sh" --include-catalog --stop-after

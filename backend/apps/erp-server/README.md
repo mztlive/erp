@@ -116,7 +116,7 @@ Worker `/health` 表示进程存活，`/ready` 在排空时关闭；不得将其
 env -u ERP_TEST_MONGO_URI cargo test -p erp-server -p config --lib --locked
 cargo check --workspace --locked
 cargo clippy -p erp-server -p config --lib --bins --locked -- -D warnings
-./scripts/check-domain-boundaries.sh --cutover
+./scripts/check-domain-boundaries.sh
 ./scripts/check-bpm-boundaries.sh
 ./scripts/check-permissions-drift.sh
 ```

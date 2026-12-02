@@ -80,9 +80,9 @@ front_build_stale() {
 front_assets_stale() {
     [[ -s "${FRONT_ASSETS_BUILD_ID}" ]] || return 0
     cmp -s "${FRONT_BUILD_ID}" "${FRONT_ASSETS_BUILD_ID}" || return 0
-    diff -qr "${CLIENT_DIR}/.next/static" "${STANDALONE_DIR}/.next/static" >/dev/null 2>&1 || return 0
+    [[ -d "${STANDALONE_DIR}/.next/static" ]] || return 0
     if [[ -d "${CLIENT_DIR}/public" ]]; then
-        diff -qr "${CLIENT_DIR}/public" "${STANDALONE_DIR}/public" >/dev/null 2>&1 || return 0
+        [[ -d "${STANDALONE_DIR}/public" ]] || return 0
     elif [[ -d "${STANDALONE_DIR}/public" ]]; then
         return 0
     fi
@@ -147,7 +147,7 @@ start_prod_front() {
     # nohup 只能忽略 SIGHUP，执行器清理进程组的 SIGTERM 仍会关闭服务。
     local node_bin
     node_bin="$(command -v node)"
-    (cd "${STANDALONE_DIR}" && python3 -c '
+    (cd "${STANDALONE_DIR}" && python3 -B -c '
 import os, sys
 if os.fork() > 0:
     os._exit(0)

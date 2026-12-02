@@ -5,11 +5,8 @@ set -euo pipefail
 BACKEND_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PYTHONDONTWRITEBYTECODE=1
 FAILED=0
-if [[ "${1:-}" == "--self-test-only" && "$#" -eq 1 ]]; then
-    exec python3 "${BACKEND_DIR}/scripts/bpm_workspace.py" --backend "${BACKEND_DIR}" --self-test-only
-fi
 if [[ "$#" -ne 0 ]]; then
-    echo "用法: $0 [--self-test-only]" >&2
+    echo "用法: $0" >&2
     exit 2
 fi
 

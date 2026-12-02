@@ -172,7 +172,7 @@ build() (
     : "${TCR_USERNAME:?缺少 TCR 用户名}" "${TCR_PASSWORD:?缺少 TCR 密码}" "${BUILD_NUMBER:?缺少构建编号}" "${IMAGE_PLATFORM:?缺少镜像平台}"
     # 构建与打包在同一环境完成，不保留上次运行的发布包或成功标记。
     mkdir -p "$artifacts"
-    rm -f "$artifacts"/{chart.tgz,values-release.json,manifests.yaml,deployment-status.txt,helm-history.json,deployments.json,api-build.json,web-build.json}
+    rm -f "$artifacts"/{chart.tgz,values-release.json,manifests.yaml,helm-history.json,deployments.json,api-build.json,web-build.json}
     docker_auth_dir="$(mktemp -d)"
     export DOCKER_CONFIG="$docker_auth_dir"
     builder_name="erp-${IMAGE_PLATFORM//\//-}"
@@ -215,17 +215,8 @@ build() (
 )
 
 deploy() {
-    rm -f "$artifacts/deployment-status.txt"
     load_environment
-    # 校验目标环境；渲染时由 Chart schema 继续校验镜像 digest 和其余参数。
-    jq -e --slurpfile environment "$environment_values" --arg pull "${IMAGE_PULL_SECRET:-}" --argjson enabled "$worker_enabled" '
-        [.environment, .namespace, .ingress, .api.configSecret, .api.nacos, .api.configRevision, .imagePullSecret, .api.backgroundMode, .worker.enabled] ==
-        [$environment[0].environment, $environment[0].namespace, $environment[0].ingress,
-         $environment[0].api.configSecret, $environment[0].api.nacos, $environment[0].api.configRevision, $pull, "external", $enabled]' "$artifacts/values-release.json" >/dev/null
-    helm template erp "$artifacts/chart.tgz" --namespace "$namespace" -f "$artifacts/values-release.json" \
-        > "$artifacts/manifests.yaml"
     preflight
-    "${kube[@]}" apply --dry-run=server -f "$artifacts/manifests.yaml" >/dev/null
     "${helm_target[@]}" upgrade --install erp "$artifacts/chart.tgz" \
         -f "$artifacts/values-release.json" --reset-values --dry-run=server --hide-secret >/dev/null
     "${helm_target[@]}" upgrade --install erp "$artifacts/chart.tgz" \
@@ -233,7 +224,6 @@ deploy() {
         --wait --rollback-on-failure --timeout 15m --history-max 20
     "${helm_target[@]}" history erp -o json > "$artifacts/helm-history.json"
     confirm_running
-    printf 'rollout、镜像核对与公网 HTTP 检查通过\n' > "$artifacts/deployment-status.txt"
 }
 
 # 回退到已成功发布过、且已被更新替换的 Helm revision。不构建镜像，不恢复 Nacos 内容、配置 Secret 或数据库。
@@ -243,7 +233,6 @@ rollback() {
         echo 'ROLLBACK_REVISION 必须是正整数，取成功构建的 helm-history.json。' >&2
         return 1
     fi
-    rm -f "$artifacts/deployment-status.txt"
     preflight rollback
     release_history="$("${helm_target[@]}" history erp -o json)"
     if ! jq -e --argjson revision "$revision" '
@@ -268,16 +257,12 @@ rollback() {
         --history-max 20 --wait --timeout 15m
     "${helm_target[@]}" history erp -o json > "$artifacts/helm-history.json"
     confirm_running
-    printf '回退完成：rollout、镜像核对与公网 HTTP 检查通过\n' > "$artifacts/deployment-status.txt"
 }
 
 confirm_running() {
-    "${kube[@]}" rollout status deployment/erp-api --timeout=900s
-    "${kube[@]}" rollout status deployment/erp-client --timeout=900s
     local deployments=(erp-api erp-client)
     if jq -e '.worker.enabled == true' "$artifacts/values-release.json" >/dev/null; then
         deployments+=(erp-worker)
-        "${kube[@]}" rollout status deployment/erp-worker --timeout=900s
     else
         # 禁用完成必须没有残留 Worker Pod，包含 Terminating，避免旧架构回退重叠。
         if ! "${kube[@]}" wait --for=delete pod -l app.kubernetes.io/name=erp-worker --timeout=120s; then

@@ -2,7 +2,7 @@
 
 ## 本地 Compose
 
-在 `backend/` 下执行。Compose 使用本目录的 `Dockerfile` 构建 `web-api`，容器端口为 `10001`。
+在 `backend/` 下执行。Compose 使用 `../deploy/jenkins/Dockerfile.web-api` 构建 `web-api`，容器端口为 `10001`。
 
 ```bash
 cp config.toml.example config.toml
@@ -15,17 +15,16 @@ cp config.toml.example config.toml
 连接宿主机 MongoDB 时使用容器可路由的地址。Docker Desktop 可使用 `host.docker.internal`。
 首次启用唯一索引前按[索引执行要求](docs/mongodb-indexes.md)查重。索引冲突会阻止 Web API 启动。
 
-`manage.sh` 会把本地后端容器 UID/GID 映射为当前用户。日志默认输出到容器
-stdout/stderr 并由 Docker 限额轮转。直接执行 `docker compose` 时，可通过
-`RS_PROJECT_TEMPLATE_LOCAL_UID` 和 `RS_PROJECT_TEMPLATE_LOCAL_GID` 显式指定。
+日志默认输出到容器 stdout/stderr 并由 Docker 限额轮转。直接执行 `docker compose` 时，可通过
+`ERP_LOCAL_UID` 和 `ERP_LOCAL_GID` 显式指定运行用户。
 
 检查配置，启动容器，再验证运行状态和健康端点。
 
 ```bash
 docker compose config --quiet
-./manage.sh start
-./manage.sh status
-./manage.sh health
+docker compose up -d --build
+docker compose ps
+curl --fail --silent --show-error http://127.0.0.1:10001/health
 ```
 
 ## 日志定位与过滤合同

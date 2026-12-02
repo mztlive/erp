@@ -7,10 +7,7 @@
 /config.toml
 # 集群真实配置（含 JWT 与 S3 凭证）。只提交 example。
 /deploy/secrets/
-/.docker-deps
-/.release-state
 /release-artifacts
-/releases
 /.local/
 /backend/config.worker.local.toml
 .DS_Store
@@ -24,8 +21,6 @@
 /outputs
 
 *.pem
-
-/.worktrees/
 
 /.cargo/config.toml
 /backend/.cargo/config.local.toml

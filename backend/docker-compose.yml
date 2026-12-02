@@ -13,13 +13,13 @@ x-logging: &bounded-json-logging
 
 services:
   web-api:
-    image: rs-project-template-backend:${RS_PROJECT_TEMPLATE_LOCAL_TAG:-dev}
+    image: erp-web-api:${ERP_LOCAL_TAG:-dev}
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: ../deploy/jenkins/Dockerfile.web-api
       target: runtime
     restart: unless-stopped
-    user: "${RS_PROJECT_TEMPLATE_LOCAL_UID:-10001}:${RS_PROJECT_TEMPLATE_LOCAL_GID:-0}"
+    user: "${ERP_LOCAL_UID:-10001}:${ERP_LOCAL_GID:-0}"
     group_add:
       - "0"
     entrypoint: ["web-api"]
@@ -35,9 +35,9 @@ services:
       OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-deployment.environment.name=local}
       TZ: ${TZ:-Asia/Shanghai}
     volumes:
-      - ${RS_PROJECT_TEMPLATE_CONFIG_FILE:-./config.toml}:/app/config.toml:ro
+      - ${ERP_CONFIG_FILE:-./config.toml}:/app/config.toml:ro
     ports:
-      - "${RS_PROJECT_TEMPLATE_API_HOST_PORT:-10001}:10001"
+      - "${ERP_API_HOST_PORT:-10001}:10001"
     healthcheck:
       test:
         [

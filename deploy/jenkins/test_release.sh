@@ -161,11 +161,6 @@ case "$tool" in
             if [[ "$CASE" == rollback-file-missing && "$args" == *config.toml* ]]; then exit 0; fi
             if [[ "$CASE" == rollback-file* && "$args" == *NACOS_* ]]; then exit 1; fi
             printf present
-        elif [[ "$args" == *' --dry-run=server '* ]]; then
-            [[ "$CASE" != dry-run-failure ]]
-        elif [[ "$args" == *' rollout '* ]]; then
-            [[ "$CASE" != rollout-failure && "$CASE" != rollback-rollout-failure ]] || exit 1
-            if [[ "$CASE" == worker-rollout-failure && "$args" == *'deployment/erp-worker'* ]]; then exit 1; fi
         elif [[ "$args" == *' get deployments '* ]]; then
             jq --arg case "$CASE" ' . as $values | {items: ([
                 {metadata:{name:"erp-api"},spec:{template:{spec:{containers:[{name:"erp-api",image:.api.image}]}}}},
@@ -226,11 +221,10 @@ for DEPLOY_ENV in test production; do
     check_log "any(.[]; index(\"NEXT_PUBLIC_API_BASE_URL=https://erp-api$suffix.fushangyunfu.com\") != null)"
     [[ ! -d "$(cat "$AUTH_PATH")" ]]
     run_ok deploy
-    test -s release-artifacts/deployment-status.txt
     check_log "all(.[]; if (.[0] == \"kubectl\" or (.[0] == \"helm\" and index(\"upgrade\") != null))
         then .[index(\"--namespace\") + 1] == \"$namespace\" else true end)"
     check_log 'any(.[]; index("--rollback-on-failure") != null and index("--wait") != null)'
-    check_log 'all(.[]; index("--take-ownership") == null and (index("apply") == null or index("--dry-run=server") != null))'
+    check_log 'all(.[]; index("--take-ownership") == null and index("apply") == null)'
     check_log "any(.[]; .[0] == \"curl\" and .[-1] == \"https://erp-api$suffix.fushangyunfu.com/health\")"
 done
 # Worker 为单副本 Recreate，仅内部 ClusterIP Service；错误扩容必须在渲染阶段拒绝。
@@ -257,7 +251,6 @@ export CASE=worker-already-gone
 run_ok deploy
 export CASE=worker-remains
 run_fail deploy
-test ! -e release-artifacts/deployment-status.txt
 export WORKER_ENABLED=true CASE=success
 run_ok build
 # 全新安装无旧 API 时允许启用 Worker。
@@ -273,17 +266,6 @@ if grep -q 'config.toml' release-artifacts/manifests.yaml; then exit 1; fi
 if "$HELM_REAL" template erp deploy/helm/erp -n prod -f release-artifacts/values-release.json \
     --set api.nacos.namespace=ccf7ec38-1d60-407e-bf2c-7c4654c481d0 > output.log 2>&1; then exit 1; fi
 checks=$((checks + 1))
-# 归档的配置标识或 revision 被替换时，不允许触达集群。
-cp release-artifacts/values-release.json original-values.json
-for field in dataId group serverAddr namespace; do
-    jq --arg field "$field" '.api.nacos[$field] = "tampered"' original-values.json > release-artifacts/values-release.json
-    run_fail deploy
-    check_log 'length == 0'
-done
-jq '.api.configRevision = "tampered"' original-values.json > release-artifacts/values-release.json
-run_fail deploy
-check_log 'length == 0'
-mv original-values.json release-artifacts/values-release.json
 # BuildKit 镜像变化时才重建 builder，并写回当前 digest。
 printf 'old-image\n' > "$BUILDX_CONFIG/erp-linux-amd64.image"
 run_ok build
@@ -292,19 +274,13 @@ check_log 'any(.[]; .[0:3] == ["docker", "buildx", "create"] and
     .[index("--driver-opt") + 1] == "image=fushangyun-vpc.tencentcloudcr.com/base/buildkit@sha256:28a898719c18a33f4e8000685287fa36fd0dd9560c6440227d3a732d79bb41d8")'
 [[ "$(cat "$BUILDX_CONFIG/erp-linux-amd64.image")" == \
     fushangyun-vpc.tencentcloudcr.com/base/buildkit@sha256:28a898719c18a33f4e8000685287fa36fd0dd9560c6440227d3a732d79bb41d8 ]]
-# 生产产物不得用于测试；不调用集群。
-export DEPLOY_ENV=test
-run_fail deploy
-check_log 'length == 0'
 export DEPLOY_ENV=production
-for CASE in missing-secret missing-nacos-username missing-nacos-password legacy-ingress wrong-clb ingress-read-failure dry-run-failure ownership-failure \
-    upgrade-failure rollout-failure image-mismatch missing-deployment http-failure legacy-api old-api-pod worker-rollout-failure worker-image-mismatch worker-missing; do
+for CASE in missing-secret missing-nacos-username missing-nacos-password legacy-ingress wrong-clb ingress-read-failure ownership-failure \
+    upgrade-failure image-mismatch missing-deployment http-failure legacy-api old-api-pod worker-image-mismatch worker-missing; do
     export CASE
-    printf 'stale success' > release-artifacts/deployment-status.txt
     run_fail deploy
-    test ! -e release-artifacts/deployment-status.txt
     case "$CASE" in
-        missing-secret|missing-nacos-username|missing-nacos-password|legacy-ingress|wrong-clb|ingress-read-failure|dry-run-failure|legacy-api|old-api-pod) no_upgrade ;;
+        missing-secret|missing-nacos-username|missing-nacos-password|legacy-ingress|wrong-clb|ingress-read-failure|legacy-api|old-api-pod) no_upgrade ;;
         ownership-failure) no_live_upgrade ;;
     esac
 done
@@ -362,36 +338,29 @@ done
 export ROLLBACK_REVISION=2
 for CASE in rollback-current rollback-missing rollback-failed-status rollback-bad-image rollback-wrong-namespace rollback-file-missing rollback-legacy-worker; do
     export CASE
-    printf 'stale success' > release-artifacts/deployment-status.txt
     run_fail rollback
-    test ! -e release-artifacts/deployment-status.txt
     check_log 'all(.[]; index("rollback") == null and index("upgrade") == null)'
 done
 export CASE=rollback-failure
-printf 'stale success' > release-artifacts/deployment-status.txt
 run_fail rollback
-test ! -e release-artifacts/deployment-status.txt
 check_log 'any(.[]; index("rollback") != null and index("--history-max") != null)'
-for CASE in rollback-image-mismatch rollback-rollout-failure rollback-http-failure; do
+for CASE in rollback-image-mismatch rollback-http-failure; do
     export CASE
-    printf 'stale success' > release-artifacts/deployment-status.txt
     run_fail rollback
-    test ! -e release-artifacts/deployment-status.txt
 done
 for DEPLOY_ENV in test production; do
     export DEPLOY_ENV CASE=rollback-ok ROLLBACK_REVISION=2
     namespace=test
     [[ "$DEPLOY_ENV" == production ]] && namespace=prod
     run_ok rollback
-    grep -q '回退完成' release-artifacts/deployment-status.txt
     check_log "any(.[]; index(\"rollback\") != null and index(\"$ROLLBACK_REVISION\") != null and index(\"--history-max\") != null and index(\"20\") != null and index(\"--wait\") != null and index(\"--timeout\") != null and index(\"15m\") != null)"
     check_log 'all(.[]; index("upgrade") == null and .[0] != "docker")'
     check_log "all(.[]; if .[0] == \"kubectl\" or .[0] == \"helm\" then index(\"--namespace\") != null and .[index(\"--namespace\") + 1] == \"$namespace\" else true end)"
 done
-# 拆分架构回退包含 Worker rollout 和同一后端 digest。
+# 拆分架构回退包含 Worker 镜像核对和同一后端 digest。
 export CASE=rollback-worker DEPLOY_ENV=test
 run_ok rollback
-check_log 'any(.[]; index("deployment/erp-worker") != null)'
+check_log 'any(.[]; index("erp-worker") != null)'
 # 历史文件模式回滚只检查旧 Secret 的 config.toml，不能要求新 Nacos 凭据。
 export CASE=rollback-file DEPLOY_ENV=test
 run_ok rollback

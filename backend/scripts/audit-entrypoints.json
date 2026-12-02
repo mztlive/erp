@@ -13,7 +13,7 @@
       "archive",
       "benches"
     ],
-    "excluded_test_files": "排除 rust_size_gate.is_excluded_path 判定的文件，以及 #[cfg(test)] mod name; 对应的直接外置模块文件。",
+    "excluded_test_files": "排除 audit_boundaries.is_excluded_path 判定的文件，以及 #[cfg(test)] mod name; 对应的直接外置模块文件。",
     "excluded_test_items": "复用 _code_and_literals、find_test_ranges、mask_ranges，排除注释、字面量、#[cfg(test)] 与 #[test] 项。",
     "function_identity": "精确 path/function；同名 impl 的 actual fn body 按 location_count 和 call_counts 聚合，不使用通配路径或最近函数名猜测。",
     "coverage": "门禁核对明确审计调用边界的登记、精确调用符号和数量；本文件不能证明全仓业务写入集合或运行审计行为。",

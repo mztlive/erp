@@ -17,7 +17,236 @@ import sys
 import unittest
 
 from cutover_workspace import _code_and_literals
-from rust_size_gate import FN_NAME, block_end, find_block_or_semi, find_test_ranges, is_excluded_path, mask_ranges, submodule_paths
+
+
+FN_NAME = re.compile(r"\bfn\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)")
+MOD_NAME = re.compile(r"mod\s+([A-Za-z_][A-Za-z0-9_]*)")
+PUB_RE = re.compile(r"pub\b")
+CFG_TEST = re.compile(
+    r"#\s*!?\s*\[\s*cfg\s*\(\s*(?:test\s*\)|all\s*\((?:[^()]|\([^()]*\))*\btest\b)",
+    re.S,
+)
+TEST_ATTR = re.compile(r"#\s*\[\s*(?:[A-Za-z_][A-Za-z0-9_]*::)*test\b")
+LIB_ENTRY = {"lib.rs", "main.rs", "mod.rs"}
+
+
+# 越过 Unicode 空白，供可见性、属性和条目扫描从下一个有效 Rust 记号继续。
+def skip_ws(code: str, index: int) -> int:
+    length = len(code)
+    while index < length and code[index].isspace():
+        index += 1
+    return index
+
+
+# 跨过成对且可嵌套的定界符，返回闭合符后一位，供属性、可见性和函数体扫描定位边界。
+def skip_balanced(code: str, index: int, opener: str, closer: str) -> int:
+    if index >= len(code) or code[index] != opener:
+        raise ValueError(f"期望 {opener!r}，实际 {code[index:index + 8]!r}")
+    depth = 1
+    pos = index + 1
+    find = code.find
+    while depth > 0:
+        next_close = find(closer, pos)
+        if next_close < 0:
+            raise ValueError(f"{opener} 未闭合")
+        next_open = find(opener, pos, next_close)
+        if next_open >= 0:
+            depth += 1
+            pos = next_open + 1
+        else:
+            depth -= 1
+            pos = next_close + 1
+    return pos
+
+
+# 跳过 `pub`、`pub(crate)`、`pub(super)` 或 `pub(in path)`，供测试条目扫描定位真实的声明起点。
+def skip_vis(code: str, index: int) -> int:
+    match = PUB_RE.match(code, index)
+    if not match:
+        return index
+    index = skip_ws(code, match.end())
+    if index < len(code) and code[index] == "(":
+        return skip_ws(code, skip_balanced(code, index, "(", ")"))
+    return index
+
+
+# 读取当前位置的 `#[...]` 或 `#![...]`，返回起止偏移、文本和内部属性标志，供扫描区分文件级与条目级测试标记。
+def parse_attr(code: str, index: int) -> tuple[int, int, str, bool] | None:
+    if index >= len(code) or code[index] != "#":
+        return None
+    start = index
+    index += 1
+    index = skip_ws(code, index)
+    inner = False
+    if index < len(code) and code[index] == "!":
+        inner = True
+        index = skip_ws(code, index + 1)
+    if index >= len(code) or code[index] != "[":
+        return None
+    end = skip_balanced(code, index, "[", "]")
+    return start, end, code[start:end], inner
+
+
+# 收集连续的外部属性并返回后续偏移，供测试范围检查将标记归属到紧随其后的条目；不消费内部属性。
+def consume_attrs(code: str, index: int) -> tuple[list[str], int]:
+    attrs: list[str] = []
+    while True:
+        index = skip_ws(code, index)
+        parsed = parse_attr(code, index)
+        if parsed is None or parsed[3]:
+            return attrs, index
+        attrs.append(parsed[2])
+        index = parsed[1]
+
+
+# 根据属性判断后续条目是否仅用于测试，避免把测试方法或模块计入生产源码。
+def is_test_only_attrs(attrs: list[str]) -> bool:
+    return any(CFG_TEST.match(attr) or TEST_ATTR.match(attr) for attr in attrs)
+
+
+def find_block_or_semi(code: str, index: int) -> tuple[int, bool]:
+    """定位声明的顶层 `{` 或 `;`，忽略嵌套 `<>()[]` 及 const 泛型块，供审计门禁区分定义和无体声明。"""
+    angle = paren = square = brace = 0
+    length = len(code)
+    while index < length:
+        char = code[index]
+        if char == "<":
+            angle += 1
+        elif char == ">" and angle:
+            angle -= 1
+        elif char == "(":
+            paren += 1
+        elif char == ")" and paren:
+            paren -= 1
+        elif char == "[":
+            square += 1
+        elif char == "]" and square:
+            square -= 1
+        elif char == "{":
+            if angle == paren == square == brace == 0:
+                return index, True
+            brace += 1
+        elif char == "}" and brace:
+            brace -= 1
+        elif char == ";" and angle == paren == square == brace == 0:
+            return index, False
+        index += 1
+    raise ValueError("item 缺少 `{` 或 `;`")
+
+
+def block_end(code: str, start: int) -> int:
+    """返回配对 `{...}` 的闭合符后一位，供测试区间和审计调用扫描截取原始正文。"""
+    return skip_balanced(code, start, "{", "}")
+
+
+# 跳过属性后的完整条目；遇到 `mod name;` 时还返回模块名，供门禁排除外置测试源码。
+def consume_item(code: str, index: int) -> tuple[int, str | None]:
+    index = skip_vis(code, skip_ws(code, index))
+    index = skip_ws(code, index)
+    mod = MOD_NAME.match(code, index)
+    if mod:
+        name = mod.group(1)
+        pos, is_block = find_block_or_semi(code, mod.end())
+        if is_block:
+            return block_end(code, pos), None
+        return pos + 1, name
+    pos, is_block = find_block_or_semi(code, index)
+    if is_block:
+        return block_end(code, pos), None
+    return pos + 1, None
+
+
+# 判断文件开头的内部 `#![cfg(test)]` 是否令整个文件仅用于测试，供门禁整文件排除。
+def crate_cfg_test(code: str) -> bool:
+    index = skip_ws(code, 0)
+    while True:
+        parsed = parse_attr(code, index)
+        if parsed is None:
+            return False
+        _start, end, text, inner = parsed
+        if inner and CFG_TEST.match(text):
+            return True
+        if not inner:
+            return False
+        index = skip_ws(code, end)
+
+
+def find_test_ranges(code: str) -> tuple[list[tuple[int, int]], list[str]]:
+    """返回测试专用条目的原始偏移和外置模块名，供审计门禁排除测试且保留生产诊断位置。"""
+    if crate_cfg_test(code):
+        return [(0, len(code))], []
+    ranges: list[tuple[int, int]] = []
+    submods: list[str] = []
+    index = 0
+    length = len(code)
+    while index < length:
+        hash_pos = code.find("#", index)
+        if hash_pos < 0:
+            break
+        index = hash_pos
+        start = index
+        try:
+            attrs, after_attrs = consume_attrs(code, index)
+        except ValueError:
+            index += 1
+            continue
+        if not attrs:
+            index += 1
+            continue
+        if not is_test_only_attrs(attrs):
+            index = after_attrs if after_attrs > index else index + 1
+            continue
+        try:
+            end, submod = consume_item(code, after_attrs)
+        except ValueError:
+            index = after_attrs if after_attrs > index else index + 1
+            continue
+        ranges.append((start, max(end, start + 1)))
+        if submod:
+            submods.append(submod)
+        index = end if end > start else start + 1
+    return ranges, submods
+
+
+def mask_ranges(code: str, ranges: list[tuple[int, int]]) -> str:
+    """将指定范围内的非换行字符替换为空格，使审计扫描忽略测试内容而不移动诊断行号。"""
+    if not ranges:
+        return code
+    chunks: list[str] = []
+    cursor = 0
+    length = len(code)
+    for start, end in ranges:
+        start = max(cursor, min(start, length))
+        end = max(start, min(end, length))
+        if start > cursor:
+            chunks.append(code[cursor:start])
+        seg = code[start:end]
+        chunks.append(" " * len(seg) if "\n" not in seg else "\n".join(" " * len(line) for line in seg.split("\n")))
+        cursor = end
+    if cursor < length:
+        chunks.append(code[cursor:])
+    return "".join(chunks)
+
+
+def submodule_paths(parent: str, name: str) -> list[str]:
+    """将 `mod name;` 解析为两个可能的 Rust 源文件路径，供审计门禁排除外置测试模块。"""
+    path = Path(parent)
+    base = path.parent if path.name in LIB_ENTRY else path.parent / path.stem
+    return [(base / f"{name}.rs").as_posix(), (base / name / "mod.rs").as_posix()]
+
+
+def is_excluded_path(path: str) -> bool:
+    """识别测试、基准、示例与常规测试模块路径，供生产源码门禁跳过非生产文件。"""
+    parts = Path(path).parts
+    stem = Path(path).stem
+    return (
+        "tests" in parts
+        or "examples" in parts
+        or "benches" in parts
+        or stem in {"tests", "test"}
+        or stem.endswith("_test")
+        or stem.endswith("_tests")
+    )
 
 
 WRITE_OPERATIONS = {"create", "create_many_ordered"}

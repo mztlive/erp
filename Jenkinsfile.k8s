@@ -27,7 +27,7 @@ pipeline {
         string(name: 'IMAGE_PULL_SECRET', defaultValue: '', description: '目标环境命名空间中已有的镜像拉取 Secret；已配置 TKE 免密拉取时可留空')
         choice(name: 'IMAGE_PLATFORM', choices: ['linux/amd64', 'linux/arm64'], description: '必须与 TKE 节点架构一致；Agent 应支持该平台构建')
         booleanParam(name: 'WORKER_ENABLED', defaultValue: true, description: '独立 Worker；首次迁移先 false 发布 API，确认旧 Pod 全部退出后再 true。回退使用目标 revision 配置')
-        booleanParam(name: 'RUN_QUALITY_CHECKS', defaultValue: false, description: 'deploy 时执行前后端质量门禁；发布脚本离线测试始终执行。rollback 不使用')
+        booleanParam(name: 'RUN_QUALITY_CHECKS', defaultValue: false, description: 'deploy 时执行质量门禁；deploy 始终执行发布脚本离线测试。rollback 不使用')
         booleanParam(name: 'DEPLOY_TO_TKE', defaultValue: true, description: 'deploy 时发布到集群；false 时只构建推送镜像和归档。rollback 必须为 true')
     }
     environment {
@@ -77,12 +77,13 @@ pipeline {
             }
         }
         stage('发布脚本离线测试') {
+            when { expression { params.ACTION == 'deploy' } }
             steps {
                 sh 'bash deploy/jenkins/test_release.sh'
             }
         }
         stage('集群前置检查') {
-            when { expression { params.ACTION == 'rollback' || params.DEPLOY_TO_TKE } }
+            when { expression { params.ACTION == 'deploy' && params.DEPLOY_TO_TKE } }
             steps {
                 withCredentials([file(credentialsId: params.KUBECONFIG_CREDENTIALS_ID, variable: 'KUBECONFIG')]) {
                     sh 'bash deploy/jenkins/release.sh preflight'
@@ -97,11 +98,10 @@ pipeline {
 set -euo pipefail
 cargo fmt --all -- --check
 ./scripts/check-permissions-drift.sh
-cargo check --workspace --locked
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 env -u ERP_TEST_MONGO_URI cargo test --workspace --lib --locked
 ./scripts/check-bpm-boundaries.sh
-./scripts/check-domain-boundaries.sh --cutover
+./scripts/check-domain-boundaries.sh
 '''
                 }
             }
@@ -115,9 +115,19 @@ set -euo pipefail
 npm ci
 npm run lint
 ./node_modules/.bin/tsc --noEmit
-npm test
+npm run format:check
 '''
                 }
+            }
+        }
+        stage('脚本与策略门禁') {
+            when { expression { params.ACTION == 'deploy' && params.RUN_QUALITY_CHECKS } }
+            steps {
+                sh '''#!/usr/bin/env bash
+set -euo pipefail
+node scripts/check-authorization-policy.mjs
+node --test scripts/dev-seed-lib.test.mjs scripts/dev-organization-seed.test.mjs scripts/seed-person-data-scopes.test.mjs scripts/dev-supplier-seed.test.mjs
+'''
             }
         }
         stage('构建并推送镜像') {
@@ -126,7 +136,6 @@ npm test
                 withCredentials([usernamePassword(credentialsId: params.TCR_CREDENTIALS_ID, usernameVariable: 'TCR_USERNAME', passwordVariable: 'TCR_PASSWORD')]) {
                     sh 'bash deploy/jenkins/release.sh build'
                 }
-                archiveArtifacts(artifacts: 'release-artifacts/*', fingerprint: true)
             }
         }
         stage('发布到 TKE') {

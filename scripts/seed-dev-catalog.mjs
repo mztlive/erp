@@ -13,11 +13,7 @@
  */
 import { pathToFileURL } from "node:url";
 import { COMPANY_PARTY, SUPPLIER_SCENARIOS, todayBusinessDate, ensureCompanyParty, ensureSupplier, resolveSupplierMaintainer, verifyOffering } from "./dev-supplier-seed.mjs";
-import { ACCOUNTS, FOUNDATION, listAdmins, login as loginAccount } from "./dev-seed-lib.mjs";
-
-const API_BASE = process.env.API_BASE || "http://127.0.0.1:10001";
-
-const ADMIN = { account: "admin", password: "123456" };
+import { ACCOUNTS, ADMIN, FOUNDATION, call, listAdmins, login } from "./dev-seed-lib.mjs";
 
 const UNITS = [
   { unitCode: "JIAN", name: "件", symbol: "件", quantityScale: 0 },
@@ -270,47 +266,6 @@ export const PRODUCTS = [
     specEntries: [],
   },
 ];
-
-async function call(method, path, { token, body } = {}) {
-  const headers = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
-  if (body !== undefined) headers["Content-Type"] = "application/json";
-  let res;
-  try {
-    res = await fetch(`${API_BASE}${path}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  } catch (error) {
-    throw new Error(`API ${method} ${path} 网络错误: ${error.message}`);
-  }
-  const text = await res.text();
-  let parsed = null;
-  try {
-    parsed = text ? JSON.parse(text) : null;
-  } catch {
-    throw new Error(
-      `API ${method} ${path} 返回非 JSON（HTTP ${res.status}）: ${text.slice(0, 300)}`,
-    );
-  }
-  if (res.status === 401 || parsed?.status === 401) {
-    throw new Error(`API ${method} ${path} 未授权`);
-  }
-  if (!res.ok || parsed?.success === false) {
-    throw new Error(
-      `API ${method} ${path} 失败（HTTP ${res.status}）: ${parsed?.errorMessage ?? text}`,
-    );
-  }
-  return parsed.data;
-}
-
-async function login() {
-  const data = await call("POST", "/login", {
-    body: { account: ADMIN.account, password: ADMIN.password, account_kind: "admin" },
-  });
-  return data.token;
-}
 
 function pageItems(page) {
   return page?.items ?? [];
@@ -597,7 +552,7 @@ export async function verifyVoucherProcurementAccess(token, spec, sku, request =
 async function verifyCompanyAccess(company) {
   const tokens = {};
   for (const spec of [ACCOUNTS.procurement, ACCOUNTS.sysadmin]) {
-    const token = await loginAccount(spec.account, spec.password);
+    const token = await login(spec.account, spec.password);
     tokens[spec.account] = token;
     for (const alias of COMPANY_PARTY.aliases) {
       const list = await call("GET", `/admin/companies?keyword=${encodeURIComponent(alias)}&status=active&page=1&page_size=100`, { token });
@@ -612,7 +567,7 @@ async function verifyCompanyAccess(company) {
 }
 
 async function main() {
-  const token = await login();
+  const token = await login(ADMIN.account, ADMIN.password);
   const admins = await listAdmins(token);
   const maintainerUserId = resolveSupplierMaintainer(admins, FOUNDATION.supplier_maintainer_account);
   const productMaintainerUserId = resolveSupplierMaintainer(admins, FOUNDATION.product_maintainer_account, "商品");

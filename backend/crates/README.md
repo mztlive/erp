@@ -160,7 +160,7 @@ cargo check --workspace --locked
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 env -u ERP_TEST_MONGO_URI cargo test --workspace --lib --locked
 ./scripts/check-bpm-boundaries.sh
-./scripts/check-domain-boundaries.sh --cutover
+./scripts/check-domain-boundaries.sh
 git diff --check
 ```
 

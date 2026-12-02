@@ -63,7 +63,7 @@ API 的 `/health` 表示进程已经监听；副本集校验和索引创建发�
 
 ## 4. 现有资源首次接管
 
-已有 Kustomize 资源不能直接当作全新安装发布。生产首次切换必须先按 [Helm 接管执行规范](helm/migration.md)建立基线 release，再启用日常 Jenkins 发布。常规流水线不带 `--take-ownership`，不接管其他发布工具或其他 release 的资源。
+已有 Kustomize 资源不能直接当作全新安装发布。生产首次切换必须先建立 Helm 基线 release，再启用日常 Jenkins 发布。常规流水线不带 `--take-ownership`，不接管其他发布工具或其他 release 的资源。
 
 首次接管前保留现有成功发布的镜像和清单，完成资源归属与入口核对。接管后停止使用旧的应用 Kustomize 清单；旧 `web-api` 资源如仍存在，必须单独核对业务归属及流量后清理，不能仅凭名称删除。
 

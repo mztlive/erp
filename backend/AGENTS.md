@@ -1,6 +1,6 @@
 # 后端开发规则
 
-先按下表确定代码归属，再看目标 crate 的 README 和现有入口。函数拆分、命名、导入和注释形式由实现者决定，遵循目标模块的约定。用户明确要求时才使用浏览器或 Computer Use。
+先按下表确定代码归属，再看目标 crate 的 README 和现有入口。函数拆分、命名、导入和注释形式由实现者决定，遵循目标模块的约定。
 
 ## 代码落点
 
@@ -46,6 +46,6 @@ git diff --check
 | 改动范围                                                                         | 追加检查                                                                                                                                  |
 | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | 公开类型、trait 或函数签名                                                       | 对直接下游的库和二进制运行 `cargo check -p <downstream> --lib --bins --locked`                                                            |
-| Crate 登记、依赖或跨层数据访问                                                   | `./scripts/check-domain-boundaries.sh --cutover`                                                                                          |
+| Crate 登记、依赖或跨层数据访问                                                   | `./scripts/check-domain-boundaries.sh`                                                                                                    |
 | `bpm` 或 `erp-workflow`                                                          | `./scripts/check-bpm-boundaries.sh`                                                                                                       |
 | `erp-permissions`、HTTP 路由、路由说明或展示覆盖、`audit_actions.rs`、权限生成器 | 用 `python3 scripts/generate-permissions.py` 同步 `erp-client/lib/` 中的权限和审计目录生成物，运行 `./scripts/check-permissions-drift.sh` |

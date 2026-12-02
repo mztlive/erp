@@ -11,8 +11,6 @@ import re
 import tomllib
 from typing import Any, Mapping
 
-LEGACY = {"entities", "database", "services"}
-
 
 @functools.lru_cache(maxsize=8192)
 def _cached_resolve(path: Path) -> Path:
@@ -92,26 +90,6 @@ def workspace_errors(backend: Path, metadata: Mapping[str, Any], required: set[s
     return errors
 
 
-def legacy_graph_errors(metadata: Mapping[str, Any]) -> list[str]:
-    """检查解析出的所有包及其 normal/build/dev 声明，供最终切换门禁拒绝仍在依赖闭包中的旧包或旧依赖。"""
-    errors = []
-    for package in metadata.get("packages", []):
-        name = package.get("name")
-        if name in LEGACY:
-            errors.append(f"最终依赖闭包仍含旧 package: {name}")
-        for dep in package.get("dependencies", []):
-            if dep.get("name") in LEGACY:
-                kind = dep.get("kind") or "normal"
-                errors.append(f"最终旧依赖: {name} -[{kind}, rename={dep.get('rename')}, target={dep.get('target')}]-> {dep['name']}")
-    return errors
-
-
-def legacy_tree_errors(backend: Path) -> list[str]:
-    """检查已退役的三层目录是否仍在后端根目录；最终切换只允许历史文件留在 `docs/archive`。"""
-    return [f"最终仍有旧目录或路径: {path}" for name in sorted(LEGACY)
-            for path in (backend / name,) if path.exists() or path.is_symlink()]
-
-
 def active_source_paths(metadata: Mapping[str, Any]) -> list[Path]:
     """列出活动成员的 Rust 源码，供边界门禁共用，包括测试支持 crate 和显式 target 入口。
 
@@ -156,15 +134,6 @@ TOKEN_RE = re.compile(
     r'//|/\*|(?:br|r)(#*)"|(?:b)?"(?:\\.|[^"\\])*"|(?:b)?\'(?:\\.|[^\'\\])\'',
     re.S,
 )
-LEGACY_CRATE_REF_RE = re.compile(
-    r"\b(?:entities|database|services)\s*::|\bextern\s+crate\s+(?:entities|database|services)\b"
-)
-LEGACY_QUALIFIER_RE = re.compile(r"([A-Za-z_]\w*|>)\s*::\s*$")
-LEGACY_LITERAL_PATH_RE = re.compile(r'(?:^|/)(?:entities|database|services)/(?:src(?:/|\b)|Cargo\.toml)')
-LEGACY_INCLUDE_CONTEXT_RE = re.compile(
-    r'(?:#\s*\[\s*(?:cfg_attr\s*\([^]]*)?path\s*=|include(?:_str|_bytes)?\s*!\s*\()\s*$'
-)
-LEGACY_DYNAMIC_CONTEXT_RE = re.compile(r'include(?:_str|_bytes)?\s*!\s*\(\s*concat!\s*\([^;]*$')
 
 
 # 以空格覆盖注释或字面量片段中的非换行字符，使词法扫描仍能按原始偏移和行号定位。
@@ -216,26 +185,3 @@ def _code_and_literals(source: str) -> tuple[str, list[tuple[int, str]]]:
             literals.append((start, token))
         chunks.append(_mask_segment(source[start:i]))
     return "".join(chunks), literals
-
-
-def legacy_source_errors(path: Path, source: str) -> list[str]:
-    """区分实际旧 crate 引用与注释或普通字符串，供最终切换拒绝遗留依赖及指向旧源码的 `#[path]` 和 `include`。"""
-    if "entities" not in source and "database" not in source and "services" not in source:
-        return []
-    code, literals = _code_and_literals(source)
-    errors = []
-    for match in LEGACY_CRATE_REF_RE.finditer(code):
-        qualifier = LEGACY_QUALIFIER_RE.search(code, 0, match.start())
-        if qualifier and qualifier.group(1) not in {"use", "return"}:
-            continue
-        errors.append(f"最终旧 crate 源引用: {path}:{code.count(chr(10), 0, match.start()) + 1}: {match.group()}")
-    for start, literal in literals:
-        if not LEGACY_LITERAL_PATH_RE.search(literal.strip('"#')):
-            continue
-        prefix = code[:start]
-        include_context = LEGACY_INCLUDE_CONTEXT_RE.search(prefix)
-        # concat!/env! include paths are kept reviewable rather than guessed safe.
-        dynamic_context = LEGACY_DYNAMIC_CONTEXT_RE.search(prefix)
-        if include_context or dynamic_context:
-            errors.append(f"最终旧源 include/path: {path}: {literal}")
-    return errors

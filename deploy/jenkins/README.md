@@ -6,7 +6,7 @@ Jenkins 使用仓库根目录 `Jenkinsfile.k8s`，在 `selfhost` Agent 执行。
 
 发布逻辑集中在 `release.sh`，由 Shell 调用 Docker、Helm 和 kubectl；`jq` 仅处理环境配置及命令输出的 JSON。Chart 打包、渲染、升级和版本历史直接使用 Helm 命令。
 
-环境配置及集群准备要求见 [Kubernetes 部署合同](../README.md)。已有资源必须先按[接管执行规范](../helm/migration.md)建立 Helm 基线。
+环境配置及集群准备要求见 [Kubernetes 部署合同](../README.md)。已有资源必须先建立 Helm 基线。
 
 ## 2. Jenkins 配置
 
@@ -19,7 +19,7 @@ Jenkins 使用仓库根目录 `Jenkinsfile.k8s`，在 `selfhost` Agent 执行。
 | --- | --- |
 | `ACTION` | `deploy`。`rollback` 按 Helm revision 回退，不构建镜像，且要求 `DEPLOY_TO_TKE=true` |
 | `GIT_REF` | `origin/main`。仅 `deploy` 使用，可选远程分支或 tag |
-| `ROLLBACK_REVISION` | 空。仅 `rollback` 使用，填正整数；来源是该环境一次已生成 `deployment-status.txt` 的构建里的 `helm-history.json` |
+| `ROLLBACK_REVISION` | 空。仅 `rollback` 使用，填正整数；来源是该环境一次成功构建归档里的 `helm-history.json` |
 | `DEPLOY_ENV` | `test`；生产必须显式选择 `production` |
 | `TCR_CREDENTIALS_ID` | `tcr`，Username with password，可推送两个业务仓库，并可读取 `base` 下的构建镜像 |
 | `KUBECONFIG_CREDENTIALS_ID` | `tke-kubeconfig`，Secret file，选择对目标环境有权限的文件 |
@@ -52,13 +52,13 @@ Agent 必须能够访问 Git、依赖源、TCR、目标 TKE API Server 和所选
 ## 4. 发布顺序与产物
 
 1. 清理任务工作区。`deploy` 检出 `GIT_REF`，`rollback` 检出任务配置分支。随后校验工具版本和环境映射；`rollback` 同时校验 revision 为正整数。
-2. 始终执行 `bash deploy/jenkins/test_release.sh`。测试使用真实的本地 Helm 和 Docker、kubectl、HTTP 命令替身，不连接 Docker、集群或业务服务；测试工作区在临时目录，退出时清理。
-3. `deploy` 且要发布到集群，或 `rollback` 时，检查现有 Ingress 的共享模式和 CLB 归属，以及配置、证书、拉取 Secret 所需的数据键。当前 Nacos 模式检查 `erp-api-config` 的非空 `NACOS_USERNAME`、`NACOS_PASSWORD`；回滚按目标 revision 检查，历史文件模式检查旧配置 Secret 的 `config.toml`。
-4. 仅 `deploy` 按质量开关执行后端格式、编译、Clippy、库单元测试、边界与权限漂移检查，以及前端 lint 与 TypeScript。`erp-client` 没有单元测试。不得新增或执行后端集成测试。
+2. `deploy` 执行 `bash deploy/jenkins/test_release.sh`。测试使用真实的本地 Helm 和 Docker、kubectl、HTTP 命令替身，不连接 Docker、集群或业务服务；测试工作区在临时目录，退出时清理。`rollback` 跳过该离线测试与独立前置检查（`release.sh rollback` 内部已执行 `preflight rollback`）。
+3. `deploy` 且要发布到集群，或 `rollback` 内部前置检查时，检查现有 Ingress 的共享模式和 CLB 归属，以及配置、证书、拉取 Secret 所需的数据键。当前 Nacos 模式检查 `erp-api-config` 的非空 `NACOS_USERNAME`、`NACOS_PASSWORD`；回滚按目标 revision 检查，历史文件模式检查旧配置 Secret 的 `config.toml`。
+4. 仅 `deploy` 按质量开关执行后端格式、Clippy、库单元测试、边界与权限漂移检查，前端 lint、TypeScript 与格式检查，以及授权策略和开发种子脚本测试。不得新增或执行后端集成测试。
 5. 仅 `deploy`：使用隔离的 Docker 登录目录构建推送两个镜像；结束时只清理凭据目录。Buildx builder 按平台保留为 `erp-<平台>`，cargo 缓存留在该 builder 的状态卷中。记录目录默认是 `~/.local/state/erp-buildx`，可用 `BUILDX_CONFIG` 覆盖。固定的 BuildKit 镜像变化时才重建 builder。前端构建地址从所选环境读取。
 6. 构建成功后，在同一 Shell 环境内读取并校验 Buildx digest，将环境 values、两个镜像地址及发布标识合并为 `values-release.json`，直接执行 Helm lint、package、template，归档完整发布包。构建开始时清除旧产物，失败不得继续发布。
-7. 核对归档 values 与当前环境、域名、Secret 引用、Nacos 地址/Namespace/Group/Data ID 和配置 revision 一致，再用归档 Chart 和 values 重新渲染清单；由 Chart schema 校验参数。执行 API Server 清单 dry-run 与 Helm 服务端 dry-run，通过后用同一 Chart 包和 values 升级。
-8. Helm 等待资源就绪，超时为 15 分钟；升级失败请求回退到上一成功 release。随后再次等待 API、前端及已启用 Worker 的 Deployment rollout，核对镜像，检查 API `/health` 和管理端 `/` 的公网 HTTPS 响应。
+7. 发布前执行集群前置检查与 Helm 服务端 dry-run，通过后用同一 Chart 包和 `values-release.json` 升级；由 Chart schema 校验镜像 digest 和其余参数。
+8. Helm `--wait` 等待资源就绪，超时为 15 分钟；升级失败请求回退到上一成功 release。禁用 Worker 时等待其 Pod 退出，随后核对 Deployment 镜像，检查 API `/health` 和管理端 `/` 的公网 HTTPS 响应。
 
 发布归档保留：
 
@@ -70,7 +70,6 @@ Agent 必须能够访问 Git、依赖源、TCR、目标 TKE API Server 和所选
 | `manifests.yaml` | 本次渲染清单，供审查；不得直接 apply 到已由 Helm 管理的环境 |
 | `helm-history.json` | Helm 升级成功后读取的 release 历史 |
 | `deployments.json` | 部署后镜像核对证据 |
-| `deployment-status.txt` | 仅在 rollout、镜像核对和公网检查全部通过时生成 |
 
 任一阶段失败，Jenkins 必须标记失败。Helm 成功后发生的镜像核对或公网探测失败，不触发 Helm 自身的自动回退，必须排查并按下一节回退。自动回退也可能失败，应查看 Helm 和集群实际状态；不得将 Jenkins 失败直接解释为已恢复旧版。
 
@@ -88,7 +87,7 @@ Agent 必须能够访问 Git、依赖源、TCR、目标 TKE API Server 和所选
 
 ## 5. 查询与回退
 
-操作人必须先从本任务已生成 `deployment-status.txt` 的成功构建中选择目标版本，再用对应构建的 `helm-history.json` 确定 release revision。仅 `helm history` 显示 deployed 不足以证明公网和业务检查通过。
+操作人必须先从本任务已生成 `deployments.json` 的成功构建中选择目标版本，再用对应构建的 `helm-history.json` 确定 release revision。仅 `helm history` 显示 deployed 不足以证明公网和业务检查通过。
 
 Jenkins 回退：`ACTION=rollback`，`DEPLOY_ENV` 选目标环境，`ROLLBACK_REVISION` 填该 revision。流水线拒绝空值、当前 `deployed`、状态不是 `superseded`、以及镜像 digest 无效的 revision。回退不构建镜像，不恢复 Nacos 内容、配置 Secret 或数据库。回退前必须确认目标镜像兼容的 Nacos 配置已经发布，或历史文件 Secret 仍存在。完成后同样等待 rollout，并按该 revision 保存的 values 核对全部 Deployment 镜像和公网入口。
 

@@ -50,13 +50,7 @@ def dependency_errors(metadata) -> list[str]:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", type=Path, required=True)
-    parser.add_argument("--self-test-only", action="store_true")
     args = parser.parse_args(argv)
-    if args.self_test_only:
-        from cutover_tool_selftests import run_pure_self_tests
-        ok = run_pure_self_tests()
-        print("仅工具自检；未检查实际 workspace，未调用 Cargo", file=sys.stderr)
-        return 0 if ok else 1
     backend = args.backend.resolve()
     try:
         metadata = cargo_metadata(backend)

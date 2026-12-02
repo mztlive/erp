@@ -90,8 +90,6 @@ def dependency_errors(edges: Any) -> list[str]:
                 errors.append(f"编排直接依赖未登记: {label}")
             if target_layer in {"adapters", "apps"}:
                 errors.append(f"编排不得依赖具体适配器或应用: {label}")
-            if src != "erp-processes" and dst == "erp-processes":
-                errors.append(f"新编排不得依赖旧 erp-processes: {label}")
         if layer == "domains" and target_layer in {"orchestration", "read-models", "adapters", "apps"}:
             errors.append(f"领域不得依赖编排、读模型、适配器或应用: {label}")
         if layer == "read-models" and target_layer in {"orchestration", "adapters", "apps"}:

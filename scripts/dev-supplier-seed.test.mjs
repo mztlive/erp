@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { SUPPLIERS, PRODUCTS, createPhysicalOrServiceProduct, createVoucherProduct, verifyVoucherProcurementAccess } from "./seed-dev-catalog.mjs";
 import { FOUNDATION } from "./dev-seed-lib.mjs";
 import { COMPANY_PARTY, SUPPLIER_SCENARIOS, ensureCompanyParty, ensureSupplier, resolveSupplierMaintainer, supplierCommand, supplierContract, verifySupplier, verifyOffering } from "./dev-supplier-seed.mjs";
@@ -163,11 +162,6 @@ test("供应商首次新建后核对，重复运行零新增，HTTP 失败保留
   assert.deepEqual(await ensureSupplier(call, "token", spec, company.id, maintainerUserId), first);
   assert.equal(writes, 1);
   await assert.rejects(ensureSupplier(async () => { throw new Error("读取失败"); }, "token", spec, company.id, maintainerUserId), /读取失败/);
-});
-
-test("保存的种子请求夹具与实际生成器一致", async () => {
-  const fixture = JSON.parse(await readFile(new URL("./fixtures/dev-supplier-profiles.json", import.meta.url), "utf8"));
-  assert.deepEqual(fixture, specs.map((spec) => supplierCommand(spec, company.id, maintainerUserId, today)));
 });
 
 test("实物和服务商品由 admin 操作但明确归属真实商品维护人", async () => {

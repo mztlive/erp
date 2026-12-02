@@ -204,7 +204,7 @@ chmod +x "${TEST_DIR}/bin/mongosh"
 
 scope_digest() {
     local db_name="$1"
-    python3 - "${db_name}" "${MONGOSH_SCRIPT}" <<'PY'
+    python3 -B - "${db_name}" "${MONGOSH_SCRIPT}" <<'PY'
 import hashlib
 import os
 import pathlib
@@ -218,6 +218,33 @@ print(hashlib.sha256(db_name.encode("utf-8") + b"\n" + script + b"\ninclude-cata
 PY
 }
 
+assert_no_secret_leak() {
+    local output_file="$1" label="$2"
+    if grep -Eq 'sentinel-user|sentinel-password|mongodb://' "${output_file}"; then
+        fail "${label} 泄露 MongoDB 连接信息"
+    fi
+}
+
+run_expect_ok() {
+    local label="$1" output_file="$2"
+    shift 2
+    PATH="${TEST_DIR}/bin:${PATH}" "$@" >"${output_file}" 2>&1 || fail "${label} 预期成功却失败"
+    assert_no_secret_leak "${output_file}" "${label}"
+}
+
+run_expect_fail() {
+    local label="$1" output_file="$2" expected_pattern="$3" forbid_mongosh="$4"
+    shift 4
+    if PATH="${TEST_DIR}/bin:${PATH}" "$@" >"${output_file}" 2>&1; then
+        fail "${label} 预期阻断却成功"
+    fi
+    grep -q -- "${expected_pattern}" "${output_file}" || fail "${label} 未输出预期错误 (${expected_pattern})"
+    assert_no_secret_leak "${output_file}" "${label}"
+    if [[ "${forbid_mongosh}" == "1" ]] && grep -q "fake mongosh invoked" "${output_file}"; then
+        fail "${label} 门禁失败后仍调用 mongosh"
+    fi
+}
+
 PREVIEW_DIGEST="$(scope_digest reset_contract_test)"
 CATALOG_DIGEST="$(ERP_RESET_INCLUDE_CATALOG=1 scope_digest reset_contract_test)"
 E2E_DIGEST="$(ERP_RESET_E2E=1 scope_digest reset_contract_test)"
@@ -225,97 +252,36 @@ E2E_DIGEST="$(ERP_RESET_E2E=1 scope_digest reset_contract_test)"
 [[ "${PREVIEW_DIGEST}" != "${E2E_DIGEST}" ]] || fail "E2E 快路径未计入集合摘要"
 
 preview_output="${TEST_DIR}/preview.txt"
-PATH="${TEST_DIR}/bin:${PATH}" EXPECTED_EXECUTE=0 EXPECTED_VERIFY=0 \
-    "${RESET_SCRIPT}" --config "${fixture_config}" >"${preview_output}" 2>&1
+EXPECTED_EXECUTE=0 EXPECTED_VERIFY=0 run_expect_ok "预览" "${preview_output}" "${RESET_SCRIPT}" --config "${fixture_config}"
 grep -q "运行模式: PREVIEW" "${preview_output}" || fail "默认模式不是 PREVIEW"
 grep -q "目标主机: 127.0.0.1" "${preview_output}" || fail "预览未输出脱敏目标主机"
 grep -q "集合摘要: ${PREVIEW_DIGEST}" "${preview_output}" || fail "预览未输出集合摘要"
 grep -q "fake mongosh invoked" "${preview_output}" || fail "预览未调用受控 mongosh"
 
-if grep -Eq 'sentinel-user|sentinel-password|mongodb://' "${preview_output}"; then
-    fail "标准输出泄露 MongoDB 连接信息"
-fi
-
 xtrace_output="${TEST_DIR}/xtrace.txt"
-PATH="${TEST_DIR}/bin:${PATH}" EXPECTED_EXECUTE=0 \
-    bash -x "${RESET_SCRIPT}" --config "${fixture_config}" >"${xtrace_output}" 2>&1
-if grep -Eq 'sentinel-user|sentinel-password|mongodb://' "${xtrace_output}"; then
-    fail "继承 xtrace 时泄露 MongoDB 连接信息"
-fi
+EXPECTED_EXECUTE=0 run_expect_ok "继承 xtrace" "${xtrace_output}" bash -x "${RESET_SCRIPT}" --config "${fixture_config}"
 
-blocked_output="${TEST_DIR}/blocked.txt"
-if PATH="${TEST_DIR}/bin:${PATH}" EXPECTED_EXECUTE=1 \
-    "${RESET_SCRIPT}" --config "${fixture_config}" --execute >"${blocked_output}" 2>&1; then
-    fail "缺少 --confirm-db 时仍允许执行"
-fi
-grep -q -- "--confirm-db" "${blocked_output}" || fail "缺少数据库确认时未给出受控错误"
-if grep -q "fake mongosh invoked" "${blocked_output}"; then
-    fail "执行门禁失败后仍调用 mongosh"
-fi
-
-missing_summary_output="${TEST_DIR}/missing-summary.txt"
-if PATH="${TEST_DIR}/bin:${PATH}" EXPECTED_EXECUTE=1 EXPECTED_CONFIRMED_DB=reset_contract_test \
-    "${RESET_SCRIPT}" \
-    --config "${fixture_config}" \
-    --execute \
-    --confirm-db reset_contract_test >"${missing_summary_output}" 2>&1; then
-    fail "缺少 --expect-summary 时仍允许执行"
-fi
-grep -q "expect-summary" "${missing_summary_output}" || fail "缺少集合摘要时未给出受控错误"
-if grep -q "fake mongosh invoked" "${missing_summary_output}"; then
-    fail "集合摘要门禁失败后仍调用 mongosh"
-fi
-
-mismatch_output="${TEST_DIR}/mismatch.txt"
-if PATH="${TEST_DIR}/bin:${PATH}" EXPECTED_EXECUTE=1 EXPECTED_CONFIRMED_DB=reset_contract_test \
-    "${RESET_SCRIPT}" \
-    --config "${fixture_config}" \
-    --execute \
-    --confirm-db reset_contract_test \
-    --expect-summary deadbeef >"${mismatch_output}" 2>&1; then
-    fail "集合摘要不一致时仍允许执行"
-fi
-grep -q "集合摘要" "${mismatch_output}" || fail "集合摘要不一致时未给出受控错误"
-if grep -q "fake mongosh invoked" "${mismatch_output}"; then
-    fail "集合摘要不一致后仍调用 mongosh"
-fi
+EXPECTED_EXECUTE=1 run_expect_fail "缺少 --confirm-db" "${TEST_DIR}/blocked.txt" "--confirm-db" 1 \
+    "${RESET_SCRIPT}" --config "${fixture_config}" --execute
+EXPECTED_EXECUTE=1 EXPECTED_CONFIRMED_DB=reset_contract_test run_expect_fail "缺少 --expect-summary" "${TEST_DIR}/missing-summary.txt" "expect-summary" 1 \
+    "${RESET_SCRIPT}" --config "${fixture_config}" --execute --confirm-db reset_contract_test
+EXPECTED_EXECUTE=1 EXPECTED_CONFIRMED_DB=reset_contract_test run_expect_fail "集合摘要不一致" "${TEST_DIR}/mismatch.txt" "集合摘要" 1 \
+    "${RESET_SCRIPT}" --config "${fixture_config}" --execute --confirm-db reset_contract_test --expect-summary deadbeef
 
 execute_output="${TEST_DIR}/execute.txt"
-PATH="${TEST_DIR}/bin:${PATH}" EXPECTED_EXECUTE=1 EXPECTED_VERIFY=0 EXPECTED_CONFIRMED_DB=reset_contract_test \
-    "${RESET_SCRIPT}" \
-    --config "${fixture_config}" \
-    --execute \
-    --confirm-db reset_contract_test \
-    --expect-summary "${PREVIEW_DIGEST}" >"${execute_output}" 2>&1
+EXPECTED_EXECUTE=1 EXPECTED_VERIFY=0 EXPECTED_CONFIRMED_DB=reset_contract_test run_expect_ok "EXECUTE" "${execute_output}" \
+    "${RESET_SCRIPT}" --config "${fixture_config}" --execute --confirm-db reset_contract_test --expect-summary "${PREVIEW_DIGEST}"
 grep -q "运行模式: EXECUTE" "${execute_output}" || fail "显式确认未进入 EXECUTE"
 grep -q "集合摘要: ${PREVIEW_DIGEST}" "${execute_output}" || fail "执行未复用同一集合摘要"
-if grep -Eq 'sentinel-user|sentinel-password|mongodb://' "${execute_output}"; then
-    fail "执行摘要泄露 MongoDB 连接信息"
-fi
 
 verify_output="${TEST_DIR}/verify.txt"
-PATH="${TEST_DIR}/bin:${PATH}" EXPECTED_EXECUTE=0 EXPECTED_VERIFY=1 \
-    "${RESET_SCRIPT}" \
-    --config "${fixture_config}" \
-    --verify \
-    --expect-summary "${PREVIEW_DIGEST}" >"${verify_output}" 2>&1
+EXPECTED_EXECUTE=0 EXPECTED_VERIFY=1 run_expect_ok "VERIFY" "${verify_output}" \
+    "${RESET_SCRIPT}" --config "${fixture_config}" --verify --expect-summary "${PREVIEW_DIGEST}"
 grep -q "运行模式: VERIFY" "${verify_output}" || fail "校验模式未进入 VERIFY"
 grep -q "集合摘要: ${PREVIEW_DIGEST}" "${verify_output}" || fail "校验未复用同一集合摘要"
-if grep -Eq 'sentinel-user|sentinel-password|mongodb://' "${verify_output}"; then
-    fail "校验摘要泄露 MongoDB 连接信息"
-fi
 
-mode_conflict_output="${TEST_DIR}/mode-conflict.txt"
-if PATH="${TEST_DIR}/bin:${PATH}" EXPECTED_EXECUTE=1 EXPECTED_VERIFY=1 \
-    "${RESET_SCRIPT}" \
-    --config "${fixture_config}" \
-    --execute \
-    --verify \
-    --confirm-db reset_contract_test \
-    --expect-summary "${PREVIEW_DIGEST}" >"${mode_conflict_output}" 2>&1; then
-    fail "--execute 与 --verify 同时使用仍允许运行"
-fi
-grep -q "不能同时使用" "${mode_conflict_output}" || fail "模式冲突未给出受控错误"
+EXPECTED_EXECUTE=1 EXPECTED_VERIFY=1 run_expect_fail "模式冲突" "${TEST_DIR}/mode-conflict.txt" "不能同时使用" 1 \
+    "${RESET_SCRIPT}" --config "${fixture_config}" --execute --verify --confirm-db reset_contract_test --expect-summary "${PREVIEW_DIGEST}"
 
 remote_config="${TEST_DIR}/remote.toml"
 cat >"${remote_config}" <<'EOF'
@@ -323,49 +289,19 @@ cat >"${remote_config}" <<'EOF'
 uri = "mongodb://sentinel-user:sentinel-password@mongo.example.invalid:27017/admin"
 db_name = "reset_contract_test"
 EOF
-remote_output="${TEST_DIR}/remote.txt"
-if PATH="${TEST_DIR}/bin:${PATH}" EXPECTED_EXECUTE=1 \
-    "${RESET_SCRIPT}" \
-    --config "${remote_config}" \
-    --execute \
-    --confirm-db reset_contract_test >"${remote_output}" 2>&1; then
-    fail "远程目标缺少 --allow-remote 时仍允许执行"
-fi
-grep -q -- "--allow-remote" "${remote_output}" || fail "远程门禁未给出受控错误"
-if grep -Eq 'sentinel-user|sentinel-password|mongodb://' "${remote_output}"; then
-    fail "远程门禁错误泄露 MongoDB 连接信息"
-fi
-
-remote_allowlist_output="${TEST_DIR}/remote-allowlist.txt"
-if PATH="${TEST_DIR}/bin:${PATH}" EXPECTED_EXECUTE=1 \
-    "${RESET_SCRIPT}" \
-    --config "${remote_config}" \
-    --execute \
-    --confirm-db reset_contract_test \
-    --allow-remote >"${remote_allowlist_output}" 2>&1; then
-    fail "远程目标缺少精确主机白名单时仍允许执行"
-fi
-grep -q "ERP_RESET_ALLOWED_REMOTE_HOSTS" "${remote_allowlist_output}" ||
-    fail "远程白名单门禁未给出受控错误"
+EXPECTED_EXECUTE=1 run_expect_fail "远程缺少 --allow-remote" "${TEST_DIR}/remote.txt" "--allow-remote" 1 \
+    "${RESET_SCRIPT}" --config "${remote_config}" --execute --confirm-db reset_contract_test
+EXPECTED_EXECUTE=1 run_expect_fail "远程缺少白名单" "${TEST_DIR}/remote-allowlist.txt" "ERP_RESET_ALLOWED_REMOTE_HOSTS" 1 \
+    "${RESET_SCRIPT}" --config "${remote_config}" --execute --confirm-db reset_contract_test --allow-remote
 
 remote_execute_output="${TEST_DIR}/remote-execute.txt"
-PATH="${TEST_DIR}/bin:${PATH}" \
-    EXPECTED_EXECUTE=1 \
-    EXPECTED_VERIFY=0 \
-    EXPECTED_CONFIRMED_DB=reset_contract_test \
+EXPECTED_EXECUTE=1 EXPECTED_VERIFY=0 EXPECTED_CONFIRMED_DB=reset_contract_test \
     EXPECTED_URI="mongodb://sentinel-user:sentinel-password@mongo.example.invalid:27017/admin" \
     ERP_RESET_ALLOWED_REMOTE_HOSTS="mongo.example.invalid" \
-    "${RESET_SCRIPT}" \
-    --config "${remote_config}" \
-    --execute \
-    --confirm-db reset_contract_test \
-    --expect-summary "${PREVIEW_DIGEST}" \
-    --allow-remote >"${remote_execute_output}" 2>&1
+    run_expect_ok "远程精确白名单执行" "${remote_execute_output}" \
+    "${RESET_SCRIPT}" --config "${remote_config}" --execute --confirm-db reset_contract_test --expect-summary "${PREVIEW_DIGEST}" --allow-remote
 grep -q "运行模式: EXECUTE" "${remote_execute_output}" || fail "远程精确白名单未通过"
 grep -q "目标主机: mongo.example.invalid" "${remote_execute_output}" || fail "远程执行未输出脱敏主机"
-if grep -Eq 'sentinel-user|sentinel-password|mongodb://' "${remote_execute_output}"; then
-    fail "远程执行摘要泄露 MongoDB 连接信息"
-fi
 
 if grep -En '(echo|printf)[^#\n]*MONGO_URI' "${RESET_SCRIPT}" >/dev/null; then
     fail "入口脚本存在直接输出 MONGO_URI 的静态风险"
