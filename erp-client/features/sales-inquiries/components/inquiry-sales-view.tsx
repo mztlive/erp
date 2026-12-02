@@ -3,7 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 import { useMutation } from "@tanstack/react-query"
-import { UploadIcon } from "lucide-react"
+import { PanelTopCloseIcon, PanelTopOpenIcon, UploadIcon } from "lucide-react"
 import {
     DetailWorkspaceBody,
     DetailWorkspaceChrome,
@@ -78,6 +78,11 @@ export function InquirySalesView({
     const [importOpen, setImportOpen] = React.useState(false)
     const [dirty, setDirty] = React.useState(false)
     const [revising, setRevising] = React.useState(false)
+    const [focusTable, setFocusTable] = React.useState(false)
+    const [reinquiryRequest, setReinquiryRequest] = React.useState<
+        { nonce: number; lineIds: string[] } | undefined
+    >(undefined)
+    const reinquiryNonceRef = React.useRef(0)
     const [editorEpoch, setEditorEpoch] = React.useState(0)
     const demandEditorRef = React.useRef<InquiryDemandEditorHandle>(null)
     const [demandStatus, setDemandStatus] =
@@ -471,6 +476,16 @@ export function InquirySalesView({
         </DetailWorkspaceMetrics>
     )
 
+    const canReinquireFromTable =
+        ["awaiting_sales", "confirmed"].includes(inquiry.status) &&
+        hasPermission(permissions, "sales_inquiry:reinquire") &&
+        actionRound === inquiry.feedback_round &&
+        !dirty &&
+        !revising &&
+        command.ready &&
+        !command.isPending &&
+        !command.unresolved
+
     return (
         <DetailWorkspacePage>
             <InquiryActions
@@ -485,6 +500,7 @@ export function InquirySalesView({
                     revising ? "请先提交或取消需求修改" : "请先保存当前需求修改"
                 }
                 feedbackRound={actionRound}
+                reinquiryRequest={reinquiryRequest}
                 renderActions={({
                     primaryAction: workflowPrimary,
                     secondaryActions: workflowSecondary,
@@ -534,6 +550,31 @@ export function InquirySalesView({
                                 按第 {accepted.feedback_round} 轮已接受结果开单
                             </Link>
                         ) : null
+
+                    const focusToggleButton = !revising ? (
+                        <Button
+                            id="sales-inquiry-focus-table"
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-pressed={focusTable}
+                            className={detailWorkspaceStyles.quietButton}
+                            onClick={() => setFocusTable((current) => !current)}
+                        >
+                            {focusTable ? (
+                                <PanelTopOpenIcon
+                                    aria-hidden="true"
+                                    data-icon="inline-start"
+                                />
+                            ) : (
+                                <PanelTopCloseIcon
+                                    aria-hidden="true"
+                                    data-icon="inline-start"
+                                />
+                            )}
+                            {focusTable ? "展开概览" : "专注表格"}
+                        </Button>
+                    ) : null
 
                     const modifyDemandButton =
                         canRevise && !revising ? (
@@ -630,6 +671,7 @@ export function InquirySalesView({
                                             back={back}
                                             secondaryActions={
                                                 <>
+                                                    {focusToggleButton}
                                                     <InquiryHistoryButton
                                                         inquiry={inquiry}
                                                         workspace
@@ -643,24 +685,30 @@ export function InquirySalesView({
                                             tabs={navigation}
                                         />
                                         <DetailWorkspaceBody
-                                            summary={summaryBar}
+                                            summary={
+                                                focusTable
+                                                    ? undefined
+                                                    : summaryBar
+                                            }
                                             alerts={alerts}
                                             saveDockOpen={saveDockOpen}
                                         >
-                                            {!canEdit && !revising && (
-                                                <InquiryDemandOverview
-                                                    inquiry={inquiry}
-                                                    userId={userId}
-                                                    isCurrentNote={
-                                                        !productFeedback ||
-                                                        productFeedback.requirement_version ===
-                                                            inquiry.requirement_version
-                                                    }
-                                                    copySourceHref={
-                                                        copySourceHref
-                                                    }
-                                                />
-                                            )}
+                                            {!canEdit &&
+                                                !revising &&
+                                                !focusTable && (
+                                                    <InquiryDemandOverview
+                                                        inquiry={inquiry}
+                                                        userId={userId}
+                                                        isCurrentNote={
+                                                            !productFeedback ||
+                                                            productFeedback.requirement_version ===
+                                                                inquiry.requirement_version
+                                                        }
+                                                        copySourceHref={
+                                                            copySourceHref
+                                                        }
+                                                    />
+                                                )}
                                             {panels}
                                         </DetailWorkspaceBody>
                                     </>
@@ -670,6 +718,14 @@ export function InquirySalesView({
                                         inquiry={inquiry}
                                         chosenRound={chosenRound}
                                         onRoundChange={setChosenRound}
+                                        canReinquire={canReinquireFromTable}
+                                        onRequestReinquiry={(lineIds) => {
+                                            reinquiryNonceRef.current += 1
+                                            setReinquiryRequest({
+                                                nonce: reinquiryNonceRef.current,
+                                                lineIds,
+                                            })
+                                        }}
                                         revision={
                                             revising ? (
                                                 <InquiryDemandEditor
