@@ -142,6 +142,14 @@ export function CustomerCenterPage() {
             />
             {importOpen && (
                 <CustomerImportDialog
+                    canCreateContacts={hasPermission(
+                        accountProfile.data?.permissions,
+                        "party_contact:create",
+                    )}
+                    canCreateAddresses={hasPermission(
+                        accountProfile.data?.permissions,
+                        "party_address:create",
+                    )}
                     onClose={() => setImportOpen(false)}
                     onSubmitted={(job, fileName) => {
                         toast.add({

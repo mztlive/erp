@@ -275,6 +275,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn legacy_sources_keep_the_original_serialized_payload_for_replay() {
+        let original = r#"{"request_id":"legacy","file_name":"客户.xlsx","rows":[{"row_number":7,"legal_name":"新企业","short_name":null,"unified_credit_code":null,"error":null}]}"#;
+        let source: CustomerImportRequest = serde_json::from_str(original).unwrap();
+        assert_eq!(serde_json::to_string(&source).unwrap(), original);
+    }
+
+    #[test]
     fn replay_is_bound_to_submitter_and_source() {
         let source = input();
         let (first, _) = build_job(&source, "sales-a", "digest").unwrap();
@@ -305,6 +312,10 @@ mod tests {
         assert_eq!(failed[0].row.row_number, 18);
         assert_eq!(failed[0].row.unified_credit_code.as_deref(), Some("001234567890123456"));
         assert_eq!(failed[0].message, "已有主体");
+        let exported = serde_json::to_value(&failed[0]).unwrap();
+        assert_eq!(exported["contact_mobile"], "13800000000");
+        assert_eq!(exported["address_type"], "其他");
+        assert_eq!(exported["address"], "科技路1号");
         let unprocessed = result_rows(&source, items.clone(), ItemStatusFilter::Unprocessed).unwrap();
         assert_eq!(unprocessed.len(), 1);
         assert_eq!(unprocessed[0].row.row_number, 7);
@@ -316,7 +327,8 @@ mod tests {
         serde_json::from_value(json!({
             "request_id":"original", "file_name":"客户.xlsx", "rows":[
                 {"row_number":7, "legal_name":"新企业"},
-                {"row_number":18, "legal_name":"已有企业", "unified_credit_code":"001234567890123456"}
+                {"row_number":18, "legal_name":"已有企业", "unified_credit_code":"001234567890123456",
+                 "contact_name":"张三", "contact_mobile":"13800000000", "address_type":"其他", "address":"科技路1号"}
             ]
         }))
         .unwrap()

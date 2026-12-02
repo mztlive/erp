@@ -7,7 +7,9 @@ use background_runtime::{BackgroundTaskAdapter, TaskResult};
 use erp_core::AccountKind;
 use erp_core::common::time::{BusinessDate, Instant};
 use erp_customer::{CustomerProfileMutationView, SaveCustomerProfileRequest};
+use erp_identity::AuthorizationService;
 use erp_master_data::Error as ProfileError;
+use erp_permissions::party;
 use erp_support::repository::prelude::*;
 use erp_support::{BackgroundJob, BackgroundJobId, BackgroundJobItem, BulkJobExt, ItemStatus, JobStatus};
 use mongodb::Database;
@@ -16,7 +18,9 @@ use persistence_core::{Executor, ReadExecutor, Transactional};
 use super::source::source_row;
 use super::{CustomerImportProcess, CustomerImportRow, DOMAIN};
 use crate::background::import_budget::import_budget;
-use crate::errors::messages::customer_import::{CREATOR_PERMISSION_REVOKED, SOURCE_READ_FAILED};
+use crate::errors::messages::customer_import::{
+    ADDRESS_CREATE_DENIED, CONTACT_CREATE_DENIED, CREATOR_PERMISSION_REVOKED, SOURCE_READ_FAILED,
+};
 use crate::{Error, Result};
 
 #[async_trait]
@@ -113,9 +117,13 @@ impl CustomerImportProcess {
         }
 
         let request_key = format!("customer-import:{}:{}", job.base.id, row.row_number);
-        let request = profile_request(row, request_key, BusinessDate::today());
+        let request = match row.profile_request(request_key, BusinessDate::today()) {
+            Ok(request) => request,
+            Err(message) => return self.record_rejection(job, item, message.into(), actor).await,
+        };
         let db = self.db.clone();
         let profile = self.profile.clone();
+        let authorization = self.authorization.clone();
         let operator = actor.clone();
         let job_copy = job.clone();
         let item_copy = item.clone();
@@ -127,6 +135,7 @@ impl CustomerImportProcess {
                     let Some(current) = current_job(&db, &job_copy, executor).await? else {
                         return Ok(None);
                     };
+                    check_optional_fields(&authorization, &operator, &request, executor).await?;
                     let created = profile
                         .create_in_transaction(request, &operator, executor)
                         .await
@@ -207,28 +216,24 @@ impl From<persistence_core::Error> for RowError {
     }
 }
 
-fn profile_request(
-    row: &CustomerImportRow,
-    idempotency_key: String,
-    date: BusinessDate,
-) -> SaveCustomerProfileRequest {
-    SaveCustomerProfileRequest {
-        idempotency_key,
-        reuse_existing_party: false,
-        expected_party_version: None,
-        expected_customer_version: None,
-        legal_name: row.legal_name.clone(),
-        short_name: row.short_name.clone(),
-        unified_credit_code: row.unified_credit_code.clone(),
-        default_payment_term_id: None,
-        status: None,
-        owner_user_id: None,
-        contacts: None,
-        addresses: None,
-        bank_accounts: None,
-        effective_from: date,
-        change_reason: "批量导入建档".into(),
+// 缺少可选资料的功能资格时，仅拒绝填写了该资料的行。完整写入授权由建档流程执行。
+async fn check_optional_fields(
+    authorization: &AuthorizationService,
+    actor: &AuditActor,
+    request: &SaveCustomerProfileRequest,
+    executor: &mut dyn Executor,
+) -> std::result::Result<(), RowError> {
+    for (present, permission, message) in [
+        (request.contacts.is_some(), party::CONTACT_CREATE, CONTACT_CREATE_DENIED),
+        (request.addresses.is_some(), party::ADDRESS_CREATE, ADDRESS_CREATE_DENIED),
+    ] {
+        if present
+            && !authorization.has_permission(actor, &permission, executor).await.map_err(Error::from)?
+        {
+            return Err(RowError::Rejected(message.into()));
+        }
     }
+    Ok(())
 }
 
 async fn current_job(
@@ -296,7 +301,46 @@ fn record(
 
 #[cfg(test)]
 mod tests {
+    use erp_identity::entity::access_control::ResolvedScope;
+    use erp_identity::testing::{fixed_authorization, unavailable_authorization};
+    use persistence_core::testing::SnapshotExecutor;
+    use serde_json::json;
+
     use super::*;
+
+    #[tokio::test]
+    async fn optional_field_permission_failure_rejects_only_rows_with_that_field() {
+        let actor = AuditActor::new("importer".into(), "importer".into(), AccountKind::Admin);
+        let mut executor = SnapshotExecutor::default();
+        let row: CustomerImportRow = serde_json::from_value(json!({
+            "row_number":2, "legal_name":"某公司", "contact_name":"张三",
+            "contact_mobile":"13800000000", "address":"科技路1号"
+        }))
+        .unwrap();
+        let mut request = row.profile_request("row-key".into(), BusinessDate::today()).unwrap();
+        let contact_only = fixed_authorization(
+            &[party::CONTACT_CREATE],
+            ResolvedScope { role_clauses: Vec::new(), user_limit: None },
+            Vec::new(),
+            Vec::new(),
+        )
+        .unwrap();
+
+        assert!(matches!(
+            check_optional_fields(&contact_only, &actor, &request, &mut executor).await,
+            Err(RowError::Rejected(message)) if message == ADDRESS_CREATE_DENIED
+        ));
+        request.addresses = None;
+        assert!(check_optional_fields(&contact_only, &actor, &request, &mut executor).await.is_ok());
+
+        let unavailable = unavailable_authorization();
+        assert!(matches!(
+            check_optional_fields(&unavailable, &actor, &request, &mut executor).await,
+            Err(RowError::Retry(Error::Internal(_)))
+        ));
+        request.contacts = None;
+        assert!(check_optional_fields(&unavailable, &actor, &request, &mut executor).await.is_ok());
+    }
 
     #[test]
     fn identity_conflicts_reject_the_row_and_unknown_or_denied_transactions_are_not_row_results() {
@@ -310,23 +354,5 @@ mod tests {
         ));
         let unknown = persistence_core::Error::CommitOutcomeUnknown(mongodb::error::Error::custom("commit"));
         assert!(matches!(RowError::from(unknown), RowError::Retry(Error::OutcomeUnknown(_))));
-    }
-
-    #[test]
-    fn preserves_credit_code_and_never_confirms_existing_identity_or_sets_owner() {
-        let row = CustomerImportRow {
-            row_number: 9,
-            legal_name: "上海公司".into(),
-            short_name: Some("上海".into()),
-            unified_credit_code: Some("001234567890123456".into()),
-            error: None,
-        };
-        let date = BusinessDate::from_ymd(2026, 11, 23).unwrap();
-        let request = profile_request(&row, "customer-import:job:9".into(), date);
-        assert_eq!(request.effective_from, date);
-        assert_eq!(request.unified_credit_code, row.unified_credit_code);
-        assert!(!request.reuse_existing_party);
-        assert!(request.owner_user_id.is_none());
-        assert!(request.status.is_none());
     }
 }

@@ -46,3 +46,6 @@ pub(crate) fn task_end_conflict() -> Error {
 
 pub(crate) const SOURCE_READ_FAILED: &str = "读取导入文件失败，请使用原文件重新提交";
 pub(crate) const CREATOR_PERMISSION_REVOKED: &str = "提交人或客户建档权限已失效，请恢复权限后处理剩余行";
+pub(crate) const CONTACT_CREATE_DENIED: &str = "缺少新增联系人权限，请授权后重新导入该行";
+pub(crate) const ADDRESS_CREATE_DENIED: &str = "缺少新增地址权限，请授权后重新导入该行";
+pub(crate) const ADDRESS_TYPE_INVALID: &str = "地址类型请填写履约地址、注册地址或经营地址";

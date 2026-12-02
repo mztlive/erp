@@ -3,33 +3,100 @@ import type {
     CustomerImportResultRow,
     CustomerImportRow,
 } from "@/features/customers/api/import"
-import { downloadWorkbook, loadWorkbookFromFile } from "@/lib/xlsx"
+import {
+    createWorkbook,
+    downloadWorkbook,
+    loadWorkbookFromFile,
+} from "@/lib/xlsx"
 
 const SHEET_NAME = "客户"
 const MAX_ROWS = 1000
 export const CUSTOMER_IMPORT_MAX_BYTES = 5 * 1024 * 1024
-const columns = [
-    { key: "legal_name", label: "客户名称", alias: "法定名称", width: 34 },
-    { key: "short_name", label: "客户简称", alias: "简称", width: 22 },
+
+type ColumnKey = keyof Omit<CustomerImportRow, "row_number" | "error">
+type CustomerColumn = {
+    key: ColumnKey
+    label: string
+    aliases?: string[]
+    width: number
+}
+type OptionalFields = { contacts: boolean; addresses: boolean }
+
+const baseColumns: CustomerColumn[] = [
+    { key: "legal_name", label: "客户名称", aliases: ["法定名称"], width: 34 },
+    { key: "short_name", label: "客户简称", aliases: ["简称"], width: 22 },
     {
         key: "unified_credit_code",
         label: "统一社会信用代码",
-        alias: "信用代码",
+        aliases: ["信用代码"],
         width: 26,
     },
-] as const
+]
 
-function textCell(cell: Cell): string | null {
+const contactColumns: CustomerColumn[] = [
+    {
+        key: "contact_name",
+        label: "联系人姓名",
+        aliases: ["联系人"],
+        width: 18,
+    },
+    {
+        key: "contact_mobile",
+        label: "手机号",
+        aliases: ["联系人手机", "联系人手机号"],
+        width: 18,
+    },
+    { key: "contact_title", label: "职务", aliases: ["联系人职务"], width: 18 },
+    { key: "contact_telephone", label: "固话", width: 20 },
+    { key: "contact_email", label: "邮箱", aliases: ["电子邮箱"], width: 30 },
+]
+
+const addressColumns: CustomerColumn[] = [
+    { key: "address_type", label: "地址类型", width: 18 },
+    {
+        key: "address_contact_name",
+        label: "地址联系人",
+        aliases: ["收货人"],
+        width: 18,
+    },
+    {
+        key: "address",
+        label: "详细地址",
+        aliases: ["地址", "收货地址"],
+        width: 48,
+    },
+]
+
+const columns = [...baseColumns, ...contactColumns, ...addressColumns]
+
+function textCell(cell: Cell, field?: ColumnKey): string | null {
     if (cell.isMerged) return null
     const value = cell.value
     if (value == null) return ""
     if (typeof value === "string") return value.trim()
     if (typeof value === "object" && "richText" in value)
         return cell.text.trim()
+    if (
+        (field === "contact_mobile" || field === "contact_telephone") &&
+        typeof value === "number" &&
+        Number.isSafeInteger(value) &&
+        value >= 0
+    )
+        return String(value)
+    if (
+        field === "contact_email" &&
+        typeof value === "object" &&
+        "hyperlink" in value &&
+        value.hyperlink.toLowerCase().startsWith("mailto:")
+    )
+        return value.text.trim()
     return null
 }
 
-export async function readCustomerImportWorkbook(file: File) {
+export async function readCustomerImportWorkbook(
+    file: File,
+    allowed: OptionalFields,
+) {
     if (!file.name.toLowerCase().endsWith(".xlsx"))
         throw new Error("请选择 .xlsx 格式的 Excel 文件")
     if (file.size > CUSTOMER_IMPORT_MAX_BYTES)
@@ -43,11 +110,13 @@ export async function readCustomerImportWorkbook(file: File) {
     if (sheet.rowCount > 10_001)
         throw new Error("工作表超过 10000 行，请删除多余空白行后重试")
 
-    const positions = new Map<(typeof columns)[number]["key"], number>()
+    const positions = new Map<ColumnKey, number>()
     sheet.getRow(1).eachCell((cell, columnNumber) => {
         const header = textCell(cell)
+        if (!header) return
         const definition = columns.find(
-            (column) => column.label === header || column.alias === header,
+            (column) =>
+                column.label === header || column.aliases?.includes(header),
         )
         if (!definition) return
         if (positions.has(definition.key))
@@ -61,31 +130,59 @@ export async function readCustomerImportWorkbook(file: File) {
     sheet.eachRow((row, rowNumber) => {
         if (rowNumber === 1) return
         const errors: string[] = []
-        let invalidName = false
-        const values = columns.map(({ key, label }) => {
+        const values: Partial<Record<ColumnKey, string>> = {}
+        const invalidFields = new Set<ColumnKey>()
+        for (const { key, label } of columns) {
             const column = positions.get(key)
-            if (column === undefined) return ""
-            const cell = row.getCell(column)
-            const text = textCell(cell)
-            if (text !== null) return text
-            invalidName ||= key === "legal_name"
-            errors.push(`「${label}」请填写文本`)
-            return ""
-        })
-        const [legalName = "", shortName = "", creditCode = ""] = values
-        if (!legalName && !shortName && !creditCode && !errors.length) return
-        if (!legalName && !invalidName) errors.push("客户名称不能为空")
+            if (column === undefined) continue
+            const text = textCell(row.getCell(column), key)
+            if (text === null) {
+                invalidFields.add(key)
+                errors.push(`「${label}」请填写文本`)
+            } else if (text) {
+                values[key] = text
+            }
+        }
+        const {
+            legal_name: legalName = "",
+            short_name: shortName = "",
+            unified_credit_code: creditCode,
+        } = values
+        if (!Object.keys(values).length && !errors.length) return
+        if (!legalName && !invalidFields.has("legal_name"))
+            errors.push("客户名称不能为空")
         if ([...legalName].length > 200)
             errors.push("客户名称不能超过 200 个字符")
         if ([...shortName].length > 100)
             errors.push("客户简称不能超过 100 个字符")
         if (creditCode && !/^[a-z0-9]{18}$/i.test(creditCode))
             errors.push("统一社会信用代码必须是 18 位字母或数字")
+
+        if (contactColumns.some(({ key }) => values[key])) {
+            if (!allowed.contacts) {
+                errors.push("缺少新增联系人权限")
+            } else {
+                if (!values.contact_name && !invalidFields.has("contact_name"))
+                    errors.push("请填写联系人姓名")
+                if (
+                    !values.contact_mobile &&
+                    !invalidFields.has("contact_mobile")
+                )
+                    errors.push("请填写联系人手机号")
+            }
+        }
+        if (addressColumns.some(({ key }) => values[key])) {
+            if (!allowed.addresses) {
+                errors.push("缺少新增地址权限")
+            } else if (!values.address && !invalidFields.has("address")) {
+                errors.push("请填写详细地址")
+            }
+        }
+
         rows.push({
+            ...values,
             row_number: rowNumber,
             legal_name: legalName,
-            short_name: shortName || undefined,
-            unified_credit_code: creditCode || undefined,
             error: errors.join("；") || undefined,
         })
         if (rows.length > MAX_ROWS)
@@ -95,33 +192,57 @@ export async function readCustomerImportWorkbook(file: File) {
     return rows
 }
 
-function customerSheet(workbook: Workbook, includeResults = false) {
+function customerSheet(
+    workbook: Workbook,
+    fields: CustomerColumn[],
+    includeResults = false,
+) {
     const sheet = workbook.addWorksheet(SHEET_NAME, {
         views: [{ state: "frozen", ySplit: 1 }],
     })
     sheet.addRow([
-        ...columns.map(({ label }) => label),
+        ...fields.map(({ label }) => label),
         ...(includeResults ? ["原 Excel 行号", "处理结果", "处理说明"] : []),
     ])
-    columns.forEach(({ width }, index) => {
+    fields.forEach(({ width }, index) => {
         const column = sheet.getColumn(index + 1)
         column.width = width
         column.numFmt = "@"
     })
+    if (includeResults) {
+        sheet.getColumn(fields.length + 1).width = 16
+        sheet.getColumn(fields.length + 2).width = 14
+        sheet.getColumn(fields.length + 3).width = 64
+    }
     sheet.getRow(1).font = { bold: true }
     return sheet
 }
 
-export async function downloadCustomerImportTemplate() {
-    const { Workbook } = await import("exceljs")
-    const workbook = new Workbook()
-    customerSheet(workbook)
+export async function downloadCustomerImportTemplate(allowed: OptionalFields) {
+    const workbook = await createWorkbook()
+    customerSheet(workbook, [
+        ...baseColumns,
+        ...(allowed.contacts ? contactColumns : []),
+        ...(allowed.addresses ? addressColumns : []),
+    ])
     const guide = workbook.addWorksheet("填写说明")
-    guide.getColumn(1).width = 90
+    guide.getColumn(1).width = 100
     for (const text of [
         "在「客户」工作表填写，每行一个客户，最多 1000 行。",
         "客户名称填写企业法定全称。客户简称、统一社会信用代码可留空。",
         "统一社会信用代码按文本填写，须为 18 位字母或数字。请先将公式转换为文本。",
+        ...(allowed.contacts
+            ? [
+                  "联系人可整组留空。登记联系人时，请填写姓名和手机号。",
+                  "职务、固话、邮箱可留空。手机号和固话建议按文本填写。",
+              ]
+            : []),
+        ...(allowed.addresses
+            ? [
+                  "地址可整组留空。登记地址时，请填写详细地址。地址联系人可留空。",
+                  "地址类型填写履约地址、注册地址或经营地址。留空按履约地址登记。",
+              ]
+            : []),
         "新客户默认启用，负责销售为提交人，客户编号自动生成。",
         "遇到已有客户或已有企业主体，请核对后在客户中心处理。",
         "提交后在「后台任务」查看结果，可按原 Excel 行号定位并下载对应行。",
@@ -135,17 +256,11 @@ export async function downloadCustomerImportResults(
     label: string,
     jobNo: string,
 ) {
-    const { Workbook } = await import("exceljs")
-    const workbook = new Workbook()
-    const sheet = customerSheet(workbook, true)
-    sheet.getColumn(4).width = 16
-    sheet.getColumn(5).width = 14
-    sheet.getColumn(6).width = 64
+    const workbook = await createWorkbook()
+    const sheet = customerSheet(workbook, columns, true)
     for (const row of rows) {
         sheet.addRow([
-            row.legal_name,
-            row.short_name ?? "",
-            row.unified_credit_code ?? "",
+            ...columns.map(({ key }) => row[key] ?? ""),
             row.row_number,
             label,
             row.message,

@@ -6,6 +6,14 @@ export type CustomerImportRow = {
     legal_name: string
     short_name?: string
     unified_credit_code?: string
+    contact_name?: string
+    contact_mobile?: string
+    contact_title?: string
+    contact_telephone?: string
+    contact_email?: string
+    address_type?: string
+    address_contact_name?: string
+    address?: string
     error?: string
 }
 

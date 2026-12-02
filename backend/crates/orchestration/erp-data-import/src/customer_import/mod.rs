@@ -1,5 +1,6 @@
 //! 客户批量建档任务及源行结果。
 mod execute;
+mod row;
 mod source;
 
 use std::sync::Arc;
@@ -12,6 +13,7 @@ use mongodb::Database;
 use serde::{Deserialize, Serialize};
 use storage::S3Storage;
 
+pub use self::row::CustomerImportRow;
 #[cfg(test)]
 use crate::Error;
 use crate::Result;
@@ -20,22 +22,6 @@ use crate::repository::import_job_access::ImportJobAccess;
 
 const DOMAIN: &str = "CUSTOMER_IMPORT";
 const MAX_SOURCE_BYTES: usize = 5 * 1024 * 1024;
-
-/// 客户建档工作簿中的一行。
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CustomerImportRow {
-    /// Excel 原始行号，表头为第一行。
-    pub row_number: u32,
-    /// 客户法定名称。
-    pub legal_name: String,
-    /// 客户简称。
-    pub short_name: Option<String>,
-    /// 统一社会信用代码。
-    pub unified_credit_code: Option<String>,
-    /// 工作簿单元格无法作为有效输入读取时的说明。
-    pub error: Option<String>,
-}
 
 /// 客户导入任务的不可变输入。
 #[derive(Serialize, Deserialize)]
@@ -88,6 +74,7 @@ pub struct CustomerImportResultRow {
 pub struct CustomerImportProcess {
     db: Database,
     profile: CustomerProfileProcess,
+    authorization: Arc<AuthorizationService>,
     access: ImportJobAccess,
     storage: S3Storage,
     codec: Arc<SensitiveDataCodec>,
@@ -103,9 +90,21 @@ impl CustomerImportProcess {
         storage: S3Storage,
         codec: Arc<SensitiveDataCodec>,
     ) -> Self {
-        let access =
-            ImportJobAccess::new(db.clone(), authorization, DOMAIN, internal::CUSTOMER_IMPORT_JOB_READ);
-        Self { db, profile, access, storage, codec, sources: ImportSourceCache::new(4 * MAX_SOURCE_BYTES) }
+        let access = ImportJobAccess::new(
+            db.clone(),
+            authorization.clone(),
+            DOMAIN,
+            internal::CUSTOMER_IMPORT_JOB_READ,
+        );
+        Self {
+            db,
+            profile,
+            authorization,
+            access,
+            storage,
+            codec,
+            sources: ImportSourceCache::new(4 * MAX_SOURCE_BYTES),
+        }
     }
 }
 

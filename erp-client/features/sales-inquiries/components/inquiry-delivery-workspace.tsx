@@ -11,6 +11,7 @@ import {
     PencilIcon,
     SearchIcon,
     SparklesIcon,
+    XIcon,
 } from "lucide-react"
 import { z } from "zod"
 import {
@@ -109,71 +110,75 @@ export const InquiryDeliveryWorkspace = withForm({
         const activeLine = lines[resolvedIndex] ?? null
 
         return (
-            <div className="space-y-4">
-                <DetailWorkspaceSubTabs
-                    value={tab}
-                    onValueChange={(next) =>
-                        onTabChange(next as InquiryDeliveryWorkspaceTab)
-                    }
-                    ariaLabel="配送配置视角"
-                    idPrefix="sales-inquiry-delivery-workspace-tab"
-                    className="border-b border-border/60 pt-0 pb-3"
-                    items={[
-                        {
-                            id: "product",
-                            label: "按商品分配",
-                            badge: (
-                                <span className="num rounded-sm bg-muted px-1.5 text-tiny text-muted-foreground">
-                                    {lines.length}
-                                </span>
-                            ),
-                        },
-                        {
-                            id: "overview",
-                            label: "按地址总览",
-                            badge: (
-                                <span className="num rounded-sm bg-muted px-1.5 text-tiny text-muted-foreground">
-                                    {summary.uniqueAddressCount}
-                                </span>
-                            ),
-                        },
-                    ]}
-                />
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                <div className="shrink-0 border-b border-border/60 bg-card px-sheet-inline pt-1 pb-3">
+                    <DetailWorkspaceSubTabs
+                        value={tab}
+                        onValueChange={(next) =>
+                            onTabChange(next as InquiryDeliveryWorkspaceTab)
+                        }
+                        ariaLabel="配送配置视角"
+                        idPrefix="sales-inquiry-delivery-workspace-tab"
+                        className="p-0"
+                        items={[
+                            {
+                                id: "product",
+                                label: "按商品分配",
+                                badge: (
+                                    <span className="num rounded-sm bg-muted px-1.5 text-tiny text-muted-foreground">
+                                        {lines.length}
+                                    </span>
+                                ),
+                            },
+                            {
+                                id: "overview",
+                                label: "按地址总览",
+                                badge: (
+                                    <span className="num rounded-sm bg-muted px-1.5 text-tiny text-muted-foreground">
+                                        {summary.uniqueAddressCount}
+                                    </span>
+                                ),
+                            },
+                        ]}
+                    />
+                </div>
 
-                {tab === "product" ? (
-                    activeLine ? (
-                        <ProductAllocationPane
-                            form={form}
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-sheet-inline py-5">
+                    {tab === "product" ? (
+                        activeLine ? (
+                            <ProductAllocationPane
+                                form={form}
+                                lines={lines}
+                                activeLine={activeLine}
+                                activeIndex={resolvedIndex}
+                                inquiry={inquiry}
+                                disabled={disabled}
+                                unitLabel={unitLabel}
+                                onSelectLine={(lineId) =>
+                                    onActiveLineIdChange(lineId)
+                                }
+                            />
+                        ) : (
+                            <p className="py-12 text-center text-xs text-muted-foreground">
+                                尚未添加询价商品。
+                            </p>
+                        )
+                    ) : (
+                        <AddressOverviewPane
                             lines={lines}
-                            activeLine={activeLine}
-                            activeIndex={resolvedIndex}
+                            summary={summary}
                             inquiry={inquiry}
                             disabled={disabled}
-                            unitLabel={unitLabel}
-                            onSelectLine={(lineId) =>
+                            onInspectLine={(lineId) => {
                                 onActiveLineIdChange(lineId)
-                            }
+                                onTabChange("product")
+                            }}
+                            onReplaceLines={(nextLines) => {
+                                form.setFieldValue("draft.lines", nextLines)
+                            }}
                         />
-                    ) : (
-                        <p className="py-12 text-center text-xs text-muted-foreground">
-                            尚未添加询价商品。
-                        </p>
-                    )
-                ) : (
-                    <AddressOverviewPane
-                        lines={lines}
-                        summary={summary}
-                        inquiry={inquiry}
-                        disabled={disabled}
-                        onInspectLine={(lineId) => {
-                            onActiveLineIdChange(lineId)
-                            onTabChange("product")
-                        }}
-                        onReplaceLines={(nextLines) => {
-                            form.setFieldValue("draft.lines", nextLines)
-                        }}
-                    />
-                )}
+                    )}
+                </div>
             </div>
         )
     },
@@ -237,13 +242,15 @@ const ProductAllocationPane = withForm({
 
         return (
             <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/75 bg-muted/30 px-3 py-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-1 items-center gap-1.5">
                         <Button
                             id="sales-inquiry-delivery-prev-line"
                             type="button"
                             variant="outline"
-                            size="xs"
+                            size="icon-xs"
+                            aria-label="上一项"
+                            title="上一项"
                             disabled={!prevLine}
                             onClick={() =>
                                 prevLine && onSelectLine(prevLine.line_id)
@@ -253,7 +260,6 @@ const ProductAllocationPane = withForm({
                                 className="size-3.5"
                                 aria-hidden="true"
                             />
-                            上一项
                         </Button>
                         <span className="num shrink-0 px-1 text-xs font-medium text-muted-foreground">
                             {activeIndex + 1} / {lines.length}
@@ -262,13 +268,14 @@ const ProductAllocationPane = withForm({
                             id="sales-inquiry-delivery-next-line"
                             type="button"
                             variant="outline"
-                            size="xs"
+                            size="icon-xs"
+                            aria-label="下一项"
+                            title="下一项"
                             disabled={!nextLine}
                             onClick={() =>
                                 nextLine && onSelectLine(nextLine.line_id)
                             }
                         >
-                            下一项
                             <ChevronRightIcon
                                 className="size-3.5"
                                 aria-hidden="true"
@@ -312,19 +319,6 @@ const ProductAllocationPane = withForm({
                             </span>
                         </Button>
                     ) : null}
-                </div>
-
-                <div className="min-w-0">
-                    <h3 className="text-body-compact font-semibold text-foreground wrap-anywhere">
-                        {activeLine.product_name}
-                    </h3>
-                    <p className="num mt-0.5 text-xs text-muted-foreground">
-                        SKU {activeLine.sku_code}
-                        {activeLine.specification &&
-                        activeLine.specification !== "无规格"
-                            ? ` · ${activeLine.specification}`
-                            : ""}
-                    </p>
                 </div>
 
                 <InquiryDeliveryEditor
@@ -479,8 +473,19 @@ function AddressOverviewPane({
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
                     placeholder="按收货人、电话、地区、详细地址或商品名称搜索…"
-                    className="pl-8"
+                    className="pr-7 pl-8"
                 />
+                {search ? (
+                    <button
+                        id="sales-inquiry-delivery-overview-search-clear"
+                        type="button"
+                        aria-label="清空地址搜索"
+                        className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-foreground"
+                        onClick={() => setSearch("")}
+                    >
+                        <XIcon className="size-3.5" aria-hidden="true" />
+                    </button>
+                ) : null}
             </div>
 
             {summary.groups.length === 0 ? (

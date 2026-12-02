@@ -1387,12 +1387,11 @@ export const InquiryDemandLines = withForm({
                             closeButtonId="sales-inquiry-delivery-close"
                             finalFocus={returnFocus}
                         >
-                            <SheetHeader>
+                            <SheetHeader className="bg-card pb-2">
                                 <SheetTitle>
                                     {workspaceTab === "overview"
                                         ? "配送地址总览"
-                                        : (activeLine?.product_name ??
-                                          "配送与交付")}
+                                        : "配送与交付"}
                                 </SheetTitle>
                                 <SheetDescription>
                                     配置配送数量、收件地址与交付条件
@@ -1401,7 +1400,7 @@ export const InquiryDemandLines = withForm({
                                         : "。"}
                                 </SheetDescription>
                             </SheetHeader>
-                            <div className="min-h-0 flex-1 overflow-y-auto px-sheet-inline pb-5">
+                            <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
                                 <InquiryDeliveryWorkspace
                                     form={form}
                                     tab={workspaceTab}
@@ -1417,7 +1416,7 @@ export const InquiryDemandLines = withForm({
                                     unitLabel={unitLabel}
                                 />
                             </div>
-                            <SheetFooter>
+                            <SheetFooter className="border-t border-border/60 bg-card">
                                 <p className="mr-auto text-xs text-muted-foreground">
                                     {inquiry
                                         ? "关闭后请在页面保存需求。"

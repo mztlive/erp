@@ -1,14 +1,8 @@
 "use client"
 
 import * as React from "react"
-import {
-    PencilIcon,
-    ReplaceIcon,
-    SearchIcon,
-    Trash2Icon,
-    XIcon,
-} from "lucide-react"
-import { QuantityValue } from "@/components/business"
+import { PlusIcon, PencilIcon, ReplaceIcon, SearchIcon, Trash2Icon, XIcon } from "lucide-react"
+import { QuantityValue, detailWorkspaceStyles } from "@/components/business"
 import { TableRowActions } from "@/components/business/table-row-actions"
 import {
     TableToolbar,
@@ -31,6 +25,7 @@ import {
 import { RegionName, regionFullName, useRegionIndex } from "@/features/regions"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { compactFixed, compareDecimal, parseDecimal } from "@/lib/fixed-decimal"
+import { cn } from "@/lib/utils"
 import { allocationRestrictions } from "../lib/delivery-progress"
 import {
     allocationOccupiedQuantity,
@@ -184,7 +179,8 @@ export function InquiryDeliveryAddressList({
                                 id={`${prefix}-import-addresses`}
                                 type="button"
                                 size="sm"
-                                variant="outline"
+                                variant="ghost"
+                                className={detailWorkspaceStyles.subtleButton}
                                 disabled={disabled}
                                 onClick={onImport}
                             >
@@ -195,17 +191,26 @@ export function InquiryDeliveryAddressList({
                                 type="button"
                                 size="sm"
                                 variant="outline"
+                                className="border-primary/35 bg-primary/5 text-primary hover:bg-primary/10 hover:text-primary"
                                 disabled={disabled || allocations.length >= 100}
                                 onClick={onAdd}
                             >
+                                <PlusIcon
+                                    data-icon="inline-start"
+                                    className="size-3.5"
+                                    aria-hidden="true"
+                                />
                                 添加地址
                             </Button>
                         </>
                     }
                 >
-                    <div className="flex flex-wrap items-center gap-3">
-                        <span className="font-medium">
-                            配送地址 · {allocations.length}/100
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="text-body-compact font-semibold text-foreground">
+                            配送地址
+                        </span>
+                        <span className="num rounded-sm bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+                            {allocations.length}/100
                         </span>
                         {selected.length > 0 && (
                             <>
@@ -217,6 +222,9 @@ export function InquiryDeliveryAddressList({
                                     type="button"
                                     variant="ghost"
                                     size="sm"
+                                    className={
+                                        detailWorkspaceStyles.quietDangerButton
+                                    }
                                     disabled={disabled}
                                     onClick={() =>
                                         onRemove(
@@ -323,7 +331,13 @@ export function InquiryDeliveryAddressList({
                         </Button>
                     </div>
                 ) : (
-                    <div className="overflow-hidden rounded-md border">
+                    <div
+                        className={cn(
+                            detailWorkspaceStyles.dataTableWrapper,
+                            detailWorkspaceStyles.inlineTableSurface,
+                            "[--table-header:var(--surface-sunken)]",
+                        )}
+                    >
                         <Table className="min-w-[520px] table-fixed">
                             <TableHeader>
                                 <TableRow>
@@ -365,10 +379,10 @@ export function InquiryDeliveryAddressList({
                                         />
                                     </TableHead>
                                     <TableHead>收货信息</TableHead>
-                                    <TableHead className="w-36 text-right">
+                                    <TableHead className="w-28 text-right">
                                         数量
                                     </TableHead>
-                                    <TableHead className="w-52 text-right">
+                                    <TableHead className="w-24 text-right">
                                         操作
                                     </TableHead>
                                 </TableRow>
@@ -401,7 +415,7 @@ export function InquiryDeliveryAddressList({
                                                     : undefined
                                             }
                                         >
-                                            <TableCell className="align-top">
+                                            <TableCell className="py-2.5 align-top">
                                                 <div className="pt-1">
                                                     <NativeCheckbox
                                                         id={`${rowPrefix}-select`}
@@ -435,13 +449,13 @@ export function InquiryDeliveryAddressList({
                                                     />
                                                 </div>
                                             </TableCell>
-                                            <TableCell className="whitespace-normal py-3 align-top">
+                                            <TableCell className="py-2.5 whitespace-normal align-top">
                                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                                     <span className="font-medium">
                                                         {allocation.recipient ||
                                                             "未填写收货人"}
                                                     </span>
-                                                    <span className="text-xs text-muted-foreground">
+                                                    <span className="num text-xs text-muted-foreground">
                                                         {allocation.phone ||
                                                             "未填写电话"}
                                                     </span>
@@ -472,7 +486,7 @@ export function InquiryDeliveryAddressList({
                                                         "未填写详细地址"}
                                                 </p>
                                             </TableCell>
-                                            <TableCell className="text-right align-top">
+                                            <TableCell className="py-2.5 text-right align-top">
                                                 {onQuantityChange ? (
                                                     <div className="space-y-1">
                                                         <div className="flex items-center justify-end gap-1">
@@ -493,6 +507,11 @@ export function InquiryDeliveryAddressList({
                                                                 className="num min-w-0 flex-1 text-right"
                                                                 value={
                                                                     displayQuantity
+                                                                }
+                                                                onFocus={(
+                                                                    event,
+                                                                ) =>
+                                                                    event.currentTarget.select()
                                                                 }
                                                                 onChange={(
                                                                     event,
@@ -528,7 +547,7 @@ export function InquiryDeliveryAddressList({
                                                     />
                                                 )}
                                             </TableCell>
-                                            <TableCell className="align-top">
+                                            <TableCell className="py-2.5 align-top">
                                                 <TableRowActions
                                                     moreId={`${rowPrefix}-more`}
                                                     moreIconOnly

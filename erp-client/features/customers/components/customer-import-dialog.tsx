@@ -29,24 +29,32 @@ import { getErrorMessage, isApiError } from "@/lib/api/errors"
 import type { BackgroundJobView } from "@/lib/background-jobs"
 
 export function CustomerImportDialog({
+    canCreateContacts,
+    canCreateAddresses,
     onClose,
     onSubmitted,
 }: {
+    canCreateContacts: boolean
+    canCreateAddresses: boolean
     onClose: () => void
     onSubmitted: (job: BackgroundJobView, fileName: string) => void
 }) {
+    const allowed = {
+        contacts: canCreateContacts,
+        addresses: canCreateAddresses,
+    }
     const submit = useCustomerImportMutation()
     const read = useMutation({
         mutationFn: async (file: File) => ({
             file,
             request_id: crypto.randomUUID(),
-            rows: await readCustomerImportWorkbook(file),
+            rows: await readCustomerImportWorkbook(file, allowed),
         }),
         onMutate: () => submit.reset(),
         meta: { suppressErrorToast: true },
     })
     const template = useMutation({
-        mutationFn: downloadCustomerImportTemplate,
+        mutationFn: () => downloadCustomerImportTemplate(allowed),
         meta: { suppressErrorToast: true },
     })
     const source = read.data
@@ -77,7 +85,15 @@ export function CustomerImportDialog({
                 <DialogHeader>
                     <DialogTitle>批量导入客户</DialogTitle>
                     <DialogDescription>
-                        每行导入一个客户的名称、简称和统一社会信用代码。新客户默认启用，负责销售为提交人。
+                        每行导入一个客户。客户名称必填，简称和统一社会信用代码可留空。
+                        {canCreateContacts && canCreateAddresses
+                            ? "联系人和地址均可留空。"
+                            : canCreateContacts
+                              ? "联系人可留空。"
+                              : canCreateAddresses
+                                ? "地址可留空。"
+                                : ""}
+                        新客户默认启用，负责销售为提交人。
                     </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4">
@@ -146,6 +162,12 @@ export function CustomerImportDialog({
                                             <TableHead>
                                                 统一社会信用代码
                                             </TableHead>
+                                            {canCreateContacts && (
+                                                <TableHead>联系人</TableHead>
+                                            )}
+                                            {canCreateAddresses && (
+                                                <TableHead>详细地址</TableHead>
+                                            )}
                                             <TableHead>读取结果</TableHead>
                                         </TableRow>
                                     </TableHeader>
@@ -165,6 +187,17 @@ export function CustomerImportDialog({
                                                     {row.unified_credit_code ||
                                                         "—"}
                                                 </TableCell>
+                                                {canCreateContacts && (
+                                                    <TableCell className="max-w-32 whitespace-normal break-all">
+                                                        {row.contact_name ||
+                                                            "—"}
+                                                    </TableCell>
+                                                )}
+                                                {canCreateAddresses && (
+                                                    <TableCell className="max-w-48 whitespace-normal break-all">
+                                                        {row.address || "—"}
+                                                    </TableCell>
+                                                )}
                                                 <TableCell className="max-w-52 whitespace-normal">
                                                     {row.error ?? "待核对"}
                                                 </TableCell>
