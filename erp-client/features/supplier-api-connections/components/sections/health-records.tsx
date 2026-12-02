@@ -21,7 +21,7 @@ const CHECK_TYPE_LABEL: Record<string, string> = {
 }
 
 function checkTypeLabel(raw: string): string {
-    return CHECK_TYPE_LABEL[raw.toUpperCase()] ?? "接口验证"
+    return CHECK_TYPE_LABEL[raw.toUpperCase()] ?? "连接验证"
 }
 
 function CheckResult({ record }: { record: HealthRecordView }) {

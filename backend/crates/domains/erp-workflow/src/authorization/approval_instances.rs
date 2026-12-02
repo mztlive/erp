@@ -187,7 +187,7 @@ impl InstanceFacts {
             || process_kind_of(snapshot.document_type) != instance.process_kind
             || snapshot.subject_version != instance.subject_version
         {
-            return Err(Error::ValidationError("审批实例与冻结业务快照身份或版本不符".into()));
+            return Err(Error::ValidationError("审批单据与当前提交版本不一致，请刷新后重试".into()));
         }
 
         let document_type = snapshot.document_type.as_str();

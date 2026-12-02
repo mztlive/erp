@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Sheet } from "@/components/ui/sheet"
 import { useSearchParams } from "@/lib/navigation"
+import { getErrorMessage } from "@/lib/api/errors"
 import {
     useCatalogQuery,
     useConnectionCenterQuery,
@@ -37,7 +38,7 @@ export function SupplierCatalogPage() {
         <BusinessFailureState
             idPrefix="supplier-catalog-connection"
             title="供应商连接读取失败"
-            description={center.error.message}
+            description={getErrorMessage(center.error, "请点击重试。")}
             onRetry={() => void center.refetch()}
         />
     ) : null
@@ -149,7 +150,10 @@ function SupplierCatalogContent({
                     {sync.error ? (
                         <BusinessFailureState
                             title="商品同步未启动"
-                            description={sync.error.message}
+                            description={getErrorMessage(
+                                sync.error,
+                                "商品同步启动失败，请稍后重试。",
+                            )}
                         />
                     ) : null}
                 </>

@@ -86,9 +86,9 @@ impl ReturnsProcess {
             .db
             .client()
             .with_transaction(move |executor| {
-                Box::pin(async move {
-                    process.procurement_return(&id, req, &actor, &command, executor).await
-                })
+                Box::pin(
+                    async move { process.procurement_return(&id, req, &actor, &command, executor).await },
+                )
             })
             .await;
         finish_attempt(result, &context, &MongoAuditAttemptSink::new(&self.db)).await
@@ -173,7 +173,8 @@ impl ReturnsProcess {
             )
             .await?;
         let (mut case, lines) = load_case_and_lines(&self.db, id, executor).await?;
-        let direct_tasks = self.list_open_case_tasks(WorkItemType::PurchaseDirectReturn, id, executor).await?;
+        let direct_tasks =
+            self.list_open_case_tasks(WorkItemType::PurchaseDirectReturn, id, executor).await?;
         let can_view_sales_order =
             has_sales_order_detail_access(&self.rbac, actor, case.sales_order_id.as_ref(), executor).await?;
         let po_id = case
@@ -200,12 +201,21 @@ impl ReturnsProcess {
             self.list_open_case_tasks(WorkItemType::SalesReturnReshipExecution, id, executor).await?;
         let inspection_tasks =
             self.list_open_case_tasks(WorkItemType::SalesReturnWarehouseInspection, id, executor).await?;
-        ensure_procurement_return_task_ownership(actor.id(), &direct_tasks, &reship_tasks, &inspection_tasks)?;
-        let linked_purchase_returns =
-            self.db.purchase_return_orders().find_by_sales_return_case(&SalesReturnCaseId::new(id), executor).await?;
+        ensure_procurement_return_task_ownership(
+            actor.id(),
+            &direct_tasks,
+            &reship_tasks,
+            &inspection_tasks,
+        )?;
+        let linked_purchase_returns = self
+            .db
+            .purchase_return_orders()
+            .find_by_sales_return_case(&SalesReturnCaseId::new(id), executor)
+            .await?;
         ensure_procurement_return_case_clean(&case, &lines, &linked_purchase_returns)?;
 
-        self.apply_procurement_return(id, &mut case, &req.reason, actor, command, &receipts, executor).await?;
+        self.apply_procurement_return(id, &mut case, &req.reason, actor, command, &receipts, executor)
+            .await?;
         self.return_command_view(id, can_view_sales_order, executor).await
     }
 
@@ -282,17 +292,19 @@ fn ensure_procurement_return_task_ownership(
 ) -> Result<()> {
     let open_tasks: Vec<&WorkItem> = direct_tasks.iter().chain(reship_tasks.iter()).collect();
     if open_tasks.is_empty() {
-        return Err(Error::BusinessLogicError("当前售后单没有可由采购退回的开放执行待办".into()));
+        return Err(Error::BusinessLogicError("当前售后单没有可由采购退回的待办任务，请刷新后核对".into()));
     }
     if !open_tasks.iter().any(|task| task.owner_user_id.as_deref() == Some(actor_id)) {
-        return Err(Error::Forbidden("当前账号不是该售后单开放采购执行待办的责任人".into()));
+        return Err(Error::Forbidden(
+            "当前账号不是该售后单采购退回待办的责任人，请联系对应经办人处理".into(),
+        ));
     }
     if !inspection_tasks.is_empty() {
         return Err(Error::BusinessLogicError("当前售后单仍有未完成的仓储验收待办，不能执行采购退回".into()));
     }
     if open_tasks.iter().any(|task| task.owner_user_id.as_deref() != Some(actor_id)) {
         return Err(Error::BusinessLogicError(
-            "当前售后单存在其他责任人名下的开放执行待办，不能直接退回".into(),
+            "当前售后单存在其他经办人名下的待处理任务，不能直接退回".into(),
         ));
     }
     Ok(())
@@ -370,8 +382,7 @@ mod tests {
 
     use erp_core::AccountKind;
     use erp_core::ids::{
-        PurchaseOrderId, PurchaseReturnOrderId, SalesOrderId, SalesOrderLineId, SalesReturnLineId,
-        WorkItemId,
+        PurchaseOrderId, PurchaseReturnOrderId, SalesOrderId, SalesOrderLineId, SalesReturnLineId, WorkItemId,
     };
     use erp_core::money::Quantity;
     use erp_returns::entity::command_receipt::ReturnsCommandReceipt;
@@ -529,8 +540,7 @@ mod tests {
             "src-1"
         );
 
-        let diff_reason =
-            ProcurementReturnSalesReturnCaseRequest { reason: "断货".into(), ..same };
+        let diff_reason = ProcurementReturnSalesReturnCaseRequest { reason: "断货".into(), ..same };
         let changed = procurement_return_receipt("src-1", &diff_reason, &actor).unwrap();
         assert!(matches!(persisted.resource_id(&changed), Err(erp_returns::Error::ConflictError(_))));
     }
@@ -616,7 +626,11 @@ mod tests {
         ] {
             assert!(
                 matches!(
-                    ensure_procurement_return_case_clean(&base_case, &[base_line.clone()], &[make_pr(blocking)]),
+                    ensure_procurement_return_case_clean(
+                        &base_case,
+                        &[base_line.clone()],
+                        &[make_pr(blocking)]
+                    ),
                     Err(Error::BusinessLogicError(_))
                 ),
                 "{blocking:?}"

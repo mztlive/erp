@@ -255,7 +255,7 @@ mod tests {
         command.work_item_id = " ".into();
         command.action.item_id = " ".into();
 
-        for expected in ["任务 ID不能为空", "任务版本必须为十进制整数字符串", "业务项 ID不能为空"]
+        for expected in ["处理任务不能为空", "任务版本必须为十进制整数字符串", "业务项不能为空"]
         {
             assert_validation_error(command.validate().unwrap_err(), expected);
             assert_validation_error(PreparedWorkItemTarget::try_from(&command).unwrap_err(), expected);
@@ -292,7 +292,7 @@ mod tests {
         command.difference_id = " ".into();
         command.operation_id = " ".into();
 
-        for expected in ["差异 ID不能为空", "差异版本必须为十进制整数字符串", "操作 ID不能为空"]
+        for expected in ["差异记录不能为空", "差异版本必须为十进制整数字符串", "操作编号不能为空"]
         {
             assert_validation_error(command.validate().unwrap_err(), expected);
             assert_validation_error(PreparedDirectDecisionTarget::try_from(&command).unwrap_err(), expected);

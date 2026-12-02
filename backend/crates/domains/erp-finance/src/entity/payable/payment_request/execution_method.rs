@@ -66,8 +66,10 @@ impl PurchasePaymentRequest {
         else {
             return Err(Error::from("原付款申请未批准预存款执行方式"));
         };
-        let snapshot =
-            self.deposit_account.as_ref().ok_or_else(|| Error::from("原付款申请缺少预存款账户审核依据"))?;
+        let snapshot = self
+            .deposit_account
+            .as_ref()
+            .ok_or_else(|| Error::from("原付款申请缺少已审核的预存款账户信息"))?;
         if selected != account_id
             || snapshot.account_id != account_id
             || self.payee_account.is_some()
@@ -98,7 +100,7 @@ impl PurchasePaymentRequest {
                 let bank = submission
                     .payee_account
                     .as_ref()
-                    .ok_or_else(|| Error::from("银行付款缺少收款账户审核依据"))?;
+                    .ok_or_else(|| Error::from("银行付款缺少已审核的收款账户信息"))?;
                 if bank.account_id != self.data.payee_bank_account_id || submission.deposit_account.is_some()
                 {
                     return Err(Error::from("付款账户或方式与表单不一致"));
@@ -109,7 +111,7 @@ impl PurchasePaymentRequest {
                 let deposit = submission
                     .deposit_account
                     .as_ref()
-                    .ok_or_else(|| Error::from("预存款付款缺少账户审核依据"))?;
+                    .ok_or_else(|| Error::from("预存款付款缺少已审核的账户信息"))?;
                 if deposit.account_id != *account_id
                     || submission.payee_account.is_some()
                     || deposit.identity.payer_party_id != submission.payer_party_id

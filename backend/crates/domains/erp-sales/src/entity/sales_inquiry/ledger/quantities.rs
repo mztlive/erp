@@ -134,7 +134,9 @@ impl SalesInquiry {
             .find(|entry| entry.reservation_id == reservation_id)
             .ok_or_else(|| Error::NotFound("询价来源占用".into()))?;
         if entry.state == InquiryReservationState::Handled {
-            return Err(Error::BusinessLogicError("正式消耗必须依据有效销售变更处理".into()));
+            return Err(Error::BusinessLogicError(
+                "核销专项报价额度必须关联有效的销售变更，请核对后重试".into(),
+            ));
         }
         entry.state = InquiryReservationState::Released;
         Ok(())

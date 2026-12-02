@@ -126,7 +126,9 @@ pub async fn reconcile_stock_adjustment_start_receipt(
     if receipt.command_kind != ApprovalCommandKind::StartApproval
         || !scopes.iter().any(|scope| scope == &receipt.scope_id)
     {
-        return Err(Error::ConflictError("库存调整启动收据与命令作用域不一致".to_string()));
+        return Err(Error::ConflictError(
+            "当前提交操作与原库存调整单据不一致，请刷新页面后重新提交".to_string(),
+        ));
     }
 
     let (instance, snapshot, binding) =
@@ -150,7 +152,7 @@ pub async fn reconcile_stock_adjustment_start_receipt(
         .await?
         .ok_or_else(|| Error::NotFound("库存调整单不存在".to_string()))?;
     if adjustment.approval_subject_version < req.expected_subject_version {
-        return Err(Error::ConflictError("库存调整启动收据早于当前业务事实".to_string()));
+        return Err(Error::ConflictError("库存调整单信息已更新，请刷新后核对再提交".to_string()));
     }
     if weak_legacy_receipt
         && !legacy_start_payload_matches_result(db, &adjustment, &snapshot, req, actor, executor).await?
@@ -229,7 +231,9 @@ async fn load_start_receipt_facts(
             Error::ConflictError("库存调整审批记录与送审时的单据资料不符，请联系管理员核对".to_string())
         })?;
     if snapshot.payload.submitted_by != instance.started_by.as_str() {
-        return Err(Error::ConflictError("库存调整启动实例与冻结提交人不一致".to_string()));
+        return Err(Error::ConflictError(
+            "库存调整审批记录的提交人与发起人不一致，请联系管理员核对".to_string(),
+        ));
     }
 
     let binding = load_approval_binding(db, adjustment_id, executor).await?;

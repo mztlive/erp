@@ -169,7 +169,7 @@ mod tests {
     fn workflow_error_mapping_preserves_source_variants_and_repository_reclassification() {
         let repository = map_service(Error::RepositoryError(persistence_core::Error::OptimisticLockingError));
         assert!(
-            matches!(repository, WorkflowError::ConflictError(message) if message == "数据已被其他请求修改，请刷新后重试")
+            matches!(repository, WorkflowError::ConflictError(message) if message == "当前资料已有更新版本，请刷新核对后再试")
         );
         assert!(matches!(
             map_service(Error::ReceiptDuplicate(persistence_core::Error::OptimisticLockingError)),

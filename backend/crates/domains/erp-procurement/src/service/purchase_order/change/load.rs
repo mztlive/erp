@@ -24,7 +24,7 @@ impl PurchaseOrderService {
     ) -> Result<(PurchaseOrder, PurchaseOrderRevision)> {
         order
             .ensure_expected_version(expected_lock_version)
-            .map_err(|_| Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string()))?;
+            .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
 
         let base_revision_id =
             order.revision_id_for_change().map_err(|error| Error::BusinessLogicError(error.to_string()))?;
@@ -87,7 +87,7 @@ pub fn lock_draft_change(
 ) -> Result<PurchaseChangeOrder> {
     change
         .ensure_expected_version(expected_lock_version)
-        .map_err(|_| Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string()))?;
+        .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
     change
         .ensure_draft_for_submission()
         .map_err(|_| Error::ConflictError("变更单已提交，请勿重复提交".to_string()))?;
@@ -141,7 +141,10 @@ mod tests {
         assert_eq!(locked.base.id, "pco-1");
 
         let mismatch = lock_draft_change(draft_change(), version.saturating_add(1)).unwrap_err();
-        assert!(matches!(mismatch, Error::ConflictError(message) if message.contains("刷新后重试")));
+        assert!(matches!(
+            mismatch,
+            Error::ConflictError(message) if message == "当前资料已有更新版本，请刷新核对后再试"
+        ));
 
         let mut submitted = draft_change();
         submitted

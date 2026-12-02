@@ -132,7 +132,7 @@ async fn qualified_refs_preserves_provider_failure_without_retry() {
     let error = adapter.qualified_refs(&refs, date, &mut executor).await.unwrap_err();
 
     assert!(
-        matches!(error, SalesError::ConflictError(message) if message == "数据已被其他请求修改，请刷新后重试")
+        matches!(error, SalesError::ConflictError(message) if message == "当前资料已有更新版本，请刷新核对后再试")
     );
     assert_eq!(query.calls.load(Ordering::SeqCst), 1);
     assert!(query.boundary.is_current(&executor));

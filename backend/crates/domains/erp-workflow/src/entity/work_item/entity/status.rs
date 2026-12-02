@@ -279,7 +279,7 @@ impl WorkItem {
         if self.status == WorkItemStatus::Open {
             return Ok(());
         }
-        Err(Error::from("只有开放任务可以执行责任动作"))
+        Err(Error::from("只有待办中的任务才能调整处理人或状态，请刷新后重试"))
     }
 
     pub(super) fn ensure_current_owner(&self, actor_id: &str) -> Result<()> {
@@ -367,7 +367,7 @@ mod tests {
             let completed = task.clone();
             assert_eq!(
                 task.complete_when_payable_settled(Instant::from_unix_secs(130)).unwrap_err().to_string(),
-                "只有开放任务可以执行责任动作"
+                "只有待办中的任务才能调整处理人或状态，请刷新后重试"
             );
             assert_eq!(task, completed);
         }

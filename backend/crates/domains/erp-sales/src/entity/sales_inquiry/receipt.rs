@@ -51,10 +51,10 @@ impl InquiryCommandReceipt {
     ) -> Result<Self> {
         validate_text(&id, "命令身份", 128)?;
         validate_text(actor, "操作人", 128)?;
-        validate_text(key, "幂等键", 256)?;
+        validate_text(key, "提交标识", 256)?;
         validate_text(action, "命令动作", 128)?;
         if fingerprint.len() != 64 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(Error::ValidationError("命令载荷指纹非法".into()));
+            return Err(Error::ValidationError("提交校验标识无效，请刷新页面后重试".into()));
         }
 
         let receipt = Self {
@@ -125,7 +125,7 @@ impl InquiryCommandReceipt {
             || self.action != action
             || self.idempotency_key_hash != CommandFingerprint::from_parts([key.trim().to_string()])
         {
-            return Err(Error::ConflictError("询价命令回执与当前命令不一致".into()));
+            return Err(Error::ConflictError("同一提交标识已用于其他询价操作，请刷新页面后重试".into()));
         }
 
         if self.payload_fingerprint != fingerprint {

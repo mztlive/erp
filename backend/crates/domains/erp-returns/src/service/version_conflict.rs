@@ -5,7 +5,7 @@
 use crate::{Error, Result};
 
 /// 调用方读取版本与当前实体不一致时的稳定冲突文案。
-const STALE_VERSION_MESSAGE: &str = "数据已被其他请求修改，请刷新后重试";
+const STALE_VERSION_MESSAGE: &str = "当前资料已有更新版本，请刷新核对后再试";
 
 /// 将实体版本匹配结果映射为稳定 409 语义。
 /// 匹配时返回 `Ok(())`。

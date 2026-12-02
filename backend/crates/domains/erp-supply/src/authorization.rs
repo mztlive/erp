@@ -171,7 +171,9 @@ fn object_facts(resource: &str, row: &Document) -> erp_identity::Result<ObjectFa
         resource: resource.into(),
         id: row
             .get_str("id")
-            .map_err(|_| erp_identity::Error::ValidationError("授权对象缺少主键".into()))?
+            .map_err(|_| {
+                erp_identity::Error::ValidationError("供应权限信息缺少对象标识，请刷新后重试".into())
+            })?
             .into(),
         version: row
             .get("version")

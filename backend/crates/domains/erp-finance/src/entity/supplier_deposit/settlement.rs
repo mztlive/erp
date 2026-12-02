@@ -203,7 +203,7 @@ impl DepositTransactionEvidence {
     pub fn validate(&self) -> Result<()> {
         for value in [&self.external_transaction_id, &self.external_order_id, &self.evidence_reference] {
             if value.trim().is_empty() || value.trim() != value || value.len() > 256 {
-                return Err(Error::from("资金交易须有稳定交易、原单及到账核验依据"));
+                return Err(Error::from("资金交易必须关联有效的交易流水、原单据及到账核验凭证"));
             }
         }
         Ok(())

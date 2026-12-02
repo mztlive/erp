@@ -29,7 +29,9 @@ use crate::{Error, Result};
 
 fn ensure_executor_available(action: ImportExecutionAction) -> Result<()> {
     if matches!(action, ImportExecutionAction::StartApply | ImportExecutionAction::RetryFailed) {
-        return Err(Error::BusinessLogicError("LEGACY_IMPORT_EXECUTOR_UNAVAILABLE：历史期初导入执行器尚未接通，当前不能启动或重试应用。请保留试算及责任确认，待业务迁移专项完成后处理。".into()));
+        return Err(Error::BusinessLogicError(
+            "历史期初数据暂不支持直接应用入账，当前仅可保留试算及责任确认结果，待后续开放后再处理".into(),
+        ));
     }
     Ok(())
 }
@@ -185,7 +187,7 @@ async fn replay_execution_step(
     };
     fact.ensure_identity(identity)?;
     let ImportCommandResult::Execution { receipt, .. } = &fact.result else {
-        return Err(Error::ConflictError("导入执行回执结果类型不一致".into()));
+        return Err(Error::ConflictError("导入执行记录与当前操作不匹配，请刷新批次详情后核对".into()));
     };
 
     let batch = db
@@ -499,7 +501,7 @@ fn validate_import_execution_replay(
     prepared: &PreparedImportExecution,
 ) -> Result<()> {
     let ImportCommandResult::Execution { batch_id, background_job_id, .. } = &fact.result else {
-        return Err(Error::ConflictError("导入执行回执结果类型不一致".into()));
+        return Err(Error::ConflictError("导入执行记录与当前操作不匹配，请刷新批次详情后核对".into()));
     };
     validate_import_background_job(batch, job)?;
     if batch_id != &batch.base.id
@@ -510,7 +512,7 @@ fn validate_import_execution_replay(
         || batch.base.version < receipt.batch_version
         || job.base.version < receipt.job_version
     {
-        return Err(Error::ConflictError("导入执行回执与当前批次或后台任务身份不一致".into()));
+        return Err(Error::ConflictError("导入执行记录与当前批次或导入任务不匹配，请刷新后核对".into()));
     }
     Ok(())
 }

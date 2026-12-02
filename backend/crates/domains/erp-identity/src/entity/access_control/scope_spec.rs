@@ -283,7 +283,7 @@ pub(crate) fn configurable_dimensions(resource: &str, actions: &[String]) -> Vec
 pub(crate) fn validate_scope_type(resource: &str, scope_type: DataScopeType) -> Result<()> {
     let spec = raw_specs().iter().find(|spec| spec.permission.resource() == resource).ok_or_else(|| {
         tracing::debug!(resource, "未登记授权策略");
-        Error::ValidationError("该业务模块尚未开放数据范围设置，请联系权限管理员".into())
+        Error::ValidationError("该业务模块暂不支持设置数据范围，请联系权限管理员".into())
     })?;
     if !spec.scope_types().contains(&scope_type) {
         return Err(Error::ValidationError(format!(
@@ -441,7 +441,7 @@ fn unwired(permission: &Permission) -> Error {
 // 记录未开放动作的技术上下文，返回面向配置人员的校验提示。
 fn scope_unavailable(resource: &str, action: &str) -> Error {
     tracing::debug!(resource, action, "操作未开放数据范围配置");
-    Error::ValidationError("所选操作尚未开放数据范围配置，请核对授权设置".into())
+    Error::ValidationError("所选操作暂不支持配置数据范围，请核对授权设置".into())
 }
 
 // 用已登记的政策说明解释为何不允许给指定权限单独配置范围。

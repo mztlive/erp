@@ -102,9 +102,7 @@ impl SupplierSettlementStatement {
         for (item_id, accepted_gross) in accepted_gross_by_item {
             let delta = item_by_id[item_id].supplier_minus_erp_delta()?;
             if accepted_gross != delta.gross {
-                return Err(Error::from(format!(
-                    "结算明细 {item_id} 的已接受差异与确认时的双方金额不一致，请重新核对金额"
-                )));
+                return Err(Error::from("存在已接受差异与确认时的双方金额不一致的结算明细，请重新核对金额"));
             }
             total.add_assign(delta);
         }

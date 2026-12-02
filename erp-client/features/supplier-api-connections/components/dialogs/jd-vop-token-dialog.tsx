@@ -162,7 +162,7 @@ export function JdVopTokenDialog({
                                     <div className="relative">
                                         <field.TextField
                                             id={`${idPrefix}-access-token`}
-                                            label="Access token"
+                                            label="访问令牌"
                                             type={
                                                 showAccessToken
                                                     ? "text"
@@ -180,8 +180,8 @@ export function JdVopTokenDialog({
                                             size="icon-xs"
                                             aria-label={
                                                 showAccessToken
-                                                    ? "隐藏 Access token"
-                                                    : "临时显示 Access token"
+                                                    ? "隐藏访问令牌"
+                                                    : "临时显示访问令牌"
                                             }
                                             aria-pressed={showAccessToken}
                                             disabled={busy}
@@ -212,7 +212,7 @@ export function JdVopTokenDialog({
                                     <div className="relative">
                                         <field.TextField
                                             id={`${idPrefix}-refresh-token`}
-                                            label="Refresh token"
+                                            label="刷新令牌"
                                             type={
                                                 showRefreshToken
                                                     ? "text"
@@ -230,8 +230,8 @@ export function JdVopTokenDialog({
                                             size="icon-xs"
                                             aria-label={
                                                 showRefreshToken
-                                                    ? "隐藏 Refresh token"
-                                                    : "临时显示 Refresh token"
+                                                    ? "隐藏刷新令牌"
+                                                    : "临时显示刷新令牌"
                                             }
                                             aria-pressed={showRefreshToken}
                                             disabled={busy}
@@ -261,7 +261,7 @@ export function JdVopTokenDialog({
                                 {(field) => (
                                     <field.DateTimeField
                                         id={`${idPrefix}-expires-at`}
-                                        label="Access token 到期时间（本地时间）"
+                                        label="访问令牌到期时间（本地时间）"
                                         timeZone={
                                             Intl.DateTimeFormat().resolvedOptions()
                                                 .timeZone
@@ -269,7 +269,7 @@ export function JdVopTokenDialog({
                                         showTimeZone={false}
                                         required
                                         disabled={busy}
-                                        description="填写京东本次授权返回的实际到期时间；不要填写 refresh token 的有效期，也不要按保存时间推算。"
+                                        description="填写京东本次授权返回的实际到期时间；不要填写刷新令牌的有效期，也不要按保存时间推算。"
                                     />
                                 )}
                             </form.AppField>

@@ -22,13 +22,13 @@ impl RoleId {
     pub fn parse(value: impl AsRef<str>) -> Result<Self> {
         let value = value.as_ref().trim();
         if value.is_empty() {
-            return Err(Error::from("角色ID不能为空"));
+            return Err(Error::from("角色标识不能为空，请填写后重试"));
         }
         if value.len() > MAX_ID_LEN {
-            return Err(Error::from("角色ID长度不能超过128个字符"));
+            return Err(Error::from("角色标识长度不能超过128个字符，请修改后重试"));
         }
         if !value.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.')) {
-            return Err(Error::from("角色ID包含非法字符"));
+            return Err(Error::from("角色标识包含不支持的字符，仅支持字母、数字及下划线、短横线、点号"));
         }
 
         Ok(Self(value.to_string()))

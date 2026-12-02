@@ -105,7 +105,7 @@ pub(super) async fn task_detail(
     let (recipient, recipient_fp) = match &view.request.data.execution_method {
         PaymentRequestExecutionMethod::BankTransfer => {
             let frozen = view.request.payee_account.as_ref().ok_or_else(|| {
-                Error::ConflictError(format!("{} 缺少收款账户快照，请刷新后重试", view.request.request_no))
+                Error::ConflictError(format!("{} 缺少收款账户信息，请刷新后重试", view.request.request_no))
             })?;
             let reveal_req = RevealPaymentRecipientRequest {
                 work_item_id: WorkItemId::new(task_id),

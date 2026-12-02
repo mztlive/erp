@@ -667,7 +667,7 @@ fn batch_receipt_result(id: &str, receipt: Option<Value>) -> Result<PortalBatchR
         return Ok(row_result(
             id,
             "unknown",
-            Some("尚未查到原操作的终态回执，请保留原内容及原操作号，稍后再次核对".into()),
+            Some("尚未查到原操作结果，请保留原内容及原操作号，稍后再次核对".into()),
             None,
         ));
     };
@@ -719,7 +719,8 @@ fn retain_unresolved_recovery(input: &PortalBatchInput, valid: bool, rows: &mut 
         if matches!(row.status.as_str(), "valid" | "validation_failed") {
             row.status = "unknown".into();
             row.result = None;
-            row.error.get_or_insert_with(|| "原命令尚无终态回执，请保留原内容及原操作号恢复".into());
+            row.error
+                .get_or_insert_with(|| "尚未确认原操作结果，请保留原内容及原操作号，稍后再次核对".into());
         }
     }
 }
@@ -806,8 +807,8 @@ mod tests {
         validate_rows(&input).unwrap();
         let duplicates = duplicate_business_units(&parse_batch_rows(&input));
         assert_eq!(duplicates.len(), 2);
-        assert!(duplicates["row-a"].contains("row-b"));
-        assert!(duplicates["row-b"].contains("offering-1"));
+        assert_eq!(duplicates["row-a"], "此行与另一行处理的是同一商品或供给，请合并后再提交");
+        assert_eq!(duplicates["row-b"], "此行与另一行处理的是同一商品或供给，请合并后再提交");
 
         let mut independent = input;
         independent.rows[1].input["offering_id"] = json!("offering-2");

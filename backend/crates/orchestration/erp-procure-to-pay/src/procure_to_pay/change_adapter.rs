@@ -169,7 +169,7 @@ pub fn purchase_change_order_object_readable(organization_id: &str, assignee_use
 pub fn purchase_change_responsible_org_id(sales_order: &SalesOrder) -> Result<String> {
     let org = sales_order.settlement_party_id.to_string();
     if org.trim().is_empty() {
-        return Err(Error::ValidationError("采购变更单来源销售单缺少结算主体，无法冻结责任组织".to_string()));
+        return Err(Error::ValidationError("采购变更单关联的销售单缺少结算主体，请补充后再提交".to_string()));
     }
     Ok(org)
 }

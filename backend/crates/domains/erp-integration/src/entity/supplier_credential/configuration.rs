@@ -128,7 +128,7 @@ impl SupplierCredential {
             || self.authorization_history.iter().any(|event| event.operation_id == operation_id)
             || self.reauthorization_history.iter().any(|event| event.operation_id == operation_id)
         {
-            return Err(Error::ConflictError("原授权操作尚未结束或令牌配置回执冲突，请刷新状态".into()));
+            return Err(Error::ConflictError("原授权操作尚未结束或配置已更新，请刷新状态".into()));
         }
         Ok(())
     }

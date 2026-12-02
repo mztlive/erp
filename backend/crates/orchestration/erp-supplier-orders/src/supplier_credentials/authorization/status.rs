@@ -54,7 +54,7 @@ fn phase(record: &SupplierCredential, now: Instant) -> Option<Phase> {
             "rejected",
             Some((operation_id.clone(), "rejected")),
             identity || record.encrypted_payload.is_empty(),
-            "京东未接受本次登录资料，请核对采购账号、密码、应用回调地址和私钥文件后重新授权",
+            "京东未接受本次登录资料，请核对采购账号、密码、授权回跳地址和私钥文件后重新授权",
         ),
         S::Claimed { lease_until, .. } => {
             ("refreshing", None, identity && *lease_until <= now, "京东授权正在续期，请稍后查询")
@@ -129,7 +129,7 @@ fn ready(record: &SupplierCredential, crypto: &CredentialCrypto, now: Instant) -
             JdVopAuthorizationStatus::empty(
                 "configured",
                 can_authorize,
-                "令牌已配置，接口调用和自动续期使用此记录；请测试连接核验是否可用",
+                "令牌已配置，直连下单和自动续期将使用此记录；请测试连接核验是否可用",
             )
         }
     } else if record.account_identity_fingerprint.is_none() {
@@ -141,7 +141,7 @@ fn ready(record: &SupplierCredential, crypto: &CredentialCrypto, now: Instant) -
     } else if record.expires_at <= now {
         JdVopAuthorizationStatus::empty("expired", true, "京东授权已过期，请使用原采购账号重新授权")
     } else {
-        JdVopAuthorizationStatus::empty("authorized", true, "授权已保存；请执行连接检查核验京东接口是否可用")
+        JdVopAuthorizationStatus::empty("authorized", true, "授权已保存；请执行连接检查核验京东直连是否可用")
     };
 
     status.version = Some(record.base.version);

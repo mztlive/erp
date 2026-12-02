@@ -80,31 +80,31 @@ fn new_limiter() -> RateLimiter {
 /// Multipart 上传解析或校验错误。
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub(crate) enum Error {
-    #[error("上传文件名无效")]
+    #[error("上传文件名无效，请重命名后重试")]
     InvalidFilename,
 
-    #[error("Multipart 表单无效")]
+    #[error("上传内容格式无效，请重新选择文件上传")]
     InvalidFormData,
 
-    #[error("上传文件读取失败")]
+    #[error("上传文件读取失败，请重新选择文件上传")]
     ReadFailed,
 
     #[error("上传文件大小不能超过 5 MiB")]
     FileTooLarge,
 
-    #[error("仅支持 jpeg、jpg、png、webp、gif 扩展名")]
+    #[error("仅支持 JPG、PNG、WebP 或 GIF 图片格式，请重新选择")]
     UnsupportedExtension,
 
-    #[error("仅支持 image/jpeg、image/png、image/webp、image/gif MIME 类型")]
+    #[error("图片格式不受支持，请上传 JPG、PNG、WebP 或 GIF 图片")]
     UnsupportedMime,
 
-    #[error("文件扩展名与 MIME 类型不匹配")]
+    #[error("文件后缀与图片类型不一致，请确认文件未损坏后重试")]
     ExtensionMimeMismatch,
 
-    #[error("文件内容不是受支持的图片格式")]
+    #[error("文件内容不是受支持的图片格式，请重新选择")]
     UnsupportedImageContent,
 
-    #[error("文件真实类型与扩展名或 MIME 类型不匹配")]
+    #[error("文件实际内容与图片格式不一致，请重新选择正确图片")]
     ImageContentMismatch,
 }
 

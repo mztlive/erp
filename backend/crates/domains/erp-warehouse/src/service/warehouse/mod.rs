@@ -286,7 +286,7 @@ impl WarehouseService {
 // 让更新入口共用期望版本核对；不一致时返回保持 HTTP 约定文案的 `ConflictError`。
 fn ensure_expected_version(current: u64, expected: u64) -> Result<()> {
     if current != expected {
-        return Err(Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string()));
+        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
     }
     Ok(())
 }
@@ -602,8 +602,8 @@ mod tests {
 
     #[test]
     fn version_conflict_message_matches_http_contract() {
-        let error = Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string());
-        assert_eq!(error.to_string(), "数据冲突: 数据已被其他请求修改，请刷新后重试");
+        let error = Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string());
+        assert_eq!(error.to_string(), "数据冲突: 当前资料已有更新版本，请刷新核对后再试");
     }
 
     #[test]

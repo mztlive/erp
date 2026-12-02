@@ -219,7 +219,7 @@ export function SupplierOfferingsPage() {
             label: "批量更新可供情况",
             Icon: PackageCheckIcon,
             count: batchDisplay.batchCount,
-            disabledReason: "接口来源的供给不能批量更新可供。",
+            disabledReason: "平台直连来源的供给不能批量更新可供。",
             run: () => openBatch("availability"),
         },
         {
@@ -239,7 +239,7 @@ export function SupplierOfferingsPage() {
             label: "批量调价与条款",
             Icon: FilePenLineIcon,
             count: batchDisplay.batchCount,
-            disabledReason: "接口来源的供给不能批量修订条款。",
+            disabledReason: "平台直连来源的供给不能批量修订条款。",
             run: () => openBatch("revise"),
         },
     ].filter((action) => action.visible)

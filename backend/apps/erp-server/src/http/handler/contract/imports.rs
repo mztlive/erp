@@ -64,24 +64,26 @@ pub async fn upload(
 
 async fn parse_command(multipart: &mut Multipart) -> std::result::Result<ImportCommand, Error> {
     let mut command = None;
-    while let Some(field) =
-        multipart.next_field().await.map_err(|_| Error::BadRequest("上传表单无效".into()))?
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| Error::BadRequest("上传内容格式无效，请重新选择文件上传".into()))?
     {
         if field.name() != Some("command") || command.is_some() {
-            return Err(Error::BadRequest("导入只接受一份文件和一个控制命令".into()));
+            return Err(Error::BadRequest("每次导入仅支持上传一份合同文件".into()));
         }
-        let bytes = field.bytes().await.map_err(|_| Error::BadRequest("导入命令读取失败".into()))?;
+        let bytes = field.bytes().await.map_err(|_| Error::BadRequest("导入信息读取失败，请重试".into()))?;
         if bytes.len() > 4096 {
-            return Err(Error::BadRequest("导入命令过长".into()));
+            return Err(Error::BadRequest("导入信息过长，请精简后重试".into()));
         }
         command = Some(decode_command(&bytes)?);
     }
-    command.ok_or_else(|| Error::BadRequest("缺少导入命令".into()))
+    command.ok_or_else(|| Error::BadRequest("缺少导入信息，请刷新页面后重试".into()))
 }
 
 fn decode_command(bytes: &[u8]) -> std::result::Result<ImportCommand, Error> {
     serde_json::from_slice(bytes)
-        .map_err(|_| Error::BadRequest("导入命令无效，不允许手填合同业务字段".into()))
+        .map_err(|_| Error::BadRequest("导入信息无效，不允许手填合同业务字段".into()))
 }
 
 /// 分页查看本人的导入任务。
@@ -159,8 +161,8 @@ async fn read_file(multipart: &mut Multipart) -> std::result::Result<AssetFile, 
     let mut field = multipart
         .next_field()
         .await
-        .map_err(|_| Error::BadRequest("上传表单无效".into()))?
-        .ok_or_else(|| Error::BadRequest("缺少合同 PDF".into()))?;
+        .map_err(|_| Error::BadRequest("上传内容格式无效，请重新选择文件上传".into()))?
+        .ok_or_else(|| Error::BadRequest("缺少合同 PDF 文件，请选择后上传".into()))?;
     if field.name() != Some("file") {
         return Err(Error::BadRequest("首个字段必须是合同文件，不接受手填信息".into()));
     }

@@ -242,9 +242,9 @@ impl SalesOrderWorkingCopy {
 
         let content_hash = normalize_required_text(
             data.content_hash,
-            "内容指纹不能为空",
+            "单据校验标识不能为空",
             CONTENT_HASH_MAX_LEN,
-            "内容指纹过长",
+            "单据校验标识过长",
         )?;
         let editor_user_id =
             normalize_required_text(data.editor_user_id, "编辑人不能为空", EDITOR_MAX_LEN, "编辑人过长")?;
@@ -325,9 +325,9 @@ impl SalesOrderWorkingCopy {
         if let Some(content_hash) = update.content_hash {
             self.content_hash = normalize_required_text(
                 content_hash,
-                "内容指纹不能为空",
+                "单据校验标识不能为空",
                 CONTENT_HASH_MAX_LEN,
-                "内容指纹过长",
+                "单据校验标识过长",
             )?;
         }
 
@@ -478,9 +478,9 @@ impl SalesOrderWorkingCopy {
         ensure_transition(self.stable.status, WorkingCopyStatus::Editing)?;
         self.content_hash = normalize_required_text(
             content_hash.into(),
-            "内容指纹不能为空",
+            "单据校验标识不能为空",
             CONTENT_HASH_MAX_LEN,
-            "内容指纹过长",
+            "单据校验标识过长",
         )?;
         let editor_user_id: String = editor_user_id.into();
         self.editor_user_id =

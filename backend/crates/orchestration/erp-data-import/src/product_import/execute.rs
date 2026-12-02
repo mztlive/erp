@@ -355,7 +355,7 @@ impl JobRowSource {
 }
 
 /// 并发认领冲突的稳定文案，与持久层乐观锁映射保持一致。
-const CONCURRENT_CLAIM_MESSAGE: &str = "数据已被其他请求修改，请刷新后重试";
+const CONCURRENT_CLAIM_MESSAGE: &str = "当前资料已有更新版本，请刷新核对后再试";
 
 // 判断是否为并发认领冲突。
 //

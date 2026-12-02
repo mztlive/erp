@@ -381,7 +381,7 @@ export function useBatchSupplyEditor({
             }
             message(
                 validateOnly
-                    ? errorMessage(error, "校验失败，请重试")
+                    ? errorMessage(error, "内容核对未通过，请检查填写后重试")
                     : "连接中断，部分行可能已经保存。请点击「确认待定结果」，系统会恢复已有结果并完成剩余行。",
             )
         }

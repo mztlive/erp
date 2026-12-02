@@ -139,7 +139,7 @@ export function capabilityLabel(value: string) {
         physical: "实物商品",
         virtual: "虚拟商品",
         offline_service: "线下服务",
-        api: "接口供货",
+        api: "平台直连供货",
         printing: "印刷",
         REFUND: "支持退款",
         CANCEL: "支持取消",

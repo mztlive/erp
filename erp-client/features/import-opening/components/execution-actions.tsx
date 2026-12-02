@@ -174,7 +174,7 @@ export function ImportExecutionActions({
                             reason="期初数据正式写入功能暂未开放，当前预检与部门确认记录已保存。"
                             onClick={() => setConfirming("START_APPLY")}
                         >
-                            开始正式导入
+                            开始写入台账
                         </GuardedBusinessAction>
                     ) : null}
                     {canCancel ? (

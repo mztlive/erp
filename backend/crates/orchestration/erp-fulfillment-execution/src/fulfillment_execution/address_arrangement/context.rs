@@ -172,7 +172,7 @@ impl Context {
                 .sources
                 .as_ref()
                 .filter(|sources| !sources.external.is_empty())
-                .map(|_| "该销售单已有供应商接口订单，收货地址需按供应商订单变更流程核对".to_string()),
+                .map(|_| "该销售单已生成供应商直连订单，收货地址需按供应商订单变更流程核对".to_string()),
             source_changed: self
                 .stored
                 .as_ref()
@@ -305,7 +305,9 @@ pub(super) async fn authorize_delivery(
     if !delivery.is_editable()
         || delivery_addresses::external_delivery(&process.db, &delivery, executor).await?
     {
-        return Err(Error::BusinessLogicError("已发货或供应商接口订单不能在此修改地址".into()));
+        return Err(Error::BusinessLogicError(
+            "已发货或供应商直连订单不能在此修改收货地址，请核对订单状态后再试".into(),
+        ));
     }
 
     let mut task = task::load_single_open_task(&process.db, "delivery", id, executor).await?;

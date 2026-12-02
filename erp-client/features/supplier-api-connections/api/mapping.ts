@@ -162,7 +162,7 @@ export function mapCapabilityCode(raw: string): CapabilityCode {
         settlement: "SETTLEMENT",
     }
     const code = table[raw.toLowerCase()]
-    if (!code) throw new Error("接口能力类型已变化，请刷新页面后重试。")
+    if (!code) throw new Error("连接能力类型已变化，请刷新页面后重试。")
     return code
 }
 
@@ -202,7 +202,7 @@ export function toListItem(
         connectionId: connection.id,
         connectionCode: connection.connection_code,
         connectorType: connection.connector_type ?? undefined,
-        connectorTypeLabel: connection.connector_type_label ?? "未指定接口类型",
+        connectorTypeLabel: connection.connector_type_label ?? "未指定连接类型",
         supplier: {
             id: connection.supplier_id,
             name: supplierName ?? connection.supplier_id,
@@ -212,7 +212,7 @@ export function toListItem(
         statusTone: STATUS_TONE[status],
         capabilitySummary:
             capabilities.length === 0
-                ? "接口未配置"
+                ? "连接未配置"
                 : enabledCapabilities.length === 0
                   ? "暂无可用能力"
                   : enabledCapabilities
@@ -304,7 +304,7 @@ export function toCenter(
         connectionId: detail.id,
         connectionCode: detail.connection_code,
         connectorType: detail.connector_type ?? undefined,
-        connectorTypeLabel: detail.connector_type_label ?? "未指定接口类型",
+        connectorTypeLabel: detail.connector_type_label ?? "未指定连接类型",
         supplier: {
             id: detail.supplier_id,
             name: supplierName ?? detail.supplier_id,
@@ -346,7 +346,7 @@ export function toCenter(
                 severity: "destructive" as const,
                 title: "平台授权失效",
                 description:
-                    record.errorSummary ?? "请检查平台授权与接口配置。",
+                    record.errorSummary ?? "请检查平台授权与连接配置。",
             })),
         nextStep:
             detail.action_blockers[0]?.message ??

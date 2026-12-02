@@ -44,7 +44,7 @@ export function ToggleAdminStatusDialog({
                     </AlertDialogTitle>
                     <AlertDialogDescription>
                         {disabling
-                            ? "停用后，该账号将立即无法登录，现有会话的后续请求也会被拒绝。角色和人员资料会保留，可以随时重新启用。"
+                            ? "停用后，该账号将立即无法登录，已登录的会话也会立即失效。角色和人员资料会保留，可以随时重新启用。"
                             : "启用后，该账号可以重新登录后台，原有角色和人员资料保持不变。"}
                     </AlertDialogDescription>
                 </AlertDialogHeader>

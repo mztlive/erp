@@ -38,7 +38,7 @@ export function WorkspaceIntegrationTask({
         ? "对账差异"
         : item.workItemType === "INTEGRATION_RESULT_UNKNOWN"
           ? "外部同步待核实"
-          : "接口差错"
+          : "平台同步异常"
     const restrictedHeader = <WorkspaceCompactTaskHeader title="业务详情" />
 
     if (!errorTask && !difference) {

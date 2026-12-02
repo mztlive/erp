@@ -60,7 +60,7 @@ impl SupplierConnectorRegistry {
         let invalid = || ClassifiedError {
             class: SupplierFailureClass::CapabilityGap,
             code: "SUPPLIER_CALLBACK_UNAVAILABLE".into(),
-            summary: "供应商回调协议或能力不匹配".into(),
+            summary: "供应商平台通知方式或能力不匹配".into(),
         };
         if connection.connector_type != Some(kind) {
             return Err(invalid());
@@ -83,14 +83,14 @@ impl SupplierConnectorRegistry {
             return Err(ClassifiedError {
                 class: SupplierFailureClass::MappingError,
                 code: "SUPPLIER_CONNECTOR_DUPLICATE".into(),
-                summary: "供应商接口类型重复登记".into(),
+                summary: "供应商平台类型重复登记".into(),
             });
         }
         if kind != runtime.connector_type() {
             return Err(ClassifiedError {
                 class: SupplierFailureClass::MappingError,
                 code: "SUPPLIER_CONNECTOR_TYPE_MISMATCH".into(),
-                summary: "登记协议与适配器实现不一致".into(),
+                summary: "登记连接方式与平台实现不一致".into(),
             });
         }
 
@@ -168,7 +168,7 @@ impl SupplierConnectorRegistry {
             .ok_or_else(|| ConnectorError {
                 class: SupplierFailureClass::CapabilityGap,
                 code: "ORDER_READ_UNAVAILABLE".into(),
-                summary: "当前接口尚未实现订单结果查询，请联系管理员核实原请求".into(),
+                summary: "当前平台连接暂不支持订单结果查询，请联系管理员核实原订单状态".into(),
                 retry_after: None,
             })?
             .order_with_lines(key, frozen)
@@ -182,12 +182,12 @@ impl SupplierConnectorRegistry {
         let kind = kind.ok_or_else(|| ClassifiedError {
             class: SupplierFailureClass::CapabilityGap,
             code: "CONNECTOR_TYPE_REQUIRED".into(),
-            summary: "请联系管理员补充接口类型".into(),
+            summary: "请联系管理员补充供应商平台类型".into(),
         })?;
         self.adapters.get(&kind).ok_or_else(|| ClassifiedError {
             class: SupplierFailureClass::CapabilityGap,
             code: "SUPPLIER_CONNECTOR_UNAVAILABLE".into(),
-            summary: format!("{} 尚未登记接口配置，请联系管理员", kind.label()),
+            summary: format!("{} 尚未登记平台连接配置，请联系管理员", kind.label()),
         })
     }
 }

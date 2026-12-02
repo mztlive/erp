@@ -109,7 +109,7 @@ impl PurchaseChangeSubmission {
     pub fn new(id: PurchaseChangeSubmissionId, data: PurchaseChangeSubmissionData) -> Result<Self> {
         let submission_no = normalize_submission_no(data.submission_no)?;
         ensure_header_triple(data.gross_amount, data.net_amount, data.tax_amount, || {
-            format!("变更提交表头金额三元组不守恒（{submission_no}）")
+            format!("变更提交表头含税金额、不含税金额与税额不平衡（{submission_no}）")
         })?;
         Ok(Self {
             base: BaseModel::new(id.to_string()),

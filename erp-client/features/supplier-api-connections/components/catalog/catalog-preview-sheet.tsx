@@ -12,6 +12,7 @@ import {
 } from "@/components/business"
 import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
+import { getErrorMessage } from "@/lib/api/errors"
 import {
     catalogUnitLabel,
     type CatalogItem,
@@ -121,13 +122,13 @@ export function CatalogPreviewSheet({
                     {canReadCost && (
                         <div>
                             <p className="text-xs text-muted-foreground">
-                                接口采购报价
+                                平台同步报价
                             </p>
                             <MoneyValue
                                 value={item.purchase_price}
                                 unavailableReason={
                                     item.purchase_price == null
-                                        ? "暂无接口报价"
+                                        ? "暂无同步报价"
                                         : undefined
                                 }
                                 size="section"
@@ -259,7 +260,8 @@ export function CatalogPreviewSheet({
                 {choice.error ? (
                     <div role="alert" className="space-y-2 text-body-compact">
                         <p className="text-destructive">
-                            选择更新失败：{choice.error.message}
+                            选择更新失败：
+                            {getErrorMessage(choice.error, "请重试。")}
                         </p>
                         {choice.frozen ? (
                             <Button

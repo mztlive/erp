@@ -424,7 +424,7 @@ pub(super) async fn receipt_command_result(
     executor: &mut dyn Executor,
 ) -> Result<CustomerReceiptView> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("回款命令结果必须使用原授权快照".into()));
+        return Err(Error::ValidationError("回款结果核验状态异常，请刷新页面后重试".into()));
     }
     authorization.require(actor, permission, target, executor).await?;
     Ok(ReceivableReadService::new(db.clone()).customer_receipt_view_with_executor(id, executor).await?)
@@ -467,7 +467,7 @@ mod result_tests {
             .await
             .unwrap_err();
             assert!(matches!(no_snapshot, Error::ValidationError(message)
-                if message == "回款命令结果必须使用原授权快照"));
+                if message == "回款结果核验状态异常，请刷新页面后重试"));
 
             let unavailable = receipt_command_result(
                 &db,

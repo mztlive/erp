@@ -157,7 +157,7 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
         PermissionDef {
             permission: &CONNECTION_COMMAND,
             group: groups::SUPPLIER_API,
-            description: "执行供应商 API 连接治理强命令",
+            description: "执行供应商 API 连接管理操作",
         },
     ),
     (
@@ -165,7 +165,7 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
         PermissionDef {
             permission: &REFERENCES_OPTIONS,
             group: groups::SUPPLIER_API,
-            description: "查看供应商接口配置选项",
+            description: "查看供应商平台配置选项",
         },
     ),
 ];

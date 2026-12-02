@@ -194,7 +194,7 @@ export function SupplierInvestigationCanvas({
                     formulaTooltip={
                         hasVariance
                             ? "显示订单记录中的整单成本差额（正差表示高于原预算，负差表示低于原预算）。"
-                            : "将各行下单数量乘以含税快照单价后逐行保留两位，再汇总整单。"
+                            : "将各行下单数量乘以含税下单单价后逐行保留两位，再汇总整单。"
                     }
                     value={
                         primaryAmount == null ? (

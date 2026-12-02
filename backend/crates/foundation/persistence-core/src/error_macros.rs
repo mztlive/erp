@@ -24,7 +24,7 @@ macro_rules! impl_repository_error {
                         duplicate(error)
                     },
                     $crate::Error::OptimisticLockingError => {
-                        Self::ConflictError("数据已被其他请求修改，请刷新后重试".to_string())
+                        Self::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string())
                     },
                     error @ $crate::Error::TransientTransactionConflict(_) => {
                         Self::TransientTransaction(error)
@@ -101,6 +101,6 @@ mod tests {
         let ConsumerError::ConflictError(message) = ConsumerError::from(Error::OptimisticLockingError) else {
             panic!("乐观锁失败须提示刷新");
         };
-        assert_eq!(message, "数据已被其他请求修改，请刷新后重试");
+        assert_eq!(message, "当前资料已有更新版本，请刷新核对后再试");
     }
 }

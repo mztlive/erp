@@ -33,6 +33,7 @@ import {
     HoverCardTrigger,
 } from "@/components/ui/hover-card"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { getErrorMessage } from "@/lib/api/errors"
 import { restoreListRowFocus } from "@/lib/list-row-focus"
 import type {
     CatalogAvailability,
@@ -246,9 +247,9 @@ export function CatalogBrowser({
                 ? ([
                       {
                           accessorKey: "purchase_price",
-                          header: "接口采购报价",
+                          header: "平台同步报价",
                           meta: {
-                              label: "接口采购报价",
+                              label: "平台同步报价",
                               align: "end",
                               numeric: true,
                               width: "amount",
@@ -257,7 +258,7 @@ export function CatalogBrowser({
                               row.original.purchase_price == null ? (
                                   <TableEmptyCell
                                       variant="label"
-                                      label="暂无接口报价"
+                                      label="暂无同步报价"
                                   />
                               ) : (
                                   <MoneyValue
@@ -478,7 +479,7 @@ export function CatalogBrowser({
             {choice.error ? (
                 <BusinessFailureState
                     title="选择保存或读取失败"
-                    description={`${choice.error.message}。页面保留上次确认的选择，${choice.frozen ? "请重新读取后核对。" : "请重试刚才的选择。"}`}
+                    description={`${getErrorMessage(choice.error, "操作未完成")}。页面保留上次确认的选择，${choice.frozen ? "请重新读取后核对。" : "请重试刚才的选择。"}`}
                     action={
                         choice.frozen ? (
                             <Button
@@ -752,7 +753,7 @@ export function CatalogBrowser({
                             filterTitle: "当前筛选没有商品",
                             emptyTitle: "尚未同步商品",
                             emptyDescription:
-                                "完成接口配置后同步供应商商品，再选择需要经营的商品入库。",
+                                "完成平台连接配置后同步供应商商品，再选择需要经营的商品入库。",
                         }}
                     />
                 }

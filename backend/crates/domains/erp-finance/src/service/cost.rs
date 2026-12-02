@@ -62,7 +62,7 @@ impl CostService {
         executor: &mut dyn Executor,
     ) -> Result<CostEntryView> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError("成本命令结果必须在原授权快照中读取".into()));
+            return Err(Error::ValidationError("当前无法读取一致的成本处理结果，请刷新后重试".into()));
         }
 
         let entry = self
@@ -339,7 +339,7 @@ mod tests {
             let result = service.cost_entry_detail_with_executor("entry-1", executor.as_mut()).await;
             assert!(matches!(
                 result,
-                Err(Error::ValidationError(message)) if message == "成本命令结果必须在原授权快照中读取"
+                Err(Error::ValidationError(message)) if message == "当前无法读取一致的成本处理结果，请刷新后重试"
             ));
         }
     }

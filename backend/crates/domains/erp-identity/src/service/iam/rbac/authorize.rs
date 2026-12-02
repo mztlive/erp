@@ -229,8 +229,9 @@ pub(super) fn ensure_all_roles_assignable(requested_count: usize, existing_count
 /// 普通管理入口授予角色前检查其可分配性；包含内建 `role-root`、系统角色或停用角色时返回 `Forbidden`。
 pub(super) fn ensure_roles_delegable(roles: &[Role]) -> Result<()> {
     roles.iter().try_for_each(|role| {
-        role.ensure_assignable()
-            .map_err(|_| Error::Forbidden("系统角色或已停用角色不能通过普通接口分配".into()))
+        role.ensure_assignable().map_err(|_| {
+            Error::Forbidden("系统内置角色或已停用角色不支持在当前页面直接分配，请联系管理员".into())
+        })
     })
 }
 
@@ -260,7 +261,9 @@ pub(super) fn ensure_target_roles_manageable(
         role_id.as_str() == ROOT_ROLE_ID || roles.get(role_id.as_str()).is_none_or(|role| role.system)
     });
     if protected {
-        return Err(Error::Forbidden("绑定系统角色的账号不能通过普通管理接口修改".to_string()));
+        return Err(Error::Forbidden(
+            "已绑定系统内置角色的账号不支持在当前页面修改，请联系管理员".to_string(),
+        ));
     }
     Ok(())
 }
@@ -271,8 +274,9 @@ fn ensure_requested_roles_assignable(role_ids: &RoleIdSet, roles: &HashMap<Strin
         role_ids.iter().filter_map(|role_id| roles.get(role_id.as_str())).collect::<Vec<_>>();
     ensure_all_roles_assignable(role_ids.len(), requested_roles.len())?;
     requested_roles.into_iter().try_for_each(|role| {
-        role.ensure_assignable()
-            .map_err(|_| Error::Forbidden("系统角色或已停用角色不能通过普通接口分配".into()))
+        role.ensure_assignable().map_err(|_| {
+            Error::Forbidden("系统内置角色或已停用角色不支持在当前页面直接分配，请联系管理员".into())
+        })
     })
 }
 

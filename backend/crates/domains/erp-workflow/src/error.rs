@@ -99,7 +99,7 @@ impl Error {
     /// 通用并发修改冲突提示（未命中具体对象时的兜底）。
     /// 返回统一措辞的 `ConflictError`。
     pub fn concurrent_modification() -> Self {
-        Self::ConflictError("数据已被其他请求修改，请刷新后重试".to_string())
+        Self::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string())
     }
 
     /// 返回结构化服务错误码。
@@ -136,9 +136,9 @@ pub fn known_duplicate_index_message(index_name: &str) -> Option<&'static str> {
         "uk_finance_responsibility_active_selector" => {
             Some("同一匹配条件只能启用一个负责人池，请编辑现有规则添加人员")
         },
-        "uk_work_items_open_fulfillment_object" => Some("该履约对象已存在开放任务，请刷新后重试"),
+        "uk_work_items_open_fulfillment_object" => Some("该履约对象已存在待办任务，请刷新后重试"),
         "uk_work_items_open_customer_acceptance_object" => {
-            Some("该销售单已存在开放客户验收任务，请刷新后重试")
+            Some("该销售单已存在待办客户验收任务，请刷新后重试")
         },
         _ => None,
     }
@@ -320,8 +320,8 @@ mod tests {
     #[test]
     fn known_duplicate_export_keeps_exact_owned_index_matrix() {
         let cases = [
-            ("uk_work_items_open_fulfillment_object", "该履约对象已存在开放任务，请刷新后重试"),
-            ("uk_work_items_open_customer_acceptance_object", "该销售单已存在开放客户验收任务，请刷新后重试"),
+            ("uk_work_items_open_fulfillment_object", "该履约对象已存在待办任务，请刷新后重试"),
+            ("uk_work_items_open_customer_acceptance_object", "该销售单已存在待办客户验收任务，请刷新后重试"),
         ];
         for (index, expected) in cases {
             assert_eq!(super::known_duplicate_index_message(index), Some(expected));

@@ -137,7 +137,7 @@ struct SaveDraftFingerprintPayload<'a> {
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct SavePurchaseOrderLinePatch {
     /// 当前草稿提交行 ID。
-    #[validate(custom(function = "non_blank", message = "草稿行 ID 不能为空"))]
+    #[validate(custom(function = "non_blank", message = "请选择草稿明细行"))]
     pub line_id: String,
     /// 行类型；必须与服务端当前草稿一致。
     pub line_type: PurchaseLineType,

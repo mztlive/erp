@@ -64,7 +64,7 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
         PermissionDef {
             permission: &INSTANCE_LIST,
             group: groups::APPROVAL_INSTANCE,
-            description: "按固定 view 查询审批实例",
+            description: "查询审批实例",
         },
     ),
     (
@@ -80,7 +80,7 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
         PermissionDef {
             permission: &CANCEL_BLOCKED,
             group: groups::APPROVAL_INSTANCE,
-            description: "取消非人员一致性 blocker",
+            description: "取消异常受阻的审批",
         },
     ),
     (

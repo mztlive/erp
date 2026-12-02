@@ -55,8 +55,9 @@ pub async fn receive_from(
     let connector = registry
         .callback_connector(&connection, kind)
         .map_err(|failure| Error::Unauthenticated(failure.summary))?;
-    let callbacks =
-        connector.callbacks().ok_or_else(|| Error::ValidationError("供应商未提供回调能力".into()))?;
+    let callbacks = connector.callbacks().ok_or_else(|| {
+        Error::ValidationError("当前供应商未开通平台消息通知能力，请联系管理员核对连接配置".into())
+    })?;
 
     let scope = format!(
         "{}\0{}",

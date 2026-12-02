@@ -118,7 +118,7 @@ impl PreparedPartyAudit {
         resource_id: String,
     ) -> Result<Self> {
         if resource_id.trim().is_empty() {
-            return Err(Error::ValidationError("资源ID不能为空".to_string()));
+            return Err(Error::ValidationError("业务对象编号不能为空，请检查后重试".to_string()));
         }
         let context = AuditContext::from(actor);
         let id = id_generator::next_id();

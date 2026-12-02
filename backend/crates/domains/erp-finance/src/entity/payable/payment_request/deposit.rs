@@ -27,7 +27,9 @@ impl PurchasePaymentRequest {
     ) -> FinanceResult<()> {
         let frozen_account = self.require_deposit_account(account_id)?;
         if &frozen_account.identity != identity {
-            return Err(FinanceError::BusinessLogicError("预存款真实账号身份与原批准快照不一致".into()));
+            return Err(FinanceError::BusinessLogicError(
+                "预存款账户与原批准的账户信息不一致，请刷新后核对".into(),
+            ));
         }
 
         if !matches!(

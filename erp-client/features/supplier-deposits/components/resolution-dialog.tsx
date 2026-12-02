@@ -418,7 +418,7 @@ export function DepositResolutionDialog({
                                             value: record.id,
                                             label: reconciliationLabel(record),
                                         }))}
-                                        description="仅列出双方余额一致且无未核实交易的记录，服务器仍会复核最新资金及原订单。"
+                                        description="仅列出双方余额一致且无未核实交易的记录，提交时系统仍会复核最新资金及原订单。"
                                     />
                                 )}
                             </form.AppField>

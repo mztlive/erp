@@ -65,8 +65,8 @@ export function useConnectionListColumns(
             {
                 id: "connectorType",
                 accessorFn: (row) => row.connectorTypeLabel,
-                header: "接口类型",
-                meta: { label: "接口类型", width: "status" },
+                header: "连接类型",
+                meta: { label: "连接类型", width: "status" },
                 cell: ({ row }) => (
                     <TableTextCell
                         value={row.original.connectorTypeLabel}

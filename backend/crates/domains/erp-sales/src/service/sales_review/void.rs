@@ -69,7 +69,7 @@ impl SalesReviewService {
             .await?
             .ok_or_else(|| Error::NotFound("销售变更单不存在".to_string()))?;
         if !change_order.matches_version(req.version) {
-            return Err(Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string()));
+            return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
         }
         change_order.void(actor.id())?;
 

@@ -192,7 +192,7 @@ impl ApprovalActionContext {
             subject_version: parse_subject_version(params.subject_version)?,
             actor_id: required_id(params.actor_id, "操作人")?,
             reason: optional_reason(params.reason)?,
-            idempotency_key: required_id(params.idempotency_key, "幂等键")?,
+            idempotency_key: required_id(params.idempotency_key, "提交编号")?,
         })
     }
 
@@ -210,9 +210,13 @@ impl ApprovalActionContext {
         if let Some(task_id) = params.work_item_id {
             let task_id = task_id.trim();
             if !task_id.is_empty() {
-                return Err(Error::ValidationError(format!("受阻取消不得携带审批任务 {task_id}")));
+                return Err(Error::ValidationError(format!(
+                    "中止受阻审批时无需指定具体审批任务（{task_id}），请刷新后重试"
+                )));
             }
-            return Err(Error::ValidationError("受阻取消不得携带空审批任务".to_string()));
+            return Err(Error::ValidationError(
+                "中止受阻审批时无需指定具体审批任务，请刷新后重试".to_string(),
+            ));
         }
 
         let reason = required_id(params.reason, "取消原因")?;
@@ -225,7 +229,7 @@ impl ApprovalActionContext {
             subject_version: parse_subject_version(params.subject_version)?,
             actor_id: required_id(params.actor_id, "操作人")?,
             reason: Some(reason),
-            idempotency_key: required_id(params.idempotency_key, "幂等键")?,
+            idempotency_key: required_id(params.idempotency_key, "提交编号")?,
         })
     }
 
@@ -403,7 +407,7 @@ fn parse_subject_version(subject_version: impl Into<String>) -> Result<String> {
     if value.chars().all(|ch| ch.is_ascii_digit()) {
         return Ok(value);
     }
-    Err(Error::ValidationError("业务版本必须是十进制数字".to_string()))
+    Err(Error::ValidationError("业务版本必须为有效数字，请刷新页面后重试".to_string()))
 }
 
 #[cfg(test)]

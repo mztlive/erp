@@ -580,7 +580,7 @@ impl DocumentRegistryService {
     ) -> Result<Vec<DocumentParticipantView>> {
         self.require_read_access(actor, &document_registry::DOCUMENT_PARTICIPANT_LIST, executor).await?;
         if user_id.trim().is_empty() {
-            return Err(Error::ValidationError("用户ID不能为空".to_string()));
+            return Err(Error::ValidationError("人员不能为空，请重新选择".to_string()));
         }
         let items = self.db.document_participants().list_by_user(user_id, executor).await?;
         Ok(items.into_iter().map(Into::into).collect())

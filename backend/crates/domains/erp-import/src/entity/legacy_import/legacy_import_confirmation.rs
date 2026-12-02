@@ -157,7 +157,7 @@ impl ConfirmationScope {
             "OPERATIONS" => Ok(Self::Operations),
             "WAREHOUSE" => Ok(Self::Warehouse),
             "FINANCE" => Ok(Self::Finance),
-            _ => Err(Error::from("确认范围未在 W18 固定注册表中")),
+            _ => Err(Error::from("不支持该确认范围，请重新选择业务范围")),
         }
     }
 
@@ -192,7 +192,7 @@ impl ConfirmationScope {
                 continue;
             }
             let scope = lookup_confirmation_scope(&object)
-                .ok_or_else(|| Error::from(format!("批次对象类型 {raw} 未配置 W18 确认责任")))?;
+                .ok_or_else(|| Error::from("该导入对象类型尚未配置确认岗位，请联系管理员核对"))?;
             scopes.insert(scope);
         }
 

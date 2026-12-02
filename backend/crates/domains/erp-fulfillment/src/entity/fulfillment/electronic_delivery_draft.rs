@@ -26,8 +26,8 @@ impl ElectronicRecipientFingerprint {
     /// 不接收密钥与明文，不计算 HMAC。
     pub fn from_precomputed(hex: impl Into<String>) -> Result<Self> {
         Ok(Self(normalize_precomputed_fingerprint(
-            "交付对象查询指纹不能为空",
-            "交付对象查询指纹过长",
+            "缺少交付对象校验信息，请刷新后重试",
+            "交付对象校验信息过长，请刷新后重试",
             hex.into(),
         )?))
     }

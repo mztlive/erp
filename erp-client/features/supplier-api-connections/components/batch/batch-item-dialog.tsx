@@ -11,6 +11,7 @@ import {
 import { z } from "zod"
 import { BusinessStatusBadge, MoneyValue } from "@/components/business"
 import { useAppForm } from "@/components/form"
+import { getErrorMessage } from "@/lib/api/errors"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
@@ -286,9 +287,10 @@ function BatchItemEditor({
                 onOpenChange(false)
             } catch (error) {
                 setSaveError(
-                    error instanceof Error
-                        ? error.message
-                        : "保存失败，请重试；填写内容仍保留。",
+                    getErrorMessage(
+                        error,
+                        "保存失败，请重试；填写内容仍保留。",
+                    ),
                 )
             }
         },
@@ -321,9 +323,7 @@ function BatchItemEditor({
             form.reset()
             onOpenChange(false)
         } catch (error) {
-            setSaveError(
-                error instanceof Error ? error.message : "恢复失败，请重试。",
-            )
+            setSaveError(getErrorMessage(error, "恢复失败，请重试。"))
         } finally {
             setRestoring(false)
         }

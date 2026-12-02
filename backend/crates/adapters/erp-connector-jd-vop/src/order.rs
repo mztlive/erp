@@ -32,7 +32,7 @@ impl Orders for JdVopConnector {
         match order.confirmation {
             Some(ConfirmationState::Confirmed) => Ok(CreationNext::ObserveOrder),
             Some(ConfirmationState::Pending) => Ok(CreationNext::ConfirmOrder),
-            _ => Err(mapping("京东原订单确认事实尚未核实，请继续查询原结果")),
+            _ => Err(mapping("京东原订单确认状态尚未核实，请继续查询原结果")),
         }
     }
 
@@ -96,7 +96,7 @@ impl OrderConfirmation for JdVopConnector {
             || request.action.id.is_empty()
             || request.action.payload_hash.is_empty()
         {
-            return Err(mapping("京东原叶子确认动作资料缺失"));
+            return Err(mapping("京东原订单确认资料缺失，请刷新后重试"));
         }
 
         let order = self.current_target(&request.order).await?;
@@ -190,7 +190,7 @@ impl Cancellations for JdVopConnector {
             "1" | "2" => CancelStatus::CancelPending,
             "3" => CancelStatus::Canceled,
             "4" => CancelStatus::Failed,
-            _ => return Err(mapping("京东取消进度码未核实")),
+            _ => return Err(mapping("京东取消进度状态暂未核实，请稍后重新查询")),
         };
         Ok(observed(status))
     }
@@ -220,7 +220,7 @@ impl JdVopConnector {
             orders.into_iter().filter(|order| order.jd_order_id.0 == reference.external_order_no);
         let order = matches.next().ok_or_else(|| mapping("京东原子单暂不可见，请继续查询原结果"))?;
         if matches.next().is_some() {
-            return Err(mapping("京东原子单查询返回重复身份，请先核实原结果"));
+            return Err(mapping("京东订单查询返回重复单据，请先核实原结果"));
         }
 
         if order.third_order_id != reference.merchant_order_no
@@ -228,7 +228,7 @@ impl JdVopConnector {
                 || (order.parent_type.0 == "0" && order.child_order_ids().is_empty()))
             || order.requires_special_fulfillment()
         {
-            return Err(mapping("京东子单身份、拆单关系或附加服务已变化，须重新核实"));
+            return Err(mapping("京东子单拆单关系或附加服务已变化，请刷新并重新核实"));
         }
         Ok(order)
     }
@@ -982,7 +982,7 @@ mod tests {
             (
                 json!([child, child]),
                 "201",
-                Some("京东原子单查询返回重复身份，请先核实原结果"),
+                Some("京东订单查询返回重复单据，请先核实原结果"),
                 Some("京东收货确认目标不是原订单当前有效子单，请核对拆单结果"),
             ),
             (

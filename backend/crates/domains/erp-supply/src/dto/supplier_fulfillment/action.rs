@@ -47,8 +47,8 @@ pub struct SupplierOrderObjectInvestigationCommand {
     /// 固定调查动作。
     pub action: SupplierOrderInvestigationAction,
     /// 客户端生成的本次操作身份。
-    #[validate(custom(function = "non_blank", message = "操作ID不能为空"))]
-    #[validate(length(max = 64, message = "操作ID不能超过 64 个字符"))]
+    #[validate(custom(function = "non_blank", message = "操作编号不能为空"))]
+    #[validate(length(max = 64, message = "操作编号不能超过 64 个字符"))]
     pub operation_id: String,
     /// 被调查或按原幂等键重放的供应商原动作。
     pub target_supplier_action_id: SupplierOrderActionId,
@@ -95,8 +95,8 @@ pub struct SupplierOrderTaskInvestigationAction {
     /// 被调查或按原幂等键重放的供应商原动作。
     pub target_supplier_action_id: SupplierOrderActionId,
     /// 客户端生成的本次操作身份。
-    #[validate(custom(function = "non_blank", message = "操作ID不能为空"))]
-    #[validate(length(max = 64, message = "操作ID不能超过 64 个字符"))]
+    #[validate(custom(function = "non_blank", message = "操作编号不能为空"))]
+    #[validate(length(max = 64, message = "操作编号不能超过 64 个字符"))]
     pub operation_id: String,
 }
 
@@ -313,7 +313,7 @@ pub struct SubmitActionResultView {
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct RecordSupplierRejectRequest {
     /// 外部事件 ID（与连接组成回调幂等键）。
-    #[validate(custom(function = "non_blank", message = "外部事件ID不能为空"))]
+    #[validate(custom(function = "non_blank", message = "外部事件编号不能为空"))]
     pub external_event_id: String,
     /// 供应商状态版本。
     #[validate(custom(function = "non_blank", message = "供应商状态版本不能为空"))]

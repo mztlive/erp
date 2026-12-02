@@ -14,7 +14,7 @@ const BUSINESS_TZ_OFFSET_SECS: i32 = 8 * 60 * 60;
 /// 返回 Asia/Shanghai 自然日。时区或日期构造失败时返回领域错误。
 pub fn business_date_of(instant: Instant) -> Result<BusinessDate> {
     let business_tz = FixedOffset::east_opt(BUSINESS_TZ_OFFSET_SECS)
-        .ok_or_else(|| Error::from("无法形成 Asia/Shanghai 时区"))?;
+        .ok_or_else(|| Error::from("当前日期无法转换为北京时间，请检查日期填写"))?;
     let naive = instant.as_utc().with_timezone(&business_tz).date_naive();
     BusinessDate::from_ymd(naive.year(), naive.month(), naive.day())
         .ok_or_else(|| Error::from("履约期限日期非法"))

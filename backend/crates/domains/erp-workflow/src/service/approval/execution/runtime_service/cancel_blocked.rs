@@ -276,7 +276,7 @@ async fn load_cancel_blocked_terminal_facts(
         )
         .await?;
     if receipt.as_ref() != Some(&fact.receipt) {
-        return Err(Error::ConflictError("审批取消事实与原命令回执不一致".into()));
+        return Err(Error::ConflictError("本次取消操作与原提交记录不一致，请刷新审批状态后重试".into()));
     }
     Ok(Some(CancelBlockedTerminalFacts {
         receipt_id: fact.receipt.base.id,

@@ -112,7 +112,7 @@ function safeNextStep(item: IntegrationResolutionItemView, canQuery: boolean) {
             : "请具备处理权限的责任人核实原操作结果。"
     }
     if (errorClass === "authentication-or-signature")
-        return "核验接口授权和签名配置，取得验证结果后再处理。"
+        return "核验平台授权和签名配置，取得验证结果后再处理。"
     if (errorClass === "parameter-or-mapping")
         return "核对来源资料和编码映射后再处理。"
     if (errorClass === "rate-limited") return "查看最近执行结果和重试安排。"
@@ -190,10 +190,7 @@ export function InvestigationCanvas({
                     leadLabel={rootSummary}
                     summary={
                         <>
-                            异常代码{" "}
-                            <code className="num select-all">
-                                {item.classification.code}
-                            </code>
+                            {item.classification.label}
                             {" · "}
                             {safeNextStep(item, canQuery)}
                         </>
@@ -202,7 +199,7 @@ export function InvestigationCanvas({
                         {
                             id: "focus-diagnostics",
                             buttonId: `${idPrefix}-focus-diagnostics`,
-                            label: difference ? "查看差异明细" : "查看诊断载荷",
+                            label: difference ? "查看差异明细" : "查看诊断记录",
                             onClick: () => {
                                 if (difference && fieldHeading.current) {
                                     onFieldViewChange({ filter: "", page: 0 })

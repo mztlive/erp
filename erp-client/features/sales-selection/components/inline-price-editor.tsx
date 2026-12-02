@@ -4,7 +4,7 @@ import * as React from "react"
 import { z } from "zod"
 import { useAppForm } from "@/components/form"
 import { Spinner } from "@/components/ui/spinner"
-import { isApiError } from "@/lib/api/errors"
+import { getErrorMessage, isApiError } from "@/lib/api/errors"
 import { compareDecimal } from "@/lib/fixed-decimal"
 import { positiveDecimal } from "../lib/price-validation"
 import { createIdempotencyKey } from "../lib/validation"
@@ -83,7 +83,7 @@ export function InlinePriceEditor({
                 setError(
                     unknown
                         ? "保存结果尚未确认，请确认本次结果后继续。"
-                        : cause.message,
+                        : getErrorMessage(cause, "价格保存失败，请重试。"),
                 )
             }
         },

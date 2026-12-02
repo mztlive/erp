@@ -86,7 +86,7 @@ pub(crate) fn replay(
     access: &AuthorizedDataScope,
 ) -> Result<OrganizationChangeReceipt> {
     if receipt.request != *request {
-        return Err(Error::ConflictError("幂等键已用于不同变更".into()));
+        return Err(Error::ConflictError("本次提交编号已用于其他组织变更，请刷新后重新发起".into()));
     }
     ensure_targets(&request.change, access)?;
     Ok(visible_receipt(receipt, access))

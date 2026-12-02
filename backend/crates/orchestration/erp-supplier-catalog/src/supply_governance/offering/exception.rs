@@ -290,10 +290,10 @@ fn ensure_supply_exception_work_item(
         return Err(Error::BusinessLogicError("当前任务不是已注册的供应停止核对任务".to_string()));
     }
     if work_item.status != WorkItemStatus::Open {
-        return Err(Error::ConflictError("供应停止任务已不再开放".to_string()));
+        return Err(Error::ConflictError("供应停止任务已结束，请刷新后查看".to_string()));
     }
     if work_item.base.version != expected_task_version {
-        return Err(Error::ConflictError("任务已被其他请求修改，请刷新后重试".to_string()));
+        return Err(Error::ConflictError("当前任务已有更新版本，请刷新核对后再试".to_string()));
     }
     if work_item.subject_version != expected_subject_version.trim() {
         return Err(Error::ConflictError("供应停止来源版本已变化，请刷新后重试".to_string()));

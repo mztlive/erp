@@ -136,7 +136,7 @@ mod tests {
         async fn validate(&self, scope: &Self::Scope, executor: &mut dyn Executor) -> Result<()> {
             self.observe("validate", executor);
             if !scope.is_current(executor) {
-                return Err(Error::ValidationError("读取阶段已变化".into()));
+                return Err(Error::ValidationError("页面数据范围已变化，请刷新后重试".into()));
             }
             if self.expired.load(Ordering::SeqCst) {
                 return Err(Error::ConflictError("DATA_SCOPE_CHANGED：选品读取依赖已到期".into()));
@@ -224,7 +224,9 @@ mod tests {
                     matches!(error, Error::ConflictError(message) if message.starts_with("DATA_SCOPE_CHANGED"))
                 );
             } else {
-                assert!(matches!(error, Error::ValidationError(message) if message == "读取阶段已变化"));
+                assert!(
+                    matches!(error, Error::ValidationError(message) if message == "页面数据范围已变化，请刷新后重试")
+                );
             }
             assert_eq!(*authorization.events.lock().unwrap(), ["query", "root", "display", "validate"]);
         }

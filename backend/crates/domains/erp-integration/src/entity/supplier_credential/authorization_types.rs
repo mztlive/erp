@@ -84,7 +84,9 @@ impl SupplierCredentialAuthorizationEvent {
             || self.evidence_reference != request.evidence_reference
             || self.account_identity_fingerprint != request.account_identity_fingerprint
         {
-            return Err(Error::ConflictError("同一授权操作不能切换账号、原版本或核验依据".into()));
+            return Err(Error::ConflictError(
+                "本次授权操作不可更换账号、原版本或核验凭证，请刷新后重试".into(),
+            ));
         }
         Ok(())
     }
@@ -92,7 +94,7 @@ impl SupplierCredentialAuthorizationEvent {
 
 pub(super) fn fingerprint(value: &str) -> Result<()> {
     if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(Error::ValidationError("授权身份指纹无效".into()));
+        return Err(Error::ValidationError("授权账号核验信息无效，请重新核对".into()));
     }
     Ok(())
 }

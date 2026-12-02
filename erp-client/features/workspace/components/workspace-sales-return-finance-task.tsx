@@ -1055,8 +1055,8 @@ export function WorkspaceSalesReturnFinanceTask({
                 title="当前账号缺少原地办理所需权限"
                 detail={
                     isRedInvoice
-                        ? "需要销项发票查看与红冲权限（invoice:list、invoice:reverse）方可在工作台直接登记红票。"
-                        : "需要客户回款查看与退款提交权限（customer_receipt:list、customer_refund:submit）方可在工作台直接发起退款。"
+                        ? "当前账号缺少销项发票查看或红冲权限，暂无法在工作台直接登记红票，请联系管理员开通。"
+                        : "当前账号缺少客户回款查看或退款提交权限，暂无法在工作台直接发起退款，请联系管理员开通。"
                 }
                 action={
                     canOpenFallbackCustomerAccounts ? (
@@ -1652,7 +1652,7 @@ export function WorkspaceSalesReturnFinanceTask({
                             title="无权查看关联售后处理单"
                             error={
                                 new Error(
-                                    "当前账号缺少售后处理单查看权限（sales_return_case:detail）。",
+                                    "当前账号缺少售后处理单查看权限，请联系管理员开通。",
                                 )
                             }
                         />
@@ -1662,7 +1662,9 @@ export function WorkspaceSalesReturnFinanceTask({
                             title="售后处理单读取失败"
                             error={
                                 salesReturn.error ??
-                                new Error("缺少关联售后单标识，请刷新任务。")
+                                new Error(
+                                    "未找到关联售后单，请刷新任务后重试。",
+                                )
                             }
                             onRetry={() => {
                                 if (caseId) void salesReturn.refetch()

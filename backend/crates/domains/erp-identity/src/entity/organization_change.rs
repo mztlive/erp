@@ -156,7 +156,7 @@ impl OrganizationChangeRequest {
             || self.idempotency_key.len() > 128
             || !self.idempotency_key.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
         {
-            return Err(Error::ValidationError("幂等键必须为不超过128位的字母、数字、下划线或短横线".into()));
+            return Err(Error::ValidationError("本次操作的提交编号格式无效，请刷新页面后重试".into()));
         }
         if self.reason.trim().is_empty() || self.reason.chars().count() > 1000 {
             return Err(Error::ValidationError("必须填写不超过1000字的变更原因".into()));

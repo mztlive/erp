@@ -758,7 +758,7 @@ export function buildWorkspaceReworkTriage(
             items.push({
                 id: "diff-missing-baseline",
                 tone: "warning",
-                text: "变更基准快照缺失，请打开编辑弹窗确认最新变更明细。",
+                text: "变更对比记录暂不可用，请打开编辑弹窗核对最新变更明细。",
             })
         }
         if (

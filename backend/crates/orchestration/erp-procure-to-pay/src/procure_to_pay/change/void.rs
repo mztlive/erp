@@ -74,7 +74,7 @@ impl PurchaseOrderProcess {
 
         change
             .ensure_expected_version(req.expected_lock_version)
-            .map_err(|_| Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string()))?;
+            .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
         void_purchase_change(&mut change, actor.id())?;
 
         let audit = actor.clone().resource_log(

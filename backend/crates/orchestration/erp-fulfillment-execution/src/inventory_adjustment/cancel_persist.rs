@@ -277,7 +277,7 @@ pub(crate) async fn revalidate_cancel_open_tasks(
             current.base.id != expected.base.id || current.base.version != expected.base.version
         })
     {
-        return Err(Error::ConflictError("库存调整开放审批任务已变化".to_string()));
+        return Err(Error::ConflictError("库存调整当前审批任务已变化，请刷新页面后核对".to_string()));
     }
     for task in &tasks {
         ensure_stock_adjustment_open_task_identity(
@@ -499,7 +499,9 @@ async fn validate_blocked_execution(
     }
 
     if !db.work_items().open_approval_tasks_for_execution(&execution_id, executor).await?.is_empty() {
-        return Err(Error::ConflictError("受阻库存调整执行不得存在开放审批任务".to_string()));
+        return Err(Error::ConflictError(
+            "当前异常中断的审批环节仍有未关闭的任务，请刷新后核对或联系管理员".to_string(),
+        ));
     }
     Ok(())
 }

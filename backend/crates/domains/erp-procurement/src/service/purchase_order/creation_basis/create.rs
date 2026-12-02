@@ -285,13 +285,15 @@ pub fn ensure_expected_delivery_within_sales_due(
 ///
 /// `basis_id` 为`{sales_order_id}:{sha256}` 形式的依据 ID。
 pub fn parse_basis_sales_order_id(basis_id: &str) -> Result<SalesOrderId> {
-    let (sales_order_id, digest) =
-        basis_id.trim().split_once(':').ok_or_else(|| Error::NotFound("采购创建依据不存在".to_string()))?;
+    let (sales_order_id, digest) = basis_id
+        .trim()
+        .split_once(':')
+        .ok_or_else(|| Error::NotFound("所选采购来源不存在，请刷新后重新选择".to_string()))?;
     if sales_order_id.is_empty()
         || digest.len() != 64
         || !digest.bytes().all(|value| value.is_ascii_hexdigit())
     {
-        return Err(Error::NotFound("采购创建依据不存在".to_string()));
+        return Err(Error::NotFound("所选采购来源不存在，请刷新后重新选择".to_string()));
     }
     Ok(SalesOrderId::new(sales_order_id.to_string()))
 }

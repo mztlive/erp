@@ -18,7 +18,7 @@ impl PurchaseOrderService {
     /// 版本一致时返回 `Ok(())`。版本不一致时返回冲突错误。
     pub fn ensure_version(&self, entity: &impl Versioned, expected: u64) -> Result<()> {
         if entity.version() != expected {
-            return Err(Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string()));
+            return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
         }
         Ok(())
     }

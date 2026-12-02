@@ -60,7 +60,9 @@ export function useIntegrationResponsibilityCommands({
                     kind === "CLOSE_DUPLICATE" ? replacementTaskId : undefined,
             })
         } catch (e) {
-            setActionError(getErrorMessage(e, "关闭失败"))
+            setActionError(
+                getErrorMessage(e, "关闭失败，请刷新核对当前状态并重试。"),
+            )
             throw e
         }
     }

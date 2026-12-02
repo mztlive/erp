@@ -16,7 +16,7 @@ impl PreparedCreate {
         valid_until: Option<Instant>,
     ) -> Result<()> {
         if self.offering.source_type != OfferingSourceType::Api {
-            return Err(Error::ValidationError("只有 API 供给可以沿用来源同步核验时间".into()));
+            return Err(Error::ValidationError("只有供应商平台同步的供给可以沿用来源核验时间".into()));
         }
         self.availability.received_at = observed_at;
         self.availability.verified_at = Some(observed_at);

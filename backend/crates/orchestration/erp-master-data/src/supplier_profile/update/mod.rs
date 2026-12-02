@@ -246,7 +246,7 @@ impl SupplierProfileProcess {
                 Ok(supplier)
             },
             Some(SupplierProfileUpdateViolation::VersionMismatch) => {
-                Err(Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string()))
+                Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))
             },
             Some(SupplierProfileUpdateViolation::SupplierDisabled) => {
                 Err(Error::BusinessLogicError("供应商已停用，不能修订资料".to_string()))

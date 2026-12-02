@@ -47,7 +47,7 @@ impl SupplierApiOrderProcess {
         executor: &mut dyn Executor,
     ) -> Result<ApiOrderExecution> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError("接口执行资料必须在授权快照内读取".into()));
+            return Err(Error::Internal("直连订单执行资料必须在授权快照内读取".into()));
         }
         self.authorization.require(actor, permission, AccessTarget::record(id)?, executor).await?;
         self.db
@@ -174,7 +174,7 @@ mod tests {
         let actor = AuditActor::new("actor".into(), "actor".into(), AccountKind::Admin);
         for permission in [supplier_fulfillment::ORDER_DETAIL, supplier_fulfillment::ORDER_SUBMIT] {
             assert!(
-                matches!(process.authorized_setup("order", &actor, &permission, &mut ReadExecutor::default()).await, Err(Error::ValidationError(message)) if message == "接口执行资料必须在授权快照内读取")
+                matches!(process.authorized_setup("order", &actor, &permission, &mut ReadExecutor::default()).await, Err(Error::Internal(message)) if message == "直连订单执行资料必须在授权快照内读取")
             );
             assert!(
                 matches!(process.authorized_setup("order", &actor, &permission, &mut SnapshotExecutor::default()).await, Err(Error::Internal(message)) if message == "测试授权设施不可用")

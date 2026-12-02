@@ -28,6 +28,7 @@ import { hasPermission } from "@/lib/permissions"
 import type { CatalogResult } from "../../api/catalog"
 import type { ConnectionCenterView } from "../../types"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { getErrorMessage } from "@/lib/api/errors"
 import { buildSupplierCatalogHref } from "../../lib/url-state"
 import { CatalogBrowser } from "../catalog/catalog-browser"
 import { CatalogBatchHistory } from "../catalog/catalog-batch-history"
@@ -83,9 +84,9 @@ export function CatalogSection({
         hasPermission(account.data?.permissions, permission),
     )
     const adoptionBlocker = !conn.deploymentReady
-        ? "供应商接口尚未配置，请联系管理员。"
+        ? "供应商连接尚未配置，请联系管理员。"
         : conn.status === "FAULTED"
-          ? "供应商接口处于故障状态，请检查连接配置。"
+          ? "供应商连接处于故障状态，请检查连接配置。"
           : undefined
     const canAdopt =
         hasPermission(
@@ -185,7 +186,10 @@ export function CatalogSection({
                     {query.isError ? (
                         <BusinessFailureState
                             title="同步记录读取失败"
-                            description={`${query.error.message}。请点击下方刷新重试。`}
+                            description={getErrorMessage(
+                                query.error,
+                                "同步记录暂时无法读取，请点击下方刷新重试。",
+                            )}
                         />
                     ) : null}
                     {query.data ? (

@@ -332,7 +332,7 @@ fn refresh_audit(
             "supplier_settlement.refresh",
             "supplier_settlement_statement",
             statement.base.id.clone(),
-            Some("结算来源快照刷新结果已登记".to_string()),
+            Some("结算来源资料刷新结果已登记".to_string()),
         )?
         .with_command_id(Some(audit_id))?
         .with_resource_number(Some(statement.statement_no.clone()))?)
@@ -377,7 +377,7 @@ fn create_statement_audit(
             "supplier_settlement.create",
             "supplier_settlement_statement",
             statement.base.id.clone(),
-            Some("结算草稿已从服务端来源快照创建".to_string()),
+            Some("已根据最新结算来源创建草稿".to_string()),
         )?
         .with_command_id(Some(command_id))?
         .with_resource_number(Some(statement.statement_no.clone()))?;

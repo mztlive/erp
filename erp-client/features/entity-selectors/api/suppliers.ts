@@ -60,6 +60,10 @@ export async function fetchSupplierPartyId(
     const supplier = await apiGet<SupplierDto>(
         `/admin/suppliers/${encodeURIComponent(supplierId)}`,
     )
-    if (!supplier.party_id) throw new Error("供应商缺少往来单位标识")
+    if (!supplier.party_id) {
+        throw new Error(
+            "该供应商尚未关联往来单位，请在供应商资料中核对后重试。",
+        )
+    }
     return supplier.party_id
 }

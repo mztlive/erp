@@ -222,11 +222,16 @@ impl BackgroundJob {
             normalize_required_text(data.job_no, "任务编号不能为空", JOB_NO_MAX_LEN, "任务编号过长")?;
         let requested_by =
             normalize_required_text(data.requested_by, "发起人不能为空", REQUESTED_BY_MAX_LEN, "发起人过长")?;
-        let request_id =
-            normalize_required_text(data.request_id, "请求身份不能为空", REQUEST_ID_MAX_LEN, "请求身份过长")?;
+        let request_id = normalize_required_text(
+            data.request_id,
+            "缺少本次操作的提交编号，请重新发起操作",
+            REQUEST_ID_MAX_LEN,
+            "本次操作的提交编号过长，请重新发起操作",
+        )?;
         let domain_job_type =
-            normalize_optional_text(data.domain_job_type, "领域任务类型", DOMAIN_JOB_TYPE_MAX_LEN)?;
-        let domain_job_id = normalize_optional_text(data.domain_job_id, "领域任务ID", DOMAIN_JOB_ID_MAX_LEN)?;
+            normalize_optional_text(data.domain_job_type, "关联任务类型", DOMAIN_JOB_TYPE_MAX_LEN)?;
+        let domain_job_id =
+            normalize_optional_text(data.domain_job_id, "关联任务编号", DOMAIN_JOB_ID_MAX_LEN)?;
 
         Ok(Self {
             base: BaseModel::new(id.to_string()),
@@ -263,7 +268,7 @@ impl BackgroundJob {
             || self.status != JobStatus::Pending
             || self.processed_count != 0
         {
-            return Err(Error::from("后台任务请求指纹只能在创建阶段附加一次"));
+            return Err(Error::from("任务创建信息不可重复绑定，请刷新任务列表后重试"));
         }
         self.request_fingerprint = Some(fingerprint);
         Ok(())

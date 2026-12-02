@@ -81,11 +81,7 @@ async fn post_adjustment_line(
         .find_by_dimensions(&adjustment.warehouse_id, &line.sku_id, executor)
         .await?
         .ok_or_else(|| {
-            Error::BusinessLogicError(format!(
-                "库存余额不存在（仓库 {}，SKU {}），请先建立期初或入库",
-                adjustment.warehouse_id.as_ref(),
-                line.sku_id.as_ref()
-            ))
+            Error::BusinessLogicError("对应仓库与商品的库存余额不存在，请先建立期初或办理入库".to_string())
         })?;
     match line.direction {
         MovementDirection::Increase => {

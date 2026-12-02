@@ -60,7 +60,7 @@ pub async fn ensure_account_risk_covered(
 
     if ledger_newer || evidence_newer || usage_newer {
         return Err(Error::BusinessLogicError(
-            "账户存在平衡核对之后的资金风险或处理，请取得更新的完整核对依据".into(),
+            "账户在平衡核对后仍有新的资金风险或处理记录，请先完成最新核对后再操作".into(),
         ));
     }
     Ok(())

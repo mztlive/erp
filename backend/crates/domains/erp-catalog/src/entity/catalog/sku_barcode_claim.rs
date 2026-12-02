@@ -26,9 +26,9 @@ impl SkuBarcodeClaim {
     /// `barcode` 为实际条码原文，`sku_id` 为稳定公司 SKU 身份。
     pub fn new(barcode: &str, sku_id: &str) -> Result<Self> {
         let barcode = non_empty_trimmed(barcode, "条码不能为空")?;
-        let sku_id = non_empty_trimmed(sku_id, "条码占用 SKU 不能为空")?;
+        let sku_id = non_empty_trimmed(sku_id, "关联的公司 SKU 不能为空，请重新选择")?;
         if barcode.chars().count() > 128 || sku_id.chars().count() > 128 {
-            return Err(Error::ValidationError("条码或占用 SKU 标识过长".into()));
+            return Err(Error::ValidationError("条码或所选 SKU 编号过长，请修改后重试".into()));
         }
         Ok(Self { base: BaseModel::new(barcode.clone()), barcode, sku_id })
     }

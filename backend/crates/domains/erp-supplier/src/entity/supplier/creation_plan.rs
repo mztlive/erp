@@ -260,10 +260,10 @@ fn validate_creation_cardinality(
     validate_profile_selection(&inputs.capability_codes, &selections)?;
 
     if ids.capability_ids.len() != inputs.capability_codes.len() {
-        return Err(erp_core::Error::from("供应商能力 ID 与能力代码数量不一致"));
+        return Err(erp_core::Error::from("供应商能力与能力配置数量不一致，请核对后重试"));
     }
     if ids.qualification_ids.len() != inputs.qualifications.len() {
-        return Err(erp_core::Error::from("供应商资质 ID 与资质输入数量不一致"));
+        return Err(erp_core::Error::from("供应商资质与资质信息数量不一致，请核对后重试"));
     }
     Ok(())
 }
@@ -427,8 +427,8 @@ fn build_creation_rating(
             },
         )?)),
         (None, None) => Ok(None),
-        (Some(_), None) => Err(erp_core::Error::from("供应商评级 ID 缺失")),
-        (None, Some(_)) => Err(erp_core::Error::from("供应商评级输入缺失")),
+        (Some(_), None) => Err(erp_core::Error::from("缺少供应商评级信息，请刷新后重试")),
+        (None, Some(_)) => Err(erp_core::Error::from("请填写供应商评级信息")),
     }
 }
 

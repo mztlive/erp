@@ -71,7 +71,7 @@ pub async fn create_rework(
         .approval_subject_snapshots()
         .find_by_process_instance_id(&instance.base.id, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("驳回任务缺少冻结业务快照".into()))?;
+        .ok_or_else(|| Error::ConflictError("驳回任务缺少原提交的单据信息，请联系管理员核对".into()))?;
     item.inherit_approval_links(&snapshot)?;
     item.assigned_at = Some(now);
     item.current_assignment_at = Some(now);

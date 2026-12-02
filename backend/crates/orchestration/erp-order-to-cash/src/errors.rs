@@ -155,7 +155,7 @@ impl From<persistence_core::Error> for Error {
                 }
             },
             persistence_core::Error::OptimisticLockingError => {
-                Self::ConflictError("数据已被其他请求修改，请刷新后重试".to_string())
+                Self::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string())
             },
             error @ persistence_core::Error::TransientTransactionConflict(_) => {
                 Self::TransientTransaction(error)
@@ -311,13 +311,13 @@ mod tests {
     #[test]
     fn fulfillment_open_task_duplicate_maps_to_refresh_message() {
         let message = duplicate_index_conflict_message(Some("uk_work_items_open_fulfillment_object"));
-        assert_eq!(message, "该履约对象已存在开放任务，请刷新后重试");
+        assert_eq!(message, "该履约对象已存在待办任务，请刷新后重试");
     }
 
     #[test]
     fn customer_acceptance_open_task_duplicate_maps_to_refresh_message() {
         let message = duplicate_index_conflict_message(Some("uk_work_items_open_customer_acceptance_object"));
-        assert_eq!(message, "该销售单已存在开放客户验收任务，请刷新后重试");
+        assert_eq!(message, "该销售单已存在待办客户验收任务，请刷新后重试");
     }
 
     #[test]

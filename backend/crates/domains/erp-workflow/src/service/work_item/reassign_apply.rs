@@ -364,7 +364,7 @@ async fn reassign_purchase_order_fulfillment_responsibility<A: WorkflowAuthoriza
             selected_after = Some(task);
         }
     }
-    selected_after.ok_or_else(|| Error::ConflictError("采购单开放履约任务已变化，请刷新后重试".to_string()))
+    selected_after.ok_or_else(|| Error::ConflictError("采购单待办履约任务已变化，请刷新后重试".to_string()))
 }
 
 #[cfg(test)]

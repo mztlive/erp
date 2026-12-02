@@ -7,7 +7,7 @@ import {
 import { cn } from "@/lib/utils"
 
 const steps = [
-    { title: "连接供应商", description: "配置接口并完成连接测试" },
+    { title: "连接供应商", description: "配置平台连接并完成连接测试" },
     { title: "同步商品", description: "读取供应商授权的商品目录" },
     { title: "选品入库", description: "选择需要经营的商品纳入公司商品库" },
 ]

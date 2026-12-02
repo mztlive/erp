@@ -285,7 +285,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "POST",
                 path: "/admin/business-documents",
-                description: "注册业务单据（幂等）",
+                description: "登记业务单据",
                 permission: {
                     resource: "business_document",
                     action: "create",
@@ -613,7 +613,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "GET",
                 path: "/admin/approval-instances",
-                description: "按固定 view 查询审批实例",
+                description: "查询审批实例",
                 permission: {
                     resource: "approval_instance",
                     action: "read",
@@ -643,7 +643,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "GET",
                 path: "/admin/approval-instances/{id}/recovery-options",
-                description: "查询当前 blocker 的唯一合法恢复方式",
+                description: "查询受阻审批的恢复方式",
                 permission: {
                     resource: "approval_instance",
                     action: "read",
@@ -673,7 +673,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "POST",
                 path: "/admin/approval-instances/{id}/cancel-blocked",
-                description: "取消非人员一致性 blocker",
+                description: "取消异常受阻的审批",
                 permission: {
                     resource: "approval_instance",
                     action: "cancel_blocked",
@@ -819,13 +819,13 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     },
     {
         name: "批量任务",
-        description: "批量选择快照与后台任务中心",
+        description: "批量操作与后台任务中心",
         permissions: [
             {
                 module: "admin",
                 method: "GET",
                 path: "/admin/bulk-selection-snapshots",
-                description: "查询选择快照列表",
+                description: "查询批量选择名单列表",
                 permission: {
                     resource: "bulk_selection_snapshot",
                     action: "list",
@@ -835,7 +835,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "POST",
                 path: "/admin/bulk-selection-snapshots",
-                description: "创建选择快照",
+                description: "创建批量选择名单",
                 permission: {
                     resource: "bulk_selection_snapshot",
                     action: "create",
@@ -845,7 +845,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "POST",
                 path: "/admin/bulk-selection-snapshots/{id}/confirm",
-                description: "确认选择快照",
+                description: "确认批量选择名单",
                 permission: {
                     resource: "bulk_selection_snapshot",
                     action: "confirm",
@@ -855,7 +855,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "POST",
                 path: "/admin/bulk-selection-snapshots/{id}/expire",
-                description: "失效选择快照",
+                description: "失效批量选择名单",
                 permission: {
                     resource: "bulk_selection_snapshot",
                     action: "expire",
@@ -865,7 +865,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "GET",
                 path: "/admin/bulk-selection-snapshots/{id}/items",
-                description: "查询选择快照逐项结果",
+                description: "查询批量选择名单逐项结果",
                 permission: {
                     resource: "bulk_selection_item",
                     action: "list",
@@ -1031,7 +1031,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     },
     {
         name: "销售单",
-        description: "销售单（W05）管理",
+        description: "销售单管理",
         permissions: [
             {
                 module: "admin",
@@ -2327,7 +2327,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     },
     {
         name: "客户经营质量",
-        description: "当前负责与历史贡献双口径（M10）",
+        description: "当前负责与历史贡献双口径",
         permissions: [
             {
                 module: "admin",
@@ -3241,7 +3241,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "GET",
                 path: "/admin/warehouse-directory/selected",
-                description: "回显warehouse目录",
+                description: "回显已选仓库目录",
                 permission: {
                     resource: "warehouse",
                     action: "list",
@@ -3831,7 +3831,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     },
     {
         name: "成本费用",
-        description: "成本事实与费用登记",
+        description: "成本记录与费用登记",
         permissions: [
             {
                 module: "admin",
@@ -4183,7 +4183,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     },
     {
         name: "销售复核",
-        description: "销售审批与采购二次确认（W05/W07）管理",
+        description: "销售审批与采购二次确认管理",
         permissions: [
             {
                 module: "admin",
@@ -5293,7 +5293,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     },
     {
         name: "供应商往来",
-        description: "应付台账、付款单与进项发票登记管理（W12）",
+        description: "应付台账、付款单与进项发票登记管理",
         permissions: [
             {
                 module: "admin",
@@ -5419,13 +5419,13 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     },
     {
         name: "实际经营盈亏",
-        description: "成本事实与成本分配管理（W16）",
+        description: "成本记录与成本分配管理",
         permissions: [
             {
                 module: "admin",
                 method: "GET",
                 path: "/admin/actual-profit-loss",
-                description: "查询成本事实列表",
+                description: "查询成本记录列表",
                 permission: {
                     resource: "cost_entry",
                     action: "list",
@@ -5435,7 +5435,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "GET",
                 path: "/admin/actual-profit-loss/period-basis",
-                description: "查询成本事实列表",
+                description: "查询成本记录列表",
                 permission: {
                     resource: "cost_entry",
                     action: "list",
@@ -5445,7 +5445,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "POST",
                 path: "/admin/actual-profit-loss/exports",
-                description: "查询成本事实列表",
+                description: "查询成本记录列表",
                 permission: {
                     resource: "cost_entry",
                     action: "list",
@@ -5455,7 +5455,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "GET",
                 path: "/admin/cost-entries",
-                description: "查询成本事实列表",
+                description: "查询成本记录列表",
                 permission: {
                     resource: "cost_entry",
                     action: "list",
@@ -5465,7 +5465,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "POST",
                 path: "/admin/cost-entries",
-                description: "手工登记成本事实",
+                description: "手工登记成本记录",
                 permission: {
                     resource: "cost_entry",
                     action: "create",
@@ -5475,7 +5475,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "GET",
                 path: "/admin/cost-entries/{id}",
-                description: "查询成本事实详情",
+                description: "查询成本记录详情",
                 permission: {
                     resource: "cost_entry",
                     action: "detail",
@@ -5525,7 +5525,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     },
     {
         name: "退货退款",
-        description: "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+        description: "销售退货/拒收、采购退货与退款冲正管理",
         permissions: [
             {
                 module: "admin",
@@ -6091,7 +6091,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     },
     {
         name: "导入与期初",
-        description: "旧数据导入批次、导入行与业务确认事实管理",
+        description: "历史数据导入批次、导入明细与确认记录管理",
         permissions: [
             {
                 module: "admin",
@@ -6157,7 +6157,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "GET",
                 path: "/admin/legacy-import-confirmations",
-                description: "查询导入确认事实列表",
+                description: "查询导入确认记录列表",
                 permission: {
                     resource: "legacy_import_confirmation",
                     action: "list",
@@ -6167,7 +6167,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "POST",
                 path: "/admin/legacy-import-confirmations",
-                description: "创建导入确认事实",
+                description: "创建导入确认记录",
                 permission: {
                     resource: "legacy_import_confirmation",
                     action: "create",
@@ -6479,7 +6479,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     },
     {
         name: "API 供应商连接",
-        description: "供应商 API 连接与能力治理（W20）",
+        description: "供应商 API 连接与能力管理",
         permissions: [
             {
                 module: "admin",
@@ -6665,7 +6665,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "GET",
                 path: "/admin/supplier-api-connections/{id}/reference-options",
-                description: "查看供应商接口配置选项",
+                description: "查看供应商平台配置选项",
                 permission: {
                     resource: "supplier_api_connection",
                     action: "view_reference_metadata",
@@ -6735,7 +6735,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "POST",
                 path: "/admin/supplier-api-connections/{id}/commands",
-                description: "执行供应商 API 连接治理强命令",
+                description: "执行供应商 API 连接管理操作",
                 permission: {
                     resource: "supplier_api_connection",
                     action: "command",
@@ -6961,7 +6961,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     },
     {
         name: "供应商订单",
-        description: "供应商履约订单、动作与退款事实管理",
+        description: "供应商履约订单、操作与退款记录管理",
         permissions: [
             {
                 module: "admin",
@@ -7303,7 +7303,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     },
     {
         name: "集成治理",
-        description: "入站消息、错误任务与对账差异（W29）",
+        description: "外部同步消息、异常任务与对账差异",
         permissions: [
             {
                 module: "admin",

@@ -287,7 +287,9 @@ fn interpret_parent_chain(self_id: &str, fact: &CategoryParentChainFact) -> Resu
         return Err(Error::NotFound("父分类不存在".to_string()));
     }
     if fact.truncated {
-        return Err(Error::BusinessLogicError("分类祖先链过深或存在环，已失败关闭".to_string()));
+        return Err(Error::BusinessLogicError(
+            "商品分类层级过深或存在循环引用，请调整分类层级后重试".to_string(),
+        ));
     }
     Ok(())
 }

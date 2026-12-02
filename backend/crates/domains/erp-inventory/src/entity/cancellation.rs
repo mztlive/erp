@@ -95,7 +95,7 @@ impl StockAdjustmentCancellation {
             || data.historical_tasks.iter().any(|task| task.task_id.trim().is_empty() || task.version == 0)
             || data.historical_tasks.windows(2).any(|pair| pair[0].task_id >= pair[1].task_id)
         {
-            return Err(Error::ConflictError("库存调整撤回结构化事实损坏".into()));
+            return Err(Error::ConflictError("库存调整撤回记录异常，请刷新后重试".into()));
         }
         Ok(())
     }

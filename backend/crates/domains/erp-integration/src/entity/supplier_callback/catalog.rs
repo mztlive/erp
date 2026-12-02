@@ -24,7 +24,7 @@ impl SupplierCallbackReceipt {
             "product" => "product",
             "cities" => "region",
             "price" => "price",
-            _ => return Err(Error::ValidationError("非商品回调不能进入目录消费者".into())),
+            _ => return Err(Error::ValidationError("该同步通知不属于商品目录更新，无法处理".into())),
         };
 
         if self.refresh_hints.is_empty()
@@ -38,7 +38,7 @@ impl SupplierCallbackReceipt {
                     }
             })
         {
-            return Err(Error::ValidationError("商品回调路由、提示或检查点不一致".into()));
+            return Err(Error::ValidationError("商品目录同步通知内容不一致，请稍后重试".into()));
         }
         Ok(())
     }
@@ -52,7 +52,7 @@ impl SupplierCallbackReceipt {
                     || (hint.target_kind == "sku" && hint.product_id.is_none())
             })
         {
-            return Err(Error::ValidationError("商品回调提示或检查点不一致".into()));
+            return Err(Error::ValidationError("商品目录同步通知内容不一致，请稍后重试".into()));
         }
         Ok(())
     }
@@ -84,7 +84,7 @@ impl SupplierCallbackReceipt {
             || single != (hint.target_kind == "sku")
             || self.catalog_progress.after_id.as_deref().is_some_and(|after| id <= after)
         {
-            return Err(Error::ConflictError("商品回调检查点不能跳过或重复推进".into()));
+            return Err(Error::ConflictError("商品目录同步进度不可跳过或重复处理，请刷新状态".into()));
         }
 
         self.catalog_progress.after_id = Some(id.into());
@@ -98,7 +98,7 @@ impl SupplierCallbackReceipt {
     /// 未建立目录基线或提示已结束时拒绝，不能将空分组记作处理成功。
     pub fn finish_catalog_hint(&mut self) -> Result<()> {
         if self.catalog_hint()?.is_none() || self.catalog_progress.after_id.is_none() {
-            return Err(Error::ValidationError("回调目标尚无目录基线，请先同步目录".into()));
+            return Err(Error::ValidationError("目标尚无商品目录基础数据，请先同步目录".into()));
         }
         self.catalog_progress.hint_index += 1;
         self.catalog_progress.after_id = None;

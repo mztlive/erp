@@ -184,7 +184,7 @@ async fn authorized_read<'a, T>(
     read: impl FnOnce(&'a mut dyn Executor) -> BoxFuture<'a, Result<T>>,
 ) -> Result<T> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("任务读取授权必须使用快照事务".into()));
+        return Err(Error::Internal("任务读取授权边界错误".into()));
     }
     handler.authorize_read(context.kind, &context.input, actor, executor).await?;
     read(executor).await
@@ -332,9 +332,7 @@ mod tests {
                 })
                 .await
                 .unwrap_err();
-            assert!(
-                matches!(error, Error::ValidationError(reason) if reason == "任务读取授权必须使用快照事务")
-            );
+            assert!(matches!(error, Error::Internal(reason) if reason == "任务读取授权边界错误"));
         }
         assert!(handler.calls.lock().unwrap().is_empty());
     }

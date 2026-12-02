@@ -343,7 +343,7 @@ pub(crate) mod tests {
 
         let error = prepare_start(built).unwrap_err();
         assert!(
-            matches!(error, erp_workflow::Error::ValidationError(message) if message.contains("启动时全部审批人必须有效"))
+            matches!(error, erp_workflow::Error::ValidationError(message) if message.contains("部分审批人不可用"))
         );
     }
 

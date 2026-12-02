@@ -194,7 +194,7 @@ fn completion_preserves_version_snapshot_scope_identity_matrix_and_status_error_
     task.status = WorkItemStatus::Completed;
     assert!(matches!(
         validate_confirmation_completion(&command, &task, &fact, &batch),
-        Err(Error::ConflictError(message)) if message == "导入确认任务已不再开放"
+        Err(Error::ConflictError(message)) if message == "该导入确认待办已结束或关闭，请刷新后查看最新状态"
     ));
 }
 

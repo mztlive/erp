@@ -51,7 +51,7 @@ pub struct WorkItemListParams {
     #[validate(length(max = 128, message = "任务列表查询信息无效，请从第一页重新查询"))]
     pub scope_version: Option<String>,
     /// 希望聚焦的任务；不可见时服务端失败关闭。
-    #[validate(length(max = 128, message = "焦点任务ID不能超过128个字符"))]
+    #[validate(length(max = 128, message = "定位任务编号不能超过128个字符"))]
     pub current_work_item_id: Option<String>,
     /// IANA 时区；当前版本固定支持 `Asia/Shanghai`。
     pub timezone: Option<String>,
@@ -272,7 +272,7 @@ fn normalize_work_item_types(
     work_item_type: Option<WorkItemType>,
 ) -> Result<Vec<WorkItemType>> {
     if work_item_type.is_some_and(|value| !WORK_ITEM_TYPES.contains(&value)) {
-        return Err(Error::ValidationError("WORK_ITEM_TYPE_RETIRED".to_string()));
+        return Err(Error::ValidationError("该任务类型已停用，请刷新页面后重试".to_string()));
     }
     let Some(family) = family else {
         return Ok(work_item_type.map_or_else(|| WORK_ITEM_TYPES.to_vec(), |value| vec![value]));
@@ -297,7 +297,9 @@ fn normalize_statuses(scope: WorkItemScope, status: Option<WorkItemStatus>) -> R
         },
         _ => match status {
             None | Some(WorkItemStatus::Open) => Ok(vec![WorkItemStatus::Open]),
-            Some(_) => Err(Error::ValidationError("开放队列只能查询待处理任务".to_string())),
+            Some(_) => {
+                Err(Error::ValidationError("待办任务列表只能查询处理中的任务，请调整筛选条件".to_string()))
+            },
         },
     }
 }
@@ -339,10 +341,10 @@ fn parse_id_list(value: Option<&str>, label: &str) -> Result<Vec<String>> {
     for part in value.split(',') {
         let id = part.trim();
         if id.is_empty() {
-            return Err(Error::ValidationError(format!("{label}筛选包含空 ID")));
+            return Err(Error::ValidationError(format!("{label}筛选项不能为空，请重新选择")));
         }
         if id.len() > 128 {
-            return Err(Error::ValidationError(format!("{label}筛选 ID 过长")));
+            return Err(Error::ValidationError(format!("{label}筛选项长度超限，请重新选择")));
         }
         if !ids.contains(&id.to_string()) {
             ids.push(id.to_string());
@@ -381,7 +383,7 @@ impl WorkItemListQuery {
     pub(crate) fn merge_filters(&mut self) -> Result<()> {
         for ids in [&self.filters.handlers, &self.filters.sales_orders, &self.filters.purchase_orders] {
             if ids.iter().any(|id| id.len() > 128) {
-                return Err(Error::ValidationError("筛选 ID 不能超过128字节".into()));
+                return Err(Error::ValidationError("筛选项长度不能超过128个字符，请重新选择".into()));
             }
         }
 

@@ -82,7 +82,7 @@ async fn connection_task_labels(
         .await?
         .into_iter()
         .filter(|connection| !connection.connection_code.trim().is_empty())
-        .map(|connection| (connection.base.id, format!("供应商接口 {}", connection.connection_code)))
+        .map(|connection| (connection.base.id, format!("供应商连接 {}", connection.connection_code)))
         .collect::<HashMap<_, _>>();
     Ok(tasks
         .iter()
@@ -130,7 +130,7 @@ async fn source_labels(
                 |connection| {
                     (
                         format!("supplier-api:{}", connection.base.id),
-                        format!("供应商接口 {}", connection.connection_code),
+                        format!("供应商连接 {}", connection.connection_code),
                     )
                 },
             ),

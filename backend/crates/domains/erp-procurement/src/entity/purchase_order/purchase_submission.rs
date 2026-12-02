@@ -175,7 +175,7 @@ impl PurchaseOrderSubmission {
             "提交序号过长",
         )?;
         ensure_header_triple(data.gross_amount, data.net_amount, data.tax_amount, || {
-            format!("提交表头金额三元组不守恒（{submission_no}）")
+            format!("提交单表头含税金额、不含税金额与税额不平衡（{submission_no}）")
         })?;
 
         Ok(Self {

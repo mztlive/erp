@@ -154,7 +154,7 @@ export function BatchListView({
                         <ShieldAlertIcon aria-hidden="true" />
                         <AlertTitle>导入文件规范</AlertTitle>
                         <AlertDescription>
-                            请上传按标准模板整理的期初数据文件，系统将在预检通过并经各部门核对后正式导入。
+                            请上传按标准模板整理的期初数据文件，系统将在预检通过并经各部门核对后写入台账。
                             {isProduction
                                 ? "生产环境 · 操作需显著确认。"
                                 : null}

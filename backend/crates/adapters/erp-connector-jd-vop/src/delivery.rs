@@ -47,7 +47,7 @@ impl DeliverySource for JdVopConnector {
     }
 
     async fn context(&self, _: &ActionKey) -> ConnectorResult<Lookup<DeliveryContext>> {
-        Err(mapping("请使用原加密执行快照恢复京东收货资料"))
+        Err(mapping("请通过原已保存的配送资料恢复京东收货信息"))
     }
 
     async fn context_with_recipient(
@@ -179,16 +179,17 @@ impl JdVopConnector {
 
     fn decode<T: for<'de> Deserialize<'de>>(&self, value: &str) -> ConnectorResult<T> {
         if value.len() > 32768 {
-            return Err(mapping("京东协议上下文过大"));
+            return Err(mapping("京东配送资料信息过大，请刷新后重试"));
         }
-        let (body, signature) = value.split_once('.').ok_or_else(|| mapping("京东协议上下文无效"))?;
-        let body = hex::decode(body).map_err(|_| mapping("京东协议上下文无效"))?;
-        let signature = hex::decode(signature).map_err(|_| mapping("京东协议上下文无效"))?;
+        let (body, signature) =
+            value.split_once('.').ok_or_else(|| mapping("京东配送资料信息无效，请刷新后重试"))?;
+        let body = hex::decode(body).map_err(|_| mapping("京东配送资料信息无效，请刷新后重试"))?;
+        let signature = hex::decode(signature).map_err(|_| mapping("京东配送资料信息无效，请刷新后重试"))?;
 
         let mut mac = self.mac();
         mac.update(&body);
-        mac.verify_slice(&signature).map_err(|_| mapping("京东协议上下文已失效"))?;
-        serde_json::from_slice(&body).map_err(|_| mapping("京东协议上下文格式无效"))
+        mac.verify_slice(&signature).map_err(|_| mapping("京东配送资料信息已失效，请重新核验"))?;
+        serde_json::from_slice(&body).map_err(|_| mapping("京东配送资料信息格式无效，请刷新后重试"))
     }
 
     fn mac(&self) -> HmacSha256 {

@@ -454,10 +454,10 @@ impl SupplierApiConnection {
         match self.stable.status() {
             SupplierApiConnectionStatus::Active => Ok(()),
             SupplierApiConnectionStatus::Disabled => {
-                Err(Error::LogicError("供应商 API 连接已停用，请先启用连接后重试".into()))
+                Err(Error::LogicError("供应商平台连接已停用，请先启用连接后重试".into()))
             },
             SupplierApiConnectionStatus::Fault => {
-                Err(Error::LogicError("供应商 API 连接处于故障状态，请先排查故障并恢复启用后重试".into()))
+                Err(Error::LogicError("供应商平台连接处于故障状态，请先排查故障并恢复启用后重试".into()))
             },
         }
     }
@@ -480,7 +480,7 @@ impl SupplierApiConnection {
     /// 优先返回归属不一致；归属一致时返回具体状态错误。
     pub fn ensure_offering_source(&self, supplier_id: &str) -> Result<()> {
         if self.supplier_id.as_ref() != supplier_id {
-            return Err(Error::LogicError("供应商 API 连接不属于该供应商，请核对连接归属".into()));
+            return Err(Error::LogicError("供应商平台连接不属于该供应商，请核对连接归属".into()));
         }
         self.ensure_catalog_available()
     }
@@ -596,10 +596,10 @@ mod tests {
     fn offering_source_ignores_auto_order_switch_but_rejects_fault_and_wrong_supplier() {
         for (status, expected) in [
             (SupplierApiConnectionStatus::Active, None),
-            (SupplierApiConnectionStatus::Disabled, Some("供应商 API 连接已停用，请先启用连接后重试")),
+            (SupplierApiConnectionStatus::Disabled, Some("供应商平台连接已停用，请先启用连接后重试")),
             (
                 SupplierApiConnectionStatus::Fault,
-                Some("供应商 API 连接处于故障状态，请先排查故障并恢复启用后重试"),
+                Some("供应商平台连接处于故障状态，请先排查故障并恢复启用后重试"),
             ),
         ] {
             let mut data = connection_data();
@@ -625,7 +625,7 @@ mod tests {
                 assert!(matches!(
                     connection.ensure_offering_source(supplier),
                     Err(Error::LogicError(message))
-                        if message == "供应商 API 连接不属于该供应商，请核对连接归属"
+                        if message == "供应商平台连接不属于该供应商，请核对连接归属"
                 ));
             }
         }

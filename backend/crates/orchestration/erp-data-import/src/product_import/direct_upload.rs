@@ -283,7 +283,7 @@ fn validate_xlsx_file_name(file_name: &str) -> Result<()> {
 // 初始化商品报价表直传前拒绝申报为空或超过导入上限的文件，不为其分配上传。
 fn validate_byte_size(byte_size: u64) -> Result<()> {
     if byte_size == 0 || byte_size > MAX_PRODUCT_IMPORT_FILE_BYTES {
-        return Err(Error::ValidationError("导入文件不能超过 700 MB".to_string()));
+        return Err(Error::ValidationError("导入文件不能超过 700 MiB，请压缩或拆分后重试".to_string()));
     }
     Ok(())
 }

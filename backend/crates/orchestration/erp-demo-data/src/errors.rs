@@ -122,7 +122,7 @@ impl From<persistence_core::Error> for Error {
                 }
             },
             persistence_core::Error::OptimisticLockingError => {
-                Self::ConflictError("数据已被其他请求修改，请刷新后重试".to_string())
+                Self::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string())
             },
             error @ persistence_core::Error::TransientTransactionConflict(_) => {
                 Self::TransientTransaction(error)

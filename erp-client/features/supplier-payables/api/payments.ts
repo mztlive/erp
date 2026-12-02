@@ -225,7 +225,7 @@ export async function submitPayment(
         return {
             status: "failed",
             title: "付款失败",
-            description: errorMessage(err, "付款提交失败"),
+            description: errorMessage(err, "付款提交失败，请核对后重试。"),
             errorCode: "HTTP_ERROR",
         }
     }

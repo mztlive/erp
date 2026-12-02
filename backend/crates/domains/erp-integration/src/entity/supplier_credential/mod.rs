@@ -318,7 +318,7 @@ impl SupplierCredential {
             || !self.authorization_history.is_empty()
         {
             return Err(Error::ConflictError(
-                "页面授权凭据必须通过原账号核验授权，不能以无身份依据的导入覆盖".into(),
+                "页面授权凭据必须由原账号重新核验授权，不能直接导入覆盖".into(),
             ));
         }
         Ok(())
@@ -331,7 +331,7 @@ pub(crate) fn identity(value: &str, maximum: usize) -> Result<()> {
         || value.len() > maximum
         || value.chars().any(char::is_control)
     {
-        return Err(Error::ValidationError("技术凭据身份或操作依据无效".into()));
+        return Err(Error::ValidationError("凭据标识或操作信息无效，请核对后重试".into()));
     }
     Ok(())
 }

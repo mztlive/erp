@@ -253,13 +253,13 @@ impl ApprovalSubjectSnapshot {
         subject_version: u32,
     ) -> Result<()> {
         if self.document_type != document_type {
-            return Err(Error::from("冻结快照单据类型不匹配"));
+            return Err(Error::from("审批单据类型与当前单据不一致，请刷新后重试"));
         }
         if self.business_object_id != business_object_id {
-            return Err(Error::from("冻结快照业务对象ID不匹配"));
+            return Err(Error::from("审批单据与当前记录不一致，请刷新后重试"));
         }
         if self.subject_version != subject_version {
-            return Err(Error::from("冻结快照提交版本不匹配"));
+            return Err(Error::from("审批单据版本已变化，请刷新后重试"));
         }
         Ok(())
     }
@@ -558,21 +558,21 @@ mod tests {
                 .ensure_matches_runtime_subject(DocumentType::SalesOrder, "other", 2)
                 .unwrap_err()
                 .to_string(),
-            "冻结快照单据类型不匹配"
+            "审批单据类型与当前单据不一致，请刷新后重试"
         );
         assert_eq!(
             snapshot
                 .ensure_matches_runtime_subject(DocumentType::StockAdjustment, " adj-1 ", 1)
                 .unwrap_err()
                 .to_string(),
-            "冻结快照业务对象ID不匹配"
+            "审批单据与当前记录不一致，请刷新后重试"
         );
         assert_eq!(
             snapshot
                 .ensure_matches_runtime_subject(DocumentType::StockAdjustment, "adj-1", 0)
                 .unwrap_err()
                 .to_string(),
-            "冻结快照提交版本不匹配"
+            "审批单据版本已变化，请刷新后重试"
         );
     }
 

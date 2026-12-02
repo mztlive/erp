@@ -169,7 +169,7 @@ impl ReturnsService {
 
     /// 客户端请求直接过账供应商退款时恒返回 `ConflictError`；最终过账由审批运行时触发。
     pub fn reject_supplier_refund_client_post() -> Result<std::convert::Infallible> {
-        Err(Error::ConflictError("供应商退款过账只能由审批最终通过动作执行，客户端不得直接过账".to_string()))
+        Err(Error::ConflictError("供应商退款过账须在审批最终通过后自动执行，不可直接操作".to_string()))
     }
 }
 

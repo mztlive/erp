@@ -134,7 +134,7 @@ fn current_receipt_request(
     let tree = execution
         .order_tree
         .as_ref()
-        .ok_or_else(|| Error::BusinessLogicError("原供应商真实叶子尚未核实".into()))?;
+        .ok_or_else(|| Error::BusinessLogicError("原供应商物流子单尚未核实，请先查询原订单后再试".into()))?;
     let leaf =
         tree.leaves().into_iter().find(|node| node.external_order_no == order.external_order_no).ok_or_else(
             || Error::BusinessLogicError("原目标已经拆分或不是当前物流子单，请先核实原关系".into()),

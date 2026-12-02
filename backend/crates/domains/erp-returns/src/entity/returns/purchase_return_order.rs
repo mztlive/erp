@@ -450,7 +450,7 @@ impl PurchaseReturnOrder {
     /// 校验采购退货单可手动确认结案（已出库/已退货且乐观锁版本一致）。
     pub fn ensure_completable(&self, expected_version: u64) -> Result<()> {
         if self.return_mode == ReturnMode::DirectToSupplier {
-            return Err(Error::from("客户直退供应商单按红字和款票进度结案，历史直退须核对既有结案依据"));
+            return Err(Error::from("客户直退供应商单按红字和款票进度结案，历史单据请先核对原结案记录"));
         }
         if self.stable.status().is_terminal() {
             return Err(Error::from("已完成或作废的采购退货单不可重复结案"));

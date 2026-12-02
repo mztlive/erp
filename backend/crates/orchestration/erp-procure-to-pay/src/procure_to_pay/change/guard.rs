@@ -25,8 +25,8 @@ use super::super::delivery_plan::{validate_change_input_delivery, validate_chang
 use super::super::expense_confirm::expense_progress;
 use crate::{Error, Result};
 
-/// 生效时来源事实已变化的提示前缀。
-const EFFECT_STALE_PREFIX: &str = "改单审批期间来源销售或履约事实已变化：";
+/// 生效时来源情况已变化的提示前缀。
+const EFFECT_STALE_PREFIX: &str = "改单审批期间关联的销售或履约情况已变化：";
 /// 生效时来源事实已变化的提示后缀。
 const EFFECT_STALE_SUFFIX: &str = "。请撤回改单，按最新情况修改后重新提交";
 

@@ -68,7 +68,7 @@ pub(super) fn parse_kind(value: &str, message: &str) -> Result<String> {
 //
 // 返回已校验的状态段。空、超长或非法标识时返回领域校验错误。
 pub(super) fn parse_status(value: &str) -> Result<String> {
-    parse_identifier(value, STATUS_MAX_LEN, "证据记录 ID 必须使用唯一的 type:id 格式")
+    parse_identifier(value, STATUS_MAX_LEN, "证据引用格式无效，请重新选择有效证据")
 }
 
 // 解析标识段。
@@ -107,14 +107,14 @@ pub(super) fn parse_id(value: &str, message: &str) -> Result<String> {
 // 返回版本号。缺少 `v`、非数字、前导零或溢出时返回领域校验错误。
 pub(super) fn parse_version_token(value: &str) -> Result<u64> {
     let digits =
-        value.strip_prefix('v').ok_or_else(|| Error::from("证据记录 ID 必须使用唯一的 type:id 格式"))?;
+        value.strip_prefix('v').ok_or_else(|| Error::from("证据引用格式无效，请重新选择有效证据"))?;
     if digits.is_empty()
         || !digits.bytes().all(|byte| byte.is_ascii_digit())
         || (digits.len() > 1 && digits.starts_with('0'))
     {
-        return Err(Error::from("证据记录 ID 必须使用唯一的 type:id 格式"));
+        return Err(Error::from("证据引用格式无效，请重新选择有效证据"));
     }
-    digits.parse().map_err(|_| Error::from("证据记录 ID 必须使用唯一的 type:id 格式"))
+    digits.parse().map_err(|_| Error::from("证据引用格式无效，请重新选择有效证据"))
 }
 
 // 判断字符是否会切断引用边界。
@@ -139,10 +139,7 @@ mod tests {
 
         for value in ["", "0kind", "_kind", "a b", "a:kind", "é", "a中", &"a".repeat(65)] {
             assert_eq!(parse_kind(value, "类型非法").unwrap_err().to_string(), "类型非法");
-            assert_eq!(
-                parse_status(value).unwrap_err().to_string(),
-                "证据记录 ID 必须使用唯一的 type:id 格式",
-            );
+            assert_eq!(parse_status(value).unwrap_err().to_string(), "证据引用格式无效，请重新选择有效证据",);
         }
     }
 

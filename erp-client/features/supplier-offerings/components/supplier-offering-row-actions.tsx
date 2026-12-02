@@ -81,7 +81,7 @@ export function SupplierOfferingRowActions({
                               disabled: offering.source_type === "API",
                               disabledReason:
                                   offering.source_type === "API"
-                                      ? "可供情况随供应商接口更新；停止使用请暂停供给"
+                                      ? "可供情况随供应商平台同步更新；停止使用请暂停供给"
                                       : undefined,
                               onClick: () => onUpdateAvailability(offering),
                           },
@@ -147,7 +147,7 @@ export function SupplierOfferingDetailSecondaryActions({
                     disabled={offering.source_type === "API"}
                     reason={
                         offering.source_type === "API"
-                            ? "可供情况随供应商接口更新；停止使用请暂停供给"
+                            ? "可供情况随供应商平台同步更新；停止使用请暂停供给"
                             : undefined
                     }
                 >

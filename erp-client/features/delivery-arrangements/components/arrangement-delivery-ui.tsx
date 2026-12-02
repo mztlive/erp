@@ -14,6 +14,7 @@ import { detailWorkspaceStyles } from "@/components/business"
 import { Button } from "@/components/ui/button"
 import { StatusBadge } from "@/components/ui/status-badge"
 import { toast } from "@/components/ui/toast"
+import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import type { SalesArrangementState } from "../hooks/use-sales-arrangement"
 import {
@@ -335,7 +336,11 @@ export function ArrangementDeliveryBanner({
         return (
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-border/75 bg-surface-sunken/35 px-3.5 py-2.5 text-body-compact text-muted-foreground">
                 <span>
-                    当前收货安排暂不可用：{arrangement.query.error.message}
+                    当前收货安排暂不可用：
+                    {getErrorMessage(
+                        arrangement.query.error,
+                        "请点击重新读取。",
+                    )}
                 </span>
                 <Button
                     id={`${idPrefix}-retry`}

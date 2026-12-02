@@ -48,7 +48,7 @@ impl WarehouseReceiptFacts {
 
         if grouped != approved {
             return Err(Error::BusinessLogicError(
-                "原采购行与全部接口执行数量不守恒，不能分配入库收货".into(),
+                "原采购行与直连下单数量不一致，暂无法分配入库收货，请核对采购及下单明细".into(),
             ));
         }
         Ok(approved)

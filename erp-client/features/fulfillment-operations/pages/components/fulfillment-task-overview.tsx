@@ -286,7 +286,7 @@ export function FulfillmentTaskKpis({
             emphasis: "secondary",
             value: progress === "—" ? progress : `${progress}%`,
             formulaTooltip:
-                "按服务端已提交记录计算各明细 (应履约量 − 剩余待履约量) ÷ 应履约量 后取均值；本次草稿提交后更新。",
+                "按已提交履约记录计算各明细 (应履约量 − 剩余待履约量) ÷ 应履约量 后取均值；本次草稿提交后更新。",
             formulaTooltipId: `${task.id}-progress-help`,
             formulaTooltipLabel: "已履约进度计算口径",
             footnote: readinessFootnote?.text,

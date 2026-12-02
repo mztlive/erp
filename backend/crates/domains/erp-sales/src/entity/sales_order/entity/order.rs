@@ -177,7 +177,7 @@ impl SalesOrder {
 
         let created_by = created_by.into();
         let sales_owner_user_id =
-            normalize_required_text(data.sales_owner_user_id, "负责销售不能为空", 128, "负责销售 ID 过长")?;
+            normalize_required_text(data.sales_owner_user_id, "负责销售不能为空", 128, "负责销售信息过长")?;
         Ok(Self {
             sales_owner_user_id,
             business_org_unit_id: normalize_required_text(
@@ -577,7 +577,7 @@ impl SalesOrder {
             target_owner_user_id,
             "目标负责销售不能为空",
             128,
-            "目标负责销售 ID 过长",
+            "目标负责销售信息过长",
         )?;
         let next_org = match target_business_org_unit_id {
             Some(org) => normalize_required_text(org, "目标业务组织不能为空", 128, "目标业务组织过长")?,

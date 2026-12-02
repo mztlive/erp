@@ -62,7 +62,7 @@ impl SupplierQualificationCapability {
         link_ids: Vec<SupplierQualificationCapabilityId>,
     ) -> erp_core::Result<Vec<Self>> {
         if capability_codes.len() != link_ids.len() {
-            return Err(erp_core::Error::from("资质适用能力与关联 ID 数量不一致"));
+            return Err(erp_core::Error::from("资质适用能力与关联配置数量不一致，请核对后重试"));
         }
 
         let mut links = Vec::with_capacity(capability_codes.len());

@@ -116,7 +116,7 @@ export function IntegrationItemSummary({
                             ? terminal
                                 ? "鉴权已恢复"
                                 : "鉴权已恢复，待确认完成"
-                            : "接口授权异常，需要修复配置"}
+                            : "平台授权异常，需要修复配置"}
                     </AlertTitle>
                     <AlertDescription>
                         {recovered
@@ -127,7 +127,7 @@ export function IntegrationItemSummary({
             ) : item.classification.errorClass === "result-unknown" ? (
                 <Alert variant="warning">
                     <ShieldAlertIcon aria-hidden />
-                    <AlertTitle>先查询原请求结果</AlertTitle>
+                    <AlertTitle>先查询原操作结果</AlertTitle>
                     <AlertDescription>
                         确认原下单、取消或退款的处理结果后，再决定后续操作。
                     </AlertDescription>
@@ -170,7 +170,7 @@ export function IntegrationItemSummary({
                     </div>
                     <p className="break-words text-body-compact">
                         {failureMessage ||
-                            "原始失败摘要暂不可用，请打开接口设置查看检查与同步记录。"}
+                            "原始失败摘要暂不可用，请打开连接设置查看检查与同步记录。"}
                     </p>
                     {error?.[1] || failure.jobNumber ? (
                         <details className="group text-xs text-muted-foreground">

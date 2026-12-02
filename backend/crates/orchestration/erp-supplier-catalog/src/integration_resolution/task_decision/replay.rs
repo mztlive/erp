@@ -56,7 +56,7 @@ trait ReplayPort: Sync {
 // 未授权、无快照或当前责任变化时，禁止读取收据并返回旧结果。
 async fn replay<P: ReplayPort>(port: &P, executor: &mut dyn Executor) -> Result<Option<P::Payload>> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("命令回放必须使用快照事务".into()));
+        return Err(Error::Internal("命令回放必须使用快照事务".into()));
     }
     port.authorize(executor).await?;
     port.receipt(executor).await
@@ -188,7 +188,7 @@ mod tests {
         assert_eq!(*port.calls.lock().unwrap(), ["authorize"]);
 
         port.calls.lock().unwrap().clear();
-        assert!(matches!(replay(&port, &mut ReadExecutor::default()).await, Err(Error::ValidationError(_))));
+        assert!(matches!(replay(&port, &mut ReadExecutor::default()).await, Err(Error::Internal(_))));
         assert!(port.calls.lock().unwrap().is_empty());
     }
 

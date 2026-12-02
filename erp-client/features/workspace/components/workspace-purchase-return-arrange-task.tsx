@@ -436,7 +436,7 @@ export function WorkspacePurchaseReturnArrangeTask({
                         title="售后退货资料读取失败"
                         error={
                             salesReturn.error ??
-                            new Error("缺少关联售后单标识，请刷新任务。")
+                            new Error("未找到关联售后单，请刷新任务后重试。")
                         }
                         onRetry={() => {
                             if (caseId) void salesReturn.refetch()

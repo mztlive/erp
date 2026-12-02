@@ -124,7 +124,7 @@ impl ApiOrderExecution {
             || request.action.id.trim().is_empty()
             || request.action.payload_hash.trim().is_empty()
         {
-            return Err(Error::ConflictError("收货通知的原单、叶子数量、拓扑或实际收到依据不一致".into()));
+            return Err(Error::ConflictError("收货通知与原订单明细数量、拆分关系或实收信息不一致".into()));
         }
 
         self.receipt_actions.insert(

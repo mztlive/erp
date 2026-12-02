@@ -256,7 +256,7 @@ impl PurchaseSourceUpdate {
     // 确认记录仍为开放状态。
     fn ensure_open(&self) -> Result<()> {
         if self.status != PurchaseSourceUpdateStatus::Open {
-            return Err(Error::from("采购依据已处理，请刷新后查看"));
+            return Err(Error::from("采购来源变更已处理，请刷新后查看"));
         }
         Ok(())
     }

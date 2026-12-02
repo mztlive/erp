@@ -56,9 +56,10 @@ impl LinkTokenCrypto {
         operation: IdempotencyOperation,
         payload: &T,
     ) -> Result<SelectionRequestFingerprint> {
-        let encoded = serde_json::to_vec(payload).map_err(|_| Error::from("选品请求指纹编码失败"))?;
+        let encoded =
+            serde_json::to_vec(payload).map_err(|_| Error::from("选品校验信息生成失败，请刷新后重试"))?;
         let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(&self.fingerprint_key)
-            .map_err(|_| Error::from("选品请求指纹初始化失败"))?;
+            .map_err(|_| Error::from("选品校验信息生成失败，请刷新后重试"))?;
         mac.update(operation.as_str().as_bytes());
         mac.update(&[0]);
         mac.update(&encoded);

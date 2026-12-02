@@ -138,7 +138,7 @@ impl SupplierSettlementStatementListParams {
 // 人员筛选出现忽略大小写的 `me` 时拒绝。
 fn reject_me_ids(ids: Option<&application_core::QueryIds>) -> Result<()> {
     if ids.is_some_and(|ids| ids.as_slice().iter().any(|id| id.eq_ignore_ascii_case("me"))) {
-        return Err(crate::Error::ValidationError("人员筛选必须为稳定 ID，不能使用 me".into()));
+        return Err(crate::Error::ValidationError("人员筛选请选择具体人员，不能填写当前账号简称".into()));
     }
     Ok(())
 }

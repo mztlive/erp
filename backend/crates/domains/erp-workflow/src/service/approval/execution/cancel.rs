@@ -430,11 +430,9 @@ fn prepare_cancel_with_document_version(
     expected_document_version: Option<u64>,
 ) -> Result<PreparedExecution> {
     let identity = if input.blocked_port {
-        let blocker = input
-            .instance
-            .blocker_code
-            .or(input.current.blocker_code)
-            .ok_or_else(|| Error::ValidationError("受阻取消缺少 blocker".to_string()))?;
+        let blocker = input.instance.blocker_code.or(input.current.blocker_code).ok_or_else(|| {
+            Error::ValidationError("缺少审批受阻原因，无法执行中止操作，请刷新后重试".to_string())
+        })?;
         if !requires_blocked_cancel(blocker) {
             return Err(Error::ValidationError("原审批人可恢复时不得走受阻取消".to_string()));
         }

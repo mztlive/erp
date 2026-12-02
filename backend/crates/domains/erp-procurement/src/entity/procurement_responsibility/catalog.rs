@@ -55,12 +55,9 @@ pub fn current_revision_ids(products: &HashMap<String, Product>) -> Result<Vec<P
     let ids = products
         .into_iter()
         .map(|(_, product)| {
-            product
-                .stable
-                .current_revision_id
-                .as_deref()
-                .map(ProductRevisionId::new)
-                .ok_or_else(|| Error::from(format!("商品 {} 没有当前修订", product.base.id)))
+            product.stable.current_revision_id.as_deref().map(ProductRevisionId::new).ok_or_else(|| {
+                Error::from(format!("商品 {} 缺少生效版本资料，请先维护商品档案", product.base.id))
+            })
         })
         .collect::<Result<Vec<_>>>()?;
     Ok(dedup_sorted_ids(ids.into_iter()))
@@ -88,18 +85,18 @@ pub fn build_catalog_facts(
     for input in inputs {
         let sku = skus
             .get(input.sku_id.as_ref())
-            .ok_or_else(|| Error::from(format!("SKU不存在或已删除：{}", input.sku_id.as_ref())))?;
+            .ok_or_else(|| Error::from("所选 SKU 不存在或已删除，请重新选择"))?;
         let product = products
             .get(sku.product_id.as_ref())
-            .ok_or_else(|| Error::from(format!("商品不存在或已删除：{}", sku.product_id.as_ref())))?;
+            .ok_or_else(|| Error::from("所选 SKU 关联的商品不存在或已删除，请重新选择"))?;
         let revision_id = product
             .stable
             .current_revision_id
             .as_deref()
-            .ok_or_else(|| Error::from(format!("商品 {} 没有当前修订", product.base.id)))?;
+            .ok_or_else(|| Error::from("所选商品缺少生效版本资料，请先维护商品档案"))?;
         let revision = revisions
             .get(revision_id)
-            .ok_or_else(|| Error::from(format!("商品当前修订不存在或已删除：{revision_id}")))?;
+            .ok_or_else(|| Error::from("所选商品的生效版本不存在或已删除，请刷新商品档案"))?;
 
         let category_chain = category_chain(&revision.category_id, categories)?;
         facts.insert(
@@ -131,7 +128,7 @@ pub fn category_chain(
         }
         let category = categories
             .get(category_id.as_ref())
-            .ok_or_else(|| Error::from(format!("商品分类不存在：{category_id}")))?;
+            .ok_or_else(|| Error::from("所选商品分类不存在，请核对商品分类设置"))?;
         chain.push(category_id.clone());
         current = category.parent_category_id.as_ref();
     }
@@ -247,7 +244,7 @@ mod tests {
         let mut products = HashMap::new();
         products.insert("product-1".to_string(), test_product(None));
         let err = current_revision_ids(&products).unwrap_err();
-        assert!(err.to_string().contains("没有当前修订"));
+        assert!(err.to_string().contains("缺少生效版本资料"));
     }
 
     #[test]
@@ -261,7 +258,7 @@ mod tests {
             }
             assert_eq!(
                 current_revision_ids(&products).unwrap_err().to_string(),
-                "商品 z-product 没有当前修订"
+                "商品 z-product 缺少生效版本资料，请先维护商品档案"
             );
         }
     }

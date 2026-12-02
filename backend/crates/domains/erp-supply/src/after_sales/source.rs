@@ -29,7 +29,7 @@ pub fn validate_settlement_source(
                     && row.evidence.value.order.merchant_order_no
                         == line.supplier_fulfillment_order_id.as_ref()
             }) {
-                return Err(Error::ConflictError("API 结算来源引用不属于当前明细订单".into()));
+                return Err(Error::ConflictError("供应商平台结算来源引用不属于当前明细订单".into()));
             }
         }
     }
@@ -98,7 +98,7 @@ fn validate_totals(
         || refund_total != sum_amounts(lines.iter().map(|l| l.refund_gross))?
     {
         return Err(Error::ConflictError(
-            "API 结算流水与正式来源的扣费、运费、服务费或退款金额不守恒".into(),
+            "供应商平台结算流水与来源单据的扣费、运费、服务费或退款金额不一致，请核对后重试".into(),
         ));
     }
     Ok(())

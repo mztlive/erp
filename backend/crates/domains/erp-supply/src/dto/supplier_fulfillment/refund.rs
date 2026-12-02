@@ -78,7 +78,7 @@ pub struct RecordRefundResultRequest {
     #[validate(range(min = 1, message = "退款时间必须大于 0"))]
     pub refunded_at: i64,
     /// 来源事件 ID。
-    #[validate(custom(function = "non_blank", message = "来源事件ID不能为空"))]
+    #[validate(custom(function = "non_blank", message = "来源事件编号不能为空"))]
     pub source_event_id: String,
     /// 退款分配行（`APPLY`）。
     #[validate(length(min = 1, message = "退款分配至少一行"))]

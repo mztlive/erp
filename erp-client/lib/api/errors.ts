@@ -146,7 +146,7 @@ const asFieldErrors = (
 }
 
 const TECHNICAL_MESSAGE_PATTERN =
-    /(?:\[object Object\]|(?:Type|Reference|Syntax|Network|Validation)Error|Validation error|\bat\s+\S+\s*\(|https?:\/\/|\b(?:GET|POST|PUT|PATCH|DELETE)\s+\/|\b(?:id|payload|canonical|handler|blocker|view|status|dto|enum|rbac)\b|work_item|idempotency|lockVersion|stack trace|数据库|服务端|客户端|前端|后端|堆栈|唯一索引|内部错误|状态机接口|接口未交付|接口|事务|幂等|投影|水位|快照|指纹|锁版本|JSON|SQL|Mongo)/i
+    /(?:\[object Object\]|(?:Type|Reference|Syntax|Network|Validation)Error|Validation error|\bat\s+\S+\s*\(|https?:\/\/|\b(?:GET|POST|PUT|PATCH|DELETE)\s+\/|\b(?:id|payload|canonical|handler|blocker|view|status|dto|enum|rbac|multipart|http|https|url|token|api)\b|work_item|idempotency|lockVersion|stack trace|数据库|服务端|客户端|前端|后端|堆栈|唯一索引|唯一约束|主键|内部错误|状态机接口|接口未交付|接口|事务|幂等|投影|水位|快照|指纹|锁版本|乐观锁|租约|工作项|反序列化|控制字符|其他请求|JSON|SQL|Mongo)/i
 
 /** 判断原始原因能否直接给业务用户阅读，拦截英文和实现细节。 */
 const userReadableMessage = (value: unknown): string | undefined => {
@@ -342,6 +342,7 @@ const missingPermissionName = (key?: string): string | undefined => {
         permission?.description
             ?.replace(/（幂等）/g, "")
             .replace(/快照|事实/g, "记录")
+            .replace(/工作项/g, "待办任务")
             .trim() || undefined
     )
 }

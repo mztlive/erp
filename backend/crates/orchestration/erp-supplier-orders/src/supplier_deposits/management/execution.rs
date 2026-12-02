@@ -199,12 +199,12 @@ async fn apply_reserve(
         .supplier_api_order_executions()
         .find_by_id(&command.execution_group_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购接口执行组不存在".into()))?;
+        .ok_or_else(|| Error::NotFound("采购直连执行组不存在，请刷新后核对".into()))?;
     let connection = db
         .supplier_api_connections()
         .find_by_id(&execution.connection_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("接口连接不存在".into()))?;
+        .ok_or_else(|| Error::NotFound("供应商直连不存在，请核对连接配置".into()))?;
     if connection.supplier_deposit_account_id.as_deref() != Some(&account)
         || connection.supplier_deposit_external_account_ref.as_ref()
             != Some(&funds_account.identity.external_account_ref)

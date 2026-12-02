@@ -6,6 +6,7 @@ import { z } from "zod"
 import { LockKeyhole } from "lucide-react"
 import { useAppForm } from "@/components/form"
 import { Button } from "@/components/ui/button"
+import { getErrorMessage } from "@/lib/api/errors"
 import { unlockPublicSelection } from "../api"
 import { salesSelectionKeys } from "../queries"
 
@@ -125,9 +126,10 @@ export function PublicSelectionAccess({
                             role="alert"
                             className="text-sm text-destructive"
                         >
-                            {access.unlock.error instanceof Error
-                                ? access.unlock.error.message
-                                : "验证失败，请核对密码。"}
+                            {getErrorMessage(
+                                access.unlock.error,
+                                "验证失败，请核对密码。",
+                            )}
                         </p>
                     )}
                     <Button

@@ -39,19 +39,19 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
     (
         "ENTRY_LIST",
         PermissionDef {
-            permission: &ENTRY_LIST, group: groups::COST, description: "查询成本事实列表"
+            permission: &ENTRY_LIST, group: groups::COST, description: "查询成本记录列表"
         },
     ),
     (
         "ENTRY_DETAIL",
         PermissionDef {
-            permission: &ENTRY_DETAIL, group: groups::COST, description: "查询成本事实详情"
+            permission: &ENTRY_DETAIL, group: groups::COST, description: "查询成本记录详情"
         },
     ),
     (
         "ENTRY_CREATE",
         PermissionDef {
-            permission: &ENTRY_CREATE, group: groups::COST, description: "手工登记成本事实"
+            permission: &ENTRY_CREATE, group: groups::COST, description: "手工登记成本记录"
         },
     ),
     (

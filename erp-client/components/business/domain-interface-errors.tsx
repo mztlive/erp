@@ -197,7 +197,7 @@ const interfaceErrorClassPresentation = {
         guidance: "已暂停自动重试，请检查供应商平台连接配置。",
     },
     "rate-limited": {
-        label: "接口访问过于频繁",
+        label: "平台访问过于频繁",
         tone: "warning",
         alert: "warning",
         guidance: "请稍后重试，不要高频重复操作。",

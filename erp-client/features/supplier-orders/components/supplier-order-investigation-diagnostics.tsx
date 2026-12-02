@@ -137,7 +137,7 @@ export function SupplierInvestigationDiagnostics({
                     ))}
             </DetailWorkspaceSection>
             <DetailWorkspaceSection
-                title="报文摘要"
+                title="平台单据摘要"
                 className="border-b border-border/60 py-3.5"
                 contentClassName="space-y-2"
             >
@@ -154,12 +154,12 @@ export function SupplierInvestigationDiagnostics({
                 </dl>
                 {actions.some((action) => action.techSummary) ? null : (
                     <p className="text-xs text-muted-foreground">
-                        暂无接口报文摘要
+                        暂无平台交互摘要
                     </p>
                 )}
             </DetailWorkspaceSection>
             <DetailWorkspaceSection
-                title="接口事件"
+                title="平台交互事件"
                 className="border-b border-border/60 py-3.5"
                 contentClassName="space-y-2"
             >
@@ -173,7 +173,7 @@ export function SupplierInvestigationDiagnostics({
                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-body-compact">
                                     <span className="font-medium">
                                         {actionLabels[action.actionType] ??
-                                            "接口操作"}
+                                            "平台操作"}
                                     </span>
                                     <BusinessStatusBadge
                                         context="list"
@@ -203,7 +203,7 @@ export function SupplierInvestigationDiagnostics({
                     </ol>
                 ) : (
                     <p className="text-xs text-muted-foreground">
-                        暂无接口事件
+                        暂无平台交互事件
                     </p>
                 )}
             </DetailWorkspaceSection>

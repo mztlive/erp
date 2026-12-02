@@ -150,9 +150,9 @@ impl SupplierSettlementSourceEvidence {
 
         let request_id = normalize_required_text(
             data.request_id,
-            "来源证据请求ID不能为空",
+            "来源对账提交编号不能为空",
             COMMAND_ID_MAX_LEN,
-            "来源证据请求ID过长",
+            "来源对账提交编号过长",
         )?;
         let period_policy_id = normalize_required_text(
             data.period_policy_id,

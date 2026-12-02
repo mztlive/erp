@@ -165,7 +165,10 @@ export function IntegrationQueueToolbar({
                         })
                     }
                     options={(Object.keys(VIEW_LABEL) as IntegrationView[]).map(
-                        (v) => ({ value: v, label: VIEW_LABEL[v] }),
+                        (v) => ({
+                            value: v,
+                            label: VIEW_LABEL[v],
+                        }),
                     )}
                     allowClear={false}
                     size="sm"
@@ -177,7 +180,7 @@ export function IntegrationQueueToolbar({
                 morePresentation="popover"
                 density="compact"
                 idPrefix="integration-queue-toolbar"
-                formAriaLabel="接口错误队列查询"
+                formAriaLabel="同步异常队列查询"
                 onSubmit={applyFilters}
                 queryButtonId="integration-queue-toolbar-query"
                 moreButtonId="integration-queue-toolbar-more"
@@ -198,7 +201,7 @@ export function IntegrationQueueToolbar({
                 onToggleMore={() =>
                     panelOpen ? cancelMoreFilters() : setPanelOpen(true)
                 }
-                morePanelAriaLabel="接口错误更多筛选条件"
+                morePanelAriaLabel="同步异常更多筛选条件"
                 onResetMore={resetMoreFilters}
                 primaryFilters={
                     <>

@@ -47,7 +47,7 @@ impl PolicyBundleService {
             .find_by_id(id, executor)
             .await?
             .filter(|account| account.is_active_backoffice())
-            .ok_or_else(|| Error::ValidationError(format!("后台人员不存在或已失效：{id}")))?;
+            .ok_or_else(|| Error::ValidationError("所选后台人员不存在或已停用，请刷新后重新选择".into()))?;
 
         let keys = PolicyStore::new(self.access.db.clone())
             .subject_roles(&subject(AccountKind::Admin, id), executor)

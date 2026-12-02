@@ -64,7 +64,7 @@ impl IntegrationCenterReadService {
         }
         Ok(Some(ConnectionFailureView {
             connection_id: connection_id.to_string(),
-            operation_label: "接口检查或商品同步",
+            operation_label: "连接检查或商品同步",
             job_number: None,
             failed_at: None,
             error_summary: None,
@@ -131,7 +131,7 @@ impl ConnectionFailureView {
         Self {
             connection_id: connection_id.to_string(),
             operation_label: if job.domain_job_type.as_deref() == Some(SUPPLIER_HEALTH_CHECK_JOB_TYPE) {
-                "接口健康检查"
+                "连接健康检查"
             } else {
                 "商品目录同步"
             },
@@ -216,7 +216,7 @@ mod tests {
             .unwrap();
 
         let view = ConnectionFailureView::from_job("conn-1", &job, ErrorClass::AuthSignature);
-        assert_eq!(view.operation_label, "接口健康检查");
+        assert_eq!(view.operation_label, "连接健康检查");
         assert_eq!(view.job_number.as_deref(), Some(job.job_no.as_str()));
         assert_eq!(view.failed_at, Some(12));
         assert_eq!(view.error_summary.as_deref(), Some("无法使用供应商连接的授权，请联系管理员核对当前授权"));

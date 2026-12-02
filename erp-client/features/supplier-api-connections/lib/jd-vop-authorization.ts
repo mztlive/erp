@@ -52,7 +52,7 @@ export function jdVopAuthorizationError(error: unknown) {
                 : error.status === 409
                   ? "授权记录已变化，请关闭窗口并刷新状态后重新办理。"
                   : error.status === 429
-                    ? "授权请求过于频繁，请稍后刷新授权状态。"
+                    ? "授权操作过于频繁，请稍后刷新授权状态。"
                     : "授权资料未通过校验，请核对采购账号、密码、应用回调地址及私钥后重新填写。"
     return { uncertain: false, message }
 }

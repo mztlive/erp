@@ -269,7 +269,7 @@ async fn requested_contract_owners(
         return Ok(None);
     };
     if query.include_descendants == Some(true) && org_ids.as_slice().is_empty() {
-        return Err(Error::ValidationError("包含下级时必须提供组织筛选".into()));
+        return Err(Error::ValidationError("勾选包含下级组织时，请先选择一个组织".into()));
     }
 
     let organization = data_scope.organization();

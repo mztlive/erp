@@ -101,7 +101,7 @@ pub struct CreateCostEntryRequest {
     #[validate(custom(function = "non_blank", message = "来源事实类型不能为空"))]
     pub source_fact_type: String,
     /// 来源单据 ID。
-    #[validate(custom(function = "non_blank", message = "来源单据ID不能为空"))]
+    #[validate(custom(function = "non_blank", message = "来源单据不能为空"))]
     pub source_document_id: String,
     /// 来源行 ID。
     pub source_line_id: String,

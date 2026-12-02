@@ -1,6 +1,5 @@
+import { getErrorMessage, isApiError } from "@/lib/api/errors"
 import type { ApiError } from "./result"
-
-/** 判断是否为定义锁版本冲突。
 
 /**
  * 判断是否为定义锁版本冲突。
@@ -23,16 +22,11 @@ export const isDefinitionVersionConflict = (error: unknown): boolean => {
  * @param error 统一 API 错误或未知异常
  */
 export const definitionErrorMessage = (error: unknown): string => {
-    if (typeof error !== "object" || error === null) {
-        return "操作未完成，请稍后重试。"
+    const message = getErrorMessage(error, "系统暂时无法完成操作，请稍后重试。")
+    if (isApiError(error) && !error.code && error.requestId) {
+        return `${message}（请求编号 ${error.requestId}）`
     }
-    const apiError = error as ApiError
-    if (apiError.message) {
-        return !apiError.code && apiError.requestId
-            ? `${apiError.message}（请求编号 ${apiError.requestId}）`
-            : apiError.message
-    }
-    return "系统暂时无法完成操作，请稍后重试。"
+    return message
 }
 
 /**

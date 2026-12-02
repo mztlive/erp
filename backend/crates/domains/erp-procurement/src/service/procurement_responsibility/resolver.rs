@@ -185,8 +185,8 @@ fn unique_strings<'a>(values: impl Iterator<Item = &'a str>) -> Vec<String> {
 //
 // `ids` 为调用方请求的稳定 ID。
 fn ensure_all_ids_present<T>(label: &str, ids: &[String], map: &HashMap<String, T>) -> Result<()> {
-    if let Some(missing) = ids.iter().find(|id| !map.contains_key(id.as_str())) {
-        return Err(Error::ValidationError(format!("{label}不存在或已删除：{missing}")));
+    if ids.iter().any(|id| !map.contains_key(id.as_str())) {
+        return Err(Error::ValidationError(format!("{label}不存在或已删除，请重新选择")));
     }
     Ok(())
 }
@@ -227,7 +227,7 @@ async fn attach_owner_accounts(
 /// `account` 为身份提供方的当前账号事实。
 pub fn eligible_owner(account: &AccountSummary) -> Result<EligibleProcurementOwner> {
     EligibleProcurementOwner::from_account(account)
-        .map_err(|_| Error::ValidationError(format!("采购负责人 {} 必须为可登录后台账号", account.id)))
+        .map_err(|_| Error::ValidationError("所选采购负责人必须为可登录后台账号，请重新选择".to_string()))
 }
 
 #[cfg(test)]
@@ -417,7 +417,7 @@ mod tests {
                 );
             } else {
                 assert!(
-                    matches!(error, Error::ConflictError(message) if message == "数据已被其他请求修改，请刷新后重试")
+                    matches!(error, Error::ConflictError(message) if message == "当前资料已有更新版本，请刷新核对后再试")
                 );
             }
             assert_eq!(*fixture.events.lock().unwrap(), expected);
@@ -430,7 +430,7 @@ mod tests {
         fixture.catalog.revisions.clear();
         let error = fixture.run(&mut ReadExecutor::default()).await.unwrap_err();
         assert!(
-            matches!(error, Error::Logic(error) if error.to_string().contains("商品当前修订不存在或已删除：revision-1"))
+            matches!(error, Error::Logic(error) if error.to_string().contains("所选商品的生效版本不存在或已删除"))
         );
         assert_eq!(*fixture.events.lock().unwrap(), vec!["catalog"]);
     }
@@ -460,7 +460,7 @@ mod tests {
         fixture.owners.clear();
         let error = fixture.run(&mut ReadExecutor::default()).await.unwrap_err();
         assert!(
-            matches!(error, Error::ValidationError(message) if message == "采购负责人账号不存在或已删除：owner-1")
+            matches!(error, Error::ValidationError(message) if message == "采购负责人账号不存在或已删除，请重新选择")
         );
     }
 
@@ -475,7 +475,7 @@ mod tests {
             fixture.owners[0].display_name = "超级管理员".into();
             let error = fixture.run(&mut ReadExecutor::default()).await.unwrap_err();
             assert!(
-                matches!(error, Error::ValidationError(message) if message == "采购负责人 owner-1 必须为可登录后台账号")
+                matches!(error, Error::ValidationError(message) if message == "所选采购负责人必须为可登录后台账号，请重新选择")
             );
         }
     }

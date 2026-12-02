@@ -124,7 +124,7 @@ impl SupplierCallbackReceipt {
     /// `at` 为 ERP 结束处理的时间。
     pub fn mark_orders_resolved(&mut self, retired_intents: usize, at: Instant) -> Result<()> {
         if self.refresh_hints.is_empty() || retired_intents > self.refresh_hints.len() {
-            return Err(Error::ValidationError("订单回调完成意图数量无效".into()));
+            return Err(Error::ValidationError("订单同步结果数量无效，请核对后重试".into()));
         }
         if self.refresh_hints.iter().any(|hint| {
             !matches!(hint.topic.as_str(), "order" | "refund")

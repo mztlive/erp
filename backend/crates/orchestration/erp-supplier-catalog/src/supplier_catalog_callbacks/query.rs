@@ -47,7 +47,11 @@ impl SupplierCatalogCallbackProcess {
             },
             "product" => CatalogMessageTarget::Product(&hint.object_id),
             "brand" => CatalogMessageTarget::Brand(&hint.object_id),
-            _ => return Err(Error::ValidationError("商品回调目标类型不支持".into())),
+            _ => {
+                return Err(Error::ValidationError(
+                    "不支持当前商品同步通知的目标类型，请核对通知内容".into(),
+                ));
+            },
         };
 
         let item = supplier_catalog::next_callback_target(
@@ -93,7 +97,9 @@ pub async fn query_current(
     sku: SupplierSku,
     registry: &SupplierConnectorRegistry,
 ) -> Result<CatalogUpdate> {
-    let hint = receipt.catalog_hint()?.ok_or_else(|| Error::ConflictError("商品回调已完成".into()))?;
+    let hint = receipt
+        .catalog_hint()?
+        .ok_or_else(|| Error::ConflictError("该商品同步通知已处理完成，无需重复处理".into()))?;
     if hint.topic == "region" {
         let areas = connector
             .service_areas()

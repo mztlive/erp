@@ -58,19 +58,49 @@ fn rule_message(error: &ValidationError) -> String {
     }
 
     match error.code.as_ref() {
-        "required" | "non_blank" | "non_empty" => "不能为空".into(),
+        "required" | "non_blank" | "non_empty" | "不能为空白" => "不能为空".into(),
         "email" => "请填写有效的邮箱地址".into(),
         "url" => "请填写有效的网址".into(),
         "length" | "range" => {
-            let unit = if error.code == "length" { "长度或数量" } else { "数值" };
+            let is_length = error.code == "length";
             let number = |key: &str| error.params.get(key).filter(|v| v.is_number()).map(ToString::to_string);
             match (number("min"), number("max"), number("equal")) {
-                (_, _, Some(value)) => format!("{unit}必须为 {value}"),
-                (Some(min), None, _) if error.code == "length" && min == "1" => "不能为空".into(),
-                (Some(min), Some(max), _) => format!("{unit}必须在 {min} 至 {max} 之间"),
-                (Some(min), None, _) => format!("{unit}不能小于 {min}"),
-                (None, Some(max), _) => format!("{unit}不能大于 {max}"),
-                _ => format!("{unit}不符合要求，请修改"),
+                (_, _, Some(value)) => {
+                    if is_length {
+                        format!("长度或条数必须为 {value}，请调整")
+                    } else {
+                        format!("数值必须为 {value}，请修改")
+                    }
+                },
+                (Some(min), None, _) if is_length && min == "1" => "不能为空".into(),
+                (Some(min), Some(max), _) => {
+                    if is_length {
+                        format!("长度或条数须在 {min} 到 {max} 之间，请修改")
+                    } else {
+                        format!("数值须在 {min} 到 {max} 之间，请修改")
+                    }
+                },
+                (Some(min), None, _) => {
+                    if is_length {
+                        format!("长度或条数不能少于 {min}，请补充")
+                    } else {
+                        format!("数值不能小于 {min}，请修改")
+                    }
+                },
+                (None, Some(max), _) => {
+                    if is_length {
+                        format!("长度或条数不能超过 {max}，请精简")
+                    } else {
+                        format!("数值不能大于 {max}，请修改")
+                    }
+                },
+                _ => {
+                    if is_length {
+                        "长度或条数不符合要求，请修改".into()
+                    } else {
+                        "数值不符合要求，请修改".into()
+                    }
+                },
             }
         },
         _ => "格式不符合要求，请修改".into(),
@@ -106,5 +136,26 @@ mod tests {
             ValidationErrorsKind::List(BTreeMap::from([(2, Box::new(child))])),
         )]));
         assert_eq!(ValidationIssues::from(errors).fields()["contacts[2].name"], "姓名不能为空");
+    }
+
+    #[test]
+    fn formats_length_and_range_messages_naturally() {
+        let mut length_bounds = ValidationError::new("length");
+        length_bounds.add_param("min".into(), &2);
+        length_bounds.add_param("max".into(), &20);
+        let mut range_bounds = ValidationError::new("range");
+        range_bounds.add_param("min".into(), &1);
+        range_bounds.add_param("max".into(), &100);
+        let non_blank = ValidationError::new("不能为空白");
+
+        let mut errors = ValidationErrors::new();
+        errors.add("title", length_bounds);
+        errors.add("count", range_bounds);
+        errors.add("remark", non_blank);
+
+        let issues = ValidationIssues::from(errors);
+        assert_eq!(issues.fields()["title"], "长度或条数须在 2 到 20 之间，请修改");
+        assert_eq!(issues.fields()["count"], "数值须在 1 到 100 之间，请修改");
+        assert_eq!(issues.fields()["remark"], "不能为空");
     }
 }

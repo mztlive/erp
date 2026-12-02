@@ -483,7 +483,7 @@ async fn read_duplicates(
     executor: &mut dyn Executor,
 ) -> Result<Vec<DuplicateCandidate>> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("商品查重读取必须使用快照事务".into()));
+        return Err(Error::Internal("商品查重读取必须使用快照事务".into()));
     }
     ensure_query(Some(q))?;
     if q.trim().is_empty() {
@@ -677,7 +677,7 @@ mod tests {
         let service = portal(unavailable_authorization()).await;
         for executor in [&mut NoTransaction as &mut dyn Executor, &mut ReadExecutor::default()] {
             let result = service.duplicate_candidates("", &actor(), executor).await;
-            assert!(matches!(result, Err(Error::ValidationError(message))
+            assert!(matches!(result, Err(Error::Internal(message))
                 if message == "商品查重读取必须使用快照事务"));
         }
     }

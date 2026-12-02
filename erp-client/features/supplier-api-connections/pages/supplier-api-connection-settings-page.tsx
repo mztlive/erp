@@ -46,7 +46,7 @@ export function SupplierApiConnectionSettingsPage() {
         return (
             <DetailWorkspaceSkeleton
                 title="平台连接设置"
-                description="正在读取连接状态与接口配置…"
+                description="正在读取连接状态与平台配置…"
             />
         )
     }

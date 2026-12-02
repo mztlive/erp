@@ -246,10 +246,10 @@ pub(super) async fn load_single_open_task(
     match tasks.as_slice() {
         [task] => Ok(task.clone()),
         [] => Err(Error::BusinessLogicError(
-            "当前履约单缺少开放执行任务，请联系管理员补齐责任后重试".to_string(),
+            "当前履约单缺少待处理的执行任务，请联系管理员补齐责任后重试".to_string(),
         )),
         _ => Err(Error::BusinessLogicError(
-            "当前履约单存在多个开放执行任务，请联系管理员处理后重试".to_string(),
+            "当前履约单存在多个待处理的执行任务，请联系管理员处理后重试".to_string(),
         )),
     }
 }

@@ -17,7 +17,7 @@ pub struct ImportRowRequest {
     #[validate(custom(function = "non_blank", message = "来源对象类型不能为空"))]
     pub source_object_type: String,
     /// 批次内来源行身份（与批次、对象类型构成唯一约束）。
-    #[validate(custom(function = "non_blank", message = "来源行键不能为空"))]
+    #[validate(custom(function = "non_blank", message = "导入行标识不能为空，请检查导入文件"))]
     pub source_row_key: String,
     /// 仅含白名单字段的规范化行。
     #[validate(custom(

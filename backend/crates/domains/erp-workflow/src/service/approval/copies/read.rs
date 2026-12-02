@@ -231,7 +231,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
         after: Option<&str>,
     ) -> Result<CopyHistoryPage> {
         if after.is_some_and(|id| id.is_empty() || id.len() > 128) {
-            return Err(Error::ValidationError("抄送历史游标无效".into()));
+            return Err(Error::ValidationError("抄送列表翻页位置无效，请返回第一页重新查询".into()));
         }
         let service = self.clone();
         let actor = actor.clone();

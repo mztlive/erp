@@ -85,7 +85,7 @@ impl CancellationIntent {
             .supplier_api_order_executions()
             .find_by_id(&execution.base.id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原接口执行不存在".into()))?;
+            .ok_or_else(|| Error::NotFound("原直连订单执行记录不存在，请刷新采购单后核对".into()))?;
         if current.base.version != execution.base.version {
             return Err(Error::ConflictError("供应商订单状态已变化，请刷新并确认仍可取消后再操作".into()));
         }

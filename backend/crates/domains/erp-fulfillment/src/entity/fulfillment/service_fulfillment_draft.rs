@@ -31,7 +31,7 @@ impl ServiceRecipientFingerprint {
     /// 非 64 位十六进制时返回错误。
     /// 不接收密钥与明文，不计算 HMAC。
     pub fn from_precomputed(hex: impl Into<String>) -> Result<Self> {
-        Ok(Self(typed_fingerprint("交付对象查询指纹不能为空", hex.into())?))
+        Ok(Self(typed_fingerprint("缺少交付对象校验信息，请刷新后重试", hex.into())?))
     }
 
     /// 返回指纹字符串。
@@ -52,7 +52,7 @@ impl ServiceLocationFingerprint {
     /// 非 64 位十六进制时返回错误。
     /// 不接收密钥与明文，不计算 HMAC。
     pub fn from_precomputed(hex: impl Into<String>) -> Result<Self> {
-        Ok(Self(typed_fingerprint("服务地点查询指纹不能为空", hex.into())?))
+        Ok(Self(typed_fingerprint("缺少服务地点校验信息，请刷新后重试", hex.into())?))
     }
 
     /// 返回指纹字符串。

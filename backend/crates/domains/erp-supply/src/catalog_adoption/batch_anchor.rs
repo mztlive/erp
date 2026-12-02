@@ -43,7 +43,7 @@ impl BatchMatchAnchor {
             || self.source.supplier_id != current.supplier_id
             || self.source.product_id != current.product_id
         {
-            return Err(Error::ConflictError("同源规格的公司商品依据不一致，请重新核对".into()));
+            return Err(Error::ConflictError("同源规格关联的公司商品不一致，请重新核对".into()));
         }
 
         let mut source = self.source.clone();
@@ -69,7 +69,7 @@ impl BatchMatchAnchor {
             && self.target.sku_version == current.sku_version
             && self.target.product_revision_id == current.product_revision_id;
         if !stable || (self.target.product_version != current.product_version && !same_operation_product) {
-            return Err(Error::ConflictError("同源规格的公司商品或依据 SKU 已变化，请重新核对".into()));
+            return Err(Error::ConflictError("同源规格关联的公司商品或 SKU 已变化，请重新核对".into()));
         }
         Ok(())
     }

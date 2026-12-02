@@ -644,7 +644,7 @@ impl BulkJobService {
         let registered_ids =
             documents.find_registered_ids(&document_ids, executor).await?.into_iter().collect::<HashSet<_>>();
         if document_ids.iter().any(|id| !registered_ids.contains(id)) {
-            return Err(Error::NotFound("业务单据未注册".to_string()));
+            return Err(Error::NotFound("找不到该业务单据类型，请联系管理员核对".to_string()));
         }
         Ok(())
     }
@@ -670,7 +670,7 @@ impl BulkJobService {
         match permission.action() {
             "confirm" => snapshot.confirm()?,
             "expire" => snapshot.expire()?,
-            _ => return Err(Error::ValidationError("未知选择快照动作".into())),
+            _ => return Err(Error::ValidationError("不支持该批量选择操作，请刷新页面后重试".into())),
         }
 
         let audit = self.audit.resource_log(
@@ -932,7 +932,9 @@ mod tests {
         let error = BulkJobService::ensure_items_registered(&documents, &items, &mut NoTransaction)
             .await
             .unwrap_err();
-        assert!(matches!(error, Error::NotFound(message) if message == "业务单据未注册"));
+        assert!(
+            matches!(error, Error::NotFound(message) if message == "找不到该业务单据类型，请联系管理员核对")
+        );
 
         let documents = RegisteredDocuments { fail: true, ..Default::default() };
         let error = BulkJobService::ensure_items_registered(&documents, &items, &mut NoTransaction)

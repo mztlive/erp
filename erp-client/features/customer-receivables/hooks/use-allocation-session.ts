@@ -206,7 +206,9 @@ export function useAllocationSession({
                 setTemporarySaved(true)
             } catch (error) {
                 setTemporarySaved(false)
-                setActionError(getErrorMessage(error, "本页暂存失败"))
+                setActionError(
+                    getErrorMessage(error, "本页暂存失败，请稍后重试。"),
+                )
             }
         }
         persist()
@@ -633,7 +635,7 @@ export function useAllocationSession({
             baselineRef.current = snapshot()
             setResult(null)
         } catch (err) {
-            setActionError(getErrorMessage(err, "保存草稿失败"))
+            setActionError(getErrorMessage(err, "保存草稿失败，请核对后重试。"))
             showPendingResult()
         }
     }
@@ -706,7 +708,7 @@ export function useAllocationSession({
             const res = await postMutation.mutateAsync(command)
             applyPostResult(res)
         } catch (err) {
-            setActionError(getErrorMessage(err, "提交失败"))
+            setActionError(getErrorMessage(err, "提交失败，请核对后重试。"))
             showPendingResult()
             setConfirmOpen(false)
         }

@@ -149,7 +149,7 @@ async fn cancel(
 ) -> Result<()> {
     let order = source.authorized_order(executor).await?;
     if !order.matches_version(expected_version) {
-        return Err(Error::ConflictError("数据已被其他请求修改，请刷新后重试".into()));
+        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".into()));
     }
     source.apply(order, executor).await
 }
@@ -252,7 +252,7 @@ mod tests {
         let source = Source::new(None);
         let result = cancel(&source, source.order.base.version + 1, &mut SnapshotExecutor::default()).await;
         assert!(
-            matches!(result, Err(Error::ConflictError(message)) if message == "数据已被其他请求修改，请刷新后重试")
+            matches!(result, Err(Error::ConflictError(message)) if message == "当前资料已有更新版本，请刷新核对后再试")
         );
         assert_eq!(*source.events.lock().unwrap(), ["authorize"]);
     }

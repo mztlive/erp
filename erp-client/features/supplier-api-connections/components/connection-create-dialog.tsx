@@ -30,7 +30,7 @@ const createSchema = z.object({
     connectionCode: z.string().trim().min(3, "请填写连接代码"),
     supplierId: z.string().trim().min(1, "请选择供应商"),
     supplierName: z.string().trim().min(2, "请选择供应商"),
-    connectorType: z.string().min(1, "请选择接口类型"),
+    connectorType: z.string().min(1, "请选择连接类型"),
 })
 
 export function ConnectionCreateDialog({
@@ -190,8 +190,8 @@ export function ConnectionCreateDialog({
                                     )}
                                     placeholder={
                                         connectorTypes.isPending
-                                            ? "正在加载接口类型…"
-                                            : "请选择接口类型"
+                                            ? "正在加载连接类型…"
+                                            : "请选择连接类型"
                                     }
                                     disabled={
                                         connectorTypes.isPending ||

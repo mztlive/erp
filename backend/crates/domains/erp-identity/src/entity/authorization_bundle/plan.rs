@@ -171,7 +171,7 @@ impl PolicyPlan {
             ensure_role(&current.role)?;
             ensure_subset(actor, &current.permissions)?;
         } else if !requested.id.as_str().starts_with("policy-") {
-            return Err(Error::ValidationError("新角色ID必须以 policy- 开头".into()));
+            return Err(Error::ValidationError("新建角色的编号必须以 policy- 开头，请修改后重试".into()));
         }
 
         let before_permissions =
@@ -274,7 +274,10 @@ impl PolicyPlan {
         if let Some(role) = self.roles.iter().find(|r| r.id.as_str() == id) {
             return Ok(&role.permissions);
         }
-        let role = facts.roles.get(id).ok_or_else(|| Error::ValidationError(format!("角色不存在：{id}")))?;
+        let role = facts
+            .roles
+            .get(id)
+            .ok_or_else(|| Error::ValidationError("所选角色不存在，请核对后重试".into()))?;
         ensure_role(&role.role)?;
         Ok(&role.permissions)
     }

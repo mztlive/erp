@@ -45,7 +45,7 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
         PermissionDef {
             permission: &BULK_SELECTION_SNAPSHOT_LIST,
             group: groups::BULK_JOB,
-            description: "查询选择快照列表",
+            description: "查询批量选择名单列表",
         },
     ),
     (
@@ -53,7 +53,7 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
         PermissionDef {
             permission: &BULK_SELECTION_SNAPSHOT_CREATE,
             group: groups::BULK_JOB,
-            description: "创建选择快照",
+            description: "创建批量选择名单",
         },
     ),
     (
@@ -61,7 +61,7 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
         PermissionDef {
             permission: &BULK_SELECTION_SNAPSHOT_CONFIRM,
             group: groups::BULK_JOB,
-            description: "确认选择快照",
+            description: "确认批量选择名单",
         },
     ),
     (
@@ -69,7 +69,7 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
         PermissionDef {
             permission: &BULK_SELECTION_SNAPSHOT_EXPIRE,
             group: groups::BULK_JOB,
-            description: "失效选择快照",
+            description: "失效批量选择名单",
         },
     ),
     (
@@ -77,7 +77,7 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
         PermissionDef {
             permission: &BULK_SELECTION_ITEM_LIST,
             group: groups::BULK_JOB,
-            description: "查询选择快照逐项结果",
+            description: "查询批量选择名单逐项结果",
         },
     ),
     (

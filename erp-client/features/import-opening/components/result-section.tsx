@@ -84,7 +84,7 @@ export function ResultSection({
                     succeeded={batch.backgroundJob.succeeded}
                     skipped={batch.backgroundJob.skipped}
                     failed={batch.backgroundJob.failed}
-                    label="正式导入进度"
+                    label="写入台账进度"
                 />
             ) : null}
 

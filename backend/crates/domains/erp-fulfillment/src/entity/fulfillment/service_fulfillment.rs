@@ -582,12 +582,15 @@ fn ensure_service_window(started_at: Instant, ended_at: Instant) -> Result<()> {
 fn normalize_service_location(location: String, fingerprint: String) -> Result<(String, String)> {
     let location = normalize_required_text(
         location,
-        "服务地点加密值不能为空",
+        "缺少服务地点信息，请稍后重试",
         SERVICE_LOCATION_ENCRYPTED_MAX_LEN,
-        "服务地点加密值过长",
+        "服务地点信息过长，请精简后重试",
     )?;
-    let fingerprint =
-        normalize_precomputed_fingerprint("服务地点查询指纹不能为空", "服务地点查询指纹过长", fingerprint)?;
+    let fingerprint = normalize_precomputed_fingerprint(
+        "缺少服务地点校验信息，请刷新后重试",
+        "服务地点校验信息过长，请刷新后重试",
+        fingerprint,
+    )?;
     Ok((location, fingerprint))
 }
 
@@ -832,10 +835,10 @@ pub(crate) mod tests {
         params.completion_note = format!(" {note} ");
         assert_eq!(error(&params), "线下服务履约必须上传图片凭证");
         params.evidence_attachment_id = FileAssetId::new("file-1");
-        assert_eq!(error(&params), "服务地点加密值不能为空");
+        assert_eq!(error(&params), "缺少服务地点信息，请稍后重试");
         let location = "址".repeat(4096);
         params.service_location_encrypted = format!(" {location} ");
-        assert_eq!(error(&params), "服务地点查询指纹过长");
+        assert_eq!(error(&params), "服务地点校验信息过长，请刷新后重试");
         let fingerprint = "A".repeat(64);
         params.service_location_fingerprint = format!(" {fingerprint} ");
         assert_eq!(error(&params), "服务数量必须为正数");

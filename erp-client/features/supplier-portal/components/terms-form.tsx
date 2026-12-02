@@ -388,7 +388,7 @@ export function PortalTermsForm({
             {readOnly && (
                 <p className="text-xs text-muted-foreground">
                     {offering?.source_type === "API"
-                        ? "当前供给由接口同步，请联系采购处理商务变更。"
+                        ? "当前供给由平台自动同步，请联系采购处理商务变更。"
                         : "当前账号仅可查看。"}
                 </p>
             )}

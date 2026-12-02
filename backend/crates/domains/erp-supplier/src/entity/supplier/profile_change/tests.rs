@@ -326,7 +326,7 @@ fn new_qualification_rejects_mismatched_link_ids() {
         link_ids: vec![],
     })
     .unwrap_err();
-    assert!(err.to_string().contains("关联 ID 数量不一致"));
+    assert!(err.to_string().contains("资质适用能力与关联配置数量不一致"));
 }
 
 // 验证先停用再启用保持同一能力身份且可生成新快照。

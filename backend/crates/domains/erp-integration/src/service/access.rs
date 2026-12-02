@@ -90,7 +90,7 @@ impl IntegrationAccess {
         executor: &mut dyn Executor,
     ) -> Result<String> {
         if user_id.trim().eq_ignore_ascii_case("me") {
-            return Err(Error::ValidationError("处理人不得使用 me 作为人员 ID".into()));
+            return Err(Error::ValidationError("处理人请选择具体人员，不能填写当前账号简称".into()));
         }
         OrganizationDirectoryService::new(self.db.clone())
             .own_org(user_id, at, executor)

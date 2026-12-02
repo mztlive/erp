@@ -36,7 +36,7 @@ async fn authorize_replay_with_source(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("任务回放授权必须使用快照事务".into()));
+        return Err(Error::Internal("任务回放授权必须使用快照事务".into()));
     }
     work_items.require_result_access(actor, &item.base.id, executor).await?;
     ensure_association(source, item, action, executor).await?;
@@ -489,9 +489,7 @@ mod replay_tests {
         )
         .await
         .unwrap_err();
-        assert!(
-            matches!(error, Error::ValidationError(message) if message == "任务回放授权必须使用快照事务")
-        );
+        assert!(matches!(error, Error::Internal(message) if message == "任务回放授权必须使用快照事务"));
         assert!(tasks.calls.lock().unwrap().is_empty());
 
         let mut executor = SnapshotExecutor::default();

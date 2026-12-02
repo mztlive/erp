@@ -39,7 +39,7 @@ impl SupplierDepositFundsAdapter {
             .supplier_api_order_executions()
             .find_by_id(&query.execution_group_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("采购接口执行记录不存在".into()))?;
+            .ok_or_else(|| Error::NotFound("采购直连订单执行记录不存在，请刷新后核对".into()))?;
         if execution.connection_id != query.connection_id
             || execution.supplier_id != query.supplier_id
             || execution.purchase_order_id != query.purchase_order_id

@@ -26,7 +26,7 @@ impl CustomerImportProcess {
         request.validate()?;
         let json = serde_json::to_string(&request).map_err(|_| Error::Internal("导入内容编码失败".into()))?;
         if json.len() > MAX_SOURCE_BYTES {
-            return Err(Error::ValidationError("导入内容超过 5 MB，请拆分文件".into()));
+            return Err(Error::ValidationError("导入内容超过 5 MiB，请拆分文件后重试".into()));
         }
 
         let digest = self.source_digest(actor.id(), &json);

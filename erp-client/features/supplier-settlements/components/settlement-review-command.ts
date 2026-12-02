@@ -107,7 +107,7 @@ export function useSettlementReviewCommand({
                 status: unknown ? "unknown" : "rejected",
                 title: unknown ? "复核结果待确认" : "复核未完成",
                 description: unknown
-                    ? "原请求可能已生效。刷新核对当前状态后，可按原请求重试。"
+                    ? "原操作可能已生效。刷新核对当前状态后，再点击重试（不会重复提交）。"
                     : getErrorMessage(error, "请核对结算单状态后重试。"),
             })
             onCloseForm()

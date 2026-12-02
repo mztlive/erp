@@ -84,7 +84,7 @@ export function statusLabel(status: string): string {
         case "closed":
             return "已关闭"
         default:
-            return status
+            return "待核对"
     }
 }
 

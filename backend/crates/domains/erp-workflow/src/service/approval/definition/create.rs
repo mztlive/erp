@@ -326,7 +326,7 @@ fn require_current_published<T>(published: Option<T>) -> Result<T> {
 
 // 已有活动草稿时返回稳定的定义冲突，提示先处理旧草稿再新建。
 fn second_draft_error() -> Error {
-    Error::ConflictError("该单据类型已有活动草稿".to_string())
+    Error::ConflictError("该单据类型已存在编辑中的审批流程草稿，请直接编辑现有草稿".to_string())
 }
 
 #[cfg(test)]
@@ -338,7 +338,7 @@ mod tests {
     fn second_active_draft_is_conflict() {
         assert!(matches!(
             ensure_no_active_draft(Some("draft-1")),
-            Err(Error::ConflictError(message)) if message.contains("活动草稿")
+            Err(Error::ConflictError(message)) if message.contains("审批流程草稿")
         ));
         assert!(matches!(ensure_no_active_draft::<&str>(None), Ok(())));
     }

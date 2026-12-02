@@ -110,10 +110,9 @@ impl SourceRecords {
         let source_delivery_id = source.line.source_delivery_id.as_deref();
         let (fact, sales_order_line_id) = match source.kind {
             FulfillmentFactType::Delivery => {
-                let line = self
-                    .delivery_lines
-                    .get(source.id)
-                    .ok_or_else(|| Error::ValidationError("来源发货事实不存在".into()))?;
+                let line = self.delivery_lines.get(source.id).ok_or_else(|| {
+                    Error::ValidationError("所选来源发货记录不存在，请刷新后重新选择".into())
+                })?;
                 let delivery = self
                     .deliveries
                     .get(line.delivery_id.as_ref())
@@ -130,25 +129,23 @@ impl SourceRecords {
                 if source_delivery_id.is_some() {
                     return Err(Error::ValidationError("电子交付不能关联实物发货单".into()));
                 }
-                let record = self
-                    .electronic
-                    .get(source.id)
-                    .ok_or_else(|| Error::ValidationError("来源电子交付事实不存在".into()))?;
+                let record = self.electronic.get(source.id).ok_or_else(|| {
+                    Error::ValidationError("所选来源电子交付记录不存在，请刷新后重新选择".into())
+                })?;
                 (MatchedReturnFact::Electronic(record), &record.sales_order_line_id)
             },
             FulfillmentFactType::ServiceFulfillment => {
                 if source_delivery_id.is_some() {
                     return Err(Error::ValidationError("服务履约不能关联实物发货单".into()));
                 }
-                let record = self
-                    .service
-                    .get(source.id)
-                    .ok_or_else(|| Error::ValidationError("来源服务履约事实不存在".into()))?;
+                let record = self.service.get(source.id).ok_or_else(|| {
+                    Error::ValidationError("所选来源服务履约记录不存在，请刷新后重新选择".into())
+                })?;
                 (MatchedReturnFact::Service(record), &record.sales_order_line_id)
             },
         };
         if sales_order_line_id != &source.line.sales_order_line_id {
-            return Err(Error::ValidationError("履约事实不属于本验收明细".into()));
+            return Err(Error::ValidationError("所选履约记录不属于当前验收明细，请核对后重新选择".into()));
         }
         Ok(fact)
     }

@@ -44,7 +44,7 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
         PermissionDef {
             permission: &BUSINESS_DOCUMENT_REGISTER,
             group: groups::DOCUMENT_REGISTRY,
-            description: "注册业务单据（幂等）",
+            description: "登记业务单据",
         },
     ),
     (

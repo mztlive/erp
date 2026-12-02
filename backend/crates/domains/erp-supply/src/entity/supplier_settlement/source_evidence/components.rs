@@ -54,7 +54,7 @@ impl SettlementPeriod {
             return Err(Error::from("来源证据期间结束不得早于开始"));
         }
         if timezone.trim() != SETTLEMENT_TIMEZONE {
-            return Err(Error::from("当前结算期间策略只支持 Asia/Shanghai 时区"));
+            return Err(Error::from("当前结算期间规则仅支持北京时间"));
         }
         Ok(Self { start, end })
     }

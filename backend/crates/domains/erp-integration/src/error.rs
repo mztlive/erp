@@ -61,7 +61,7 @@ impl_repository_error!(
 );
 
 /// 乐观锁版本冲突的统一文案（`From<persistence_core::Error>` 与版本校验共用）。
-pub const OPTIMISTIC_LOCK_CONFLICT_MESSAGE: &str = "数据已被其他请求修改，请刷新后重试";
+pub const OPTIMISTIC_LOCK_CONFLICT_MESSAGE: &str = "当前资料已有更新版本，请刷新核对后再试";
 
 /// 由乐观锁冲突构造版本冲突错误（版本校验与仓储映射的统一入口）。返回 `ConflictError`。
 pub fn optimistic_lock_conflict() -> Error {
@@ -148,6 +148,6 @@ mod tests {
     fn optimistic_lock_maps_to_conflict_refresh_message() {
         let error = Error::from(persistence_core::Error::OptimisticLockingError);
         assert_eq!(error.class(), ErrorClass::Conflict);
-        assert_eq!(error.to_string(), "数据冲突: 数据已被其他请求修改，请刷新后重试");
+        assert_eq!(error.to_string(), "数据冲突: 当前资料已有更新版本，请刷新核对后再试");
     }
 }

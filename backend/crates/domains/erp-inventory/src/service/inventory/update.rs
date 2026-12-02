@@ -93,7 +93,7 @@ async fn adjustment_for_update(
     executor: &mut dyn Executor,
 ) -> Result<StockAdjustment> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("库存调整修改必须使用快照事务".into()));
+        return Err(Error::ValidationError("当前无法安全更新库存调整单，请刷新后重试".into()));
     }
     authorization_port.require_adjustment_update(actor, id.as_ref(), executor).await.map_err(|error| {
         match error {
@@ -108,7 +108,7 @@ async fn adjustment_for_update(
         .await?
         .ok_or_else(|| Error::NotFound("库存调整单不存在".into()))?;
     if !adjustment.matches_version(version) {
-        return Err(Error::ConflictError("数据已被其他请求修改，请刷新后重试".into()));
+        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".into()));
     }
     Ok(adjustment)
 }

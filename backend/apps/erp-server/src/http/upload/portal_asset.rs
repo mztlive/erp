@@ -22,7 +22,7 @@ impl FormFile {
             if !self.content_type.as_deref().is_some_and(|mime| mime.eq_ignore_ascii_case("application/pdf"))
                 || !self.content.starts_with(b"%PDF-")
             {
-                return Err(Error::BadRequest("PDF 扩展名、MIME 与真实内容须一致".into()));
+                return Err(Error::BadRequest("PDF 文件后缀与实际内容不一致，请上传有效的 PDF 文件".into()));
             }
             return Ok(ValidatedPortalAsset {
                 content: self.content,

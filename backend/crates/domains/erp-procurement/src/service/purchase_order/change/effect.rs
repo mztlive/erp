@@ -70,7 +70,7 @@ impl PurchaseOrderService {
     }
     /// 拒绝客户端绕过审批直接生效采购变更，固定返回 `ConflictError`；正式生效只允许由审批运行时发起。
     pub fn reject_client_effect() -> Result<PurchaseChangeEffectResult> {
-        Err(Error::ConflictError("采购变更生效只能由审批最终通过动作执行，客户端不得直接生效".to_string()))
+        Err(Error::ConflictError("采购变更生效须在审批最终通过后自动执行，不可直接操作".to_string()))
     }
 }
 

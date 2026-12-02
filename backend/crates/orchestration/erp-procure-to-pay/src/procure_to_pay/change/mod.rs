@@ -33,7 +33,7 @@ mod tests {
     fn client_effect_fails_closed() {
         let error = erp_procurement::service::purchase_order::PurchaseOrderService::reject_client_effect()
             .unwrap_err();
-        assert!(error.to_string().contains("客户端不得直接生效"));
+        assert!(error.to_string().contains("采购变更生效须在审批最终通过后自动执行，不可直接操作"));
     }
 
     // 销售 guard 乐观锁与事务冲突必须映射为稳定 HTTP 409 服务错误。任一并发错误未映射为稳定冲突类型时测试失败。
@@ -45,7 +45,7 @@ mod tests {
         assert!(matches!(
             optimistic,
             crate::Error::ConflictError(message)
-                if message == "数据已被其他请求修改，请刷新后重试"
+                if message == "当前资料已有更新版本，请刷新核对后再试"
         ));
 
         let transient = crate::Error::from(persistence_core::Error::TransientTransactionConflict(

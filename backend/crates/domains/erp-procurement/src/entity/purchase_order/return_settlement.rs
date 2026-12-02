@@ -49,7 +49,7 @@ impl ReturnSettlementDecision {
     /// `excess` 为当前需退款或转留抵的金额。
     pub fn validate(&self, revision: &str, target: Amount, excess: Amount) -> Result<()> {
         if self.sales_revision_id != revision || self.target_gross != target {
-            return Err(Error::from("销售依据或调整金额已变化，请重新核对处置方案"));
+            return Err(Error::from("关联销售单或调整金额已变化，请重新核对处置方案"));
         }
 
         if self.idempotency_key.trim().is_empty()
@@ -57,7 +57,7 @@ impl ReturnSettlementDecision {
             || self.supplier_confirmation.trim().is_empty()
             || self.supplier_confirmation.len() > 1500
         {
-            return Err(Error::from("请填写供应商确认依据后提交"));
+            return Err(Error::from("请填写供应商确认凭证后提交"));
         }
 
         if self.refund_amount < Amount::zero()

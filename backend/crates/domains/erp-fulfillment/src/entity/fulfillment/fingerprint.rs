@@ -30,7 +30,7 @@ pub(crate) fn hmac_sha256_hex(key: &[u8], data: &[u8]) -> String {
 // 长度不是 64 或含非十六进制字符时返回 `LogicError`。
 pub(crate) fn validate_fingerprint(fingerprint: &str) -> Result<()> {
     if fingerprint.len() != FINGERPRINT_HEX_LEN || !fingerprint.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(Error::from("查询指纹必须是 64 位十六进制字符串"));
+        return Err(Error::from("敏感信息校验标识无效，请刷新后重试"));
     }
     Ok(())
 }

@@ -218,10 +218,10 @@ impl ProposalSource {
 pub fn normalize_idempotency_key(key: &str) -> Result<String> {
     let trimmed = key.trim();
     if trimmed.is_empty() {
-        return Err(Error::from("请求幂等键不能为空"));
+        return Err(Error::from("本次操作缺少提交标识，请刷新页面后重新操作"));
     }
     if trimmed.len() > super::limits::IDEMPOTENCY_KEY_MAX_LEN {
-        return Err(Error::from("请求幂等键过长"));
+        return Err(Error::from("本次操作提交标识过长，请刷新页面后重新操作"));
     }
     Ok(trimmed.to_string())
 }

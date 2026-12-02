@@ -411,7 +411,7 @@ mod tests {
         let error =
             fixture.run(&mut ReadExecutor::default(), None, Instant::from_unix_secs(600)).await.unwrap_err();
         assert!(matches!(error, Error::ConflictError(message)
-            if message == "数据已被其他请求修改，请刷新后重试"));
+            if message == "当前资料已有更新版本，请刷新核对后再试"));
         fixture.assert_events(&["sales.read", "money.read", "returns.read", "clock", "sales.write"]);
         let state = fixture.0.lock().unwrap();
         assert_eq!(state.writes.len(), 1);

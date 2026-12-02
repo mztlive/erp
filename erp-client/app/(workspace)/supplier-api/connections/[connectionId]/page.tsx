@@ -12,7 +12,7 @@ export default function Page() {
             fallback={
                 <DetailWorkspaceSkeleton
                     title="平台连接设置"
-                    description="正在读取连接状态与接口配置…"
+                    description="正在读取连接状态与配置信息…"
                 />
             }
         >

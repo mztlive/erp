@@ -882,7 +882,7 @@ export function WorkItemResponsibilityDialog({
                                                 id={`${resolvedPrefix}-replacement${idSuffix}`}
                                                 label="替代任务编号"
                                                 placeholder="输入同类型有效替代任务的编号"
-                                                description="仅可关联同一异常类别的开放正式任务，不能填写当前任务自身。"
+                                                description="仅可关联同一异常类别的处理中任务，不能填写当前任务自身。"
                                                 disabled={isSubmitting}
                                                 required
                                             />

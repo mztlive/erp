@@ -23,8 +23,8 @@ pub struct CreateSettlementStatementRequest {
     pub supplier_id: SupplierAccountId,
     pub period_start: String,
     pub period_end: String,
-    #[validate(length(min = 1, max = 128, message = "请求ID长度必须在1-128之间"))]
-    #[validate(custom(function = "safe_command_id", message = "请求ID格式非法"))]
+    #[validate(length(min = 1, max = 128, message = "提交编号长度必须在1-128之间"))]
+    #[validate(custom(function = "safe_command_id", message = "提交编号格式无效"))]
     pub request_id: String,
     #[validate(length(min = 1, max = 128, message = "本次操作标识无效，请刷新页面后重新操作"))]
     pub idempotency_key: String,
@@ -34,14 +34,14 @@ pub struct CreateSettlementStatementRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct RefreshSettlementStatementRequest {
     pub action: SettlementDraftAction,
-    #[validate(length(min = 1, max = 128, message = "结算单ID长度必须在1-128之间"))]
+    #[validate(length(min = 1, max = 128, message = "结算单编号长度必须在1-128之间"))]
     pub statement_id: String,
     #[validate(range(min = 1, message = "单据或资料版本无效，请刷新当前页面后再试"))]
     pub expected_lock_version: u64,
     #[validate(length(equal = 64, message = "无法核对结算来源，请刷新结算资料后重新提交"))]
     pub expected_source_snapshot_hash: String,
-    #[validate(length(min = 1, max = 128, message = "请求ID长度必须在1-128之间"))]
-    #[validate(custom(function = "safe_command_id", message = "请求ID格式非法"))]
+    #[validate(length(min = 1, max = 128, message = "提交编号长度必须在1-128之间"))]
+    #[validate(custom(function = "safe_command_id", message = "提交编号格式无效"))]
     pub request_id: String,
     #[validate(length(min = 1, max = 128, message = "本次操作标识无效，请刷新页面后重新操作"))]
     pub idempotency_key: String,

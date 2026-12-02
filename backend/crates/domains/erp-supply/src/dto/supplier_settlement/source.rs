@@ -47,8 +47,8 @@ pub struct RecordSettlementSourceEvidenceLineRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct RecordSettlementSourceEvidenceRequest {
     /// 稳定请求 ID；重复请求只返回原批次。
-    #[validate(length(min = 1, max = 128, message = "请求ID长度必须在1-128之间"))]
-    #[validate(custom(function = "safe_command_id", message = "请求ID格式非法"))]
+    #[validate(length(min = 1, max = 128, message = "提交编号长度必须在1-128之间"))]
+    #[validate(custom(function = "safe_command_id", message = "提交编号格式无效"))]
     pub request_id: String,
     /// 幂等键；与请求 ID 一起纳入命令摘要。
     #[validate(length(min = 1, max = 128, message = "本次操作标识无效，请刷新页面后重新操作"))]

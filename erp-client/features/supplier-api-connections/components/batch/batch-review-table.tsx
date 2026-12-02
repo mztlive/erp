@@ -204,7 +204,7 @@ function SourceChanges({
         <div className="min-w-48 space-y-1 text-xs">
             {changes.price ? (
                 <>
-                    <p className="text-muted-foreground">接口采购报价</p>
+                    <p className="text-muted-foreground">平台同步报价</p>
                     <p className="flex flex-wrap items-baseline gap-1">
                         {previous.purchase_price !== null ? (
                             <MoneyValue value={previous.purchase_price} />
@@ -459,9 +459,9 @@ export function BatchReviewTable({
             },
             {
                 id: "purchase",
-                header: "接口采购报价",
+                header: "平台同步报价",
                 meta: {
-                    label: "接口采购报价",
+                    label: "平台同步报价",
                     align: "end",
                     numeric: true,
                 },
@@ -922,7 +922,7 @@ export function BatchReviewTable({
                                 `${row.source.name} ${row.source.specification}`
                             }
                             rowCount={filteredRows.length}
-                            caption="批量入库逐项核对，接口采购报价为供应商报价，公司售价为含税销售参考价"
+                            caption="批量入库逐项核对，平台同步报价为供应商报价，公司售价为含税销售参考价"
                             manualPagination
                             manualSorting={false}
                             pagination={pagination}

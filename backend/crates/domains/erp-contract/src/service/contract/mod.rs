@@ -264,7 +264,7 @@ mod version_lock_tests {
         assert!(conflict_if_stale_version(contract.matches_version(contract.base.version)).is_ok());
         match conflict_if_stale_version(contract.matches_version(0)) {
             Err(Error::ConflictError(message)) => {
-                assert_eq!(message, "数据已被其他请求修改，请刷新后重试");
+                assert_eq!(message, "当前资料已有更新版本，请刷新核对后再试");
             },
             other => panic!("必须映射为 ConflictError，得到 {other:?}"),
         }

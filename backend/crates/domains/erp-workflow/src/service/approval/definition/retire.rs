@@ -179,9 +179,9 @@ fn retire_target(
     expected_lock: u64,
 ) -> Result<ApprovalProcessDefinition> {
     let published =
-        published.ok_or_else(|| Error::BusinessLogicError("当前没有可退役的已发布定义".into()))?;
+        published.ok_or_else(|| Error::BusinessLogicError("当前没有可停用的已发布审批流程".into()))?;
     if published.base.id != requested_id {
-        return Err(Error::BusinessLogicError("只能退役当前已发布定义".into()));
+        return Err(Error::BusinessLogicError("只能停用当前已发布的审批流程，请刷新后重试".into()));
     }
     ensure_lock(&published, expected_lock)?;
     Ok(published)
@@ -239,11 +239,11 @@ mod tests {
         let lock = published.definition_lock_version();
         assert!(matches!(
             retire_target(None, "def-1", lock),
-            Err(Error::BusinessLogicError(message)) if message.contains("没有可退役")
+            Err(Error::BusinessLogicError(message)) if message.contains("没有可停用")
         ));
         assert!(matches!(
             retire_target(Some(published.clone()), "other-id", lock),
-            Err(Error::BusinessLogicError(message)) if message.contains("只能退役当前已发布定义")
+            Err(Error::BusinessLogicError(message)) if message.contains("只能停用当前已发布的审批流程")
         ));
         assert!(matches!(
             retire_target(Some(published.clone()), &published.base.id, lock + 1),

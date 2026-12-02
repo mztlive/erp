@@ -40,7 +40,7 @@ pub struct CreatePurchaseOrderFromBasisRequest {
     #[validate(custom(function = "non_blank", message = "供给分配任务不能为空"))]
     pub work_item_id: String,
     /// 采购创建依据（当前任务范围内的精确供应商拆分）。
-    #[validate(custom(function = "non_blank", message = "创建依据不能为空"))]
+    #[validate(custom(function = "non_blank", message = "请选择采购来源"))]
     pub basis_id: String,
     /// 采购类型。
     pub purchase_type: PurchaseType,

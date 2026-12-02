@@ -262,7 +262,7 @@ fn split_payment_term_fields(
         parts.payment_term_code,
         "请选择付款条件",
         PAYMENT_TERM_SNAPSHOT_MAX_LEN,
-        "付款条件快照过长",
+        "付款条件内容过长，请精简后重试",
     )?;
     let explicit = normalize_business_category(business_category)?;
     let encoded = normalize_business_category(parts.business_category)?;

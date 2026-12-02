@@ -42,7 +42,7 @@ export function ProductionGateCard({ batch }: { batch: ImportBatchView }) {
                 {applyBlocked.length > 0 ? (
                     <FormalActionResult
                         status="blocked"
-                        title="暂不满足正式导入条件"
+                        title="暂不满足写入台账条件"
                         description={applyBlocked
                             .map((b) => b.message)
                             .join(" ")}
@@ -56,7 +56,7 @@ export function ProductionGateCard({ batch }: { batch: ImportBatchView }) {
                         status="succeeded"
                         title={
                             batch.stage === "CONFIRM"
-                                ? "检查已完成，可开始正式导入"
+                                ? "检查已完成，可开始写入台账"
                                 : "检查已完成"
                         }
                         description="提交时系统会再次核验权限与数据，确认无误后开始导入。"

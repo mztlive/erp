@@ -87,12 +87,12 @@ export async function fetchCustomerCenter(
     const [relatedResult, receivableResult, qualityResult] =
         await Promise.allSettled([
             options?.profileOnly
-                ? Promise.reject(new Error("未请求业务摘要"))
+                ? Promise.reject(new Error("未加载业务摘要"))
                 : apiGet<unknown>(
                       `/admin/customer-profiles/${encodeURIComponent(customerId)}/related-summary`,
                   ).then(decodeCustomerCenterRelated),
             options?.profileOnly
-                ? Promise.reject(new Error("未请求业务摘要"))
+                ? Promise.reject(new Error("未加载业务摘要"))
                 : apiGet<unknown>(
                       `/admin/customer-profiles/${encodeURIComponent(customerId)}/receivable-summary`,
                   ).then(decodeCustomerCenterReceivable),

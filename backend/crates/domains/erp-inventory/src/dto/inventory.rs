@@ -411,7 +411,7 @@ pub struct StockAdjustmentLineInput {
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct CreateStockAdjustmentRequest {
     /// 发起调整时所依据的库存余额行。
-    #[validate(length(min = 1, max = 128, message = "库存余额 id 不能为空"))]
+    #[validate(length(min = 1, max = 128, message = "请选择库存记录"))]
     pub balance_id: String,
     /// 发起调整时看到的库存余额版本；创建事务内不一致时拒绝。
     #[validate(range(min = 1, message = "库存余额版本必须大于 0"))]
@@ -453,7 +453,7 @@ pub struct UpdateStockAdjustmentRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct StockAdjustmentLineUpdateInput {
     /// 明细行主键。
-    #[validate(length(min = 1, max = 128, message = "明细行 id 不能为空"))]
+    #[validate(length(min = 1, max = 128, message = "请选择调整明细行"))]
     pub line_id: String,
     /// 调整数量（正数）。
     #[validate(length(min = 1, max = 32, message = "调整数量不能为空"))]
@@ -481,7 +481,7 @@ impl StockAdjustmentLineUpdateInput {
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct ExpectedStockBalanceVersion {
     /// 库存余额行主键。
-    #[validate(length(min = 1, max = 128, message = "库存余额 id 不能为空"))]
+    #[validate(length(min = 1, max = 128, message = "请选择库存记录"))]
     pub balance_id: String,
     /// 用户编辑时看到的余额版本。
     #[validate(range(min = 1, message = "库存余额版本必须大于 0"))]
@@ -545,7 +545,7 @@ pub struct CancelStockAdjustmentApprovalRequest {
     #[validate(range(min = 1, message = "库存调整单版本必须大于 0"))]
     pub expected_version: u64,
     /// 审批实例 ID，也是取消命令收据的稳定作用域。
-    #[validate(length(min = 1, max = 128, message = "审批实例 id 不能为空"))]
+    #[validate(length(min = 1, max = 128, message = "请选择审批记录"))]
     pub approval_process_instance_id: String,
     /// 冻结提交版本。
     #[validate(range(min = 1, message = "审批主题版本必须大于 0"))]

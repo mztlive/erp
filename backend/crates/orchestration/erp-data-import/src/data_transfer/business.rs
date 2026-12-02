@@ -560,7 +560,7 @@ async fn authorized_page(
     executor: &mut dyn Executor,
 ) -> Result<Value> {
     if !snapshot_page(kind, query) {
-        return Err(Error::ValidationError("此任务不使用附加资格快照读取".into()));
+        return Err(Error::Internal("此任务不使用附加资格边界读取".into()));
     }
     function_access(authorization, kind, query, actor, executor).await?;
     reader.page_with(kind, query, actor, executor).await
@@ -760,9 +760,7 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(
-            matches!(error, Error::ValidationError(message) if message == "此任务不使用附加资格快照读取")
-        );
+        assert!(matches!(error, Error::Internal(message) if message == "此任务不使用附加资格边界读取"));
 
         let supplier = AuditActor::new("supplier".into(), "login".into(), AccountKind::Supplier);
         let error = authorized_page(

@@ -50,7 +50,7 @@ export function mapMutationError(
             error,
             message: getErrorMessage(
                 error,
-                "请求未通过业务校验，请检查后重试。",
+                "提交内容未通过业务核验，请检查后重试。",
             ),
         }
     }

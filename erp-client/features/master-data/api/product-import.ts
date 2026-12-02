@@ -163,7 +163,13 @@ export const putProductImportDirectPart = (
         xhr.onload = () => {
             cleanup()
             if (xhr.status < 200 || xhr.status >= 300) {
-                reject(new Error(`分片上传失败（${xhr.status}），请重试。`))
+                reject(
+                    new Error(
+                        xhr.status === 403
+                            ? "上传凭证已失效，请刷新页面后重试。"
+                            : "文件分片上传失败，请重试或切换备用上传方式。",
+                    ),
+                )
                 return
             }
             const etag =

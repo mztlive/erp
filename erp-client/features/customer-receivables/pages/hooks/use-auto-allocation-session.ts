@@ -110,7 +110,12 @@ export function useAutoAllocationSession(args: {
                     { replace: true },
                 )
             } catch (err) {
-                setActionError(getErrorMessage(err, "无法开始本次核销"))
+                setActionError(
+                    getErrorMessage(
+                        err,
+                        "无法开始本次核销，请返回列表重新进入或稍后重试。",
+                    ),
+                )
             }
         })()
         // eslint-disable-next-line react-hooks/exhaustive-deps

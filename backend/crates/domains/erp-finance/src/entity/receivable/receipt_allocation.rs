@@ -166,7 +166,7 @@ impl ReceiptAllocation {
 // - `has_reverse_reference`：是否携带原 `APPLY` 分配引用
 pub(crate) fn validate_action_reference(action: AllocationAction, has_reverse_reference: bool) -> Result<()> {
     match action {
-        AllocationAction::Apply if has_reverse_reference => Err(Error::from("APPLY 分配不得引用原分配")),
+        AllocationAction::Apply if has_reverse_reference => Err(Error::from("核销分配不能引用其他分配记录")),
         AllocationAction::Reverse if !has_reverse_reference => {
             Err(Error::from("办理冲正时必须关联原分配记录，请核对原单据"))
         },
@@ -375,7 +375,7 @@ mod tests {
     fn new_enforces_action_reference_consistency() {
         for (action, reference, error) in [
             (AllocationAction::Apply, false, None),
-            (AllocationAction::Apply, true, Some("APPLY 分配不得引用原分配")),
+            (AllocationAction::Apply, true, Some("核销分配不能引用其他分配记录")),
             (AllocationAction::Reverse, false, Some("办理冲正时必须关联原分配记录，请核对原单据")),
             (AllocationAction::Reverse, true, None),
         ] {

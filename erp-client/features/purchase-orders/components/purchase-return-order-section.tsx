@@ -940,7 +940,7 @@ function CreatePurchaseReturnOrderDialog({
                                             label="关联销售售后单号（选填）"
                                             disabled={busy}
                                             placeholder="如由客户退货引发，可填入销售售后单号"
-                                            description="服务端将校验该售后单属于同一销售单且未作废。"
+                                            description="系统将核验该售后单属于同一销售单且未作废。"
                                         />
                                     )}
                                 </form.AppField>
@@ -1766,7 +1766,7 @@ export function PurchaseReturnSubmitDialog({
                 }
             }}
             title={isRejected ? "重新提交采购退货审批？" : "提交采购退货审批？"}
-            description="提交后将按 BPM 审批配置流转审批；审批通过后才可执行仓库出库或财务冲减。"
+            description="提交后将按审批流程配置流转审批；审批通过后才可执行仓库出库或财务冲减。"
             actionLabel={isRejected ? "重新提交审批" : "提交审批"}
             confirmLabel={isRejected ? "确认重新提交" : "确认提交审批"}
             fromStatus={{

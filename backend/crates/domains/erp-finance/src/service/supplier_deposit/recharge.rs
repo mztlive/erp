@@ -52,7 +52,9 @@ impl SupplierDepositService {
             || request.approval_reference.as_ref() != Some(&evidence.approval_reference)
             || request.amount != amount
         {
-            return Err(Error::BusinessLogicError("充值申请尚未完成实际银行付款或到账依据不符".into()));
+            return Err(Error::BusinessLogicError(
+                "充值申请尚未完成银行付款或到账凭证不符，请核对后重试".into(),
+            ));
         }
         self.verify_recharge_payment(&account, amount, &evidence, executor).await?;
 
@@ -97,7 +99,7 @@ impl SupplierDepositService {
                 != Some(&evidence.bank_receipt_asset_id)
         {
             return Err(Error::BusinessLogicError(
-                "充值用途、批准依据、银行付款、主体或到账金额不一致".into(),
+                "充值用途、审批记录、银行付款、主体或到账金额不一致，请核对后重试".into(),
             ));
         }
         Ok(())

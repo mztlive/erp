@@ -411,7 +411,7 @@ pub fn parse_investigation_evidence(action: &SupplierOrderAction) -> Result<Inve
     let summary = action
         .response_summary
         .as_deref()
-        .ok_or_else(|| Error::BusinessLogicError("供应商调查证据缺少结构化结果".to_string()))?;
+        .ok_or_else(|| Error::BusinessLogicError("供应商调查证据缺少有效结果，请补充后重试".to_string()))?;
     let record: InvestigationEvidenceRecord = serde_json::from_str(summary)
         .map_err(|_| Error::BusinessLogicError("供应商调查证据格式非法".to_string()))?;
     if record.schema != INVESTIGATION_EVIDENCE_SCHEMA {

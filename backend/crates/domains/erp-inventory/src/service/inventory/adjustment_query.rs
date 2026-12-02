@@ -122,7 +122,7 @@ impl InventoryService {
         executor: &mut dyn Executor,
     ) -> Result<StockAdjustment> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError("库存调整详情必须使用快照事务".into()));
+            return Err(Error::ValidationError("当前无法读取一致的库存调整详情，请刷新后重试".into()));
         }
         self.authorization.require_adjustment(actor, id, executor).await.map_err(|error| match error {
             Error::Forbidden(_) | Error::NotFound(_) => Error::NotFound("库存调整单不存在".into()),

@@ -47,9 +47,9 @@ pub fn execution_budget(
     let snapshot: ApiOrderRequestSnapshot = serde_json::from_str(decrypted_snapshot)
         .map_err(|_| Error::Internal("执行组批准预算无法读取".into()))?;
 
-    let budget = snapshot
-        .approved_budget
-        .ok_or_else(|| Error::BusinessLogicError("原执行未保存可核实的费用分配，请先核查采购依据".into()))?;
+    let budget = snapshot.approved_budget.ok_or_else(|| {
+        Error::BusinessLogicError("原采购执行未保存可核实的费用分配，请先核查原采购单".into())
+    })?;
     if budget.execution_id != execution.base.id
         || budget.purchase_revision_id != execution.purchase_order_revision_id
         || budget.approved_total != snapshot.approved_total

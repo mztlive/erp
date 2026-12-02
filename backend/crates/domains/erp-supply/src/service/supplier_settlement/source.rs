@@ -74,9 +74,7 @@ impl SupplierSettlementService {
             .latest_for_scope(&query.supplier_id, period.start(), period.end(), executor)
             .await?
             .map(Into::into)
-            .ok_or_else(|| {
-                Error::NotFound("SOURCE_EVIDENCE_MISSING: 当前供应商与期间没有完整来源证据批次".to_string())
-            })
+            .ok_or_else(|| Error::NotFound("当前供应商与期间没有完整对账来源，请先补充对账数据".to_string()))
     }
 
     /// 在来源录入事务中校验期间及明细身份，用正式履约和退款事实逐行组装可冻结的完整来源批次，并保留命令
@@ -224,10 +222,7 @@ fn check_source_line<'a>(
         .ok_or_else(|| Error::NotFound("供应商履约明细不存在".to_string()))?;
 
     if !item.belongs_to_order(&input.supplier_fulfillment_order_id) {
-        return Err(Error::BusinessLogicError(format!(
-            "履约明细 {} 不属于订单 {}",
-            input.supplier_fulfillment_item_id, input.supplier_fulfillment_order_id
-        )));
+        return Err(Error::BusinessLogicError("所选履约明细不属于当前供应商订单，请核对后重试".to_string()));
     }
     if !order.belongs_to_supplier(supplier_id) {
         return Err(Error::BusinessLogicError("来源证据包含其他供应商的订单".to_string()));
@@ -293,10 +288,9 @@ fn build_source_line(
     }
 
     if source_fact_types.is_empty() {
-        return Err(Error::BusinessLogicError(format!(
-            "履约明细 {} 在结算周期内没有完成、取消或退款正式事实",
-            item.base.id
-        )));
+        return Err(Error::BusinessLogicError(
+            "所选履约明细在结算周期内没有完成、取消或退款记录，请核对后重试".to_string(),
+        ));
     }
 
     SupplierSettlementSourceEvidenceLine::from_components(SupplierSettlementSourceEvidenceLineData {
@@ -429,7 +423,7 @@ fn ensure_complete_source_scope(scope: CompleteSourceScope<'_>) -> Result<()> {
     missing.sort();
     if !missing.is_empty() {
         return Err(Error::BusinessLogicError(format!(
-            "SOURCE_EVIDENCE_INCOMPLETE: 来源证据遗漏周期内完成或退款明细 {}",
+            "对账来源遗漏结算周期内完成或退款明细（{}），请核对后重试",
             missing.into_iter().take(20).collect::<Vec<_>>().join(",")
         )));
     }
@@ -499,7 +493,7 @@ impl SupplierSettlementService {
             return Ok(None);
         };
         if !existing.matches_request_hash(request_hash) {
-            return Err(Error::ConflictError("来源证据请求ID已用于不同命令".to_string()));
+            return Err(Error::ConflictError("同一对账来源提交编号已用于其他操作，请刷新后重试".to_string()));
         }
         Ok(Some(existing.into()))
     }
@@ -794,7 +788,7 @@ mod tests {
             .expect_err("漏掉期间内完成明细必须拒绝"),
         );
         assert!(
-            message.contains("SOURCE_EVIDENCE_INCOMPLETE") && message.contains("item-2"),
+            message.contains("遗漏结算周期内完成或退款明细") && message.contains("item-2"),
             "错误必须 fail-closed 并列出遗漏明细: {message}"
         );
     }
@@ -813,7 +807,7 @@ mod tests {
         let expected_ids = (0..20).map(|index| format!("item-{index:02}")).collect::<Vec<_>>().join(",");
         assert_eq!(
             business_logic_message(error),
-            format!("SOURCE_EVIDENCE_INCOMPLETE: 来源证据遗漏周期内完成或退款明细 {expected_ids}")
+            format!("对账来源遗漏结算周期内完成或退款明细（{expected_ids}），请核对后重试")
         );
     }
 
@@ -856,7 +850,7 @@ mod tests {
             .expect_err("漏掉期间内退款分配对应明细必须拒绝"),
         );
         assert!(
-            message.contains("SOURCE_EVIDENCE_INCOMPLETE") && message.contains("item-2"),
+            message.contains("遗漏结算周期内完成或退款明细") && message.contains("item-2"),
             "错误必须 fail-closed 并列出遗漏明细: {message}"
         );
     }
@@ -1067,10 +1061,7 @@ mod tests {
         let input = line_request("item-1", "order-1");
         let error = build_source_line(&input, &order, &item, &[], &HashMap::new(), period())
             .expect_err("期间内没有任何正式事实的行必须拒绝");
-        assert!(
-            error.to_string().contains("没有完成、取消或退款正式事实"),
-            "错误必须指向缺失正式事实: {error}"
-        );
+        assert!(error.to_string().contains("没有完成、取消或退款记录"), "错误必须指向缺失业务记录: {error}");
     }
 
     #[test]

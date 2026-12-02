@@ -336,7 +336,7 @@ export function BatchDetailView(props: BatchDetailViewProps) {
                                 "passthrough",
                             )}
                         </span>
-                        ）。数据或规则已更新，需按最新预检结果重新核对后才能正式导入。
+                        ）。数据或规则已更新，需按最新预检结果重新核对后才能写入台账。
                     </AlertDescription>
                 </Alert>
             ) : null}

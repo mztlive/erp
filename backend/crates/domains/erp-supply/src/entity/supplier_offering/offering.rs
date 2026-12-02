@@ -201,7 +201,9 @@ impl SupplierOffering {
     /// 普通后台可供更新前阻止覆盖 API 观察；手工或导入来源继续更新流程，API 来源只能经同步用例写入。
     pub fn ensure_manual_availability_writable(&self) -> Result<()> {
         if self.source_type == OfferingSourceType::Api {
-            return Err(Error::from("API 来源库存和可供状态由供应商同步，请暂停供给以停止业务使用"));
+            return Err(Error::from(
+                "供应商平台同步的库存和可供状态不支持手动修改，请暂停供给以停止业务使用",
+            ));
         }
         Ok(())
     }
@@ -418,7 +420,7 @@ impl SupplierOfferingRevision {
             || self.bulk_minimum_order_quantity != prior.bulk_minimum_order_quantity
             || self.source_purchase_terms != prior.source_purchase_terms
         {
-            return Err(Error::from("API 来源采购价格和集采条件由供应商提供，不允许手工修改"));
+            return Err(Error::from("供应商平台提供的采购价格和集采条件不允许手工修改"));
         }
         Ok(())
     }
@@ -458,10 +460,10 @@ fn net_price(gross: UnitPrice, rate: Rate) -> UnitPrice {
 
 fn ensure_source_connection(source_type: OfferingSourceType, has_connection: bool) -> Result<()> {
     if source_type != OfferingSourceType::Api && has_connection {
-        return Err(Error::from("只有 API 来源可以关联供应商 API 连接"));
+        return Err(Error::from("只有供应商平台同步的供给可以关联供应商平台连接"));
     }
     if source_type == OfferingSourceType::Api && !has_connection {
-        return Err(Error::from("API 来源必须关联供应商 API 连接"));
+        return Err(Error::from("供应商平台同步的供给必须关联供应商平台连接"));
     }
     Ok(())
 }

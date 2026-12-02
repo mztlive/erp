@@ -62,7 +62,7 @@ export function createProductFormBindings(
         fields.productKind && fields.productKind !== "PHYSICAL"
             ? "仅实物商品适用公司自有库存台账"
             : inventoryPreviewSkus.length === 0
-              ? "选择实物商品类型并保存 SKU 后可查看正式库存"
+              ? "选择实物商品类型并保存 SKU 后可查看库存"
               : undefined
 
     const setName = (next: string) => form.setFieldValue("name", next)

@@ -60,7 +60,9 @@ impl PolicyDocument {
         for scope in &mut self.data_scopes {
             scope.user_id = normalize_id(&scope.user_id)?;
             if scope.mode != PolicyMode::Replace {
-                return Err(Error::ValidationError("人员范围必须显式使用 replace".into()));
+                return Err(Error::ValidationError(
+                    "人员数据范围的更新方式须明确设为 replace，请核对文件后重试".into(),
+                ));
             }
             scope.normalize_grants()?;
             for action in &scope.actions {
@@ -174,7 +176,9 @@ fn action_expression(grants: &[PersonScopeGrant], action: &str) -> Result<Person
 pub(crate) fn normalize_id(value: &str) -> Result<String> {
     let value = value.trim();
     if value.is_empty() || value.len() > 128 || value.chars().any(char::is_control) {
-        return Err(Error::ValidationError("人员ID为空、过长或包含控制字符".into()));
+        return Err(Error::ValidationError(
+            "人员编号不能为空、过长或包含不支持的特殊字符，请检查后重试".into(),
+        ));
     }
     Ok(value.to_owned())
 }

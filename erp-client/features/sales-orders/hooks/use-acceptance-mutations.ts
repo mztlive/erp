@@ -135,7 +135,7 @@ export function useAcceptanceMutations({
                 status: "unknown",
                 title: resultText.unknown,
                 description:
-                    "请求超时或网络中断，结果未确认；请查询最终结果或重试，避免重复登记。",
+                    "网络连接超时或中断，结果未确认；请先查询最新结果后再决定是否重试，避免重复登记。",
                 facts: [
                     { label: resultText.originalTaskNo, value: idempotencyKey },
                 ],

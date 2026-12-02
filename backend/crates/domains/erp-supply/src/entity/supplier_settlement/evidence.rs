@@ -53,9 +53,9 @@ impl SupplierSettlementDifferenceEvidence {
     pub fn new(id: impl Into<String>, data: SupplierSettlementDifferenceEvidenceData) -> Result<Self> {
         let request_id = normalize_required_text(
             data.request_id,
-            "补证请求ID不能为空",
+            "补证提交编号不能为空",
             REQUEST_ID_MAX_LEN,
-            "补证请求ID过长",
+            "补证提交编号过长",
         )?;
 
         if data.evidence_reference_ids.is_empty() || data.evidence_reference_ids.len() > MAX_REFERENCES {
@@ -80,7 +80,7 @@ impl SupplierSettlementDifferenceEvidence {
 
         let command_hash = data.command_hash.trim().to_ascii_lowercase();
         if command_hash.len() != HASH_LEN || !command_hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(Error::from("补证命令摘要必须是64位SHA-256十六进制值"));
+            return Err(Error::from("补证校验摘要必须是64位十六进制值"));
         }
 
         Ok(Self {

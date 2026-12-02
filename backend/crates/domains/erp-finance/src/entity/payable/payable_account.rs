@@ -225,9 +225,9 @@ impl PayableAccount {
     ) -> Result<Self> {
         let source_document_id = normalize_required_text(
             data.source_document_id,
-            "来源单据ID不能为空",
+            "来源单据不能为空",
             DOCUMENT_ID_MAX_LEN,
-            "来源单据ID过长",
+            "来源单据编号过长",
         )?;
         ensure_non_negative_totals(
             data.gross_total,

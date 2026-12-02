@@ -620,7 +620,7 @@ export function ApprovalCopiesPage() {
                 selectionBarOpen={selectedIds.length > 0}
                 sheetBodyClassName="flex flex-col overflow-hidden p-0"
                 emptyInspectorTitle="选择左侧抄送即可原位查阅"
-                emptyInspectorDescription="单击条目自动标为已读并展示冻结快照、附件对照与审批记录，双击或 ⌘/Ctrl+单击全屏打开。"
+                emptyInspectorDescription="单击条目自动标为已读并展示提交时的单据记录、附件对照与审批记录，双击或 ⌘/Ctrl+单击全屏打开。"
                 tableView={
                     <section
                         data-slot="workspace-queue"

@@ -69,7 +69,7 @@ async fn void_order(
         .require_object(actor, &sales_order::VOID, id, executor)
         .await?;
     if !order.matches_version(expected_version) {
-        return Err(Error::ConflictError("数据已被其他请求修改，请刷新后重试".into()));
+        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".into()));
     }
 
     order.void(actor.id())?;

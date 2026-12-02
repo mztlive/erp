@@ -216,9 +216,9 @@ impl LegacyImportRow {
         )?;
         let source_row_key = normalize_required_text(
             data.source_row_key,
-            "来源行键不能为空",
+            "导入行标识不能为空，请检查导入文件",
             ROW_KEY_MAX_LEN,
-            "来源行键过长",
+            "导入行标识过长",
         )?;
         let normalized_payload_reference = normalize_required_text(
             data.normalized_payload_reference,
@@ -308,9 +308,9 @@ impl LegacyImportRow {
         self.import_status = ImportStatus::Imported;
         self.target_document_id = Some(normalize_required_text(
             target_document_id,
-            "目标单据 ID 不能为空",
+            "目标单据编号不能为空",
             TARGET_MAX_LEN,
-            "目标单据 ID 过长",
+            "目标单据编号过长",
         )?);
         self.target_object_reference =
             normalize_optional_text(target_object_reference, "目标对象引用", TARGET_MAX_LEN)?;

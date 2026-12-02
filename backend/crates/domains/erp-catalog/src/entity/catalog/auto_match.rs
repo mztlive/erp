@@ -60,7 +60,7 @@ pub fn unique_match(ids: &[String]) -> Result<Option<String>> {
     match ids {
         [] => Ok(None),
         [id] => Ok(Some(id.clone())),
-        _ => Err(Error::ConflictError("公司商品存在多个相同身份的 SKU，请先整理重复商品后重新预览".into())),
+        _ => Err(Error::ConflictError("公司商品中存在多个重复的 SKU，请先整理重复商品后重试".into())),
     }
 }
 

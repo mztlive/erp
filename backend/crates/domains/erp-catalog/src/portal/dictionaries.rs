@@ -121,7 +121,7 @@ impl CatalogPortalService {
             || (input.brand.raw_name.trim() == "无品牌") != (brand.name.trim() == "无品牌")
         {
             return Err(Error::BusinessLogicError(
-                "未知品牌尚未匹配；无品牌必须明确且不能与已知品牌混用".into(),
+                "未知品牌尚未完成匹配；如确认为无品牌商品，请明确选择“无品牌”，不要与已有品牌混用".into(),
             ));
         }
 
@@ -191,7 +191,9 @@ fn ensure_dictionary(
         return Err(Error::ConflictError("映射字典已变化，请重新核对".into()));
     }
     if input.selected_id.as_deref().is_some_and(|id| id != mapped_id) {
-        return Err(Error::BusinessLogicError("不得静默改换供应商已选择的字典".into()));
+        return Err(Error::BusinessLogicError(
+            "不能直接替换供应商已选择的属性字典，请退回供应商确认或核对同义关系".into(),
+        ));
     }
     Ok(())
 }
@@ -204,7 +206,7 @@ fn ensure_unit_meaning(sku: &DraftSku, mapped: &NormalizedSku, unit: &UnitOfMeas
             .as_ref()
             .ok_or_else(|| {
                 Error::BusinessLogicError(format!(
-                    "SKU {} 单位不同，须明确核对同义或退回供应商确认",
+                    "SKU {} 计量单位与公司档案不一致，请先确认单位换算关系或退回供应商修改",
                     sku.row_id
                 ))
             })?

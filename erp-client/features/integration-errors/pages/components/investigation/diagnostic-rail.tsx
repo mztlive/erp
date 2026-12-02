@@ -196,11 +196,11 @@ export function InvestigationDiagnosticRail({
         >
             <TabsList
                 variant="line"
-                aria-label="诊断载荷与重放日志"
+                aria-label="诊断记录与重放日志"
                 className="w-full shrink-0 gap-3 border-b border-border/60"
             >
                 <TabsTrigger value="payload" id={payloadTrigger}>
-                    诊断载荷
+                    诊断记录
                 </TabsTrigger>
                 <TabsTrigger value="history" id={`${idPrefix}-tab-history`}>
                     重放与轨迹
@@ -217,12 +217,12 @@ export function InvestigationDiagnosticRail({
             >
                 <PayloadBlock
                     id={`${idPrefix}-request`}
-                    label="请求摘要"
+                    label="发起记录"
                     summary={latest?.requestSummary}
                 />
                 <PayloadBlock
                     id={`${idPrefix}-response`}
-                    label="响应摘要"
+                    label="返回记录"
                     summary={latest?.responseSummary}
                 />
                 {messageSummary && messageSummary !== "—" ? (

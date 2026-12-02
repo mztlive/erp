@@ -94,7 +94,7 @@ impl PurchaseOrderRevision {
             return Err(Error::from("版本号必须从 1 开始"));
         }
         ensure_header_triple(data.gross_amount, data.net_amount, data.tax_amount, || {
-            format!("采购版本表头金额三元组不守恒（采购单 {}）", data.purchase_order_id)
+            "采购单表头含税金额、不含税金额与税额不平衡，请核对后重试".to_string()
         })?;
 
         Ok(Self {

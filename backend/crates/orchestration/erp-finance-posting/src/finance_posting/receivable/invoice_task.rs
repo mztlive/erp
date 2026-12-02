@@ -98,7 +98,7 @@ pub(crate) async fn record_invoice_execution(
         .ok_or_else(|| Error::NotFound("开票任务关联的应收往来子账不存在".to_string()))?;
     ensure_task_identity(&task, &account)?;
     if task.status != WorkItemStatus::Open {
-        return Err(Error::Forbidden("当前账号不是开放开票任务的当前责任人".to_string()));
+        return Err(Error::Forbidden("当前开票任务已关闭或您不是当前责任人，请刷新工作台后核对".to_string()));
     }
     require_task(rbac, actor, &task, TaskPurpose::Invoice, executor).await?;
     rbac.tasks.ensure_domain_decision_access(actor, &task, executor).await?;

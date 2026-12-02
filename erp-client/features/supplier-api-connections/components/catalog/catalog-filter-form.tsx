@@ -453,7 +453,7 @@ export function CatalogFilterForm({
                                         <form.AppField name="price_max">
                                             {(max) => (
                                                 <ListFilterRangeField
-                                                    label="接口采购报价"
+                                                    label="平台同步报价"
                                                     minId="supplier-catalog-price_min"
                                                     maxId="supplier-catalog-price_max"
                                                     errorId="supplier-catalog-price-range-error"

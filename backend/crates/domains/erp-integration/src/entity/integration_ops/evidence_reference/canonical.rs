@@ -25,8 +25,8 @@ impl CanonicalEvidenceReference {
     /// `version` 为正式版本；无版本形态传 `None`。
     pub fn verified(kind: &str, id: &str, version: Option<u64>, status: &str) -> Result<Self> {
         let reference = Self {
-            kind: parse_kind(kind.trim(), "证据记录 ID 必须使用唯一的 type:id 格式")?,
-            id: parse_id(id.trim(), "证据记录 ID 必须使用唯一的 type:id 格式")?,
+            kind: parse_kind(kind.trim(), "证据引用格式无效，请重新选择有效证据")?,
+            id: parse_id(id.trim(), "证据引用格式无效，请重新选择有效证据")?,
             version,
             status: Some(parse_status(status.trim())?),
         };
@@ -44,14 +44,14 @@ impl CanonicalEvidenceReference {
     pub fn parse_stored(value: &str) -> Result<Self> {
         let value = value.trim();
         if value.is_empty() {
-            return Err(Error::from("证据记录 ID 必须使用 type:id 格式"));
+            return Err(Error::from("证据引用格式无效，请重新选择有效证据"));
         }
         ensure_encoded_len(value)?;
 
         if let Some((kind, id)) = value.split_once("://") {
             return Ok(Self {
-                kind: parse_kind(kind, "证据记录 ID 必须使用唯一的 type:id 格式")?,
-                id: parse_id(id, "证据记录 ID 必须使用唯一的 type:id 格式")?,
+                kind: parse_kind(kind, "证据引用格式无效，请重新选择有效证据")?,
+                id: parse_id(id, "证据引用格式无效，请重新选择有效证据")?,
                 version: None,
                 status: None,
             });
@@ -62,11 +62,11 @@ impl CanonicalEvidenceReference {
             [kind, id] => (*kind, *id, None, None),
             [kind, id, status] => (*kind, *id, None, Some(*status)),
             [kind, id, version, status] => (*kind, *id, Some(*version), Some(*status)),
-            _ => return Err(Error::from("证据记录 ID 必须使用唯一的 type:id 格式")),
+            _ => return Err(Error::from("证据引用格式无效，请重新选择有效证据")),
         };
         Ok(Self {
-            kind: parse_kind(kind, "证据记录 ID 必须使用唯一的 type:id 格式")?,
-            id: parse_id(id, "证据记录 ID 必须使用唯一的 type:id 格式")?,
+            kind: parse_kind(kind, "证据引用格式无效，请重新选择有效证据")?,
+            id: parse_id(id, "证据引用格式无效，请重新选择有效证据")?,
             version: version.map(parse_version_token).transpose()?,
             status: status.map(parse_status).transpose()?,
         })
@@ -207,7 +207,7 @@ mod tests {
         ] {
             assert_eq!(
                 CanonicalEvidenceReference::parse_stored(wire).unwrap_err().to_string(),
-                "证据记录 ID 必须使用唯一的 type:id 格式",
+                "证据引用格式无效，请重新选择有效证据",
                 "{wire}",
             );
         }

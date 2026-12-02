@@ -20,12 +20,12 @@ pub(super) async fn revalidate(
         .sales_orders()
         .find_by_id(frozen.sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("付款申请来源正式销售单不存在".into()))?;
+        .ok_or_else(|| Error::ConflictError("付款申请关联的已生效销售单不存在，请刷新后核对".into()))?;
     let revision = db
         .sales_order_revisions()
         .find_by_id(frozen.sales_order_revision_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("付款申请来源正式销售版本不存在".into()))?;
+        .ok_or_else(|| Error::ConflictError("付款申请关联的已生效销售单版本不存在，请刷新后核对".into()))?;
 
     let current_revision_id = sales.stable.current_revision_id.as_deref();
     let payment_paused = current_revision_id != Some(frozen.sales_order_revision_id.as_ref())

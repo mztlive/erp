@@ -332,7 +332,7 @@ async fn replay_confirmation_step(
     };
     fact.ensure_identity(identity)?;
     let ImportCommandResult::Confirmation(outcome) = &fact.result else {
-        return Err(Error::ConflictError("导入确认回执结果类型不一致".into()));
+        return Err(Error::ConflictError("导入确认记录与当前操作不匹配，请刷新批次详情后核对".into()));
     };
 
     let confirmation = db
@@ -376,7 +376,7 @@ pub(super) fn validate_confirmation_replay(
     if !confirmation.matches_completed_decision(outcome, prepared, actor_id, scope)
         || !confirmation_replay_task_matches(outcome, task, prepared, actor_id, scope.owner_role())
     {
-        return Err(Error::ConflictError("导入确认回执与正式确认或任务终态不一致".into()));
+        return Err(Error::ConflictError("导入确认记录与当前待办或批次状态不一致，请刷新后核对".into()));
     }
     Ok(())
 }
@@ -463,7 +463,7 @@ pub(super) fn validate_confirmation_completion(
         ));
     }
     if work_item.status != WorkItemStatus::Open {
-        return Err(Error::ConflictError("导入确认任务已不再开放".to_string()));
+        return Err(Error::ConflictError("该导入确认待办已结束或关闭，请刷新后查看最新状态".to_string()));
     }
     Ok(())
 }

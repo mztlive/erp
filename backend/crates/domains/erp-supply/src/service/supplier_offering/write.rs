@@ -308,7 +308,7 @@ mod tests {
             for i in 0..order.len() {
                 let (result, calls) = invoke(kind, Some(i)).await;
                 assert!(
-                    matches!(result,Err(Error::ConflictError(ref e)) if e=="数据已被其他请求修改，请刷新后重试")
+                    matches!(result,Err(Error::ConflictError(ref e)) if e=="当前资料已有更新版本，请刷新核对后再试")
                 );
                 assert_eq!(calls, order[..=i]);
             }

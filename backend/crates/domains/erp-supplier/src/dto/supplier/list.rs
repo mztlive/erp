@@ -167,7 +167,8 @@ fn normalize_code_list<T: Copy + Eq>(
 
     let mut codes = Vec::new();
     for raw in value.split(',').map(str::trim).filter(|code| !code.is_empty()) {
-        let code = parse(raw).ok_or_else(|| Error::ValidationError(format!("不支持的{field}: {raw}")))?;
+        let code =
+            parse(raw).ok_or_else(|| Error::ValidationError(format!("不支持所选的{field}，请重新选择")))?;
         if !codes.contains(&code) {
             codes.push(code);
         }

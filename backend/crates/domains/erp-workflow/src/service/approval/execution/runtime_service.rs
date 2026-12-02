@@ -196,7 +196,9 @@ async fn persisted_command_view_with_executor(
                 )
                 .await?;
             if !tasks.is_empty() && !read_auth::open_tasks_match(execution, &tasks) {
-                return Err(Error::ConflictError("当前执行关联多个开放审批任务".to_string()));
+                return Err(Error::ConflictError(
+                    "当前审批环节存在多个待处理任务，请联系管理员核对".to_string(),
+                ));
             }
             tasks.into_iter().next().map(|task| OpenTaskSummary {
                 work_item_id: task.base.id,
@@ -259,7 +261,7 @@ fn ensure_expected_version(label: &str, expected: u64, actual: u64) -> Result<()
 fn require_cas_applied<T>(outcome: crate::repository::bpm::CasWriteOutcome<T>, label: &str) -> Result<()> {
     match outcome {
         crate::repository::bpm::CasWriteOutcome::Applied(_) => Ok(()),
-        _ => Err(Error::ConflictError(format!("{label}已被其他请求修改，请刷新后重试"))),
+        _ => Err(Error::ConflictError(format!("{label}已有更新版本，请刷新核对后再试"))),
     }
 }
 

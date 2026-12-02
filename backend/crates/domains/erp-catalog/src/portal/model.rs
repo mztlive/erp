@@ -293,7 +293,7 @@ impl NewProductDraft {
             .iter()
             .any(|submission| submission.id == submission_id || submission.task_id == task_id)
         {
-            return Err(Error::ConflictError("提交标识或确认任务已被使用".into()));
+            return Err(Error::ConflictError("本次提交或确认任务已被处理，请刷新后查看最新状态".into()));
         }
 
         self.submissions.push(DraftSubmission {
@@ -414,7 +414,7 @@ impl NewProductDraft {
     /// `expected` 为调用方读取提报单时的版本。
     pub fn ensure_version(&self, expected: u64) -> Result<()> {
         if self.base.is_deleted() {
-            return Err(Error::NotFound("新品提报单".into()));
+            return Err(Error::NotFound("找不到该新品提报单，请刷新列表后重试".into()));
         }
         if expected == 0 || self.base.version != expected {
             return Err(Error::ConflictError("新品提报已变化，请刷新后重新核对".into()));
@@ -434,11 +434,11 @@ impl NewProductDraft {
     // 同时核对主状态、当前提交指针和历史提交决定。
     fn pending_index(&self, submission_id: &str) -> Result<usize> {
         if self.base.is_deleted() {
-            return Err(Error::NotFound("新品提报单".into()));
+            return Err(Error::NotFound("找不到该新品提报单，请刷新列表后重试".into()));
         }
         if self.status != DraftStatus::Pending || self.current_submission_id.as_deref() != Some(submission_id)
         {
-            return Err(Error::ConflictError("本次新品提交不再待确认".into()));
+            return Err(Error::ConflictError("该新品提报已处理，无需重复确认，请刷新查看最新状态".into()));
         }
 
         let index = self

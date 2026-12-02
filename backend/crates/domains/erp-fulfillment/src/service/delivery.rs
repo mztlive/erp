@@ -155,7 +155,7 @@ impl FulfillmentService {
             .await?
             .ok_or_else(|| Error::NotFound("发货单不存在".to_string()))?;
         if delivery.base.version != req.version {
-            return Err(Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string()));
+            return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
         }
         if !delivery.is_editable() {
             return Err(Error::ConflictError("只有草稿状态的发货单可以修改包裹".into()));

@@ -113,7 +113,7 @@ async fn execute<P: TaskCreationPort>(
         [task] => return ensure_task_matches_frozen_identity(task, &object),
         _ => {
             return Err(Error::BusinessLogicError(
-                "履约对象存在多个开放执行任务，请联系管理员处理后重试".to_string(),
+                "当前履约单据存在多个待处理的执行任务，请联系管理员处理后重试".to_string(),
             ));
         },
     }

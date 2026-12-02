@@ -1230,7 +1230,11 @@ export function PaymentRequestTaskReview({
                   multiplyFixed(
                       clampZeroFixed(basis.paid, reviewMoney),
                       "100",
-                      { leftMaxScale: 4, rightMaxScale: 0, outputScale: 4 },
+                      {
+                          leftMaxScale: 4,
+                          rightMaxScale: 0,
+                          outputScale: 4,
+                      },
                   ),
                   basis.total,
                   {
@@ -3049,7 +3053,7 @@ function PaymentEvidenceTable({
             />
             {error && (
                 <p role="alert" className="text-xs text-destructive">
-                    {getErrorMessage(error, "凭据下载失败")}
+                    {getErrorMessage(error, "凭据下载失败，请稍后重试。")}
                 </p>
             )}
             {!onSelectFile && (

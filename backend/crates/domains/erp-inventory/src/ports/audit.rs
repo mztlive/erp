@@ -107,7 +107,7 @@ impl PreparedInventoryAudit {
         message: Option<String>,
     ) -> Result<Self> {
         if resource_id.trim().is_empty() {
-            return Err(Error::ValidationError("资源ID不能为空".to_string()));
+            return Err(Error::ValidationError("操作对象标识不能为空".to_string()));
         }
         let context = AuditContext::from(actor);
         let id = id_generator::next_id();

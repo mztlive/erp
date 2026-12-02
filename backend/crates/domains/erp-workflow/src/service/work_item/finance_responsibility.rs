@@ -34,7 +34,7 @@ pub struct CreateFinanceResponsibilityRuleRequest {
     /// 精确往来方或默认规则。
     pub scope: FinanceResponsibilityScope,
     /// 精确供应商或客户 ID。
-    #[validate(length(max = 128, message = "往来方ID过长"))]
+    #[validate(length(max = 128, message = "往来单位编号过长，请核对后重试"))]
     pub counterparty_id: Option<String>,
     /// 按分配顺序保存的负责人池。
     #[validate(length(min = 1, max = 100, message = "负责人池人数必须在1-100之间"))]
@@ -70,7 +70,7 @@ pub struct UpdateFinanceResponsibilityRuleRequest {
     /// 精确往来方或默认规则。
     pub scope: FinanceResponsibilityScope,
     /// 精确供应商或客户 ID。
-    #[validate(length(max = 128, message = "往来方ID过长"))]
+    #[validate(length(max = 128, message = "往来单位编号过长，请核对后重试"))]
     pub counterparty_id: Option<String>,
     /// 按分配顺序保存的负责人池。
     #[validate(length(min = 1, max = 100, message = "负责人池人数必须在1-100之间"))]

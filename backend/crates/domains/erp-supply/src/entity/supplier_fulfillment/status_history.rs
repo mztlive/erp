@@ -127,9 +127,9 @@ impl SupplierOrderStatusHistory {
         )?;
         let external_event_id = normalize_required_text(
             data.external_event_id,
-            "外部事件ID不能为空",
+            "外部事件编号不能为空",
             EXTERNAL_EVENT_ID_MAX_LEN,
-            "外部事件ID过长",
+            "外部事件编号过长",
         )?;
 
         if data.previous_status == data.new_status {

@@ -141,7 +141,7 @@ pub fn payment_reversal_object_readable(organization_id: &str, assignee_user_id:
 /// `organization_id` 为原付款供应商往来主体。返回非空责任组织。往来主体为空时返回校验错误。
 pub fn payment_reversal_responsible_org_id(organization_id: &str) -> Result<String> {
     if organization_id.trim().is_empty() {
-        return Err(Error::ValidationError("付款冲正单缺少往来主体，无法冻结责任组织".to_string()));
+        return Err(Error::ValidationError("付款冲正单缺少往来主体，请补充后再提交".to_string()));
     }
     Ok(organization_id.to_string())
 }

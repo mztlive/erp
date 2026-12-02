@@ -156,9 +156,9 @@ export function SupplierOrderExecutionSetupPanel({
     if (!query.isError && !setup) {
         if (!executionNotice) return null
         const noticeSection = (
-            <section className="space-y-1.5" aria-label="接口执行说明">
+            <section className="space-y-1.5" aria-label="线上执行说明">
                 <h2 className="text-body-compact font-semibold text-foreground">
-                    供应商接口履约
+                    供应商直连履约
                 </h2>
                 <p className="text-xs text-muted-foreground">
                     {executionNotice}
@@ -176,7 +176,7 @@ export function SupplierOrderExecutionSetupPanel({
 
     const stageLabel = query.isError
         ? "配送资料暂不可查"
-        : (SUPPLIER_EXECUTION_STAGE_LABEL[setup!.stage] ?? "接口执行处理中")
+        : (SUPPLIER_EXECUTION_STAGE_LABEL[setup!.stage] ?? "直连下单处理中")
 
     const hasWarning = Boolean(setup?.blocker || query.isError || unknown)
 
@@ -274,10 +274,10 @@ export function SupplierOrderExecutionSetupPanel({
     )
 
     const content = (
-        <section className="space-y-3" aria-label="接口执行状态与配置">
+        <section className="space-y-3" aria-label="线上执行状态与配置">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-body-compact font-semibold text-foreground">
-                    接口执行配置
+                    线上执行配置
                 </h2>
                 <BusinessStatusBadge
                     context="list"
@@ -289,7 +289,7 @@ export function SupplierOrderExecutionSetupPanel({
 
             {query.isError ? (
                 <Alert variant="warning">
-                    <AlertTitle>接口配送资料暂不可查</AlertTitle>
+                    <AlertTitle>线上配送资料暂不可查</AlertTitle>
                     <AlertDescription>
                         {getErrorMessage(query.error)}
                     </AlertDescription>
@@ -325,7 +325,7 @@ export function SupplierOrderExecutionSetupPanel({
                             setOpen(true)
                         }}
                     >
-                        完善接口配送资料
+                        完善线上配送资料
                     </Button>
                 ) : null}
 
@@ -360,14 +360,14 @@ export function SupplierOrderExecutionSetupPanel({
                                 .catch(() => undefined)
                         }
                     >
-                        {resultQuery.isPending ? "核验中…" : "核验接口执行进度"}
+                        {resultQuery.isPending ? "核验中…" : "核验线上执行进度"}
                     </LoadingButton>
                 ) : null}
             </div>
 
             {unknown ? (
                 <p className="text-xs text-warning-soft-foreground">
-                    原请求可能已送达，暂未查到或尚未确认不代表可以重新发送。
+                    原操作可能已送达，暂未查到或尚未确认不代表可以重新发送。
                 </p>
             ) : null}
             {resultQuery.error ? (
@@ -377,7 +377,7 @@ export function SupplierOrderExecutionSetupPanel({
             ) : null}
             {resultQuery.isSuccess ? (
                 <p role="status" className="text-xs text-muted-foreground">
-                    已安排核验原执行请求，实际结果以随后核实的订单进度为准。
+                    已安排核验原执行进度，实际结果以随后核实的订单进度为准。
                 </p>
             ) : null}
         </section>
@@ -397,7 +397,7 @@ export function SupplierOrderExecutionSetupPanel({
                 open && canEdit ? (
                     <section className="min-w-0 space-y-3 border-t border-border/60 pt-3">
                         <h3 className="text-body-compact font-semibold">
-                            完善接口配送资料
+                            完善线上配送资料
                         </h3>
                         <p className="text-xs text-muted-foreground">
                             {description}
@@ -414,7 +414,7 @@ export function SupplierOrderExecutionSetupPanel({
                 >
                     <DialogContent size="lg" closeButtonId={`${prefix}-close`}>
                         <DialogHeader>
-                            <DialogTitle>完善接口配送资料</DialogTitle>
+                            <DialogTitle>完善线上配送资料</DialogTitle>
                             <DialogDescription>{description}</DialogDescription>
                         </DialogHeader>
                         {formContent}

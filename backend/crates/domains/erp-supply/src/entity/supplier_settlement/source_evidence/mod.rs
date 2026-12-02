@@ -70,7 +70,7 @@ fn normalize_references(values: &mut Vec<String>, max: usize) -> Result<()> {
 // 把来源摘要规范成小写 SHA-256，失败时改写为来源证据摘要错误。
 fn normalize_hash(value: String) -> Result<String> {
     normalize_statement_sha256(value, "来源证据摘要")
-        .map_err(|_| Error::from("来源证据摘要必须是64位SHA-256十六进制值"))
+        .map_err(|_| Error::from("来源对账摘要必须是64位十六进制值"))
 }
 
 #[cfg(test)]

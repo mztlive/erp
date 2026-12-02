@@ -55,8 +55,12 @@ impl StockAdjustmentLineUpdate {
         quantity: &str,
         direction: Option<MovementDirection>,
     ) -> Result<Self> {
-        let line_id =
-            normalize_required_text(line_id.into(), "明细行主键不能为空", LINE_ID_MAX_LEN, "明细行主键过长")?;
+        let line_id = normalize_required_text(
+            line_id.into(),
+            "请选择调整明细行",
+            LINE_ID_MAX_LEN,
+            "调整明细行标识过长",
+        )?;
         let quantity = Quantity::from_str(quantity)?;
         ensure_positive_quantity(quantity, "调整数量必须为正数")?;
         Ok(Self { line_id, quantity, direction })

@@ -494,7 +494,7 @@ export function WorkspaceSalesReturnTask({
                         title="无权查看关联售后处理单"
                         error={
                             new Error(
-                                "当前账号缺少售后处理单详情查看权限（sales_return_case:detail）。",
+                                "当前账号缺少售后处理单详情查看权限，请联系管理员开通。",
                             )
                         }
                     />
@@ -504,7 +504,7 @@ export function WorkspaceSalesReturnTask({
                         title="售后处理单读取失败"
                         error={
                             salesReturn.error ??
-                            new Error("缺少关联售后单标识，请刷新任务。")
+                            new Error("未找到关联售后单，请刷新任务后重试。")
                         }
                         onRetry={() => {
                             if (caseId) void salesReturn.refetch()
@@ -1363,7 +1363,7 @@ function ReshipExecutionForm({
                     getErrorMessage(
                         error,
                         unknown
-                            ? "网络响应超时或结果未知，已锁定本次补发幂等键，请点击「核对提交结果」安全重试。"
+                            ? "网络响应超时或结果未知，已锁定本次提交编号，请点击「核对提交结果」安全重试（不会重复扣减）。"
                             : "执行补发/重做失败，请检查库存或稍后重试。",
                     ),
                 )
@@ -1451,7 +1451,7 @@ function ReshipExecutionForm({
     const footerSummary = (
         <span className="num text-xs text-muted-foreground">
             {outcomeUnknown
-                ? "已锁定原补发幂等键，重试不会造成重复扣减"
+                ? "已锁定原提交编号，重试不会造成重复扣减"
                 : `待补发 ${pendingLines.length} 行 · 完成后自动唤醒客户验收`}
         </span>
     )

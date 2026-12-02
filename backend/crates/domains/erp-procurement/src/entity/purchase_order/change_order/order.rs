@@ -278,9 +278,9 @@ impl PurchaseChangeOrder {
         if let Some(hash) = update.target_content_hash {
             self.target_content_hash = Some(normalize_required_text(
                 hash,
-                "目标内容指纹不能为空",
+                "变更目标校验信息不能为空",
                 CONTENT_HASH_MAX_LEN,
-                "目标内容指纹过长",
+                "变更目标校验信息过长",
             )?);
         }
         if let Some(revision_id) = update.effective_revision_id {
@@ -313,9 +313,9 @@ impl PurchaseChangeOrder {
             self.approval_subject_version.checked_add(1).ok_or_else(|| Error::from("审批提交版本溢出"))?;
         let target_content_hash = normalize_required_text(
             target_content_hash.into(),
-            "目标内容指纹不能为空",
+            "变更目标校验信息不能为空",
             CONTENT_HASH_MAX_LEN,
-            "目标内容指纹过长",
+            "变更目标校验信息过长",
         )?;
 
         self.approval_subject_version = next;

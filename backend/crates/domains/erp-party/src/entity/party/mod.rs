@@ -60,7 +60,7 @@ pub(crate) fn ensure_base_version(base: &entity_core::BaseModel, expected: u64) 
     if base.version == expected {
         return Ok(());
     }
-    Err(Error::from("数据已被其他请求修改，请刷新后重试"))
+    Err(Error::from("当前资料已有更新版本，请刷新核对后再试"))
 }
 
 // 校验从属事实生效区间（erp-party-010）。

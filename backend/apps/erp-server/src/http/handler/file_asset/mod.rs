@@ -293,13 +293,15 @@ pub(crate) async fn extract_command_with_asset_files<T: DeserializeOwned>(
 
     let mut command = None;
     let mut files = Vec::new();
-    while let Some(mut field) =
-        multipart.next_field().await.map_err(|_| Error::BadRequest("Multipart 表单无效".to_string()))?
+    while let Some(mut field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| Error::BadRequest("上传内容格式无效，请重新选择文件上传".to_string()))?
     {
         let name = field.name().unwrap_or_default().trim().to_string();
         if let Some(file_name) = field.file_name().map(ToString::to_string) {
             if name.is_empty() {
-                return Err(Error::BadRequest("上传文件缺少临时引用".to_string()));
+                return Err(Error::BadRequest("上传文件缺少标识，请重新上传后再提交".to_string()));
             }
             if files.len() >= MAX_FILE_COUNT {
                 return Err(Error::BadRequest("单次业务提交最多上传 32 个文件".to_string()));
@@ -307,7 +309,7 @@ pub(crate) async fn extract_command_with_asset_files<T: DeserializeOwned>(
             let content_type = field
                 .content_type()
                 .map(ToString::to_string)
-                .ok_or_else(|| Error::BadRequest("缺少文件 MIME 类型".to_string()))?;
+                .ok_or_else(|| Error::BadRequest("无法识别文件类型，请重新选择文件后上传".to_string()))?;
             let mut content = Vec::new();
             while let Some(chunk) =
                 field.chunk().await.map_err(|_| Error::BadRequest("上传文件读取失败".to_string()))?
@@ -327,15 +329,16 @@ pub(crate) async fn extract_command_with_asset_files<T: DeserializeOwned>(
             continue;
         }
         if command.is_some() {
-            return Err(Error::BadRequest("业务命令不能重复".to_string()));
+            return Err(Error::BadRequest("提交的操作指令重复，请刷新后重试".to_string()));
         }
-        let text = field.text().await.map_err(|_| Error::BadRequest("业务命令读取失败".to_string()))?;
+        let text =
+            field.text().await.map_err(|_| Error::BadRequest("操作信息读取失败，请重试".to_string()))?;
         command = Some(
             serde_json::from_str::<T>(&text)
-                .map_err(|_| Error::BadRequest("业务命令格式无效".to_string()))?,
+                .map_err(|_| Error::BadRequest("操作信息格式无效，请刷新页面后重试".to_string()))?,
         );
     }
-    let command = command.ok_or_else(|| Error::BadRequest("缺少业务命令".to_string()))?;
+    let command = command.ok_or_else(|| Error::BadRequest("缺少操作信息，请刷新页面后重试".to_string()))?;
     Ok((command, files))
 }
 
@@ -381,8 +384,10 @@ pub(crate) async fn extract_asset_file_with_limit(
     multipart: &mut Multipart,
     max_file_bytes: usize,
 ) -> std::result::Result<AssetFile, Error> {
-    while let Some(mut field) =
-        multipart.next_field().await.map_err(|_| Error::BadRequest("Multipart 表单无效".to_string()))?
+    while let Some(mut field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| Error::BadRequest("上传内容格式无效，请重新选择文件上传".to_string()))?
     {
         let Some(file_name) = field.file_name().map(str::trim).filter(|name| !name.is_empty()) else {
             continue;
@@ -391,7 +396,7 @@ pub(crate) async fn extract_asset_file_with_limit(
         let content_type = field
             .content_type()
             .map(ToString::to_string)
-            .ok_or_else(|| Error::BadRequest("缺少文件 MIME 类型".to_string()))?;
+            .ok_or_else(|| Error::BadRequest("无法识别文件类型，请重新选择文件后上传".to_string()))?;
         let mut content = Vec::new();
         while let Some(chunk) =
             field.chunk().await.map_err(|_| Error::BadRequest("上传文件读取失败".to_string()))?
@@ -451,14 +456,15 @@ pub(crate) fn validate_asset_file(file: AssetFile) -> std::result::Result<AssetF
         return Err(Error::BadRequest("上传文件不能为空".to_string()));
     }
     let extension = upload::normalized_extension(&file.file_name)
-        .ok_or_else(|| Error::BadRequest("附件缺少受支持的扩展名".to_string()))?;
+        .ok_or_else(|| Error::BadRequest("附件缺少文件后缀，请重新选择支持的文件".to_string()))?;
     let expected_mime = if extension == "pdf" {
         "application/pdf"
     } else {
-        upload::expected_mime(&extension).ok_or_else(|| Error::BadRequest("附件类型不受支持".to_string()))?
+        upload::expected_mime(&extension)
+            .ok_or_else(|| Error::BadRequest("附件格式不受支持，请上传允许的图片或 PDF 文件".to_string()))?
     };
     if !file.content_type.eq_ignore_ascii_case(expected_mime) {
-        return Err(Error::BadRequest("附件扩展名与 MIME 类型不一致".to_string()));
+        return Err(Error::BadRequest("附件后缀与文件类型不一致，请确认文件正确后重新上传".to_string()));
     }
     let content_matches = if extension == "pdf" {
         file.content.starts_with(b"%PDF-")
@@ -466,7 +472,9 @@ pub(crate) fn validate_asset_file(file: AssetFile) -> std::result::Result<AssetF
         upload::detect_image_mime(&file.content) == Some(expected_mime)
     };
     if !content_matches {
-        return Err(Error::BadRequest("附件真实内容与声明类型不一致".to_string()));
+        return Err(Error::BadRequest(
+            "附件实际内容与文件格式不一致，请确认文件未损坏后重新上传".to_string(),
+        ));
     }
     Ok(file)
 }
@@ -505,33 +513,40 @@ impl FileAssetFormFields {
     // 表单字段解析失败或枚举值非法时返回错误。
     pub(crate) async fn from_multipart(multipart: &mut Multipart) -> std::result::Result<Self, Error> {
         let mut fields = Self::default();
-        while let Some(field) =
-            multipart.next_field().await.map_err(|_| Error::BadRequest("Multipart 表单无效".to_string()))?
+        while let Some(field) = multipart
+            .next_field()
+            .await
+            .map_err(|_| Error::BadRequest("上传内容格式无效，请重新选择文件上传".to_string()))?
         {
             let name = field.name().unwrap_or_default().to_string();
             if field.file_name().is_some() || name.is_empty() {
                 continue;
             }
-            let text = field.text().await.map_err(|_| Error::BadRequest("Multipart 表单无效".to_string()))?;
+            let text = field
+                .text()
+                .await
+                .map_err(|_| Error::BadRequest("上传内容格式无效，请重新选择文件上传".to_string()))?;
             match name.as_str() {
                 "sensitivity_class" => {
                     fields.sensitivity_class = serde_json::from_value(serde_json::Value::String(text))
-                        .map_err(|_| Error::BadRequest("敏感级别非法".to_string()))?;
+                        .map_err(|_| Error::BadRequest("附件保密级别设置无效，请重新选择".to_string()))?;
                 },
                 "retention_class" => {
                     fields.retention_class = serde_json::from_value(serde_json::Value::String(text))
-                        .map_err(|_| Error::BadRequest("保留策略非法".to_string()))?;
+                        .map_err(|_| Error::BadRequest("附件保存期限设置无效，请重新选择".to_string()))?;
                 },
                 "expires_at" => {
                     fields.expires_at =
-                        Some(text.parse::<u64>().map_err(|_| Error::BadRequest("到期时间非法".to_string()))?);
+                        Some(text.parse::<u64>().map_err(|_| {
+                            Error::BadRequest("附件到期时间格式无效，请重新设置".to_string())
+                        })?);
                 },
                 "document_id" => {
                     fields.document_id = Some(erp_core::ids::BusinessDocumentId::new(text));
                 },
                 "usage" => {
                     fields.usage = serde_json::from_value(serde_json::Value::String(text))
-                        .map_err(|_| Error::BadRequest("附件用途非法".to_string()))?;
+                        .map_err(|_| Error::BadRequest("附件用途设置无效，请重新选择".to_string()))?;
                 },
                 _ => {},
             }
@@ -608,7 +623,7 @@ mod tests {
             (
                 "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"contract.pdf\"\r\n\r\n%PDF-1.7\n\r\n",
                 9,
-                "缺少文件 MIME 类型",
+                "无法识别文件类型，请重新选择文件后上传",
             ),
             (
                 "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"contract.pdf\"\r\nContent-Type: application/pdf\r\n\r\n%PDF-1.7\n\r\n",
@@ -618,7 +633,7 @@ mod tests {
             (
                 "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"contract.pdf\"\r\nContent-Type: application/pdf\r\n\r\ninvalid\r\n",
                 9,
-                "附件真实内容与声明类型不一致",
+                "附件实际内容与文件格式不一致，请确认文件未损坏后重新上传",
             ),
         ] {
             let error = extract_asset_file_with_limit(&mut multipart(fields).await, limit).await.unwrap_err();

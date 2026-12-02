@@ -17,6 +17,7 @@ import {
     DialogTrigger,
 } from "@/components/ui/dialog"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { getErrorMessage } from "@/lib/api/errors"
 import type { BatchHistoryEntry, BatchHistoryStatus } from "../../api/batch"
 import { useAdoptionBatchesQuery } from "../../hooks/batch"
 
@@ -110,7 +111,11 @@ export function CatalogBatchHistory({
                             className="flex flex-wrap items-center justify-between gap-2 py-3"
                         >
                             <p className="text-destructive">
-                                入库批次读取失败：{query.error.message}
+                                入库批次读取失败：
+                                {getErrorMessage(
+                                    query.error,
+                                    "请点击重新读取。",
+                                )}
                             </p>
                             <Button
                                 id="supplier-catalog-batch-history-retry"

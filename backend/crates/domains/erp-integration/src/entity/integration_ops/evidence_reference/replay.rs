@@ -145,6 +145,6 @@ mod tests {
     #[test]
     fn construction_checks_inbox_before_empty_fact_key() {
         let error = ReplayOriginalReference::new("invalid|id", 2, " ").unwrap_err();
-        assert_eq!(error.to_string(), "证据记录 ID 必须使用唯一的 type:id 格式");
+        assert_eq!(error.to_string(), "证据引用格式无效，请重新选择有效证据");
     }
 }

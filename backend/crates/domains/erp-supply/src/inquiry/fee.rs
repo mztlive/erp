@@ -46,7 +46,7 @@ impl InquiryFeeBasis {
             || data.attachment_ids.len() > 20
             || data.attachment_ids.iter().any(|id| id.trim().is_empty() || id.len() > 128)
         {
-            return Err(Error::ValidationError("询价费用内部依据身份或内容非法".into()));
+            return Err(Error::ValidationError("询价费用关联信息或内容无效，请核对后重试".into()));
         }
         data.payment_term_code = normalize_required_text(
             data.payment_term_code,

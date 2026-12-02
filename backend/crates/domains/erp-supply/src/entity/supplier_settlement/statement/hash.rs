@@ -80,7 +80,7 @@ pub(crate) fn digest_parts(parts: &[String]) -> String {
 pub(crate) fn normalize_sha256(value: String, field: &str) -> Result<String> {
     let value = value.trim().to_ascii_lowercase();
     if value.len() != HASH_LEN || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(Error::from(format!("{field}必须是64位SHA-256十六进制摘要")));
+        return Err(Error::from(format!("{field}必须是64位十六进制摘要")));
     }
     Ok(value)
 }

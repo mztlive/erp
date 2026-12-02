@@ -287,7 +287,7 @@ impl SupplierCatalogAdoptionProcess {
             row.sales_prices = row.sales_prices.reset_rule_values();
             row.invalidate_preview()?;
             return Err(Error::ConflictError(
-                "来源资料或接口采购报价已变化，请查看新旧信息后重新核对".into(),
+                "来源资料或供应商采购报价已变化，请查看新旧信息后重新核对".into(),
             ));
         }
 

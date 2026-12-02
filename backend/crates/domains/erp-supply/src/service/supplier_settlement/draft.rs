@@ -78,7 +78,7 @@ impl SupplierSettlementService {
             .await?
             .ok_or_else(|| {
                 Error::BusinessLogicError(
-                    "SOURCE_EVIDENCE_MISSING: 当前供应商与期间缺少完整来源证据批次".to_string(),
+                    "当前供应商与期间缺少完整对账来源，请先补充对账数据后再试".to_string(),
                 )
             })?;
         let prepared = assemble_statement(req, actor_id, business_org_unit_id, &source, inputs)?;
@@ -119,9 +119,11 @@ impl SupplierSettlementService {
         let mut statement = self.load_statement(id, executor).await?;
         statement
             .ensure_version(req.expected_lock_version)
-            .map_err(|_| Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string()))?;
+            .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
         if statement.source_snapshot_hash != req.expected_source_snapshot_hash {
-            return Err(Error::ConflictError("结算依据已变化，请刷新详情并重新核对结算明细".to_string()));
+            return Err(Error::ConflictError(
+                "结算单来源数据已变化，请刷新详情并重新核对结算明细".to_string(),
+            ));
         }
 
         let source = self.refresh_source(&statement, executor).await?;
@@ -187,7 +189,7 @@ impl SupplierSettlementService {
             .await?
             .ok_or_else(|| {
                 Error::BusinessLogicError(
-                    "SOURCE_EVIDENCE_MISSING: 冻结策略版本缺少完整来源证据批次".to_string(),
+                    "当前结算期间规则缺少完整对账来源，请先补充对账数据后再试".to_string(),
                 )
             })
     }
@@ -251,7 +253,7 @@ impl SupplierSettlementService {
         if current.base.version != req.expected_lock_version
             || current.source_snapshot_hash != req.expected_source_snapshot_hash
         {
-            return Err(Error::ConflictError("结算单或结算依据已更新，请刷新后重新核对结算明细".to_string()));
+            return Err(Error::ConflictError("结算单或来源数据已更新，请刷新后重新核对结算明细".to_string()));
         }
 
         self.db

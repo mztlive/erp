@@ -196,11 +196,11 @@ fn resolve_product_kinds(
         .map(|(_, goods)| {
             let sku = skus
                 .get(goods.sku_id.as_ref())
-                .ok_or_else(|| Error::from(format!("销售当前版本 SKU {} 不存在", goods.sku_id)))?;
+                .ok_or_else(|| Error::from("销售单中的商品 SKU 不存在，请刷新后核对"))?;
             let product_kind = products
                 .get(sku.product_id.as_ref())
                 .map(|product| product.product_kind)
-                .ok_or_else(|| Error::from(format!("销售当前版本 SKU {} 所属商品不存在", goods.sku_id)))?;
+                .ok_or_else(|| Error::from("销售单中商品 SKU 所属商品不存在，请核对商品档案"))?;
             Ok((goods.sku_id.to_string(), product_kind))
         })
         .collect()
@@ -471,7 +471,7 @@ fn build_coverage(
         let product_kind = product_kinds
             .get(goods_line.sku_id.as_ref())
             .copied()
-            .ok_or_else(|| Error::from(format!("销售当前版本 SKU {} 缺少商品类型", goods_line.sku_id)))?;
+            .ok_or_else(|| Error::from("销售单中商品缺少类型信息，请核对商品档案"))?;
         let covered_quantity = covered
             .get(&revision_line.sales_order_line_id.to_string())
             .copied()
@@ -1072,7 +1072,7 @@ mod tests {
         let mut facts = facts_with_two_coverage_sources();
         facts.products.clear();
         let error = build_procurement_coverage(facts).unwrap_err().to_string();
-        assert!(error.contains("SKU sku-1 所属商品不存在"));
+        assert!(error.contains("商品 SKU 所属商品不存在"));
     }
 
     // 测试构造确保当前版本目标模型以稳定行和版本行双重定位。

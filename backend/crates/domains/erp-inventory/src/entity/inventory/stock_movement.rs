@@ -232,8 +232,8 @@ impl StockMovement {
         {
             return Err(Error::from(format!(
                 "流水类型 {} 的方向必须为 {}",
-                data.movement_type.as_str(),
-                expected.as_str()
+                data.movement_type.label(),
+                expected.label()
             )));
         }
 

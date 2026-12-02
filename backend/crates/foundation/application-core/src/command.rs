@@ -186,7 +186,7 @@ impl CommandReceipt {
         fingerprint_parts: impl IntoIterator<Item = String>,
     ) -> Result<Self> {
         let key = require_non_blank(idempotency_key, "操作号不能为空")?;
-        require_non_blank(resource_id, "命令资源 ID 不能为空")?;
+        require_non_blank(resource_id, "缺少目标单据或资料信息，请刷新后重试")?;
 
         assemble(
             prefix,

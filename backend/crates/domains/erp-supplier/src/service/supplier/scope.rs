@@ -83,7 +83,7 @@ impl SupplierService {
         executor: &mut dyn Executor,
     ) -> Result<SupplierListView> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError("供应商列表必须使用快照事务".into()));
+            return Err(Error::ValidationError("当前无法读取一致的供应商列表，请刷新后重试".into()));
         }
 
         let snapshot = self.run_list_snapshot(query, actor, true, executor).await?;
@@ -337,7 +337,7 @@ mod tests {
         let result = service.list_stage(&query, &actor, None, &mut ReadExecutor::default()).await;
         assert!(matches!(
             result,
-            Err(Error::ValidationError(message)) if message == "供应商列表必须使用快照事务"
+            Err(Error::ValidationError(message)) if message == "当前无法读取一致的供应商列表，请刷新后重试"
         ));
 
         let result = service.list_stage(&query, &actor, None, &mut SnapshotExecutor::default()).await;

@@ -13,6 +13,7 @@ import type {
     PortalDictionary,
 } from "@/features/supplier-portal/types"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { getErrorMessage } from "@/lib/api/errors"
 import {
     usePortalAdminApplication,
     usePortalAdminApplications,
@@ -168,7 +169,7 @@ export function PortalReviewMappingBatch({
                 )
             } catch (error) {
                 setFeedback(
-                    `已保存 ${results.length} 张申请。${error instanceof Error ? error.message : "保存未完成，请重新核对或清理浏览器缓存后重试。"}`,
+                    `已保存 ${results.length} 张申请。${getErrorMessage(error, "保存未完成，请重新核对或清理浏览器缓存后重试。")}`,
                 )
             } finally {
                 setSavedTargets(results)
@@ -221,9 +222,7 @@ export function PortalReviewMappingBatch({
             )
         } catch (error) {
             setFeedback(
-                error instanceof Error
-                    ? error.message
-                    : "本申请读取失败，请重新读取后核对。",
+                getErrorMessage(error, "本申请读取失败，请重新读取后核对。"),
             )
         } finally {
             setSaving(false)

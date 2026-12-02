@@ -139,13 +139,13 @@ pub struct CreateBulkSelectionItemRequest {
     #[validate(custom(function = "non_blank", message = "对象类型不能为空"))]
     pub object_type: String,
     /// 目标对象 ID。
-    #[validate(custom(function = "non_blank", message = "对象ID不能为空"))]
+    #[validate(custom(function = "non_blank", message = "目标对象不能为空，请重新选择"))]
     pub object_id: String,
     /// 预览时版本（与内容摘要成对出现）。
     #[validate(length(max = 64, message = "预期版本过长"))]
     pub expected_version: Option<String>,
     /// 预览时内容摘要（与预期版本成对出现）。
-    #[validate(length(max = 128, message = "内容摘要过长"))]
+    #[validate(length(max = 128, message = "操作内容过长，请精简后重试"))]
     pub expected_hash: Option<String>,
 }
 
@@ -162,7 +162,7 @@ pub struct CreateBulkSelectionSnapshotRequest {
     #[validate(range(min = 1, message = "有效期截止时间必须大于 0"))]
     pub expires_at: u64,
     /// 冻结目标集合。
-    #[validate(length(min = 1, message = "冻结目标不能为空"))]
+    #[validate(length(min = 1, message = "请至少选择一个处理目标"))]
     pub items: Vec<CreateBulkSelectionItemRequest>,
 }
 
@@ -409,13 +409,13 @@ pub struct CreateBackgroundJobItemRequest {
     #[validate(length(max = 64, message = "对象类型过长"))]
     pub object_type: Option<String>,
     /// 已有对象 ID（可空，与对象类型成对）。
-    #[validate(length(max = 128, message = "对象ID过长"))]
+    #[validate(length(max = 128, message = "目标对象标识过长，请核对后重试"))]
     pub object_id: Option<String>,
     /// 执行前必须重验的预览版本。
     #[validate(length(max = 64, message = "预期版本过长"))]
     pub expected_version: Option<String>,
     /// 执行前必须重验的内容摘要。
-    #[validate(length(max = 128, message = "内容摘要过长"))]
+    #[validate(length(max = 128, message = "操作内容过长，请精简后重试"))]
     pub expected_hash: Option<String>,
     /// 导入错误定位：工作表名（适用时）。
     #[validate(length(max = 128, message = "工作表名过长"))]
@@ -440,12 +440,12 @@ pub struct CreateBackgroundJobRequest {
     #[validate(length(max = 64, message = "领域任务类型过长"))]
     pub domain_job_type: Option<String>,
     /// 关联强类型领域任务 ID。
-    #[validate(length(max = 128, message = "领域任务ID过长"))]
+    #[validate(length(max = 128, message = "关联任务编号过长，请核对后重试"))]
     pub domain_job_id: Option<String>,
     /// 批量或导出使用的不可变选择快照。
     pub selection_snapshot_id: Option<String>,
     /// 请求幂等身份（唯一，重复提交返回既有任务）。
-    #[validate(custom(function = "non_blank", message = "请求身份不能为空"))]
+    #[validate(custom(function = "non_blank", message = "缺少本次操作的提交编号，请重新发起操作"))]
     pub request_id: String,
     /// 合规输入包文件资产。
     pub input_file_asset_id: Option<String>,
@@ -453,7 +453,7 @@ pub struct CreateBackgroundJobRequest {
     #[validate(range(min = 1, message = "目标总数必须大于 0"))]
     pub total_count: u64,
     /// 逐项结果行（`item_no` 由服务端按序分配）。
-    #[validate(length(min = 1, message = "逐项结果不能为空"))]
+    #[validate(length(min = 1, message = "处理明细不能为空，请检查后重试"))]
     pub items: Vec<CreateBackgroundJobItemRequest>,
 }
 

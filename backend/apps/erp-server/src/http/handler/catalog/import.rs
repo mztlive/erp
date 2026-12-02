@@ -208,12 +208,19 @@ async fn extract_import_form(multipart: &mut Multipart) -> std::result::Result<E
     let mut file_name = None;
     let mut bytes = None;
     let mut request_id = None;
-    while let Some(mut field) =
-        multipart.next_field().await.map_err(|_| Error::BadRequest("Multipart 表单无效".into()))?
+    while let Some(mut field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| Error::BadRequest("上传内容格式无效，请重新选择文件上传".into()))?
     {
         let name = field.name().unwrap_or_default().to_string();
         if name == "request_id" {
-            request_id = Some(field.text().await.map_err(|_| Error::BadRequest("请求身份读取失败".into()))?);
+            request_id = Some(
+                field
+                    .text()
+                    .await
+                    .map_err(|_| Error::BadRequest("导入操作序号读取失败，请刷新页面后重试".into()))?,
+            );
             continue;
         }
         if field.file_name().is_none() {

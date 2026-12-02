@@ -364,21 +364,21 @@ const ORIGINAL_INDEXES: [(&str, &str); 17] = [
     ("uk_supplier_accounts_supplier_no", "供应商编号已存在，请核对当前资料后再操作"),
     ("uk_supplier_offerings_supplier_sku", "该供应商 SKU 已登记供给，请核对当前资料后再操作"),
     ("uk_contracts_contract_no", "合同编号已存在，请核对当前资料后再操作"),
-    ("uk_purchase_orders_creation_basis", "该采购创建依据已生成采购单，请核对当前资料后再操作"),
+    ("uk_purchase_orders_creation_basis", "该采购来源已生成采购单，请核对当前资料后再操作"),
     ("uk_customer_accounts_party", "该主体已绑定客户角色，请核对当前资料后再操作"),
     ("uk_customer_accounts_customer_no", "客户编号已存在，请核对当前资料后再操作"),
-    ("uk_procurement_confirmation_lines_confirmation_line", "该采购确认已有相同分行序号，请刷新后重试"),
+    ("uk_procurement_confirmation_lines_confirmation_line", "该采购确认已有相同明细行序号，请刷新后重试"),
     (
         "uk_procurement_confirmation_lines_active_confirmation_line",
-        "该采购确认已有相同分行序号，请刷新后重试",
+        "该采购确认已有相同明细行序号，请刷新后重试",
     ),
     (
         "uk_procurement_responsibility_active_selector",
         "同一匹配条件只能启用一个负责人池，请编辑现有规则添加人员",
     ),
-    ("uk_work_items_open_fulfillment_object", "该履约对象已存在开放任务，请刷新后重试"),
-    ("uk_work_items_open_customer_acceptance_object", "该销售单已存在开放客户验收任务，请刷新后重试"),
-    ("uk_product_publication_revisions_publication_revision", "该发布修订序号已被占用，请刷新后重试"),
+    ("uk_work_items_open_fulfillment_object", "该履约对象已存在待办任务，请刷新后重试"),
+    ("uk_work_items_open_customer_acceptance_object", "该销售单已存在待办客户验收任务，请刷新后重试"),
+    ("uk_product_publication_revisions_publication_revision", "该发布版本序号已被占用，请刷新后重试"),
 ];
 
 const HISTORICAL_INDEXES: [(&str, &str); 3] =
@@ -511,7 +511,7 @@ async fn direct_persistence_non_duplicate_errors_keep_http_contract() {
         (
             "optimistic",
             Error::from(persistence_core::Error::OptimisticLockingError),
-            Expected::conflict("数据已被其他请求修改，请刷新后重试"),
+            Expected::conflict("当前资料已有更新版本，请刷新核对后再试"),
         ),
         ("transient", Error::from(transient()), Expected::conflict(CONCURRENT_MESSAGE)),
         ("unknown", Error::from(unknown()), Expected::new(500, "OUTCOME_UNKNOWN", UNKNOWN_MESSAGE, false)),

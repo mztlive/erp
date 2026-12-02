@@ -115,7 +115,7 @@ impl BusinessCapabilityConfirmation {
             reason_code: required(data.reason_code, "原因代码", REASON_MAX_LEN)?,
             connection_version: data.connection_version,
             capability_version: data.capability_version,
-            operation_id: required(data.operation_id, "操作ID", OPERATION_ID_MAX_LEN)?,
+            operation_id: required(data.operation_id, "操作标识", OPERATION_ID_MAX_LEN)?,
             idempotency_key_hash: required(data.idempotency_key_hash, "幂等摘要", HASH_MAX_LEN)?,
             request_fingerprint: required(data.request_fingerprint, "请求摘要", HASH_MAX_LEN)?,
             confirmed_by: required(data.confirmed_by, "确认人", ACTOR_ID_MAX_LEN)?,

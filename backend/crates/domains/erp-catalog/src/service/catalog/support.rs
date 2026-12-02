@@ -104,7 +104,7 @@ impl CatalogService {
 // 一致时返回 `Ok(())`。不一致时返回 `ConflictError`（HTTP 409）。
 pub(super) fn ensure_version(current: u64, expected: u64) -> Result<()> {
     if current != expected {
-        return Err(Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string()));
+        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
     }
     Ok(())
 }

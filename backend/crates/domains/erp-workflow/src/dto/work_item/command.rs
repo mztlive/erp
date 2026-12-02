@@ -102,7 +102,7 @@ pub struct CloseWorkItemRequest {
     #[validate(length(max = 100, message = "关闭说明不能超过100个字符"))]
     pub comment: Option<String>,
     /// `DUPLICATE` 时必填的有效替代正式任务。
-    #[validate(length(min = 1, max = 128, message = "替代任务ID不能为空或过长"))]
+    #[validate(length(min = 1, max = 128, message = "替代任务编号不能为空或过长，请核对后重试"))]
     pub replacement_work_item_id: Option<String>,
     #[validate(length(min = 1, max = 128, message = "本次操作的提交编号无效，请重新发起操作"))]
     pub idempotency_key: String,

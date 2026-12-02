@@ -43,7 +43,7 @@ pub const APPROVAL_PROCESS: PermissionGroupDef =
 
 /// 批量任务。
 pub const BULK_JOB: PermissionGroupDef =
-    PermissionGroupDef { name: "批量任务", description: "批量选择快照与后台任务中心" };
+    PermissionGroupDef { name: "批量任务", description: "批量操作与后台任务中心" };
 
 /// 商品与仓库。
 pub const CATALOG: PermissionGroupDef = PermissionGroupDef {
@@ -64,10 +64,8 @@ pub const CONTRACT_APPLICATION: PermissionGroupDef =
     PermissionGroupDef { name: "合同申请", description: "本人合同领号及下载" };
 
 /// 实际经营盈亏。
-pub const COST: PermissionGroupDef = PermissionGroupDef {
-    name: "实际经营盈亏",
-    description: "成本事实与成本分配管理（W16）",
-};
+pub const COST: PermissionGroupDef =
+    PermissionGroupDef { name: "实际经营盈亏", description: "成本记录与成本分配管理" };
 
 /// 历史归属目录。
 pub const COST_ENTRY: PermissionGroupDef =
@@ -78,10 +76,8 @@ pub const CUSTOMER: PermissionGroupDef =
     PermissionGroupDef { name: "客户", description: "客户角色与归属管理" };
 
 /// 客户经营质量。
-pub const CUSTOMER_QUALITY: PermissionGroupDef = PermissionGroupDef {
-    name: "客户经营质量",
-    description: "当前负责与历史贡献双口径（M10）",
-};
+pub const CUSTOMER_QUALITY: PermissionGroupDef =
+    PermissionGroupDef { name: "客户经营质量", description: "当前负责与历史贡献双口径" };
 
 /// 演示主数据。
 pub const DEMO_MASTER_DATA: PermissionGroupDef = PermissionGroupDef {
@@ -107,7 +103,7 @@ pub const INVOICE: PermissionGroupDef =
 
 /// 销售单。
 pub const SALES_ORDER: PermissionGroupDef =
-    PermissionGroupDef { name: "销售单", description: "销售单（W05）管理" };
+    PermissionGroupDef { name: "销售单", description: "销售单管理" };
 
 /// 履约。
 pub const FULFILLMENT: PermissionGroupDef = PermissionGroupDef {
@@ -118,7 +114,7 @@ pub const FULFILLMENT: PermissionGroupDef = PermissionGroupDef {
 /// 集成治理。
 pub const INTEGRATION_OPS: PermissionGroupDef = PermissionGroupDef {
     name: "集成治理",
-    description: "入站消息、错误任务与对账差异（W29）",
+    description: "外部同步消息、异常任务与对账差异",
 };
 
 /// 库存。
@@ -128,7 +124,7 @@ pub const INVENTORY: PermissionGroupDef =
 /// 导入与期初。
 pub const LEGACY_IMPORT: PermissionGroupDef = PermissionGroupDef {
     name: "导入与期初",
-    description: "旧数据导入批次、导入行与业务确认事实管理",
+    description: "历史数据导入批次、导入明细与确认记录管理",
 };
 
 /// 组织管理。
@@ -146,7 +142,7 @@ pub const PARTY_2: PermissionGroupDef =
 /// 供应商往来。
 pub const PAYABLE: PermissionGroupDef = PermissionGroupDef {
     name: "供应商往来",
-    description: "应付台账、付款单与进项发票登记管理（W12）",
+    description: "应付台账、付款单与进项发票登记管理",
 };
 
 /// 采购单。
@@ -166,7 +162,7 @@ pub const RECEIVABLE: PermissionGroupDef =
 /// 退货退款。
 pub const RETURNS: PermissionGroupDef = PermissionGroupDef {
     name: "退货退款",
-    description: "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    description: "销售退货/拒收、采购退货与退款冲正管理",
 };
 
 /// 销售询价。
@@ -179,13 +175,11 @@ pub const PROCUREMENT_INQUIRY: PermissionGroupDef =
 
 /// 成本费用。
 pub const COST_ENTRY_2: PermissionGroupDef =
-    PermissionGroupDef { name: "成本费用", description: "成本事实与费用登记" };
+    PermissionGroupDef { name: "成本费用", description: "成本记录与费用登记" };
 
 /// 销售复核。
-pub const SALES_REVIEW: PermissionGroupDef = PermissionGroupDef {
-    name: "销售复核",
-    description: "销售审批与采购二次确认（W05/W07）管理",
-};
+pub const SALES_REVIEW: PermissionGroupDef =
+    PermissionGroupDef { name: "销售复核", description: "销售审批与采购二次确认管理" };
 
 /// 销售选品。
 pub const SALES_SELECTION: PermissionGroupDef =
@@ -202,10 +196,8 @@ pub const SUPPLIER: PermissionGroupDef = PermissionGroupDef {
 };
 
 /// API 供应商连接。
-pub const SUPPLIER_API: PermissionGroupDef = PermissionGroupDef {
-    name: "API 供应商连接",
-    description: "供应商 API 连接与能力治理（W20）",
-};
+pub const SUPPLIER_API: PermissionGroupDef =
+    PermissionGroupDef { name: "API 供应商连接", description: "供应商 API 连接与能力管理" };
 
 /// 供应商预存款。
 pub const SUPPLIER_DEPOSIT: PermissionGroupDef = PermissionGroupDef {
@@ -216,7 +208,7 @@ pub const SUPPLIER_DEPOSIT: PermissionGroupDef = PermissionGroupDef {
 /// 供应商订单。
 pub const SUPPLIER_FULFILLMENT: PermissionGroupDef = PermissionGroupDef {
     name: "供应商订单",
-    description: "供应商履约订单、动作与退款事实管理",
+    description: "供应商履约订单、操作与退款记录管理",
 };
 
 /// 供应商供给。

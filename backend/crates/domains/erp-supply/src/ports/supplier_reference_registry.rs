@@ -81,7 +81,7 @@ pub trait SupplierReferenceRegistry: Send + Sync {
         Err(ClassifiedError {
             class: SupplierFailureClass::CapabilityGap,
             code: "SUPPLIER_CONNECTOR_DESCRIPTION_UNAVAILABLE".into(),
-            summary: "供应商接口能力资料尚未就绪".into(),
+            summary: "供应商平台能力资料尚未就绪".into(),
         })
     }
     /// 读取适配器实际提供的操作，不以历史数据库能力记录为依据。
@@ -104,7 +104,7 @@ pub trait SupplierReferenceRegistry: Send + Sync {
         Err(ClassifiedError {
             class: SupplierFailureClass::CapabilityGap,
             code: "SUPPLIER_CONNECTOR_UNAVAILABLE".into(),
-            summary: "服务端尚未配置该供应商接口，请联系管理员".into(),
+            summary: "系统尚未配置该供应商平台连接，请联系管理员".into(),
         })
     }
 

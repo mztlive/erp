@@ -208,7 +208,7 @@ pub fn ensure_capability(
 ) -> Result<()> {
     let supported = capabilities.contains(&needed);
     if !supported {
-        return Err(Error::BusinessLogicError(format!("供应商连接缺少能力: {}", needed.as_str())));
+        return Err(Error::BusinessLogicError(format!("供应商连接缺少能力：{}", needed.label())));
     }
     Ok(())
 }

@@ -175,7 +175,7 @@ impl SupplierMessageRefreshApplier for SupplierMessageRefresh {
         let source = connector
             .messages()
             .filter(|source| source.account_scope() == message.account_scope)
-            .ok_or_else(|| Error::Forbidden("消息来源账号与当前适配器不一致".into()))?;
+            .ok_or_else(|| Error::Forbidden("消息来源账号与当前平台对接渠道不一致，请核对连接配置".into()))?;
 
         for hint in &message.refresh_hints {
             if hint.topic == "address" {
@@ -265,11 +265,10 @@ async fn resolve_execution(
     if let Some(order) =
         db.supplier_fulfillment_orders().find_for_connection(&message.connection_id, key, executor).await?
     {
-        let execution = db
-            .supplier_api_order_executions()
-            .find_by_id(&order.base.id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("消息原订单缺少接口执行关联".into()))?;
+        let execution =
+            db.supplier_api_order_executions().find_by_id(&order.base.id, executor).await?.ok_or_else(
+                || Error::NotFound("消息对应的原订单缺少直连订单执行关联，请核对原订单后再试".into()),
+            )?;
         return Ok((order, execution));
     }
 

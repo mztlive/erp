@@ -22,7 +22,7 @@ pub async fn supplier_order_execution_setup(
     Path(id): Path<String>,
 ) -> Result<ExecutionSetupView> {
     let process = state.application().supplier_api_order_process().ok_or_else(|| {
-        crate::wiring::errors::Error::NotFound("此订单没有已配置的 API 自动执行入口".into())
+        crate::wiring::errors::Error::NotFound("此订单尚未配置自动下单接入，请先完善供应商连接设置".into())
     })?;
     let view = mask_execution_costs(&state, &actor, process.execution_setup(&id, &actor).await?).await?;
     Ok(ApiResponse::ok_with_data(view))

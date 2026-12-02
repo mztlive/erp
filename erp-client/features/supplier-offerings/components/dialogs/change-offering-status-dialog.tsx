@@ -174,7 +174,9 @@ export function ChangeOfferingStatusDialog({
                     onOpenChange(false)
                 } catch (error) {
                     ledger.settle(slot, classifyFormalCommandError(error))
-                    setSubmitError(errorMessage(error, "供给条款保存失败"))
+                    setSubmitError(
+                        errorMessage(error, "供给条款保存失败，请核对后重试"),
+                    )
                     throw error
                 }
             }}

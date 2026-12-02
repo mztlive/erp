@@ -301,7 +301,7 @@ fn insert_execution(
     execution: &ApprovalNodeExecution,
 ) -> std::result::Result<(), ApplyError> {
     if store.executions.contains_key(&execution.base.id) {
-        return Err(ApplyError::Invariant("执行主键重复".to_string()));
+        return Err(ApplyError::Invariant("审批环节记录重复，请刷新审批状态后重试".to_string()));
     }
     store.executions.insert(execution.base.id.clone(), execution.clone());
     Ok(())

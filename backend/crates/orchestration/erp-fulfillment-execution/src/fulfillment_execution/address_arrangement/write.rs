@@ -156,7 +156,7 @@ fn assignments(
 ) -> Result<Vec<(String, DeliveryAddressSnapshot)>> {
     if context.sources.as_ref().is_some_and(|sources| !sources.external.is_empty()) {
         return Err(Error::BusinessLogicError(
-            "该销售单已有供应商接口订单，收货地址需按供应商订单变更流程核对".into(),
+            "该销售单已生成供应商直连订单，收货地址需按供应商订单变更流程核对".into(),
         ));
     }
 

@@ -29,7 +29,7 @@ impl DepositRechargeEvidence {
     /// 任一必要证据为空或超长时拒绝。
     pub fn normalize(mut self) -> Result<Self> {
         self.approved_request_id = required(self.approved_request_id, "充值申请")?;
-        self.approval_reference = required(self.approval_reference, "充值批准依据")?;
+        self.approval_reference = required(self.approval_reference, "充值审批记录")?;
         self.supplier_payment_id = required(self.supplier_payment_id, "真实充值付款")?;
         self.bank_reference = required(self.bank_reference, "充值银行流水")?;
         self.bank_receipt_asset_id = required(self.bank_receipt_asset_id, "充值银行回单")?;

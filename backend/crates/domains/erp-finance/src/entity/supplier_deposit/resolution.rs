@@ -51,7 +51,7 @@ impl SupplierDepositReconciliation {
             || self.covered_until < through
             || self.observed_at < observed_at
         {
-            return Err(Error::from("平衡核对早于原资金风险或未覆盖完整范围，请取得最新核对依据"));
+            return Err(Error::from("当前对账记录早于最新资金风险或未覆盖全部金额，请重新核对后再操作"));
         }
         Ok(())
     }
@@ -91,7 +91,7 @@ impl SupplierDepositReconciliation {
             &resolution.evidence_asset_id,
             &resolution.actor_id,
         ] {
-            required(value.clone(), "资金结案依据")?;
+            required(value.clone(), "资金结案凭证")?;
         }
 
         if let Some(previous) = &self.resolution {
@@ -99,12 +99,12 @@ impl SupplierDepositReconciliation {
                 || previous.payload_fingerprint != resolution.payload_fingerprint
                 || previous.actor_id != resolution.actor_id
             {
-                return Err(Error::from("原资金结案依据不得覆盖，请查询原办理结果"));
+                return Err(Error::from("原资金结案凭证不可覆盖，请先查询原办理结果"));
             }
             return Ok(false);
         }
         if self.resolved_by.is_some() || self.resolution_reference.is_some() {
-            return Err(Error::from("历史结案缺少完整回执，请先核实原依据"));
+            return Err(Error::from("历史结案记录不完整，请先核实原凭证"));
         }
 
         self.resolved_by = Some(resolution.actor_id.clone());
@@ -134,7 +134,7 @@ impl FundsEvidenceInbox {
             || ledger.reservation_id.as_deref() != reservation.map(|value| value.base.id.as_str())
             || reservation.is_some_and(|value| value.account_id != self.account_id)
         {
-            return Err(Error::from("风险重核的平衡依据、流水或原占用归属不一致"));
+            return Err(Error::from("重新核验的对账凭证、资金流水或原占用归属不一致，请核对后重试"));
         }
 
         let registered_at = timestamp(ledger.base.created_at)?;

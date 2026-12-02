@@ -96,22 +96,22 @@ pub enum SkuEditAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum SkuEditIdentityError {
     /// 新规格不得携带任何既有身份信息。
-    #[error("新增规格签名不得指定或猜测既有 SKU 身份")]
+    #[error("新增规格时不能填写已有 SKU 编号，请清空后重试")]
     NewIdentitySpecified,
     /// 既有规格必须携带匹配的稳定身份。
-    #[error("既有规格行必须携带匹配的稳定 sku_id")]
+    #[error("编辑已有规格时缺少对应的 SKU 编号，请刷新商品后重试")]
     SkuIdMismatch,
     /// 当前修订已经变化。
-    #[error("SKU 修订已变化，请刷新商品后重试")]
+    #[error("当前 SKU 已有更新版本，请刷新商品后重试")]
     RevisionConflict,
     /// SKU 编号或基础单位被修改。
-    #[error("SKU 编码和基础单位为稳定身份字段，编辑时不得修改")]
+    #[error("SKU 编码和基础单位创建后不可修改，请核对后重试")]
     StableIdentityChanged,
     /// 历史停用 SKU 缺少明确重新启用意图或原因。
-    #[error("重新启用历史停用 SKU 必须明确 reenable=true 并填写 change_reason")]
+    #[error("重新启用已停用的 SKU 时，请勾选重新启用并填写变更原因")]
     ReactivationIntentRequired,
     /// 当前启用 SKU 不接受重新启用意图。
-    #[error("当前启用 SKU 不得提交重新启用意图")]
+    #[error("当前已启用的 SKU 无需重复启用，请取消勾选后重试")]
     UnexpectedReactivationIntent,
 }
 

@@ -29,10 +29,9 @@ impl PurchasePaymentRequestProcess {
             .with_transaction(move |executor| {
                 Box::pin(async move {
                     let request = load(&db, &id, executor).await?;
-                    let task_id = request
-                        .work_item_id
-                        .as_ref()
-                        .ok_or_else(|| Error::ConflictError("没有开放付款任务".into()))?;
+                    let task_id = request.work_item_id.as_ref().ok_or_else(|| {
+                        Error::ConflictError("当前付款申请没有待处理的付款任务，请刷新后核对状态".into())
+                    })?;
                     let task = db
                         .work_items()
                         .find_by_id(task_id, executor)

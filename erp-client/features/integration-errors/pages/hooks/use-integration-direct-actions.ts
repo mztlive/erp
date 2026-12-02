@@ -89,7 +89,9 @@ export function useIntegrationDirectActions({
             commandIdentities.delete(identity.key)
             afterResult(result)
         } catch (e) {
-            setActionError(getErrorMessage(e, "对账确认失败"))
+            setActionError(
+                getErrorMessage(e, "对账确认失败，请核对凭证后重试。"),
+            )
             throw e
         }
     }
@@ -136,7 +138,7 @@ export function useIntegrationDirectActions({
             setActionError(
                 getErrorMessage(
                     error,
-                    `${INTEGRATION_ACTION_LABEL[kind] ?? kind}失败`,
+                    `${INTEGRATION_ACTION_LABEL[kind] ?? "操作"}失败，请刷新后重试。`,
                 ),
             )
         }

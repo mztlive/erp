@@ -23,8 +23,8 @@ impl EvidenceRecordRef {
     /// `kind` 为对象类型（如 `inbox_message`）。
     pub fn new(kind: &str, id: &str) -> Result<Self> {
         Ok(Self {
-            kind: parse_kind(kind.trim(), "证据记录 ID 必须使用唯一的 type:id 格式")?,
-            id: parse_id(id.trim(), "证据记录 ID 必须使用唯一的 type:id 格式")?,
+            kind: parse_kind(kind.trim(), "证据引用格式无效，请重新选择有效证据")?,
+            id: parse_id(id.trim(), "证据引用格式无效，请重新选择有效证据")?,
         })
     }
 
@@ -38,7 +38,7 @@ impl EvidenceRecordRef {
     pub fn parse(value: &str) -> Result<Self> {
         let value = value.trim();
         let (kind, id) =
-            value.split_once(':').ok_or_else(|| Error::from("证据记录 ID 必须使用 type:id 格式"))?;
+            value.split_once(':').ok_or_else(|| Error::from("证据引用格式无效，请重新选择有效证据"))?;
         Self::new(kind, id)
     }
 

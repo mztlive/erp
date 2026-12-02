@@ -110,7 +110,9 @@ impl CatalogRepository<'_> {
     /// `name` 为完整来源名称，执行器沿用调用事务。
     pub async fn match_products(&self, name: &str, executor: &mut dyn Executor) -> Result<Vec<Product>> {
         if self.db.product_revisions().exists(doc! {"match_name": null}, executor).await? {
-            return Err(Error::ConflictError("商品匹配索引尚未初始化，请先执行商品名称回填后再入库".into()));
+            return Err(Error::ConflictError(
+                "商品名称查重数据尚未准备就绪，请联系管理员处理后再入库".into(),
+            ));
         }
 
         let revisions: Vec<ProductRevision> = mongo_ops::find_many(

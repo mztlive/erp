@@ -96,7 +96,7 @@ async fn execution_views(
     for execution in executions {
         let connection = connections
             .get(&execution.connection_id)
-            .ok_or_else(|| Error::NotFound("采购接口执行缺少原连接".into()))?;
+            .ok_or_else(|| Error::NotFound("未找到该采购单对应的平台连接，请刷新后重试".into()))?;
         views.push(PurchaseApiExecutionView::from_purchase_execution(
             &execution,
             order,

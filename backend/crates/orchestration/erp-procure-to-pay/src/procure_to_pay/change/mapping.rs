@@ -89,7 +89,7 @@ impl PurchaseOrderProcess {
             .stable
             .current_revision_id
             .as_ref()
-            .ok_or_else(|| Error::ConflictError("来源销售单缺少正式版本".into()))?;
+            .ok_or_else(|| Error::ConflictError("关联的销售单尚未生效，请确认销售单生效后再试".into()))?;
         submission.payment_subject = load_payment_subject(
             &self.db,
             &order.sales_order_id,

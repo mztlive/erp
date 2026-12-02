@@ -34,7 +34,7 @@ impl PurchaseCommandFingerprint {
         let value =
             Self { schema_version: 1, algorithm: "sha256-length-prefixed-v1".into(), digest: digest.into() };
         if !value.valid() {
-            return Err(Error::from("采购命令指纹格式无效"));
+            return Err(Error::from("提交校验标识格式无效，请刷新页面后重试"));
         }
         Ok(value)
     }
@@ -205,7 +205,7 @@ impl<T: PurchaseReceiptResult> PurchaseCommandReceipt<T> {
         };
 
         if !value.valid() {
-            return Err(Error::from("采购命令回执结果无效"));
+            return Err(Error::from("原操作记录异常，请刷新后核对当前单据状态"));
         }
         Ok(value)
     }

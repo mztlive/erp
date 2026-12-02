@@ -138,7 +138,7 @@ impl Role {
     /// 普通分配前拒绝系统角色、保留的超级管理员角色 ID 和已停用角色。
     pub fn ensure_assignable(&self) -> Result<()> {
         if self.system || self.base.id == ROOT_ROLE_ID {
-            return Err(Error::from("系统角色不能通过普通接口分配"));
+            return Err(Error::from("系统内置角色不支持在当前页面直接分配，请联系管理员"));
         }
         if self.disabled {
             return Err(Error::from("已停用角色不能分配"));

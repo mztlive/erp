@@ -151,7 +151,7 @@ pub(super) async fn authorize_registration(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("任务登记授权必须使用快照事务".into()));
+        return Err(Error::Internal("任务登记授权边界错误".into()));
     }
     handler.authorize_submission(kind, input, actor, executor).await
 }
@@ -240,9 +240,7 @@ mod tests {
                 authorize_registration(&handler, TransferKind::InquiryPreview, &input, &actor(), executor)
                     .await
                     .unwrap_err();
-            assert!(
-                matches!(error, Error::ValidationError(message) if message == "任务登记授权必须使用快照事务")
-            );
+            assert!(matches!(error, Error::Internal(message) if message == "任务登记授权边界错误"));
         }
         assert!(handler.calls.lock().unwrap().is_empty());
     }

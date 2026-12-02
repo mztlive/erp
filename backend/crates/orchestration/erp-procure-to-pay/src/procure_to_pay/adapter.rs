@@ -170,7 +170,7 @@ pub fn purchase_order_object_readable(organization_id: &str, assignee_user_id: &
 pub fn purchase_order_responsible_org_id(order: &PurchaseOrder) -> Result<String> {
     let org = order.business_org_unit_id.clone();
     if org.trim().is_empty() {
-        return Err(Error::ValidationError("采购单缺少业务部门，无法冻结审批责任组织".to_string()));
+        return Err(Error::ValidationError("采购单缺少业务部门，请补充后再提交审批".to_string()));
     }
     Ok(org)
 }
@@ -191,7 +191,7 @@ pub fn build_purchase_order_snapshot(
     submitted_at: Instant,
 ) -> Result<ApprovalSubjectSnapshotPayload> {
     if order.purchase_no.trim().is_empty() {
-        return Err(Error::ValidationError("采购单尚未分配正式号，无法启动审批".to_string()));
+        return Err(Error::ValidationError("采购单尚未生成采购单号，请刷新后重试".to_string()));
     }
     if lines.is_empty() {
         return Err(Error::ValidationError("采购单没有明细，无法启动审批".to_string()));

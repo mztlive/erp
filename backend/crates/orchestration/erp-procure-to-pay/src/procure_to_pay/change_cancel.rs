@@ -288,10 +288,9 @@ async fn close_open_tasks(
     for item in open_tasks {
         let mut item = item.clone();
         let expected = item.base.version;
-        let execution_id = item
-            .approval_node_execution_id
-            .clone()
-            .ok_or_else(|| Error::ConflictError("开放审批任务缺少节点执行引用".to_string()))?;
+        let execution_id = item.approval_node_execution_id.clone().ok_or_else(|| {
+            Error::ConflictError("当前审批任务状态不完整，请刷新后核对或联系管理员".to_string())
+        })?;
         item.close_by_approval_runtime(
             actor_id,
             WorkItemCloseData { close_reason: reason.to_string() },
@@ -327,7 +326,7 @@ fn require_cas_applied<T>(
 ) -> Result<()> {
     match outcome {
         erp_workflow::repository::bpm::CasWriteOutcome::Applied(_) => Ok(()),
-        _ => Err(Error::ConflictError(format!("{label}已被其他请求修改，请刷新后重试"))),
+        _ => Err(Error::ConflictError(format!("{label}已有更新版本，请刷新核对后再试"))),
     }
 }
 

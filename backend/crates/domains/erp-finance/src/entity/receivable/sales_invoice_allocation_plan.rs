@@ -83,7 +83,7 @@ impl SalesInvoiceAllocationPlan {
             return Err(Error::from("至少提供一条发票分配"));
         }
         if lines.len() != allocation_ids.len() {
-            return Err(Error::from("分配 ID 数量必须与分配行数一致"));
+            return Err(Error::from("发票分配记录与分配明细行数不一致，请刷新后重试"));
         }
 
         let gross_total = lines.iter().try_fold(zero_amount(), |sum, line| {
@@ -322,7 +322,7 @@ mod tests {
                 &allocation_ids,
             )
             .unwrap_err();
-            assert_eq!(err.to_string(), "分配 ID 数量必须与分配行数一致");
+            assert_eq!(err.to_string(), "发票分配记录与分配明细行数不一致，请刷新后重试");
         }
     }
 

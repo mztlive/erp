@@ -186,7 +186,9 @@ impl SupplierDepositService {
             || funds.book_balance < Amount::zero()
             || funds.available()? < Amount::zero()
         {
-            return Err(Error::BusinessLogicError("对账依据已变化或账户流水、账面及可用额度不守恒".into()));
+            return Err(Error::BusinessLogicError(
+                "对账凭证已变化或账户流水、账面及可用额度不一致，请刷新后重试".into(),
+            ));
         }
         Ok(())
     }
@@ -280,7 +282,7 @@ fn ensure_release_replay(
     expected.verified_at =
         receipt.verification.as_ref().map_or(verification.verified_at, |value| value.verified_at);
     if receipt.verification.as_ref() != Some(&expected) || receipt.actor_id != actor {
-        return Err(Error::ConflictError("同一风险释放操作不能更换原核验依据".into()));
+        return Err(Error::ConflictError("同一风险解除操作不可更换原核验凭证，请刷新后重试".into()));
     }
     Ok(())
 }

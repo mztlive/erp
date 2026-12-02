@@ -269,8 +269,7 @@ export const masterDataCopy = {
     fSigningEntity: "公司签约主体",
     fPaymentEntity: "公司付款主体",
     fQualification: "资质附件",
-    supplierQualificationHint:
-        "支持图片 / PDF 等文件，可多选；保存后归档为正式附件",
+    supplierQualificationHint: "支持图片 / PDF 等文件，可多选；保存后生效",
     fContractNo: "合同编号",
     fContractValidFrom: "合同有效期起",
     fContractValidTo: "合同有效期止",
@@ -291,7 +290,7 @@ export const masterDataCopy = {
     fCurrentScore: "合作中评分",
     mediaMainRequired: "请上传主图",
     mediaAllowEmpty: "可选，允许为空",
-    mediaUploadHint: "支持 jpg / png / webp，保存后归档为正式图片",
+    mediaUploadHint: "支持 jpg / png / webp，保存后生效",
     mediaRemove: "移除",
     mediaEmpty: "未上传",
     mediaCount: (n: number) => (n > 0 ? `${n} 张` : "未上传"),

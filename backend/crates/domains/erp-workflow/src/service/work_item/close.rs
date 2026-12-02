@@ -93,7 +93,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
             return Ok(WorkItemWriteOutcome::VersionConflict);
         }
         if !item.is_w29_closable() {
-            return Err(Error::BusinessLogicError("只有 W29 登记的异常任务允许受控关闭".into()).into());
+            return Err(Error::BusinessLogicError("只有异常协调台登记的异常任务才允许关闭".into()).into());
         }
         if let Some(id) = command.decision.replacement_work_item_id.as_deref() {
             self.ensure_w29_replacement(&item, id, &command.actor, executor).await?;
@@ -116,7 +116,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         }
         let replacement = self.managed_item(replacement_id, actor, executor).await?;
         if !replacement.is_w29_replacement_for(current) {
-            return Err(Error::ConflictError("替代任务必须是同一 W29 对象类别的开放正式任务".into()));
+            return Err(Error::ConflictError("替代任务必须是同类型的待办任务，请重新选择".into()));
         }
         Ok(())
     }

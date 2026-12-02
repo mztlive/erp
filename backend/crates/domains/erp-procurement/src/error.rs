@@ -77,14 +77,14 @@ impl Error {
         }
     }
 
-    /// 采购类型与创建依据不一致。返回依据不一致校验错误（文案与历史调用点一致）。
+    /// 采购类型与采购来源单据不一致。
     pub fn basis_purchase_type_mismatch() -> Self {
-        Self::ValidationError("采购类型与创建依据不一致".to_string())
+        Self::ValidationError("采购类型与采购来源单据不一致，请核对后重试".to_string())
     }
 
-    /// 付款条件与创建依据不一致。返回依据不一致校验错误（文案与历史调用点一致）。
+    /// 付款条件与采购来源单据不一致。
     pub fn basis_payment_term_mismatch() -> Self {
-        Self::ValidationError("付款条件与创建依据不一致".to_string())
+        Self::ValidationError("付款条件与采购来源单据不一致，请核对后重试".to_string())
     }
 
     /// 采购预计交付日晚于销售承诺期限。返回交付日越界校验错误（文案与历史调用点一致）。
@@ -131,7 +131,7 @@ fn duplicate_index_conflict_message(index_name: Option<&str>) -> String {
 /// 精确命中本域注册索引时返回原提示；未知名称返回 `None`，由调用边界选择通用提示。
 pub fn known_duplicate_index_message(index_name: &str) -> Option<&'static str> {
     match index_name {
-        "uk_purchase_orders_creation_basis" => Some("该采购创建依据已生成采购单"),
+        "uk_purchase_orders_creation_basis" => Some("该采购来源已生成采购单"),
         "uk_procurement_responsibility_active_selector" => {
             Some("同一匹配条件只能启用一个负责人池，请编辑现有规则添加人员")
         },
@@ -182,7 +182,7 @@ mod tests {
     fn procurement_special_unique_messages_are_preserved() {
         assert_eq!(
             super::duplicate_index_conflict_message(Some("uk_purchase_orders_creation_basis")),
-            "该采购创建依据已生成采购单"
+            "该采购来源已生成采购单"
         );
         assert_eq!(
             super::duplicate_index_conflict_message(Some("uk_procurement_responsibility_active_selector")),
@@ -194,7 +194,7 @@ mod tests {
     fn optimistic_lock_maps_to_conflict_refresh_message() {
         let error = Error::from(persistence_core::Error::OptimisticLockingError);
         assert_eq!(error.class(), ErrorClass::Conflict);
-        assert_eq!(error.to_string(), "数据冲突: 数据已被其他请求修改，请刷新后重试");
+        assert_eq!(error.to_string(), "数据冲突: 当前资料已有更新版本，请刷新核对后再试");
     }
 
     #[test]
@@ -218,11 +218,11 @@ mod tests {
     #[test]
     fn named_basis_constructors_keep_original_texts_and_classes() {
         let type_mismatch = Error::basis_purchase_type_mismatch();
-        assert_eq!(type_mismatch.to_string(), "参数验证失败: 采购类型与创建依据不一致");
+        assert_eq!(type_mismatch.to_string(), "参数验证失败: 采购类型与采购来源单据不一致，请核对后重试");
         assert_eq!(type_mismatch.class(), ErrorClass::BusinessRule);
 
         let term_mismatch = Error::basis_payment_term_mismatch();
-        assert_eq!(term_mismatch.to_string(), "参数验证失败: 付款条件与创建依据不一致");
+        assert_eq!(term_mismatch.to_string(), "参数验证失败: 付款条件与采购来源单据不一致，请核对后重试");
         assert_eq!(term_mismatch.class(), ErrorClass::BusinessRule);
 
         let delivery = Error::delivery_beyond_sales_due("2026-10-31");
@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn known_duplicate_export_keeps_exact_owned_index_matrix() {
         let cases = [
-            ("uk_purchase_orders_creation_basis", "该采购创建依据已生成采购单"),
+            ("uk_purchase_orders_creation_basis", "该采购来源已生成采购单"),
             (
                 "uk_procurement_responsibility_active_selector",
                 "同一匹配条件只能启用一个负责人池，请编辑现有规则添加人员",

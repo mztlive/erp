@@ -91,7 +91,9 @@ impl SupplierCatalogCallbackProcess {
             .notification_connector(&connection)
             .map_err(|error| Error::BusinessLogicError(error.summary))?;
         if connector.callbacks().is_none() || connector.connection_id().as_ref() != connection.base.id {
-            return Err(Error::Forbidden("商品回调协议绑定不属于当前连接".into()));
+            return Err(Error::Forbidden(
+                "商品同步通知与当前供应商连接不匹配，请联系管理员核对连接配置".into(),
+            ));
         }
 
         let actor = catalog_refresh_actor(&self.db, &connection.base.id).await?;
@@ -135,7 +137,7 @@ fn safe_error(error: &Error) -> String {
         | Error::ConflictError(message)
         | Error::NotFound(message)
         | Error::Forbidden(message) => message.clone(),
-        _ => "商品回调补查或保存失败，保留原检查点后重试".into(),
+        _ => "商品同步通知补查或保存失败，已保留当前进度，请稍后重试".into(),
     }
 }
 

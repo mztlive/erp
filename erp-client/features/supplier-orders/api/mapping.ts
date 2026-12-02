@@ -28,7 +28,7 @@ import type { BackendDetail, BackendOrder } from "./wire-types"
 export { tsToIso }
 
 export const SUPPLIER_EXECUTION_NOTICE =
-    "系统按已批准的采购条件执行供应商发单与履约接口确认。实际收付款以 ERP 财务记录为准，履约、取消和退款分别跟踪。"
+    "系统按已批准的采购条件向供应商平台发单并确认履约。实际收付款以 ERP 财务记录为准，履约、取消和退款分别跟踪。"
 export const PERMISSION_VERSION = "server"
 
 export function asFulfillment(raw: string): SupplierFulfillmentStatus {
@@ -287,7 +287,7 @@ export function mapDetail(d: BackendDetail): SupplierOrderDetailView {
                 d.items?.[0]?.cost_snapshot_total_gross ?? null,
             ),
             cumulativeCostNet: null,
-            costSource: "下单成本快照",
+            costSource: "下单时采购成本",
             costVariance: null,
         },
         actions: (d.actions ?? []).map((a) => ({

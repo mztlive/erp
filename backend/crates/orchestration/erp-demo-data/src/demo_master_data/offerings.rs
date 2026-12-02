@@ -34,7 +34,7 @@ use crate::{Error, Result};
 // 在写入主数据前解析并校验供给模板的条款、重复身份、种子引用及 SKU 覆盖，避免商品生成后才发现不能配置供给。
 pub(super) fn load(steps: &[DemoStep]) -> Result<Vec<CreateSupplierOfferingRequest>> {
     let rows: Vec<CreateSupplierOfferingRequest> = serde_json::from_str(include_str!("offerings.json"))
-        .map_err(|error| Error::ValidationError(format!("演示供给 JSON 无效：{error}")))?;
+        .map_err(|_| Error::ValidationError("演示供给配置格式有误，请联系支持人员核对".into()))?;
     validate(&rows, steps)?;
     Ok(rows)
 }
@@ -97,7 +97,8 @@ fn validate(rows: &[CreateSupplierOfferingRequest], steps: &[DemoStep]) -> Resul
 
 // 用正式的供给、条款和可供实体规则验证模板，让反序列化通过但违反业务约束的数据在写入前失败。
 fn validate_request(row: &CreateSupplierOfferingRequest) -> Result<SupplierOfferingRevision> {
-    row.validate().map_err(|error| Error::ValidationError(format!("演示供给字段无效：{error}")))?;
+    row.validate()
+        .map_err(|_| Error::ValidationError("演示供给配置内容校验未通过，请联系支持人员核对".into()))?;
 
     let offering_id = SupplierOfferingId::new("validation");
     SupplierOffering::new(

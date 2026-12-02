@@ -244,19 +244,19 @@ impl ApprovalDefinitionBinding {
 #[derive(Debug, thiserror::Error)]
 pub enum ApprovalBindingUpgradeError {
     /// 单据尚未持有审批定义绑定。
-    #[error("尚未绑定审批定义")]
+    #[error("该单据尚未关联审批流程，请刷新后重试")]
     MissingBinding,
     /// 单据已经形成正式事实。
-    #[error("已提交单据不能升级审批绑定")]
+    #[error("已提交的单据不能更新审批流程")]
     Formalized,
     /// 单据已经启动过审批实例。
-    #[error("已启动单据不能升级审批绑定")]
+    #[error("审批中的单据不能更新审批流程")]
     ApprovalStarted,
     /// 单据版本或绑定版本与调用方预期不一致。
-    #[error("数据已被其他请求修改，请刷新后重试")]
+    #[error("当前资料已有更新版本，请刷新核对后再试")]
     VersionConflict,
     /// 升级原因没有有效内容。
-    #[error("升级原因不能为空")]
+    #[error("请填写更新原因")]
     EmptyReason,
     /// 绑定值对象拒绝新版本。
     #[error(transparent)]

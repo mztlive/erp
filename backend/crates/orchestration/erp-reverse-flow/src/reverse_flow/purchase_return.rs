@@ -192,7 +192,7 @@ impl ReturnsProcess {
                         && (next_mode != order.return_mode || req.lines.is_some())
                     {
                         return Err(Error::BusinessLogicError(
-                            "直退供应商收货事实已确认，不能修改退货方式或明细".into(),
+                            "供应商已确认收到直退货物，不能再修改退货方式或明细".into(),
                         ));
                     }
                     if order.sales_return_case_id.is_some() && next_mode != order.return_mode {
@@ -2009,7 +2009,7 @@ async fn persist_created_purchase_return_order(
         if let Some(explicit_id) = req.sales_return_case_id.as_ref()
             && explicit_id.as_ref() != case_by_no.base.id
         {
-            return Err(Error::ValidationError("销售售后处理单主键与单号不一致，请核对".to_string()));
+            return Err(Error::ValidationError("所选销售售后处理单与单号不一致，请核对后重试".to_string()));
         }
         req.sales_return_case_id = Some(SalesReturnCaseId::new(case_by_no.base.id));
     }

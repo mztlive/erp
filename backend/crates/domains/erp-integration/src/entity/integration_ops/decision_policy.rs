@@ -257,7 +257,7 @@ pub fn project_error_actions(input: ErrorActionProjection) -> (Vec<DecidedAction
             vec![ActionBlocker {
                 action: DecidedAction::Process,
                 code: "FORMAL_WORK_ITEM_MISSING",
-                message: "尚未建立 W29 处理责任，当前错误只能查看。",
+                message: "尚未建立处理责任，当前只能查看，无法操作。",
             }],
         );
     }
@@ -662,7 +662,7 @@ mod tests {
                 vec![ActionBlocker {
                     action: DecidedAction::Process,
                     code: "FORMAL_WORK_ITEM_MISSING",
-                    message: "尚未建立 W29 处理责任，当前错误只能查看。",
+                    message: "尚未建立处理责任，当前只能查看，无法操作。",
                 }],
             ),
         );

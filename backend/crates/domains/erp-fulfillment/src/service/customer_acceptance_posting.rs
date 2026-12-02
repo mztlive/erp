@@ -31,7 +31,7 @@ impl super::FulfillmentService {
         if work_item_id.is_some() == expected_task_version.is_some() {
             return Ok(());
         }
-        Err(Error::ValidationError("客户验收任务主键和期望版本必须同时提供".to_string()))
+        Err(Error::ValidationError("请同时提供客户验收任务与当前版本，请刷新后重试".to_string()))
     }
 
     /// 正式登记和草稿共用同一验收行规则。在根事务前为输入逐行分配 ID 并保持原顺序；批量构造失败映射为 `Logic`。
@@ -592,7 +592,7 @@ mod tests {
         assert!(validate(Some("task-1"), Some(1)).is_ok());
         for (id, version) in [(Some("task-1"), None), (None, Some(1))] {
             assert!(
-                matches!(validate(id, version), Err(Error::ValidationError(message)) if message == "客户验收任务主键和期望版本必须同时提供")
+                matches!(validate(id, version), Err(Error::ValidationError(message)) if message == "请同时提供客户验收任务与当前版本，请刷新后重试")
             );
         }
     }

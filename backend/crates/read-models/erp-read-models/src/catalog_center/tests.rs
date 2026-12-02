@@ -239,7 +239,7 @@ async fn sellable_page_propagates_business_query_failure() {
     let result =
         sellable_sku_page(&query, &SellableSkuListParams::default(), &mut SnapshotExecutor::default()).await;
     assert!(
-        matches!(result, Err(Error::ConflictError(reason)) if reason == "数据已被其他请求修改，请刷新后重试")
+        matches!(result, Err(Error::ConflictError(reason)) if reason == "当前资料已有更新版本，请刷新核对后再试")
     );
     assert_eq!(*query.calls.lock().unwrap(), vec!["sellable"]);
 }

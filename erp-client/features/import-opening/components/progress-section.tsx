@@ -18,7 +18,7 @@ export function ProgressSection({ batch }: { batch: ImportBatchView }) {
                 <BusinessEmptyState
                     kind="no-data"
                     title="暂无导入任务"
-                    description="开始正式导入后将在此展示任务号、成功/跳过/失败计数与最新进度。"
+                    description="开始写入台账后将在此展示任务号、成功/跳过/失败计数与最新进度。"
                     className="rounded-lg border-0 bg-transparent shadow-none ring-0"
                 />
             </DetailWorkspaceSection>

@@ -194,11 +194,11 @@ export const assertWritePayloadSafe = (payload: unknown): void => {
     const serialized = JSON.stringify(payload)
     for (const key of FORBIDDEN_NODE_KEYS) {
         if (serialized.includes(`"${key}"`)) {
-            throw new Error("提交内容包含不允许的字段，请检查后重试")
+            throw new Error("审批节点配置存在暂不支持的设置项，请核对后重试。")
         }
     }
     if (serialized.includes("source_definition_id")) {
-        throw new Error("提交内容包含不支持的字段，请刷新后重试")
+        throw new Error("审批流程模板信息异常，请刷新页面后重试。")
     }
 }
 

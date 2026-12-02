@@ -56,13 +56,13 @@ impl AccessMapping for PurchaseMapping {
             AccessFact::WarehouseIn(ids) => {
                 doc! { "target_warehouse_id": { "$in": ids.iter().cloned().collect::<Vec<_>>() } }
             },
-            _ => return Err(Error::ValidationError("采购 Mapping 未提供该事实维度".into())),
+            _ => return Err(Error::ValidationError("采购权限配置缺少所需条件维度，请联系管理员".into())),
         };
         Ok(QueryFragment::Match(predicate))
     }
 
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> Result<RelationMapping> {
-        Err(Error::ValidationError("采购 Mapping 未登记该来源关系".into()))
+        Err(Error::ValidationError("采购权限配置未关联对应来源，请联系管理员".into()))
     }
 }
 
@@ -121,7 +121,7 @@ mod tests {
             for relation in ["self_purchase", "other"] {
                 assert!(matches!(
                     mapping.relation(&RelationKey::parse(relation).unwrap(), &context()),
-                    Err(Error::ValidationError(message)) if message == "采购 Mapping 未登记该来源关系"
+                    Err(Error::ValidationError(message)) if message == "采购权限配置未关联对应来源，请联系管理员"
                 ));
             }
         }

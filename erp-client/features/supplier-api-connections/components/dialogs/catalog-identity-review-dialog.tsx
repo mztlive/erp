@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
+import { getErrorMessage } from "@/lib/api/errors"
 import type { CatalogIdentityReview } from "../../api/identity-review"
 import {
     useCatalogIdentityReviewQuery,
@@ -55,7 +56,10 @@ export function CatalogIdentityReviewDialog({
                         role="alert"
                         className="text-body-compact text-destructive"
                     >
-                        {query.error.message}
+                        {getErrorMessage(
+                            query.error,
+                            "核对资料读取失败，请重新读取。",
+                        )}
                     </p>
                 ) : null}
                 <Button
@@ -222,7 +226,8 @@ function IdentityReviewForm({
             </form.AppField>
             {mutation.error ? (
                 <p role="alert" className="text-body-compact text-destructive">
-                    {mutation.error.message}。资料有变化时，请重新读取后核对。
+                    {getErrorMessage(mutation.error, "确认失败")}
+                    。资料有变化时，请重新读取后核对。
                 </p>
             ) : null}
             <DialogFooter>

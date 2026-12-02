@@ -122,7 +122,7 @@ impl DepositAutomaticSettlementPlan {
             || amount > locked.amount
             || amount > remaining
         {
-            return Err(Error::from("自动核销超过原逐采购批准和专属锁定额度"));
+            return Err(Error::from("自动核销金额超过该采购单已批准的专款可用额度，请核对后重试"));
         }
         Ok(())
     }
@@ -208,7 +208,7 @@ impl SupplierDepositSettlement {
             || self.amount > usage.settled_amount
             || self.allocation_ids.is_empty()
         {
-            return Err(Error::from("自动核销命令与原资金使用回执不一致"));
+            return Err(Error::from("自动核销操作与原资金使用记录不一致，请刷新后核对"));
         }
         Ok(())
     }

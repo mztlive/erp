@@ -49,10 +49,9 @@ impl SupplierConnectionExecutionProcess {
                     if job.status != JobStatus::Pending {
                         return Err(Error::ConflictError("后台任务已开始或已结束".to_string()));
                     }
-                    let connection_id = job
-                        .domain_job_id
-                        .as_deref()
-                        .ok_or_else(|| Error::BusinessLogicError("目录同步任务缺少连接ID".into()))?;
+                    let connection_id = job.domain_job_id.as_deref().ok_or_else(|| {
+                        Error::BusinessLogicError("目录同步任务缺少关联的供应商连接，请重新发起同步".into())
+                    })?;
                     let connection =
                         SupplierApiService::new(db.clone()).load_connection(connection_id, executor).await?;
 

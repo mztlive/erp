@@ -37,7 +37,7 @@ export function SupplierOrderPreviewPanel({ order }: Props) {
                 <div className="space-y-6 px-7 py-6">
                     <Alert variant="info" className="py-3">
                         <AlertTitle className="text-body-compact">
-                            供应商接口履约
+                            供应商平台履约
                         </AlertTitle>
                         <AlertDescription>{o.executionNotice}</AlertDescription>
                     </Alert>

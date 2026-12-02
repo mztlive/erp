@@ -69,11 +69,10 @@ impl SupplierOrderTrackingProcess {
                 .clone()
                 .with_transaction(move |executor| {
                     Box::pin(async move {
-                        let mut receipt = db
-                            .supplier_callback_receipts()
-                            .find_by_id(&id, executor)
-                            .await?
-                            .ok_or_else(|| Error::NotFound("供应商回调接收记录不存在".into()))?;
+                        let mut receipt =
+                            db.supplier_callback_receipts().find_by_id(&id, executor).await?.ok_or_else(
+                                || Error::NotFound("供应商平台通知接收记录不存在，请刷新后核对".into()),
+                            )?;
                         if receipt.status != "received" {
                             return Ok::<(), Error>(());
                         }

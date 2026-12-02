@@ -74,7 +74,7 @@ async fn persist_policy(
     db.skus()
         .find_by_id(policy.sku_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("SKU不存在".to_string()))?;
+        .ok_or_else(|| Error::NotFound("该商品规格不存在，请刷新后重新选择".to_string()))?;
 
     let existing =
         db.warehouse().sku_policies_for_dimensions(&policy.warehouse_id, &policy.sku_id, executor).await?;

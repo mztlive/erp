@@ -99,7 +99,9 @@ pub fn authorization_task_facts(
 ) -> IdentityResult<Arc<dyn AccessFactsPort>> {
     for resource in ["receivable_account", "purchase_payment_request", "purchase_order"] {
         if !financial_facts.contains_key(resource) {
-            return Err(IdentityError::ValidationError(format!("缺少财务任务来源 Facts：{resource}")));
+            return Err(IdentityError::ValidationError(
+                "无法核对财务待办关联的业务来源，请联系管理员检查待办设置".into(),
+            ));
         }
     }
     Ok(Arc::new(FinancialTaskFacts {
@@ -212,7 +214,9 @@ async fn source_relations(
         || objects[0].resource != context.resource
         || objects[0].id != task.business_object_id
     {
-        return Err(IdentityError::ValidationError("财务任务的真实主题不存在或身份错配".into()));
+        return Err(IdentityError::ValidationError(
+            "当前财务待办关联的业务单据不存在或信息不匹配，请刷新后核对".into(),
+        ));
     }
 
     if context.resource == "purchase_order" {
@@ -240,7 +244,9 @@ fn task_subject(task: &WorkItem, permission: &Permission) -> IdentityResult<(&'s
         ("purchase_payment_request", purchase_payment_request::DETAIL, WorkItemType::SupplierPaymentExecution)
     };
     if task.work_item_type != kind || task.business_object_type != resource {
-        return Err(IdentityError::ValidationError("财务任务类型或真实主题不匹配".into()));
+        return Err(IdentityError::ValidationError(
+            "当前待办类型与所办财务事项不匹配，请从对应待办发起操作".into(),
+        ));
     }
     Ok((resource, source_permission))
 }

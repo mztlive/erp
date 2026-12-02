@@ -135,7 +135,9 @@ impl SupplierProfileProcess {
                         return Ok(None);
                     };
                     if command.operation != "create" {
-                        return Err(Error::ConflictError("导入键已用于另一项供应商资料请求".into()));
+                        return Err(Error::ConflictError(
+                            "该导入编号已用于其他供应商资料操作，请核对后重新提交".into(),
+                        ));
                     }
 
                     this.authorize_imported_supplier(&command.supplier_id, &actor, executor).await?;

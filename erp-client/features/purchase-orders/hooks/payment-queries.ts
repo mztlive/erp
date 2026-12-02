@@ -25,7 +25,10 @@ export function usePurchasePayments(purchaseOrderId: string) {
             toast.add({
                 type: "error",
                 title: "付款回单下载失败",
-                description: getErrorMessage(error, "请重试"),
+                description: getErrorMessage(
+                    error,
+                    "付款回单下载失败，请稍后重试。",
+                ),
             }),
     })
     return { query, download }

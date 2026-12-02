@@ -18,7 +18,7 @@ export const ERROR_CLASS_LABEL: Record<string, string> = {
     "network-timeout": "临时故障",
     "result-unknown": "结果未知",
     "authentication-or-signature": "平台授权或签名失败",
-    "rate-limited": "接口请求过于频繁",
+    "rate-limited": "平台访问过于频繁",
     "duplicate-callback": "重复通知",
     "out-of-order-callback": "通知顺序异常",
     "reconciliation-difference": "对账差异",

@@ -82,6 +82,8 @@ impl ProcurementResponsibilityService {
         if exists {
             return Ok(());
         }
-        Err(Error::ValidationError("采购责任规则引用的目录实体不存在或已删除".to_string()))
+        Err(Error::ValidationError(
+            "采购责任规则关联的商品、分类或品牌不存在或已删除，请重新选择".to_string(),
+        ))
     }
 }

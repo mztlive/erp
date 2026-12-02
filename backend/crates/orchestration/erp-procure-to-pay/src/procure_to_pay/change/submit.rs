@@ -263,7 +263,7 @@ impl PurchaseOrderProcess {
 
                     change
                         .ensure_expected_version(req.expected_lock_version)
-                        .map_err(|_| Error::ConflictError("数据已被其他请求修改，请刷新后重试".into()))?;
+                        .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".into()))?;
                     service.persist_cancelled_change(&id, &mut change, &req, &actor, executor).await
                 })
             })

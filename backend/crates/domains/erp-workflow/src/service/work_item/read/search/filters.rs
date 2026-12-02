@@ -182,7 +182,8 @@ fn date_seconds(value: &str) -> Result<i64> {
         .filter(|d| d.format("%Y-%m-%d").to_string() == value)
         .and_then(|d| d.and_hms_opt(0, 0, 0))
         .and_then(|d| FixedOffset::east_opt(8 * 3600)?.from_local_datetime(&d).single());
-    date.map(|d| d.timestamp()).ok_or_else(|| Error::ValidationError("日期须为有效的 YYYY-MM-DD".into()))
+    date.map(|d| d.timestamp())
+        .ok_or_else(|| Error::ValidationError("请输入正确的日期格式（例如 2026-01-01）".into()))
 }
 
 /// 工作台 HTTP 查询扩展；保留既有领域调用入参。

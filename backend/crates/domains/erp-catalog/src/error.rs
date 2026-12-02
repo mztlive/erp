@@ -71,7 +71,7 @@ fn duplicate_key_conflict_message(error: &persistence_core::Error) -> String {
 fn duplicate_index_conflict_message(index_name: Option<&str>) -> String {
     match index_name {
         Some("uk_sku_barcode_claims_barcode" | "uk_sku_barcode_claims_id") => {
-            "条码已被并发建档占用，请刷新并重新核对匹配 SKU".into()
+            "该条码刚被其他建档操作占用，请刷新并重新核对匹配 SKU".into()
         },
         _ => "数据已存在，请勿重复提交".into(),
     }
@@ -119,7 +119,7 @@ mod tests {
         );
         assert_eq!(
             super::duplicate_index_conflict_message(Some("uk_sku_barcode_claims_barcode")),
-            "条码已被并发建档占用，请刷新并重新核对匹配 SKU"
+            "该条码刚被其他建档操作占用，请刷新并重新核对匹配 SKU"
         );
     }
 }

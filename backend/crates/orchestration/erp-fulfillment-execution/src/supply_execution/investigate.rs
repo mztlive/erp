@@ -264,7 +264,9 @@ pub(super) fn validate_w26_task(
     ) || item.business_object_type != W26_BUSINESS_OBJECT_TYPE
         || item.business_object_id != order_id
     {
-        return Err(Error::BusinessLogicError("正式任务未注册到当前供应商履约订单".to_string()));
+        return Err(Error::BusinessLogicError(
+            "当前处理任务与供应商履约订单不匹配，请刷新后核对".to_string(),
+        ));
     }
     if item.subject_version != expected_subject_version {
         return Err(Error::ConflictError("任务主体版本已变化，请刷新后重试".to_string()));

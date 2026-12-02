@@ -17,7 +17,7 @@ pub struct CreateErrorTaskRequest {
     /// 关联的消息 ID（消息类失败必填其一）。
     pub message_id: Option<crate::entity::integration_ops::InboxMessageId>,
     /// 关联的业务对象 ID（非消息类失败必填其一）。
-    #[validate(length(max = 128, message = "业务对象ID过长"))]
+    #[validate(length(max = 128, message = "业务对象编号过长"))]
     pub business_object_id: Option<String>,
     /// 错误分类。
     pub error_class: ErrorClass,

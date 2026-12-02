@@ -41,7 +41,7 @@ export async function createConnection(input: {
     return {
         status: "succeeded",
         title: "连接身份已创建",
-        message: `已创建 ${code}。服务端自动提供接口配置，打开连接即可开始同步商品。`,
+        message: `已创建 ${code}。系统已自动完成基础连接准备，打开连接即可开始同步商品。`,
         reference: code,
         connectionId: created.id,
         connectionVersion: String(created.version),

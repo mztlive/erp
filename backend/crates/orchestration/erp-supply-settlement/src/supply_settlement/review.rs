@@ -348,7 +348,7 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
         let statement = self.domain().load_statement(id, executor).await?;
         statement
             .ensure_version(req.decision.expected_lock_version)
-            .map_err(|_| Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string()))?;
+            .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
 
         let work_item = self
             .db
@@ -775,7 +775,7 @@ fn validate_submission_command(
 ) -> Result<()> {
     statement
         .ensure_version(req.expected_lock_version)
-        .map_err(|_| Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string()))?;
+        .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
     validate_review_submission_snapshot(statement, req)?;
     Ok(())
 }

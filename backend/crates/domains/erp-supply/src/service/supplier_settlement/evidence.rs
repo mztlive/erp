@@ -147,7 +147,7 @@ pub fn replay_evidence(
         || existing.statement_id.as_ref() != req.statement_id
         || existing.difference_id.as_ref() != req.difference_id
     {
-        return Err(Error::ConflictError("补证请求ID已用于不同命令".to_string()));
+        return Err(Error::ConflictError("同一补证提交编号已用于其他操作，请刷新后重试".to_string()));
     }
     Ok(evidence_result(existing, "REPLAYED", "差异补证结果已恢复"))
 }

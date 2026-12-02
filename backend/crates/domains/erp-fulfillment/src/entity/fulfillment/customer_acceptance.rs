@@ -235,7 +235,7 @@ impl CustomerAcceptance {
     /// 状态或版本不满足时返回错误。
     pub fn ensure_reversible(&self, expected_version: u64) -> Result<()> {
         if self.base.version != expected_version {
-            return Err(Error::from("数据已被其他请求修改，请刷新后重试"));
+            return Err(Error::from("当前资料已有更新版本，请刷新核对后再试"));
         }
         if self.status != CustomerAcceptanceState::Posted {
             return Err(Error::from("只有已过账的客户验收单可以冲正"));

@@ -372,11 +372,16 @@ impl SourceKey {
             )?,
             document_id: normalize_required_text(
                 document_id,
-                "来源单据ID不能为空",
+                "来源单据不能为空",
                 DOCUMENT_ID_MAX_LEN,
-                "来源单据ID过长",
+                "来源单据编号过长",
             )?,
-            line_id: normalize_required_text(line_id, "来源行ID不能为空", LINE_ID_MAX_LEN, "来源行ID过长")?,
+            line_id: normalize_required_text(
+                line_id,
+                "来源明细行不能为空",
+                LINE_ID_MAX_LEN,
+                "来源明细行编号过长",
+            )?,
             version: normalize_required_text(version, "来源版本不能为空", VERSION_MAX_LEN, "来源版本过长")?,
         })
     }
@@ -417,7 +422,7 @@ fn validate_amounts(gross: Amount, net: Amount, tax: Amount) -> Result<()> {
 // - `basis`：成本取值基础
 fn validate_basis(scope: CostScope, basis: Option<CostBasis>) -> Result<()> {
     match basis {
-        Some(CostBasis::None) => Err(Error::from("NONE 不保存伪造的零成本金额，只在消费归集对象上标记")),
+        Some(CostBasis::None) => Err(Error::from("无需生成成本记录时不会记录零成本金额")),
         None if scope == CostScope::MallConsumption => Err(Error::from("商城消费成本必填取值基础")),
         _ => Ok(()),
     }

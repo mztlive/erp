@@ -178,7 +178,7 @@ pub fn ensure_direct_reason(
     }
 
     if registered_reason_id != reason_code.as_str() {
-        return Err(Error::ValidationError("注册原因 ID 与原因代码不一致".to_string()));
+        return Err(Error::ValidationError("所选对账原因与原因类型不一致，请重新选择".to_string()));
     }
     let reason = registry
         .find(registered_reason_id)

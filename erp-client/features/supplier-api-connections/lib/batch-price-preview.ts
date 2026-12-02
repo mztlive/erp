@@ -101,7 +101,7 @@ export function batchPriceSample(row: BatchRow, draft: BatchWorkspaceDraft) {
             preserved: false,
             error:
                 row.source.purchase_price == null
-                    ? "缺少接口采购报价，补齐来源报价后才能入库"
+                    ? "缺少平台同步报价，补齐来源报价后才能入库"
                     : "",
         }
     } catch {

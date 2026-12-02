@@ -89,7 +89,7 @@ pub fn ensure_triple_responsibility(
     if actor_id == task_owner_id && actor_id == execution_assignee && actor_id == instance_assignee {
         return Ok(());
     }
-    Err(Error::ConflictError("APPROVAL_RESPONSIBILITY_CONFLICT".to_string()))
+    Err(Error::ConflictError("当前审批任务的处理人已发生变化，请刷新审批页面后重试".to_string()))
 }
 
 /// 按定义顺序重验同节点全部参与人并组合或签资格。

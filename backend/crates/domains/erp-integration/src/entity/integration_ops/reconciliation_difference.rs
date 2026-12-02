@@ -107,9 +107,9 @@ impl ReconciliationDifference {
         )?;
         let business_object_id = normalize_required_text(
             data.business_object_id,
-            "差异对象ID不能为空",
+            "差异对象编号不能为空",
             BUSINESS_OBJECT_ID_MAX_LEN,
-            "差异对象ID过长",
+            "差异对象编号过长",
         )?;
         let difference_type = normalize_required_text(
             data.difference_type,

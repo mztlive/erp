@@ -251,11 +251,11 @@ impl IntegrationTaskCompletionCommand {
             &self.idempotency_key,
         )?;
 
-        required(&self.decision.item_id, "业务项 ID", ID_MAX_LEN)?;
-        required(&self.decision.operation_id, "操作 ID", OPERATION_ID_MAX_LEN)?;
+        required(&self.decision.item_id, "业务项", ID_MAX_LEN)?;
+        required(&self.decision.operation_id, "操作编号", OPERATION_ID_MAX_LEN)?;
         required(self.decision.reason_code.as_str(), "解决原因代码", REASON_CODE_MAX_LEN)?;
 
-        required(&self.decision.evidence_policy_id, "证据策略 ID", ID_MAX_LEN)?;
+        required(&self.decision.evidence_policy_id, "证据策略", ID_MAX_LEN)?;
         if self.decision.evidence_policy_version == 0 {
             return Err(Error::ValidationError("证据策略版本必须大于 0".to_string()));
         }
@@ -420,10 +420,10 @@ impl DirectReconciliationCommand {
     //
     // 返回已校验的差异版本，允许为零。任一命令字段非法时返回与 `validate` 一致的校验错误。
     pub(super) fn validated_version(&self) -> Result<u64> {
-        required(&self.difference_id, "差异 ID", ID_MAX_LEN)?;
+        required(&self.difference_id, "差异记录", ID_MAX_LEN)?;
         let version = decimal_version(&self.expected_difference_version, true, "差异版本")?;
-        required(&self.operation_id, "操作 ID", OPERATION_ID_MAX_LEN)?;
-        required(&self.idempotency_key, "幂等键", IDEMPOTENCY_KEY_MAX_LEN)?;
+        required(&self.operation_id, "操作编号", OPERATION_ID_MAX_LEN)?;
+        required(&self.idempotency_key, "提交标识", IDEMPOTENCY_KEY_MAX_LEN)?;
 
         match &self.decision {
             DirectReconciliationDecision::NonTerminalAction { evidence_refs, comment, .. } => {
@@ -438,11 +438,11 @@ impl DirectReconciliationCommand {
                 registered_reason_id,
                 ..
             } => {
-                required(reason_registry_id, "原因注册表 ID", ID_MAX_LEN)?;
+                required(reason_registry_id, "原因规则", ID_MAX_LEN)?;
                 if *reason_registry_version == 0 {
                     return Err(Error::ValidationError("原因注册表版本必须大于 0".to_string()));
                 }
-                required(registered_reason_id, "注册原因 ID", ID_MAX_LEN)?;
+                required(registered_reason_id, "原因选项", ID_MAX_LEN)?;
                 optional(comment, "备注", COMMENT_MAX_LEN)?;
 
                 validate_evidence_refs(evidence_refs)?;
@@ -588,16 +588,16 @@ fn validate_command_identity(
     subject_version: &str,
     idempotency_key: &str,
 ) -> Result<u64> {
-    required(work_item_id, "任务 ID", ID_MAX_LEN)?;
+    required(work_item_id, "处理任务", ID_MAX_LEN)?;
     let version = decimal_version(task_version, false, "任务版本")?;
     required(subject_version, "业务主题版本", VERSION_MAX_LEN)?;
-    required(idempotency_key, "幂等键", IDEMPOTENCY_KEY_MAX_LEN)?;
+    required(idempotency_key, "提交标识", IDEMPOTENCY_KEY_MAX_LEN)?;
     Ok(version)
 }
 
 fn validate_action(action: &IntegrationNonTerminalTaskAction) -> Result<()> {
-    required(&action.item_id, "业务项 ID", ID_MAX_LEN)?;
-    required(&action.operation_id, "操作 ID", OPERATION_ID_MAX_LEN)?;
+    required(&action.item_id, "业务项", ID_MAX_LEN)?;
+    required(&action.operation_id, "操作编号", OPERATION_ID_MAX_LEN)?;
     optional(&action.reason_code, "原因代码", REASON_CODE_MAX_LEN)?;
     optional(&action.comment, "备注", COMMENT_MAX_LEN)?;
     validate_evidence_refs(&action.evidence_refs)
@@ -609,7 +609,7 @@ fn validate_evidence_refs(refs: &[ControlledEvidenceRef]) -> Result<()> {
         return Err(Error::ValidationError("证据引用数量超过上限".to_string()));
     }
     for evidence in refs {
-        required(&evidence.record_id, "证据记录 ID", ID_MAX_LEN)?;
+        required(&evidence.record_id, "证据记录", ID_MAX_LEN)?;
         required(&evidence.label, "证据标签", ID_MAX_LEN)?;
     }
     Ok(())

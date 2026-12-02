@@ -368,9 +368,9 @@ pub(crate) fn ensure_cancel_runtime_versions(
 
     match runtime.task_policy {
         ApprovalCancellationTaskPolicy::CloseOpenTask => {
-            let expected = req
-                .expected_task_version
-                .ok_or_else(|| Error::ConflictError("运行中审批撤回必须提供开放任务版本".to_string()))?;
+            let expected = req.expected_task_version.ok_or_else(|| {
+                Error::ConflictError("撤回审批中单据时缺少当前审批任务版本，请刷新页面后重试".to_string())
+            })?;
             let task = &runtime.open_tasks[0];
             ensure_open_task_matches_runtime(task, runtime, authorization)?;
             ensure_expected_version("审批任务", expected, task.base.version)

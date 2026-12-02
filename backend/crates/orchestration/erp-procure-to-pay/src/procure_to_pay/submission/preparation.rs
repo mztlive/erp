@@ -105,7 +105,7 @@ impl PurchaseOrderProcess {
             .await?;
         order
             .ensure_expected_version(command.request.expected_lock_version)
-            .map_err(|_| Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string()))?;
+            .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
         order
             .ensure_draft_for_submission()
             .map_err(|_| Error::ConflictError("采购单已提交或已生效，请勿重复提交".to_string()))?;
@@ -123,7 +123,9 @@ impl PurchaseOrderProcess {
             .find_by_id(&draft_id, executor)
             .await?
             .ok_or_else(|| Error::NotFound("草稿提交不存在".to_string()))?;
-        submission.ensure_draft().map_err(|_| Error::ConflictError("草稿提交已冻结".to_string()))?;
+        submission
+            .ensure_draft()
+            .map_err(|_| Error::ConflictError("当前采购草稿已提交并锁定，请刷新查看最新状态".to_string()))?;
         let lines = self.db.purchase_order().list_submission_lines(&draft_id, executor).await?;
         Ok(PurchaseSubmitDraft { order, binding, submission, lines })
     }

@@ -51,7 +51,9 @@ impl SupplierDepositService {
         executor: &mut dyn Executor,
     ) -> Result<FundsAppliedResource> {
         let FundsEvidenceResult::Transaction { stable_transaction_id, .. } = &inbox.input.result else {
-            return Err(Error::BusinessLogicError("未解释资金仍待取得稳定交易和实际记账依据".into()));
+            return Err(Error::BusinessLogicError(
+                "未明资金仍需补充有效交易流水与记账凭证，请核对后重试".into(),
+            ));
         };
         let ledger =
             ledger_by_external_transaction(&self.db, &inbox.account_id, stable_transaction_id, executor)

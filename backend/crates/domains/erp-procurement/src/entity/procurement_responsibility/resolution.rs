@@ -274,9 +274,15 @@ impl<'a> ProcurementResponsibilityRuleSet<'a> {
             self.rules.iter().copied().filter(|rule| rule.rule_type == rule_type && predicate(rule));
         let first = matched.next();
         if first.is_some() && matched.next().is_some() {
+            let rule_label = match rule_type {
+                ProcurementResponsibilityRuleType::Inquiry => "询价",
+                ProcurementResponsibilityRuleType::Sku => "SKU",
+                ProcurementResponsibilityRuleType::Category => "分类",
+                ProcurementResponsibilityRuleType::ProductKind => "商品类型",
+                ProcurementResponsibilityRuleType::DefaultDispatcher => "默认分配",
+            };
             return Err(Error::from(format!(
-                "采购责任解析失败：{} 同层命中多条启用规则",
-                rule_type.as_str()
+                "匹配采购负责人失败：同一层级存在多条启用的{rule_label}规则，请联系管理员调整"
             )));
         }
         Ok(first)

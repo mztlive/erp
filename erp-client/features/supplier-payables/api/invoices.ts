@@ -108,7 +108,7 @@ export async function submitInvoice(
         return {
             status: unknown ? "unknown" : "failed",
             title: unknown ? "进项发票登记结果待确认" : "进项发票失败",
-            description: errorMessage(err, "进项发票提交失败"),
+            description: errorMessage(err, "进项发票提交失败，请核对后重试。"),
             errorCode: getErrorCode(err) ?? "HTTP_ERROR",
             error: err,
         }
@@ -141,8 +141,8 @@ export async function reverseInvoice(
     } catch (err) {
         return {
             status: isOutcomeUnknown(err) ? "unknown" : "failed",
-            title: "红票失败",
-            description: errorMessage(err, "红票失败"),
+            title: "红票登记失败",
+            description: errorMessage(err, "红冲提交失败，请核对后重试。"),
             errorCode: getErrorCode(err) ?? "HTTP_ERROR",
             error: err,
         }

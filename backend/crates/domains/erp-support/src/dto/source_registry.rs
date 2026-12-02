@@ -175,12 +175,12 @@ pub struct CreateExternalIdentityMapRequest {
     /// 外部对象类型。
     pub object_type: ExternalObjectType,
     /// 来源稳定 ID 或单号原值。
-    #[validate(length(min = 1, message = "外部ID不能为空"))]
+    #[validate(length(min = 1, message = "外部系统编号不能为空，请填写后重试"))]
     pub external_id: String,
     /// ERP 规范对象类型。
     pub internal_object_type: ExternalObjectType,
     /// ERP 规范对象 ID。
-    #[validate(length(min = 1, message = "内部对象ID不能为空"))]
+    #[validate(length(min = 1, message = "系统内部对象编号不能为空，请重新选择"))]
     pub internal_object_id: String,
     /// 关系角色。
     pub relation_role: RelationRole,

@@ -33,10 +33,8 @@ pub(super) async fn collect(
     let Some(source) = source else {
         if scan.state != SettlementScanState::Unsupported {
             scan.state = SettlementScanState::Unsupported;
-            scan.blocker = Some(
-                "SUPPLIER_SETTLEMENT_UNSUPPORTED: 当前协议不支持自动结算来源采集，请人工对账；已接收证据保留"
-                    .into(),
-            );
+            scan.blocker =
+                Some("当前供应商对接方式不支持自动结算来源采集，请人工对账，已接收证据已保留".into());
             store.save_scan(scan).await?;
         }
         return Ok(0);

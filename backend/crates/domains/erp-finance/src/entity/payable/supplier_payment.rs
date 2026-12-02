@@ -284,7 +284,7 @@ impl SupplierPayment {
         if self.payer_party_id.as_deref().is_none_or(|id| id.trim().is_empty())
             || self.payer_party_name.as_deref().is_none_or(|name| name.trim().is_empty())
         {
-            return Err(Error::from("供应商付款缺少我方付款主体审核依据"));
+            return Err(Error::from("供应商付款缺少已审核的我方付款主体信息"));
         }
 
         if self.request_allocations.is_empty() {
@@ -411,7 +411,7 @@ impl SupplierPayment {
             || self.payment_request_id.is_some()
             || !self.request_allocations.is_empty()
         {
-            return Err(Error::from("已有采购付款依据或已过账付款不得改为充值"));
+            return Err(Error::from("已关联采购付款或已过账的付款单不能改为预存款充值"));
         }
 
         let SupplierPaymentPurpose::SupplierDepositRecharge {
@@ -425,7 +425,7 @@ impl SupplierPayment {
         for (value, label) in [
             (recharge_request_id.as_str(), "充值申请"),
             (deposit_account_id.as_str(), "预存款账户"),
-            (approval_reference.as_str(), "充值批准依据"),
+            (approval_reference.as_str(), "充值审批记录"),
             (payer, "付款主体"),
             (payer_name, "付款主体名称"),
             (actor, "执行人"),

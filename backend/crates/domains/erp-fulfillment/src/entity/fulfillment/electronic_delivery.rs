@@ -448,8 +448,11 @@ pub(super) fn normalize_recipient_snapshot(
         RECIPIENT_SNAPSHOT_MAX_LEN,
         "交付对象信息过长，请精简后重新提交",
     )?;
-    let fingerprint =
-        normalize_precomputed_fingerprint("交付对象查询指纹不能为空", "交付对象查询指纹过长", fingerprint)?;
+    let fingerprint = normalize_precomputed_fingerprint(
+        "缺少交付对象校验信息，请刷新后重试",
+        "交付对象校验信息过长，请刷新后重试",
+        fingerprint,
+    )?;
     Ok((snapshot, fingerprint))
 }
 

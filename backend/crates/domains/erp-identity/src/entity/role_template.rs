@@ -142,13 +142,9 @@ impl BuiltinRoleTemplate {
             if selected.iter().any(|template: &Self| template.id == *id) {
                 return Err(Error::ValidationError("内建岗位不能重复选择".into()));
             }
-            selected.push(
-                catalog
-                    .iter()
-                    .find(|template| template.id == *id)
-                    .cloned()
-                    .ok_or_else(|| Error::ValidationError(format!("未登记的内建岗位：{id}")))?,
-            );
+            selected.push(catalog.iter().find(|template| template.id == *id).cloned().ok_or_else(|| {
+                Error::ValidationError("所选内建岗位不存在或已失效，请刷新页面后重新选择".into())
+            })?);
         }
         Ok(selected)
     }
@@ -257,7 +253,7 @@ mod tests {
         let catalog = [BuiltinRoleTemplate::new("role-sales", "销售", "销售岗位", &[])];
         for (ids, expected) in [
             (vec!["role-sales".into(), "role-sales".into()], "内建岗位不能重复选择"),
-            (vec!["role-sales".into(), "unknown".into()], "未登记的内建岗位：unknown"),
+            (vec!["role-sales".into(), "unknown".into()], "所选内建岗位不存在或已失效，请刷新页面后重新选择"),
         ] {
             assert!(matches!(BuiltinRoleTemplate::select(&catalog, &ids),
                 Err(Error::ValidationError(message)) if message == expected));

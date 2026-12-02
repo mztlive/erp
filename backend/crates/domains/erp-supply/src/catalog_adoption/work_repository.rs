@@ -31,7 +31,7 @@ pub async fn update_draft_chunk(
         return Ok(());
     }
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::EntityMetadataOutOfRange("批量草稿更新必须使用事务"));
+        return Err(Error::EntityMetadataOutOfRange("当前无法安全更新批量草稿，请刷新后重试"));
     }
 
     let (filter, update) = draft_chunk_update(rows, Instant::now().unix_secs())?;

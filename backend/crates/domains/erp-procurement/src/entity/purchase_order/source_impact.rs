@@ -156,7 +156,7 @@ impl TryFrom<SourceImpactReasonWire> for SourceImpactReason {
     type Error = Error;
 
     fn try_from(wire: SourceImpactReasonWire) -> Result<Self> {
-        let missing = || Error::from("采购依据影响原因缺少必要字段");
+        let missing = || Error::from("采购来源变更说明缺少必要信息，请核对后重试");
         let kind = match wire.kind {
             SourceImpactKindCode::Zeroed => {
                 SourceImpactKind::Zeroed { baseline_quantity: wire.baseline_quantity.ok_or_else(missing)? }

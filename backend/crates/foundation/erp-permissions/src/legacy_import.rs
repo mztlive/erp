@@ -80,7 +80,7 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
         PermissionDef {
             permission: &CONFIRMATION_LIST,
             group: groups::LEGACY_IMPORT,
-            description: "查询导入确认事实列表",
+            description: "查询导入确认记录列表",
         },
     ),
     (
@@ -88,7 +88,7 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
         PermissionDef {
             permission: &CONFIRMATION_CREATE,
             group: groups::LEGACY_IMPORT,
-            description: "创建导入确认事实",
+            description: "创建导入确认记录",
         },
     ),
     (

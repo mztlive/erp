@@ -467,7 +467,9 @@ async fn replay_sourcing(
     if receipt_identity.actor_id != actor.id()
         || receipt_identity.scope_id.as_deref() != Some(sales_order_id.as_ref())
     {
-        return Err(Error::ConflictError("选源回执与操作人或来源销售单不一致".into()));
+        return Err(Error::ConflictError(
+            "本次选源提交记录与当前操作人或来源销售单不一致，请刷新后重新操作".into(),
+        ));
     }
     authorization
         .require(

@@ -163,8 +163,8 @@ impl W29CloseDecision {
         work_item_id: &str,
         command_receipt_id: &str,
     ) -> Result<W29EvidenceReference> {
-        let work_item_id = required_reference(Some(work_item_id), "工作项 ID 不能为空")?;
-        let command_receipt_id = required_reference(Some(command_receipt_id), "命令回执 ID 不能为空")?;
+        let work_item_id = required_reference(Some(work_item_id), "处理任务不能为空")?;
+        let command_receipt_id = required_reference(Some(command_receipt_id), "操作记录不能为空")?;
         if self.replacement_work_item_id.as_deref() == Some(work_item_id.as_str()) {
             return Err(Error::from("替代任务不能引用自身"));
         }
@@ -193,7 +193,7 @@ fn required_reference(value: Option<&str>, message: &str) -> Result<String> {
     let value = value.map(str::trim).filter(|value| !value.is_empty());
     let value = value.ok_or_else(|| Error::from(message))?;
     if value.contains(';') {
-        return Err(Error::from("证据引用 ID 不得包含分号"));
+        return Err(Error::from("证据引用不能包含分号"));
     }
     Ok(value.to_string())
 }

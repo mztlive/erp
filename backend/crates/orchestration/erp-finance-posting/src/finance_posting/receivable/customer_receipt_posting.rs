@@ -477,11 +477,12 @@ pub(super) async fn load_commit_receipt(
     match new_receipt {
         Some(candidate) => create_new_commit_records(db, rbac, candidate, actor, executor).await,
         None => {
-            let receipt_id = requested_id
-                .as_deref()
-                .ok_or_else(|| Error::ValidationError("已有回款缺少主键".to_string()))?;
-            let version =
-                expected_version.ok_or_else(|| Error::ValidationError("已有回款缺少期望版本".to_string()))?;
+            let receipt_id = requested_id.as_deref().ok_or_else(|| {
+                Error::ValidationError("提交已有回款草稿时缺少回款单据信息，请刷新后重试".to_string())
+            })?;
+            let version = expected_version.ok_or_else(|| {
+                Error::ValidationError("提交已有回款草稿时缺少版本信息，请刷新页面核对后再试".to_string())
+            })?;
             let (receipt, binding) = load_existing_commit_records(db, receipt_id, version, executor).await?;
 
             super::receipt_access::require_receipt_owner(&rbac.authorization, actor, receipt_id, executor)

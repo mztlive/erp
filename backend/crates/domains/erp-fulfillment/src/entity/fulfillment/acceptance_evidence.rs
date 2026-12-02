@@ -42,7 +42,7 @@ impl AcceptanceEvidencePolicy {
             return Err(Error::from("签收单凭证扩展名与文件类型不一致"));
         }
         if metadata.byte_size == 0 || metadata.byte_size > 5 * 1024 * 1024 {
-            return Err(Error::from("签收单凭证必须为不超过 5 MB 的非空文件"));
+            return Err(Error::from("签收单凭证不能为空且大小不能超过 5 兆字节"));
         }
 
         if metadata.sensitivity == EvidenceSensitivity::General {

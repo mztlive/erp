@@ -75,9 +75,7 @@ export function decodeCustomerCenterRelated(
 ): BackendCustomerCenterRelated {
     const result = relatedSchema.safeParse(input)
     if (result.success) return result.data
-    throw new Error(
-        `客户关联摘要响应契约不匹配：${z.prettifyError(result.error)}`,
-    )
+    throw new Error("客户关联信息暂时无法读取，请刷新后重试。")
 }
 
 export function decodeCustomerCenterReceivable(
@@ -85,7 +83,5 @@ export function decodeCustomerCenterReceivable(
 ): BackendCustomerCenterReceivable {
     const result = receivableSchema.safeParse(input)
     if (result.success) return result.data
-    throw new Error(
-        `客户应收摘要响应契约不匹配：${z.prettifyError(result.error)}`,
-    )
+    throw new Error("客户应收信息暂时无法读取，请刷新后重试。")
 }

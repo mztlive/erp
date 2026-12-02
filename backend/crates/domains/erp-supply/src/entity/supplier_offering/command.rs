@@ -58,9 +58,9 @@ impl SupplierOfferingCommand {
             normalize_required_text(data.operation, "命令操作不能为空", OPERATION_MAX_LEN, "命令操作过长")?;
         let request_fingerprint = normalize_required_text(
             data.request_fingerprint,
-            "请求指纹不能为空",
+            "提交校验标识不能为空",
             FINGERPRINT_MAX_LEN,
-            "请求指纹过长",
+            "提交校验标识过长",
         )?;
         validate_fingerprint_format(&request_fingerprint)?;
         if data.result_json.trim().is_empty() {
@@ -118,7 +118,7 @@ impl SupplierOfferingCommand {
     /// 存储结果 JSON 非法时返回稳定的内部错误。
     /// 纯内存反序列化，不触及 MongoDB；结果类型由调用方（Service View）指定。
     pub fn replay_result<T: DeserializeOwned>(&self) -> Result<T> {
-        serde_json::from_str(&self.result_json).map_err(|_| Error::from("供给命令结果反序列化失败"))
+        serde_json::from_str(&self.result_json).map_err(|_| Error::from("原操作结果读取异常，请刷新后核对"))
     }
 }
 
@@ -137,7 +137,7 @@ fn validate_fingerprint_format(value: &str) -> Result<()> {
         || !digest.bytes().all(|b| b.is_ascii_hexdigit())
         || value.trim() != value
     {
-        return Err(Error::from("供给命令请求指纹格式无效"));
+        return Err(Error::from("提交校验标识格式无效，请刷新页面后重试"));
     }
     Ok(())
 }
@@ -245,7 +245,7 @@ mod tests {
         )
         .unwrap();
         let error = command.replay_result::<serde_json::Value>().expect_err("坏结果 JSON 必须失败");
-        assert_eq!(error.to_string(), "供给命令结果反序列化失败");
+        assert_eq!(error.to_string(), "原操作结果读取异常，请刷新后核对");
     }
 
     // 验证不可序列化结果返回稳定错误，不生成部分命令记录。

@@ -267,7 +267,7 @@ fn check_kind(permission: &Permission, kind: RequestKind) -> IdentityResult<()> 
     let expected =
         if permission.action().starts_with("review_") { RequestAction::Review } else { RequestAction::Read };
     if permission != &expected.permission(kind) {
-        return Err(IdentityError::ValidationError("材料权限与持久化申请种类不符".into()));
+        return Err(IdentityError::ValidationError("当前操作权限与申请类型不匹配，请刷新页面后重试".into()));
     }
     Ok(())
 }

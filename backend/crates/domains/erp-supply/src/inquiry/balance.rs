@@ -92,7 +92,7 @@ impl InquiryQuoteBalance {
         validate_quantity_rows(self.reserved_quantity, &self.address_quantities, false)?;
         validate_quantity_rows(reservation.quantity, &reservation.addresses, true)?;
         if self.base.id != reservation.quote_id || reservation.released {
-            return Err(Error::ConflictError("专项报价释放依据无效".into()));
+            return Err(Error::ConflictError("专项报价释放凭证无效，请核对后重试".into()));
         }
 
         let remaining = self

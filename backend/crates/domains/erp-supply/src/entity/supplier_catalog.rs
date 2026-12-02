@@ -383,7 +383,7 @@ impl SupplierCatalogItem {
         };
         let bytes =
             serde_json::to_vec(&(&self.name, &self.specification, &self.unit, &self.purchase_price, details))
-                .map_err(|_| Error::ValidationError("供应商商品资料无法生成版本指纹".into()))?;
+                .map_err(|_| Error::ValidationError("供应商商品资料校验失败，请刷新后重试".into()))?;
         self.source_fingerprint = hex::encode(Sha256::digest(bytes));
         Ok(())
     }

@@ -86,7 +86,7 @@ pub trait SupplierApiGateway: Send + Sync {
             Err(ClassifiedError {
                 class: SupplierFailureClass::CapabilityGap,
                 code: "CATALOG_SYNC_ADAPTER_UNAVAILABLE".into(),
-                summary: "当前接口尚不支持商品同步".into(),
+                summary: "当前供应商平台暂不支持商品同步".into(),
             })
         })
     }

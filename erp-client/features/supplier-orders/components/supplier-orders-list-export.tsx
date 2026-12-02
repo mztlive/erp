@@ -30,7 +30,7 @@ export function SupplierOrdersListExportPreview({
         <div className="min-w-0 space-y-3 rounded-lg border border-border/60 bg-background p-4">
             <BatchImpactPreview
                 title="导出当前筛选全部"
-                description="按当前筛选快照导出，不限于当前页；结果 7 天内可下载，下载时将重新校验权限。"
+                description="按当前筛选条件导出，不限于当前页；结果 7 天内可下载，下载时将重新校验权限。"
                 filterSummary={filterSummary}
                 selectionScope="当前筛选全部"
                 estimated={total}
@@ -48,7 +48,7 @@ export function SupplierOrdersListExportPreview({
                     >
                         {getErrorMessage(
                             error,
-                            "导出任务创建失败，可按原筛选快照重试。",
+                            "导出任务创建失败，可按原筛选条件重试。",
                         )}
                     </p>
                 ) : null}
@@ -65,7 +65,7 @@ export function SupplierOrdersListExportPreview({
                             ? "重试中…"
                             : "导出中…"
                         : isRetry
-                          ? "按原快照重试"
+                          ? "按原条件重试"
                           : "确认导出"}
                 </LoadingButton>
                 <Button

@@ -36,18 +36,24 @@ function operation(value: string): FinanceResponsibilityOperation {
     if (value === "SUPPLIER_PAYMENT" || value === "SALES_INVOICE") {
         return value
     }
-    throw new Error(`服务端返回了未注册的财务责任操作：${value}`)
+    throw new Error(
+        "财务责任操作配置异常，请刷新页面后重试；如仍异常，请联系管理员。",
+    )
 }
 
 function scope(value: string): FinanceResponsibilityScope {
     if (value === "COUNTERPARTY" || value === "DEFAULT") return value
-    throw new Error(`服务端返回了未注册的财务责任范围：${value}`)
+    throw new Error(
+        "财务责任范围配置异常，请刷新页面后重试；如仍异常，请联系管理员。",
+    )
 }
 
 function enabled(status: string): boolean {
     if (status === "active") return true
     if (status === "disabled") return false
-    throw new Error(`服务端返回了未注册的财务责任状态：${status}`)
+    throw new Error(
+        "财务责任状态配置异常，请刷新页面后重试；如仍异常，请联系管理员。",
+    )
 }
 
 function mapRule(rule: BackendRule): FinanceResponsibilityRule {

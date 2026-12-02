@@ -138,7 +138,7 @@ impl BackgroundJobItem {
     /// 只有失败且标记为结果待确认的项可被确认。
     pub fn confirm_unknown_success(&mut self) -> Result<()> {
         if self.status != Some(ItemStatus::Failed) || self.result_code.as_deref() != Some("outcome_unknown") {
-            return Err(Error::from("只有结果待确认项允许通过原回执确认成功"));
+            return Err(Error::from("仅处于待确认状态的明细项可确认成功，请刷新查看最新状态"));
         }
         self.status = Some(ItemStatus::Success);
         self.result_code = None;
@@ -151,7 +151,7 @@ impl BackgroundJobItem {
     /// 原项目不是结果待确认时拒绝覆盖已有结果。
     pub fn confirm_unknown_failure(&mut self) -> Result<()> {
         if self.status != Some(ItemStatus::Failed) || self.result_code.as_deref() != Some("outcome_unknown") {
-            return Err(Error::from("只有结果待确认项允许通过原拒绝回执确认失败"));
+            return Err(Error::from("仅处于待确认状态的明细项可确认失败，请刷新查看最新状态"));
         }
         self.result_code = Some("row_failed".into());
         self.result_summary = Some("已核对原操作结果，执行失败".into());

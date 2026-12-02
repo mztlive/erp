@@ -128,7 +128,7 @@ impl BrandImportProcess {
                         .await?
                         .ok_or_else(|| Error::NotFound("导入行不存在".into()))?;
                     if item.status.is_some() {
-                        return Err(Error::ConflictError("导入行已由其他执行器处理".into()));
+                        return Err(Error::ConflictError("该导入行正在处理或已完成，请勿重复操作".into()));
                     }
 
                     let actor = job_actor(&current);

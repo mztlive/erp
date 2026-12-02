@@ -76,7 +76,7 @@ fn validate_expected_rows(
                 .any(|row| row.base.id == expected.base.id && row.base.version == expected.base.version)
         })
     {
-        return Err(Error::ConflictError("数据已被其他请求修改，请刷新后重试".into()));
+        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".into()));
     }
     Ok(())
 }

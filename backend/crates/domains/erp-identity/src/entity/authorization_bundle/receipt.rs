@@ -37,7 +37,7 @@ impl PolicyReceipt {
             || self.base.id != command.id()
             || self.result.command_id != command.id()
         {
-            return Err(Error::ConflictError("操作号已被不同配置使用或回执损坏".into()));
+            return Err(Error::ConflictError("本次提交编号已被其他授权配置使用，请刷新后重新提交".into()));
         }
 
         let mut result = self.result.clone();

@@ -32,6 +32,7 @@ import {
     sumFixed,
 } from "@/lib/fixed-decimal"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { getErrorMessage } from "@/lib/api/errors"
 import type { DeliveryDestination } from "../../lib/delivery-packing"
 
 export type AddressAction =
@@ -116,7 +117,12 @@ export function FulfillmentAddressDialog({
                 ) : query.isError ? (
                     <DialogBody>
                         <div role="alert" className="space-y-3">
-                            <p>{query.error.message}</p>
+                            <p>
+                                {getErrorMessage(
+                                    query.error,
+                                    "地址读取失败，请点击重新读取。",
+                                )}
+                            </p>
                             <Button
                                 id={`${prefix}-retry`}
                                 onClick={() => void query.refetch()}
@@ -196,7 +202,7 @@ function AddressEditor({
             onClose()
         } catch (error) {
             setRefreshError(
-                error instanceof Error ? error.message : "任务刷新失败",
+                getErrorMessage(error, "任务刷新失败，请重新载入任务。"),
             )
         }
     }
@@ -510,7 +516,8 @@ function AddressEditor({
                         role="alert"
                         className="text-body-compact text-destructive"
                     >
-                        {mutation.error.message}。输入已保留。
+                        {getErrorMessage(mutation.error, "保存失败，请重试。")}
+                        。输入已保留。
                     </p>
                 )}
                 {refreshError && (

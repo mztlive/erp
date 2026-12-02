@@ -263,9 +263,9 @@ impl SupplierApiReadService {
             connector_description,
             deployment_ready,
             deployment_message: if deployment_ready {
-                "已自动使用服务端接口地址和凭据"
+                "已自动使用系统配置的平台地址和授权凭据"
             } else {
-                "服务端接口配置未就绪，请联系管理员配置并重启服务"
+                "平台连接配置尚未就绪，请联系管理员完成配置后重试"
             }
             .into(),
             declared_capabilities,

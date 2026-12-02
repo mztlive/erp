@@ -88,7 +88,9 @@ export async function fetchPersonScopes(
                 typeof business.policy_description !== "string",
         )
     )
-        throw new Error("授权规则暂未完整返回，请在服务更新后刷新重试")
+        throw new Error(
+            "授权规则信息暂不完整，请刷新页面后重试；如仍异常，请联系管理员。",
+        )
     return view
 }
 export const savePersonScope = (

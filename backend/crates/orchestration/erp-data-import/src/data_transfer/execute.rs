@@ -120,18 +120,13 @@ impl DataTransferProcess {
 fn safe_failure(error: &Error) -> String {
     match error {
         Error::Forbidden(_) | Error::Unauthenticated(_) => {
-            "TRANSFER_FORBIDDEN：当前账号权限或可处理范围已变化，请联系管理员核对权限，再返回业务页提交"
-                .into()
+            "当前账号权限或可处理范围已变化，请联系管理员核对权限，再返回业务页提交".into()
         },
         Error::ValidationError(message)
         | Error::BusinessLogicError(message)
-        | Error::ConflictError(message) => {
-            format!("TRANSFER_INVALID：{}", message.chars().take(400).collect::<String>())
-        },
-        Error::InvalidInput(_) => "TRANSFER_INVALID：字段校验未通过，请返回业务页面核对输入".into(),
-        Error::OutcomeUnknown(_) => {
-            "TRANSFER_OUTCOME_UNKNOWN：提交结果待核对，请使用原操作号恢复，勿重复登记".into()
-        },
-        _ => "TRANSFER_FAILED：处理未完成，请查询原任务；重试写入须沿用原操作号".into(),
+        | Error::ConflictError(message) => message.chars().take(400).collect::<String>(),
+        Error::InvalidInput(_) => "字段校验未通过，请返回业务页面核对输入".into(),
+        Error::OutcomeUnknown(_) => "提交结果暂未确认，请先查询原任务处理状态，确认未完成后再继续".into(),
+        _ => "处理未完成，请查询原任务状态后再决定是否重新提交".into(),
     }
 }

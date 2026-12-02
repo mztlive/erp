@@ -255,7 +255,7 @@ impl SupplierCredential {
                 && self.account_identity_fingerprint.is_none()
                 && self.encrypted_payload.is_empty();
         if !request.new_authorization && !initial_rejected {
-            return Err(Error::ConflictError("原授权恢复必须明确登记新授权及核验依据".into()));
+            return Err(Error::ConflictError("恢复授权时请补充新授权信息与核验凭证".into()));
         }
 
         match &self.refresh {

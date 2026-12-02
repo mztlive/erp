@@ -34,7 +34,7 @@ pub(crate) async fn resolve<S: ResolutionStore>(
 
     if let Some(receipt) = store.receipt(&req.idempotency_key).await? {
         if receipt.product_id != product_id || receipt.request != req || receipt.base.deleted_at != 0 {
-            return Err(Error::ConflictError("差异确认操作号已被不同请求使用".into()));
+            return Err(Error::ConflictError("本次提交编号已用于其他差异确认操作，请刷新后重新提交".into()));
         }
         return Ok(receipt.result);
     }

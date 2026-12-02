@@ -318,7 +318,7 @@ impl SupplierOfferingService {
             .supplier_api_connections()
             .find_by_id(connection_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商 API 连接不存在，请重新选择有效连接".to_string()))?;
+            .ok_or_else(|| Error::NotFound("供应商平台连接不存在，请重新选择有效连接".to_string()))?;
         connection
             .ensure_offering_source(offering.supplier_id.as_ref())
             .map_err(|error| Error::BusinessLogicError(error.to_string()))
@@ -355,17 +355,16 @@ impl SupplierOfferingService {
         if offering.source_type != OfferingSourceType::Api {
             return Ok(());
         }
-        let id = offering
-            .stable
-            .current_revision_id
-            .as_deref()
-            .ok_or_else(|| Error::BusinessLogicError("API 供给当前条款缺失".into()))?;
+        let id =
+            offering.stable.current_revision_id.as_deref().ok_or_else(|| {
+                Error::BusinessLogicError("供应商平台供给缺少当前条款，请刷新后重试".into())
+            })?;
         let current = self
             .db
             .supplier_offering_revisions()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("API 供给当前条款不存在".into()))?;
+            .ok_or_else(|| Error::NotFound("供应商平台供给当前条款不存在，请刷新后重试".into()))?;
         revision.source_purchase_terms = current.source_purchase_terms.clone();
         revision.ensure_api_prices_unchanged(&current)?;
         Ok(())

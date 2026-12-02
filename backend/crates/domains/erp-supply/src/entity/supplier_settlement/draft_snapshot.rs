@@ -43,7 +43,7 @@ impl SupplierSettlementDraftSnapshot {
         mut next_difference_id: impl FnMut() -> SupplierSettlementDifferenceId,
     ) -> Result<Self> {
         if source.lines.is_empty() {
-            return Err(Error::from("SOURCE_EVIDENCE_INCOMPLETE: 来源证据批次没有可结算行"));
+            return Err(Error::from("所选对账来源中没有可结算的明细行，请核对后重试"));
         }
 
         let mut items = Vec::with_capacity(source.lines.len());
@@ -284,7 +284,7 @@ mod tests {
             sequential_difference_ids(),
         )
         .unwrap_err();
-        assert!(error.to_string().contains("SOURCE_EVIDENCE_INCOMPLETE"));
+        assert!(error.to_string().contains("没有可结算的明细行"));
     }
 
     #[test]

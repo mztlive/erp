@@ -48,7 +48,7 @@ fn safe_command_id(value: &str) -> std::result::Result<(), validator::Validation
     if value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':')) {
         return Ok(());
     }
-    Err(validator::ValidationError::new("操作ID包含非法字符"))
+    Err(validator::ValidationError::new("操作标识包含不支持的字符"))
 }
 
 #[cfg(test)]
@@ -102,7 +102,7 @@ mod tests {
             "owner_user_ids": "me"
         }))
         .unwrap();
-        assert!(format!("{:?}", params.normalized().unwrap_err()).contains("me"));
+        assert!(format!("{:?}", params.normalized().unwrap_err()).contains("不能填写当前账号简称"));
     }
 
     #[test]

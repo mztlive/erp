@@ -82,13 +82,13 @@ async fn preview(
     executor: &mut dyn Executor,
 ) -> Result<ProcurementResponsibilityResolveView> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("采购责任预览必须使用同一快照事务".into()));
+        return Err(Error::ValidationError("采购责任预览查询状态异常，请刷新页面后重试".into()));
     }
     source.authorize(actor, &admin::PROCUREMENT_RESPONSIBILITY_RESOLVE, executor).await?;
 
     let view = preview_lines(source, request, executor).await?;
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("采购责任预览已离开原快照事务".into()));
+        return Err(Error::ValidationError("采购责任预览过程中页面状态已变化，请刷新后重试".into()));
     }
     Ok(view)
 }
@@ -339,7 +339,7 @@ mod tests {
         let error =
             preview(&source, &actor(), request(), &mut SnapshotExecutor::default()).await.unwrap_err();
         assert!(
-            matches!(error, Error::ValidationError(message) if message == "采购责任预览已离开原快照事务")
+            matches!(error, Error::ValidationError(message) if message == "采购责任预览过程中页面状态已变化，请刷新后重试")
         );
     }
 
@@ -350,7 +350,7 @@ mod tests {
         let error = preview(&fixture, &actor(), request(), &mut ReadExecutor::default()).await.unwrap_err();
 
         assert!(
-            matches!(error, Error::ValidationError(message) if message == "采购责任预览必须使用同一快照事务")
+            matches!(error, Error::ValidationError(message) if message == "采购责任预览查询状态异常，请刷新页面后重试")
         );
         assert!(fixture.calls.lock().unwrap().is_empty());
 

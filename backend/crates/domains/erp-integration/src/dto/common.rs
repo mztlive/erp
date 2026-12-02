@@ -25,7 +25,7 @@ pub(super) use application_core::non_blank;
 // `ids` 为已解析的稳定人员 ID。
 pub(crate) fn reject_me_ids(ids: &[String], field: &str) -> crate::Result<()> {
     if ids.iter().any(|id| id.eq_ignore_ascii_case("me")) {
-        return Err(crate::Error::ValidationError(format!("{field}不得使用 me 作为人员 ID")));
+        return Err(crate::Error::ValidationError(format!("{field}请选择具体人员，不能填写当前账号简称")));
     }
     Ok(())
 }

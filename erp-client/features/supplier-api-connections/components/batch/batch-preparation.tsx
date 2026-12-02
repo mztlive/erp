@@ -5,6 +5,7 @@ import { AlertCircleIcon } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
+import { getErrorMessage } from "@/lib/api/errors"
 import {
     Progress,
     ProgressLabel,
@@ -130,7 +131,9 @@ export function BatchPreparationStatus({
             {control.error ? (
                 <Alert variant="destructive">
                     <AlertCircleIcon aria-hidden="true" />
-                    <AlertDescription>{control.error.message}</AlertDescription>
+                    <AlertDescription>
+                        {getErrorMessage(control.error, "操作失败，请重试。")}
+                    </AlertDescription>
                 </Alert>
             ) : null}
         </div>

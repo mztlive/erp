@@ -356,7 +356,7 @@ pub(super) async fn load_investigation_task(
         .work_items()
         .find_by_id(&task.work_item_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商履约正式任务不存在".to_string()))?;
+        .ok_or_else(|| Error::NotFound("供应商履约任务不存在，请刷新工作台后重试".to_string()))?;
     validate_w26_task(&work_item, order_id, task.expected_task_version, &task.expected_subject_version)?;
     ensure_task_subject_matches_order(&work_item, &task.expected_subject_version, order_version)?;
     workflow.ensure_domain_decision_access(actor, &work_item, executor).await?;

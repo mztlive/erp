@@ -94,9 +94,11 @@ pub(super) fn normalize_expense(
 // 必填字段缺失、数量为负或（不允许零时）为零、含税单价或进项税率为负，或金额三元组不守恒时返回错误。
 fn validate_item_service_line(fields: &PurchaseLineFields, allow_zero_quantity: bool) -> Result<()> {
     if fields.procurement_confirmation_line_id.is_none() {
-        return Err(Error::from("商品/服务行必须引用采购二次确认分行"));
+        return Err(Error::from("商品或服务明细必须关联对应的销售确认明细行"));
     }
-    let sku_id = fields.sku_id.as_ref().ok_or("商品/服务行必须引用 SKU")?;
+    if fields.sku_id.is_none() {
+        return Err(Error::from("商品/服务行必须引用 SKU"));
+    }
     if fields.product_name_snapshot.is_none() {
         return Err(Error::from("请填写商品或服务明细的名称"));
     }
@@ -121,10 +123,9 @@ fn validate_item_service_line(fields: &PurchaseLineFields, allow_zero_quantity: 
 
     let expected = line_amounts(unit_cost, quantity, tax_rate);
     if (fields.gross_amount, fields.net_amount, fields.tax_amount) != expected {
-        return Err(Error::from(format!(
-            "行金额三元组与含税单价×数量×税率复算不一致（{}）",
-            sku_id.as_ref()
-        )));
+        return Err(Error::from(
+            "明细行含税金额、不含税金额与税额按单价、数量和税率核算不一致，请核对后重试",
+        ));
     }
     Ok(())
 }
@@ -132,7 +133,7 @@ fn validate_item_service_line(fields: &PurchaseLineFields, allow_zero_quantity: 
 // 校验物流费用行。携带商品行字段、缺少进项税率、税率或金额为负，或金额三元组不守恒时返回错误。
 fn validate_logistics_fee_line(fields: &PurchaseLineFields) -> Result<()> {
     if fields.procurement_confirmation_line_id.is_some() {
-        return Err(Error::from("物流费用行不得引用采购二次确认分行"));
+        return Err(Error::from("物流费用明细不能关联销售确认明细行"));
     }
     if fields.sku_id.is_some() {
         return Err(Error::from("物流费用行不得引用 SKU"));
@@ -164,7 +165,7 @@ fn validate_logistics_fee_line(fields: &PurchaseLineFields) -> Result<()> {
     let expected_tax = round_to_cent(fields.gross_amount.to_decimal() * tax_rate.to_decimal());
     let expected_net = fields.gross_amount.to_decimal() - expected_tax;
     if expected_tax != fields.tax_amount.to_decimal() || expected_net != fields.net_amount.to_decimal() {
-        return Err(Error::from("物流费用行金额三元组不守恒"));
+        return Err(Error::from("物流费用行含税金额、不含税金额与税额不平衡，请核对后重试"));
     }
     Ok(())
 }

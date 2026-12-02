@@ -282,7 +282,7 @@
     "code": "business_document:create",
     "group": "单据注册",
     "group_desc": "跨域单据稳定注册表与工作流动作",
-    "description": "注册业务单据（幂等）",
+    "description": "登记业务单据",
     "guards": [
       "business_document:create"
     ]
@@ -606,7 +606,7 @@
     "code": "approval_instance:read",
     "group": "审批实例",
     "group_desc": "审批运行、决定、恢复与取消",
-    "description": "按固定 view 查询审批实例",
+    "description": "查询审批实例",
     "guards": [
       "approval_instance:read"
     ]
@@ -642,7 +642,7 @@
     "code": "approval_instance:read",
     "group": "审批实例",
     "group_desc": "审批运行、决定、恢复与取消",
-    "description": "查询当前 blocker 的唯一合法恢复方式",
+    "description": "查询受阻审批的恢复方式",
     "guards": [
       "approval_instance:read"
     ]
@@ -678,7 +678,7 @@
     "code": "approval_instance:cancel_blocked",
     "group": "审批实例",
     "group_desc": "审批运行、决定、恢复与取消",
-    "description": "取消非人员一致性 blocker",
+    "description": "取消异常受阻的审批",
     "guards": [
       "approval_instance:cancel_blocked"
     ]
@@ -833,8 +833,8 @@
     "handler": "bulk_job::bulk_selection_snapshot_list",
     "code": "bulk_selection_snapshot:list",
     "group": "批量任务",
-    "group_desc": "批量选择快照与后台任务中心",
-    "description": "查询选择快照列表",
+    "group_desc": "批量操作与后台任务中心",
+    "description": "查询批量选择名单列表",
     "guards": [
       "bulk_selection_snapshot:list"
     ]
@@ -845,8 +845,8 @@
     "handler": "bulk_job::bulk_selection_snapshot_create",
     "code": "bulk_selection_snapshot:create",
     "group": "批量任务",
-    "group_desc": "批量选择快照与后台任务中心",
-    "description": "创建选择快照",
+    "group_desc": "批量操作与后台任务中心",
+    "description": "创建批量选择名单",
     "guards": [
       "bulk_selection_snapshot:create"
     ]
@@ -857,8 +857,8 @@
     "handler": "bulk_job::bulk_selection_snapshot_confirm",
     "code": "bulk_selection_snapshot:confirm",
     "group": "批量任务",
-    "group_desc": "批量选择快照与后台任务中心",
-    "description": "确认选择快照",
+    "group_desc": "批量操作与后台任务中心",
+    "description": "确认批量选择名单",
     "guards": [
       "bulk_selection_snapshot:confirm"
     ]
@@ -869,8 +869,8 @@
     "handler": "bulk_job::bulk_selection_snapshot_expire",
     "code": "bulk_selection_snapshot:expire",
     "group": "批量任务",
-    "group_desc": "批量选择快照与后台任务中心",
-    "description": "失效选择快照",
+    "group_desc": "批量操作与后台任务中心",
+    "description": "失效批量选择名单",
     "guards": [
       "bulk_selection_snapshot:expire"
     ]
@@ -881,8 +881,8 @@
     "handler": "bulk_job::bulk_selection_item_list",
     "code": "bulk_selection_item:list",
     "group": "批量任务",
-    "group_desc": "批量选择快照与后台任务中心",
-    "description": "查询选择快照逐项结果",
+    "group_desc": "批量操作与后台任务中心",
+    "description": "查询批量选择名单逐项结果",
     "guards": [
       "bulk_selection_item:list"
     ]
@@ -893,7 +893,7 @@
     "handler": "bulk_job::background_job_list",
     "code": "background_job:list",
     "group": "批量任务",
-    "group_desc": "批量选择快照与后台任务中心",
+    "group_desc": "批量操作与后台任务中心",
     "description": "查询后台任务列表",
     "guards": [
       "background_job:list"
@@ -905,7 +905,7 @@
     "handler": "bulk_job::background_job_create",
     "code": "background_job:create",
     "group": "批量任务",
-    "group_desc": "批量选择快照与后台任务中心",
+    "group_desc": "批量操作与后台任务中心",
     "description": "创建后台任务",
     "guards": [
       "background_job:create"
@@ -917,7 +917,7 @@
     "handler": "bulk_job::background_job_cancel_all",
     "code": "background_job:cancel_all",
     "group": "批量任务",
-    "group_desc": "批量选择快照与后台任务中心",
+    "group_desc": "批量操作与后台任务中心",
     "description": "停止并取消全部后台任务",
     "guards": [
       "background_job:cancel_all"
@@ -929,7 +929,7 @@
     "handler": "bulk_job::background_job_detail",
     "code": "background_job:detail",
     "group": "批量任务",
-    "group_desc": "批量选择快照与后台任务中心",
+    "group_desc": "批量操作与后台任务中心",
     "description": "查询后台任务详情",
     "guards": [
       "background_job:detail"
@@ -941,7 +941,7 @@
     "handler": "bulk_job::background_job_cancel",
     "code": "background_job:cancel",
     "group": "批量任务",
-    "group_desc": "批量选择快照与后台任务中心",
+    "group_desc": "批量操作与后台任务中心",
     "description": "取消后台任务",
     "guards": [
       "background_job:cancel"
@@ -953,7 +953,7 @@
     "handler": "bulk_job::background_job_item_list",
     "code": "background_job_item:list",
     "group": "批量任务",
-    "group_desc": "批量选择快照与后台任务中心",
+    "group_desc": "批量操作与后台任务中心",
     "description": "查询后台任务逐项结果",
     "guards": [
       "background_job_item:list"
@@ -1085,7 +1085,7 @@
     "handler": "financial_files::sales_invoice_files",
     "code": "sales_order:detail",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "下载本单发票文件",
     "guards": [
       "sales_order:detail"
@@ -1097,7 +1097,7 @@
     "handler": "financial_files::sales_invoice_download",
     "code": "sales_order:detail",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "下载本单发票文件",
     "guards": [
       "sales_order:detail"
@@ -1997,7 +1997,7 @@
     "handler": "customer_quality::quality_current",
     "code": "customer:list",
     "group": "客户经营质量",
-    "group_desc": "当前负责与历史贡献双口径（M10）",
+    "group_desc": "当前负责与历史贡献双口径",
     "description": "查询当前负责客户经营情况",
     "guards": [
       "customer:list"
@@ -2009,7 +2009,7 @@
     "handler": "customer_quality::quality_history",
     "code": "sales_order:list",
     "group": "客户经营质量",
-    "group_desc": "当前负责与历史贡献双口径（M10）",
+    "group_desc": "当前负责与历史贡献双口径",
     "description": "查询历史负责订单贡献",
     "guards": [
       "sales_order:list"
@@ -2021,7 +2021,7 @@
     "handler": "customer_quality::quality_current_export",
     "code": "customer:list",
     "group": "客户经营质量",
-    "group_desc": "当前负责与历史贡献双口径（M10）",
+    "group_desc": "当前负责与历史贡献双口径",
     "description": "导出当前负责客户经营情况",
     "guards": [
       "customer:list"
@@ -2033,7 +2033,7 @@
     "handler": "customer_quality::quality_history_export",
     "code": "sales_order:list",
     "group": "客户经营质量",
-    "group_desc": "当前负责与历史贡献双口径（M10）",
+    "group_desc": "当前负责与历史贡献双口径",
     "description": "导出历史负责订单贡献",
     "guards": [
       "sales_order:list"
@@ -2934,7 +2934,7 @@
     "code": "warehouse:list",
     "group": "对象目录",
     "group_desc": "按独立范围查询业务对象",
-    "description": "回显warehouse目录",
+    "description": "回显已选仓库目录",
     "guards": [
       "warehouse:list"
     ]
@@ -3354,7 +3354,7 @@
     "handler": "address_arrangement::sales_get",
     "code": "sales_order:detail",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "查询销售单详情",
     "guards": [
       "sales_order:detail"
@@ -3366,7 +3366,7 @@
     "handler": "address_arrangement::sales_save",
     "code": "sales_order:update",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "补充或调整收货安排",
     "guards": [
       "sales_order:update"
@@ -3378,7 +3378,7 @@
     "handler": "sales_order::timeline::sales_timeline",
     "code": "sales_order:detail",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "查询销售单详情",
     "guards": [
       "sales_order:detail"
@@ -3390,7 +3390,7 @@
     "handler": "sales_order::selection::selection_basis",
     "code": "sales_order:create",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "读取销售方案开单内容",
     "guards": [
       "sales_order:create"
@@ -3402,7 +3402,7 @@
     "handler": "sales_order::sales_order_list",
     "code": "sales_order:list",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "查询销售单列表",
     "guards": [
       "sales_order:list"
@@ -3414,7 +3414,7 @@
     "handler": "sales_order::sales_order_create",
     "code": "sales_order:create",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "创建销售单",
     "guards": [
       "sales_order:create"
@@ -3426,7 +3426,7 @@
     "handler": "sales_order::sales_order_detail",
     "code": "sales_order:detail",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "查询销售单详情",
     "guards": [
       "sales_order:detail"
@@ -3438,7 +3438,7 @@
     "handler": "sales_order::sales_order_save_working_copy",
     "code": "sales_order:update",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "保存销售单草稿",
     "guards": [
       "sales_order:update"
@@ -3450,7 +3450,7 @@
     "handler": "sales_order::sales_order_submit",
     "code": "sales_order:submit",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "提交销售单",
     "guards": [
       "sales_order:submit"
@@ -3462,7 +3462,7 @@
     "handler": "sales_order::sales_order_cancel_approval",
     "code": "sales_order:cancel_approval",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "撤回销售单审批",
     "guards": [
       "sales_order:cancel_approval"
@@ -3474,7 +3474,7 @@
     "handler": "sales_order::sales_order_void",
     "code": "sales_order:delete",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "作废销售单草稿",
     "guards": [
       "sales_order:delete"
@@ -3486,7 +3486,7 @@
     "handler": "sales_order::sales_order_handover",
     "code": "sales_order:update",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "交接销售单责任",
     "guards": [
       "sales_order:update"
@@ -3498,7 +3498,7 @@
     "handler": "sales_order::sales_order_handover_candidates",
     "code": "sales_order:list",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "查询销售交接待选目标",
     "guards": [
       "sales_order:list"
@@ -3510,7 +3510,7 @@
     "handler": "sales_order::contract_check::sales_order_contract_check",
     "code": "sales_order:update",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "核对后补销售合同",
     "guards": [
       "sales_order:update"
@@ -3522,7 +3522,7 @@
     "handler": "sales_order::evidence::sales_order_evidence_download",
     "code": "sales_order:detail",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "下载销售单建单凭证",
     "guards": [
       "sales_order:detail"
@@ -3534,7 +3534,7 @@
     "handler": "sales_order::sales_order_bind_contract",
     "code": "sales_order:update",
     "group": "销售单",
-    "group_desc": "销售单（W05）管理",
+    "group_desc": "销售单管理",
     "description": "补录销售单合同",
     "guards": [
       "sales_order:update"
@@ -3714,7 +3714,7 @@
     "handler": "sales_inquiry::conversion::financial_inquiry_candidates",
     "code": "cost_entry:create",
     "group": "成本费用",
-    "group_desc": "成本事实与费用登记",
+    "group_desc": "成本记录与费用登记",
     "description": "读取财务登记询价费用候选",
     "guards": [
       "cost_entry:create"
@@ -3954,7 +3954,7 @@
     "handler": "sales_review::sales_change_order_list",
     "code": "sales_change_order:list",
     "group": "销售复核",
-    "group_desc": "销售审批与采购二次确认（W05/W07）管理",
+    "group_desc": "销售审批与采购二次确认管理",
     "description": "查询销售变更单列表",
     "guards": [
       "sales_change_order:list"
@@ -3966,7 +3966,7 @@
     "handler": "sales_review::sales_change_order_create",
     "code": "sales_change_order:create",
     "group": "销售复核",
-    "group_desc": "销售审批与采购二次确认（W05/W07）管理",
+    "group_desc": "销售审批与采购二次确认管理",
     "description": "创建销售变更单",
     "guards": [
       "sales_change_order:create"
@@ -3978,7 +3978,7 @@
     "handler": "sales_review::sales_change_order_detail",
     "code": "sales_change_order:detail",
     "group": "销售复核",
-    "group_desc": "销售审批与采购二次确认（W05/W07）管理",
+    "group_desc": "销售审批与采购二次确认管理",
     "description": "查询销售变更单详情",
     "guards": [
       "sales_change_order:detail"
@@ -3990,7 +3990,7 @@
     "handler": "sales_review::sales_change_order_submit_impact",
     "code": "sales_change_order:submit",
     "group": "销售复核",
-    "group_desc": "销售审批与采购二次确认（W05/W07）管理",
+    "group_desc": "销售审批与采购二次确认管理",
     "description": "发起销售变更影响确认",
     "guards": [
       "sales_change_order:submit"
@@ -4002,7 +4002,7 @@
     "handler": "sales_review::sales_change_order_void",
     "code": "sales_change_order:delete",
     "group": "销售复核",
-    "group_desc": "销售审批与采购二次确认（W05/W07）管理",
+    "group_desc": "销售审批与采购二次确认管理",
     "description": "作废销售变更单",
     "guards": [
       "sales_change_order:delete"
@@ -4014,7 +4014,7 @@
     "handler": "sales_review::sales_change_order_cancel_approval",
     "code": "sales_change_order:submit",
     "group": "销售复核",
-    "group_desc": "销售审批与采购二次确认（W05/W07）管理",
+    "group_desc": "销售审批与采购二次确认管理",
     "description": "撤回销售变更审批",
     "guards": [
       "sales_change_order:submit"
@@ -4026,7 +4026,7 @@
     "handler": "sales_review::sales_change_draft",
     "code": "sales_change_order:submit",
     "group": "销售复核",
-    "group_desc": "销售审批与采购二次确认（W05/W07）管理",
+    "group_desc": "销售审批与采购二次确认管理",
     "description": "读取销售变更原单草稿",
     "guards": [
       "sales_change_order:submit"
@@ -4038,7 +4038,7 @@
     "handler": "sales_review::sales_change_save_draft",
     "code": "sales_change_order:submit",
     "group": "销售复核",
-    "group_desc": "销售审批与采购二次确认（W05/W07）管理",
+    "group_desc": "销售审批与采购二次确认管理",
     "description": "修改销售变更原单草稿",
     "guards": [
       "sales_change_order:submit"
@@ -6042,7 +6042,7 @@
     "handler": "payable::payable_account_list",
     "code": "payable_account:list",
     "group": "供应商往来",
-    "group_desc": "应付台账、付款单与进项发票登记管理（W12）",
+    "group_desc": "应付台账、付款单与进项发票登记管理",
     "description": "查询应付往来子账列表",
     "guards": [
       "payable_account:list"
@@ -6054,7 +6054,7 @@
     "handler": "payable::payable_account_create",
     "code": "payable_account:create",
     "group": "供应商往来",
-    "group_desc": "应付台账、付款单与进项发票登记管理（W12）",
+    "group_desc": "应付台账、付款单与进项发票登记管理",
     "description": "建立应付往来子账",
     "guards": [
       "payable_account:create"
@@ -6066,7 +6066,7 @@
     "handler": "payable::payable_account_detail",
     "code": "payable_account:detail",
     "group": "供应商往来",
-    "group_desc": "应付台账、付款单与进项发票登记管理（W12）",
+    "group_desc": "应付台账、付款单与进项发票登记管理",
     "description": "查询应付往来子账详情",
     "guards": [
       "payable_account:detail"
@@ -6078,7 +6078,7 @@
     "handler": "payable::payment_recipient_reveal",
     "code": "party_bank_account:reveal",
     "group": "供应商往来",
-    "group_desc": "应付台账、付款单与进项发票登记管理（W12）",
+    "group_desc": "应付台账、付款单与进项发票登记管理",
     "description": "揭示付款任务收款账号",
     "guards": [
       "party_bank_account:reveal"
@@ -6090,7 +6090,7 @@
     "handler": "payable::supplier_payment_list",
     "code": "supplier_payment:list",
     "group": "供应商往来",
-    "group_desc": "应付台账、付款单与进项发票登记管理（W12）",
+    "group_desc": "应付台账、付款单与进项发票登记管理",
     "description": "查询供应商付款单列表",
     "guards": [
       "supplier_payment:list"
@@ -6102,7 +6102,7 @@
     "handler": "payable::supplier_payment_merge_candidates",
     "code": "payable_account:detail",
     "group": "供应商往来",
-    "group_desc": "应付台账、付款单与进项发票登记管理（W12）",
+    "group_desc": "应付台账、付款单与进项发票登记管理",
     "description": "查询可合并的同供应商付款任务",
     "guards": [
       "payable_account:detail"
@@ -6114,7 +6114,7 @@
     "handler": "payable::supplier_payment_detail",
     "code": "supplier_payment:detail",
     "group": "供应商往来",
-    "group_desc": "应付台账、付款单与进项发票登记管理（W12）",
+    "group_desc": "应付台账、付款单与进项发票登记管理",
     "description": "查询供应商付款单详情",
     "guards": [
       "supplier_payment:detail"
@@ -6126,7 +6126,7 @@
     "handler": "payable::supplier_payment_bank_receipt",
     "code": "supplier_payment:detail",
     "group": "供应商往来",
-    "group_desc": "应付台账、付款单与进项发票登记管理（W12）",
+    "group_desc": "应付台账、付款单与进项发票登记管理",
     "description": "预览供应商付款银行回单",
     "guards": [
       "supplier_payment:detail"
@@ -6138,7 +6138,7 @@
     "handler": "payable::supplier_payment_commit",
     "code": "supplier_payment:commit",
     "group": "供应商往来",
-    "group_desc": "应付台账、付款单与进项发票登记管理（W12）",
+    "group_desc": "应付台账、付款单与进项发票登记管理",
     "description": "登记供应商付款并过账核销",
     "guards": [
       "supplier_payment:commit"
@@ -6150,7 +6150,7 @@
     "handler": "payable::purchase_invoice_allocation_list",
     "code": "purchase_invoice_allocation:list",
     "group": "供应商往来",
-    "group_desc": "应付台账、付款单与进项发票登记管理（W12）",
+    "group_desc": "应付台账、付款单与进项发票登记管理",
     "description": "查询进项发票分配列表",
     "guards": [
       "purchase_invoice_allocation:list"
@@ -6162,7 +6162,7 @@
     "handler": "payable::purchase_invoice_allocation_post",
     "code": "purchase_invoice_allocation:post",
     "group": "供应商往来",
-    "group_desc": "应付台账、付款单与进项发票登记管理（W12）",
+    "group_desc": "应付台账、付款单与进项发票登记管理",
     "description": "进项发票登记过账并分配",
     "guards": [
       "purchase_invoice_allocation:post"
@@ -6174,7 +6174,7 @@
     "handler": "payable::invoice_files::purchase_invoice_allocation_post_with_files",
     "code": "purchase_invoice_allocation:post",
     "group": "供应商往来",
-    "group_desc": "应付台账、付款单与进项发票登记管理（W12）",
+    "group_desc": "应付台账、付款单与进项发票登记管理",
     "description": "上传发票文件并登记过账分配",
     "guards": [
       "purchase_invoice_allocation:post"
@@ -6198,8 +6198,8 @@
     "handler": "cost::profit_loss::view",
     "code": "cost_entry:list",
     "group": "实际经营盈亏",
-    "group_desc": "成本事实与成本分配管理（W16）",
-    "description": "查询成本事实列表",
+    "group_desc": "成本记录与成本分配管理",
+    "description": "查询成本记录列表",
     "guards": [
       "cost_entry:list"
     ]
@@ -6210,8 +6210,8 @@
     "handler": "cost::profit_loss::period_basis",
     "code": "cost_entry:list",
     "group": "实际经营盈亏",
-    "group_desc": "成本事实与成本分配管理（W16）",
-    "description": "查询成本事实列表",
+    "group_desc": "成本记录与成本分配管理",
+    "description": "查询成本记录列表",
     "guards": [
       "cost_entry:list"
     ]
@@ -6222,8 +6222,8 @@
     "handler": "cost::profit_loss::export",
     "code": "cost_entry:list",
     "group": "实际经营盈亏",
-    "group_desc": "成本事实与成本分配管理（W16）",
-    "description": "查询成本事实列表",
+    "group_desc": "成本记录与成本分配管理",
+    "description": "查询成本记录列表",
     "guards": [
       "cost_entry:list"
     ]
@@ -6234,8 +6234,8 @@
     "handler": "cost::cost_entry_list",
     "code": "cost_entry:list",
     "group": "实际经营盈亏",
-    "group_desc": "成本事实与成本分配管理（W16）",
-    "description": "查询成本事实列表",
+    "group_desc": "成本记录与成本分配管理",
+    "description": "查询成本记录列表",
     "guards": [
       "cost_entry:list"
     ]
@@ -6246,8 +6246,8 @@
     "handler": "cost::cost_entry_create",
     "code": "cost_entry:create",
     "group": "实际经营盈亏",
-    "group_desc": "成本事实与成本分配管理（W16）",
-    "description": "手工登记成本事实",
+    "group_desc": "成本记录与成本分配管理",
+    "description": "手工登记成本记录",
     "guards": [
       "cost_entry:create"
     ]
@@ -6258,8 +6258,8 @@
     "handler": "cost::cost_entry_detail",
     "code": "cost_entry:detail",
     "group": "实际经营盈亏",
-    "group_desc": "成本事实与成本分配管理（W16）",
-    "description": "查询成本事实详情",
+    "group_desc": "成本记录与成本分配管理",
+    "description": "查询成本记录详情",
     "guards": [
       "cost_entry:detail"
     ]
@@ -6270,7 +6270,7 @@
     "handler": "cost::cost_allocation_list",
     "code": "cost_allocation:list",
     "group": "实际经营盈亏",
-    "group_desc": "成本事实与成本分配管理（W16）",
+    "group_desc": "成本记录与成本分配管理",
     "description": "查询成本分配列表",
     "guards": [
       "cost_allocation:list"
@@ -6282,7 +6282,7 @@
     "handler": "cost::extra_cost::sales_extra_cost_list",
     "code": "cost_entry:list",
     "group": "实际经营盈亏",
-    "group_desc": "成本事实与成本分配管理（W16）",
+    "group_desc": "成本记录与成本分配管理",
     "description": "查询销售单附加费用",
     "guards": [
       "cost_entry:list"
@@ -6294,7 +6294,7 @@
     "handler": "cost::extra_cost::sales_extra_cost_register",
     "code": "cost_entry:create",
     "group": "实际经营盈亏",
-    "group_desc": "成本事实与成本分配管理（W16）",
+    "group_desc": "成本记录与成本分配管理",
     "description": "登记销售单附加费用",
     "guards": [
       "cost_entry:create"
@@ -6306,7 +6306,7 @@
     "handler": "cost::extra_cost::sales_extra_cost_reduce",
     "code": "cost_entry:create",
     "group": "实际经营盈亏",
-    "group_desc": "成本事实与成本分配管理（W16）",
+    "group_desc": "成本记录与成本分配管理",
     "description": "冲减销售单附加费用",
     "guards": [
       "cost_entry:create"
@@ -6318,7 +6318,7 @@
     "handler": "returns::sales_return::sales_return_case_list",
     "code": "sales_return_case:list",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "查询销售退货处理单列表",
     "guards": [
       "sales_return_case:list"
@@ -6330,7 +6330,7 @@
     "handler": "returns::sales_return::sales_return_case_create",
     "code": "sales_return_case:create",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "建立销售退货处理单",
     "guards": [
       "sales_return_case:create"
@@ -6342,7 +6342,7 @@
     "handler": "returns::sales_return::sales_return_case_create_batch",
     "code": "sales_return_case:create",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "建立销售退货处理单",
     "guards": [
       "sales_return_case:create"
@@ -6354,7 +6354,7 @@
     "handler": "returns::sales_return::sales_return_case_detail",
     "code": "sales_return_case:detail",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "查询销售退货处理单详情",
     "guards": [
       "sales_return_case:detail"
@@ -6366,7 +6366,7 @@
     "handler": "returns::sales_return::sales_return_case_submit",
     "code": "sales_return_case:submit",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "提交销售退货处理单审批",
     "guards": [
       "sales_return_case:submit"
@@ -6378,7 +6378,7 @@
     "handler": "returns::sales_return::sales_return_case_cancel_approval",
     "code": "sales_return_case:cancel_approval",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "撤回销售退货处理单审批",
     "guards": [
       "sales_return_case:cancel_approval"
@@ -6390,7 +6390,7 @@
     "handler": "returns::sales_return::sales_return_case_reship",
     "code": "sales_return_case:reship",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "执行履约异常补发或重做",
     "guards": [
       "sales_return_case:reship"
@@ -6402,7 +6402,7 @@
     "handler": "returns::sales_return::sales_return_case_warehouse_inspect",
     "code": "sales_return_case:inspect",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "执行销售退货入仓验收",
     "guards": [
       "sales_return_case:inspect"
@@ -6414,7 +6414,7 @@
     "handler": "returns::sales_return::sales_return_case_keep_in_warehouse",
     "code": "sales_return_case:keep_in_warehouse",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "确认销售退货留仓自售",
     "guards": [
       "sales_return_case:keep_in_warehouse"
@@ -6426,7 +6426,7 @@
     "handler": "returns::sales_return::sales_return_case_confirm_credit",
     "code": "sales_return_case:complete",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "确认销售退货少收红字过账",
     "guards": [
       "sales_return_case:complete"
@@ -6438,7 +6438,7 @@
     "handler": "returns::sales_return::sales_return_case_complete",
     "code": "sales_return_case:complete",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "确认销售退货或异常处理完成",
     "guards": [
       "sales_return_case:complete"
@@ -6450,7 +6450,7 @@
     "handler": "returns::sales_return::sales_return_case_waive_supplier_recovery",
     "code": "sales_return_case:waive_supplier_recovery",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "确认无实物销售售后免供应商追偿",
     "guards": [
       "sales_return_case:waive_supplier_recovery"
@@ -6462,7 +6462,7 @@
     "handler": "returns::sales_return::sales_return_case_procurement_return",
     "code": "sales_return_case:procurement_return",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "执行态采购异常退回销售售后单",
     "guards": [
       "sales_return_case:procurement_return"
@@ -6474,7 +6474,7 @@
     "handler": "returns::sales_return::sales_return_case_void",
     "code": "sales_return_case:void",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "作废销售退货或异常处理单",
     "guards": [
       "sales_return_case:void"
@@ -6486,7 +6486,7 @@
     "handler": "returns::purchase_return::purchase_return_finance_sync",
     "code": "purchase_return_order:create",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "同步采购退货款票待办及付款安排",
     "guards": [
       "purchase_return_order:create"
@@ -6498,7 +6498,7 @@
     "handler": "returns::purchase_return::purchase_direct_return_confirm",
     "code": "purchase_return_order:create",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "旧直退登记入口已停写",
     "guards": [
       "purchase_return_order:create"
@@ -6510,7 +6510,7 @@
     "handler": "returns::purchase_return::sales_direct_return_confirm",
     "code": "purchase_return_order:create",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "建立采购退货单",
     "guards": [
       "purchase_return_order:create"
@@ -6522,7 +6522,7 @@
     "handler": "returns::purchase_return::purchase_return_order_list",
     "code": "purchase_return_order:list",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "查询采购退货单列表",
     "guards": [
       "purchase_return_order:list"
@@ -6534,7 +6534,7 @@
     "handler": "returns::purchase_return::purchase_return_order_create",
     "code": "purchase_return_order:create",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "建立采购退货单",
     "guards": [
       "purchase_return_order:create"
@@ -6546,7 +6546,7 @@
     "handler": "returns::purchase_return::purchase_return_order_detail",
     "code": "purchase_return_order:detail",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "查询采购退货单详情",
     "guards": [
       "purchase_return_order:detail"
@@ -6558,7 +6558,7 @@
     "handler": "returns::purchase_return::purchase_return_order_submit",
     "code": "purchase_return_order:submit",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "提交采购退货单审批",
     "guards": [
       "purchase_return_order:submit"
@@ -6570,7 +6570,7 @@
     "handler": "returns::purchase_return::purchase_return_order_cancel_approval",
     "code": "purchase_return_order:cancel_approval",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "撤回采购退货单审批",
     "guards": [
       "purchase_return_order:cancel_approval"
@@ -6582,7 +6582,7 @@
     "handler": "returns::purchase_return::purchase_return_order_outbound",
     "code": "purchase_return_order:outbound",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "执行采购退货出库",
     "guards": [
       "purchase_return_order:outbound"
@@ -6594,7 +6594,7 @@
     "handler": "returns::purchase_return::purchase_return_order_complete",
     "code": "purchase_return_order:complete",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "确认采购退货单完成",
     "guards": [
       "purchase_return_order:complete"
@@ -6606,7 +6606,7 @@
     "handler": "returns::purchase_return::purchase_return_order_void",
     "code": "purchase_return_order:void",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "作废采购退货单",
     "guards": [
       "purchase_return_order:void"
@@ -6618,7 +6618,7 @@
     "handler": "returns::customer_refund::customer_refund_list",
     "code": "customer_refund:list",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "查询客户退款列表",
     "guards": [
       "customer_refund:list"
@@ -6630,7 +6630,7 @@
     "handler": "returns::customer_refund::customer_refund_commit",
     "code": "customer_refund:submit",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "一次创建并提交客户退款审批",
     "guards": [
       "customer_refund:submit"
@@ -6642,7 +6642,7 @@
     "handler": "returns::customer_refund::customer_refund_create",
     "code": "customer_refund:create",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "登记客户退款草稿",
     "guards": [
       "customer_refund:create"
@@ -6654,7 +6654,7 @@
     "handler": "returns::customer_refund::customer_refund_detail",
     "code": "customer_refund:detail",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "查询客户退款详情",
     "guards": [
       "customer_refund:detail"
@@ -6666,7 +6666,7 @@
     "handler": "returns::customer_refund::customer_refund_submit",
     "code": "customer_refund:submit",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "提交客户退款审批",
     "guards": [
       "customer_refund:submit"
@@ -6678,7 +6678,7 @@
     "handler": "returns::customer_refund::customer_refund_cancel_approval",
     "code": "customer_refund:cancel_approval",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "撤回客户退款审批",
     "guards": [
       "customer_refund:cancel_approval"
@@ -6690,7 +6690,7 @@
     "handler": "returns::customer_refund::customer_refund_post",
     "code": "customer_refund:post",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "客户退款过账",
     "guards": [
       "customer_refund:post"
@@ -6702,7 +6702,7 @@
     "handler": "returns::supplier_refund::supplier_refund_create",
     "code": "supplier_refund:create",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "登记供应商退款草稿",
     "guards": [
       "supplier_refund:create"
@@ -6714,7 +6714,7 @@
     "handler": "returns::supplier_refund::supplier_refund_commit",
     "code": "supplier_refund:submit",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "一次创建并提交供应商退款审批",
     "guards": [
       "supplier_refund:submit"
@@ -6726,7 +6726,7 @@
     "handler": "returns::supplier_refund::supplier_refund_detail",
     "code": "supplier_refund:detail",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "查询供应商退款详情",
     "guards": [
       "supplier_refund:detail"
@@ -6738,7 +6738,7 @@
     "handler": "returns::supplier_refund::supplier_refund_submit",
     "code": "supplier_refund:submit",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "提交供应商退款审批",
     "guards": [
       "supplier_refund:submit"
@@ -6750,7 +6750,7 @@
     "handler": "returns::supplier_refund::supplier_refund_cancel_approval",
     "code": "supplier_refund:cancel_approval",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "撤回供应商退款审批",
     "guards": [
       "supplier_refund:cancel_approval"
@@ -6762,7 +6762,7 @@
     "handler": "returns::supplier_refund::supplier_refund_post",
     "code": "supplier_refund:post",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "供应商退款过账",
     "guards": [
       "supplier_refund:post"
@@ -6774,7 +6774,7 @@
     "handler": "returns::receipt_reversal::receipt_reversal_create",
     "code": "receipt_reversal:create",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "登记回款冲正草稿",
     "guards": [
       "receipt_reversal:create"
@@ -6786,7 +6786,7 @@
     "handler": "returns::receipt_reversal::receipt_reversal_commit",
     "code": "receipt_reversal:submit",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "一次创建并提交回款冲正审批",
     "guards": [
       "receipt_reversal:submit"
@@ -6798,7 +6798,7 @@
     "handler": "returns::receipt_reversal::receipt_reversal_detail",
     "code": "receipt_reversal:detail",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "查询回款冲正详情",
     "guards": [
       "receipt_reversal:detail"
@@ -6810,7 +6810,7 @@
     "handler": "returns::receipt_reversal::receipt_reversal_submit",
     "code": "receipt_reversal:submit",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "提交回款冲正审批",
     "guards": [
       "receipt_reversal:submit"
@@ -6822,7 +6822,7 @@
     "handler": "returns::receipt_reversal::receipt_reversal_cancel_approval",
     "code": "receipt_reversal:cancel_approval",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "撤回回款冲正审批",
     "guards": [
       "receipt_reversal:cancel_approval"
@@ -6834,7 +6834,7 @@
     "handler": "returns::receipt_reversal::receipt_reversal_post",
     "code": "receipt_reversal:post",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "回款冲正过账",
     "guards": [
       "receipt_reversal:post"
@@ -6846,7 +6846,7 @@
     "handler": "returns::payment_reversal::payment_reversal_create",
     "code": "payment_reversal:create",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "登记付款冲正草稿",
     "guards": [
       "payment_reversal:create"
@@ -6858,7 +6858,7 @@
     "handler": "returns::payment_reversal::payment_reversal_commit",
     "code": "payment_reversal:submit",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "一次创建并提交付款冲正审批",
     "guards": [
       "payment_reversal:submit"
@@ -6870,7 +6870,7 @@
     "handler": "returns::payment_reversal::payment_reversal_detail",
     "code": "payment_reversal:detail",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "查询付款冲正详情",
     "guards": [
       "payment_reversal:detail"
@@ -6882,7 +6882,7 @@
     "handler": "returns::payment_reversal::payment_reversal_submit",
     "code": "payment_reversal:submit",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "提交付款冲正审批",
     "guards": [
       "payment_reversal:submit"
@@ -6894,7 +6894,7 @@
     "handler": "returns::payment_reversal::payment_reversal_cancel_approval",
     "code": "payment_reversal:cancel_approval",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "撤回付款冲正审批",
     "guards": [
       "payment_reversal:cancel_approval"
@@ -6906,7 +6906,7 @@
     "handler": "returns::payment_reversal::payment_reversal_post",
     "code": "payment_reversal:post",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "付款冲正过账",
     "guards": [
       "payment_reversal:post"
@@ -6918,7 +6918,7 @@
     "handler": "returns::draft_update::customer_refund_update",
     "code": "customer_refund:submit",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "修改原财务单据草稿",
     "guards": [
       "customer_refund:submit"
@@ -6930,7 +6930,7 @@
     "handler": "returns::draft_update::supplier_refund_update",
     "code": "supplier_refund:submit",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "修改原财务单据草稿",
     "guards": [
       "supplier_refund:submit"
@@ -6942,7 +6942,7 @@
     "handler": "returns::draft_update::receipt_reversal_update",
     "code": "receipt_reversal:submit",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "修改原财务单据草稿",
     "guards": [
       "receipt_reversal:submit"
@@ -6954,7 +6954,7 @@
     "handler": "returns::draft_update::payment_reversal_update",
     "code": "payment_reversal:submit",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "修改原财务单据草稿",
     "guards": [
       "payment_reversal:submit"
@@ -6966,7 +6966,7 @@
     "handler": "returns::draft_update::sales_return_case_update",
     "code": "sales_return_case:submit",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "提交销售退货处理单审批",
     "guards": [
       "sales_return_case:submit"
@@ -6978,7 +6978,7 @@
     "handler": "returns::draft_update::purchase_return_order_update",
     "code": "purchase_return_order:submit",
     "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
     "description": "提交采购退货单审批",
     "guards": [
       "purchase_return_order:submit"
@@ -6990,7 +6990,7 @@
     "handler": "legacy_import::legacy_import_batch_list",
     "code": "legacy_import_batch:list",
     "group": "导入与期初",
-    "group_desc": "旧数据导入批次、导入行与业务确认事实管理",
+    "group_desc": "历史数据导入批次、导入明细与确认记录管理",
     "description": "查询导入批次列表",
     "guards": [
       "legacy_import_batch:list"
@@ -7002,7 +7002,7 @@
     "handler": "legacy_import::legacy_import_batch_create",
     "code": "legacy_import_batch:create",
     "group": "导入与期初",
-    "group_desc": "旧数据导入批次、导入行与业务确认事实管理",
+    "group_desc": "历史数据导入批次、导入明细与确认记录管理",
     "description": "创建导入批次",
     "guards": [
       "legacy_import_batch:create"
@@ -7014,7 +7014,7 @@
     "handler": "legacy_import::legacy_import_batch_detail",
     "code": "legacy_import_batch:detail",
     "group": "导入与期初",
-    "group_desc": "旧数据导入批次、导入行与业务确认事实管理",
+    "group_desc": "历史数据导入批次、导入明细与确认记录管理",
     "description": "查询导入批次详情",
     "guards": [
       "legacy_import_batch:detail"
@@ -7026,7 +7026,7 @@
     "handler": "legacy_import::legacy_import_row_list",
     "code": "legacy_import_row:list",
     "group": "导入与期初",
-    "group_desc": "旧数据导入批次、导入行与业务确认事实管理",
+    "group_desc": "历史数据导入批次、导入明细与确认记录管理",
     "description": "查询导入行列表",
     "guards": [
       "legacy_import_row:list"
@@ -7038,7 +7038,7 @@
     "handler": "legacy_import::legacy_import_batch_apply",
     "code": "legacy_import_batch:apply",
     "group": "导入与期初",
-    "group_desc": "旧数据导入批次、导入行与业务确认事实管理",
+    "group_desc": "历史数据导入批次、导入明细与确认记录管理",
     "description": "应用导入批次",
     "guards": [
       "legacy_import_batch:apply"
@@ -7050,7 +7050,7 @@
     "handler": "legacy_import::legacy_import_execution_command",
     "code": "legacy_import_batch:execute",
     "group": "导入与期初",
-    "group_desc": "旧数据导入批次、导入行与业务确认事实管理",
+    "group_desc": "历史数据导入批次、导入明细与确认记录管理",
     "description": "执行导入应用命令",
     "guards": [
       "legacy_import_batch:execute"
@@ -7062,8 +7062,8 @@
     "handler": "legacy_import::legacy_import_confirmation_list",
     "code": "legacy_import_confirmation:list",
     "group": "导入与期初",
-    "group_desc": "旧数据导入批次、导入行与业务确认事实管理",
-    "description": "查询导入确认事实列表",
+    "group_desc": "历史数据导入批次、导入明细与确认记录管理",
+    "description": "查询导入确认记录列表",
     "guards": [
       "legacy_import_confirmation:list"
     ]
@@ -7074,8 +7074,8 @@
     "handler": "legacy_import::legacy_import_confirmation_create",
     "code": "legacy_import_confirmation:create",
     "group": "导入与期初",
-    "group_desc": "旧数据导入批次、导入行与业务确认事实管理",
-    "description": "创建导入确认事实",
+    "group_desc": "历史数据导入批次、导入明细与确认记录管理",
+    "description": "创建导入确认记录",
     "guards": [
       "legacy_import_confirmation:create"
     ]
@@ -7086,7 +7086,7 @@
     "handler": "legacy_import::legacy_import_confirmation_complete",
     "code": "legacy_import_confirmation:complete",
     "group": "导入与期初",
-    "group_desc": "旧数据导入批次、导入行与业务确认事实管理",
+    "group_desc": "历史数据导入批次、导入明细与确认记录管理",
     "description": "完成导入业务确认任务",
     "guards": [
       "legacy_import_confirmation:complete"
@@ -7434,7 +7434,7 @@
     "handler": "supplier_api::jd_vop::tokens::configure",
     "code": "supplier_api_connection:authorize",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "配置京东访问及刷新令牌",
     "guards": [
       "supplier_api_connection:authorize"
@@ -7446,7 +7446,7 @@
     "handler": "supplier_api::jd_vop::status",
     "code": "supplier_api_connection:detail",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "查询京东账号授权状态",
     "guards": [
       "supplier_api_connection:detail"
@@ -7458,7 +7458,7 @@
     "handler": "supplier_api::jd_vop::authorize",
     "code": "supplier_api_connection:authorize",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "授权京东企业采购账号",
     "guards": [
       "supplier_api_connection:authorize"
@@ -7470,7 +7470,7 @@
     "handler": "supplier_api::adoption_batches::selection",
     "code": "supplier_api_connection:catalog_sync",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "读取供应商批次选择集合",
     "guards": [
       "supplier_api_connection:catalog_sync"
@@ -7482,7 +7482,7 @@
     "handler": "supplier_api::adoption_batches::preparation",
     "code": "supplier_api_connection:catalog_sync",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "查询供应商选品准备进度",
     "guards": [
       "supplier_api_connection:catalog_sync"
@@ -7494,7 +7494,7 @@
     "handler": "supplier_api::adoption_batches::control_preparation",
     "code": "supplier_api_connection:catalog_sync",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "重试或取消供应商选品准备",
     "guards": [
       "supplier_api_connection:catalog_sync"
@@ -7506,7 +7506,7 @@
     "handler": "supplier_api::adoption_batches::submission_result",
     "code": "supplier_api_connection:catalog_sync",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "查证供应商批量入库原确认",
     "guards": [
       "supplier_api_connection:catalog_sync"
@@ -7518,7 +7518,7 @@
     "handler": "supplier_api::adoption_batches::create",
     "code": "supplier_api_connection:catalog_sync",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "创建供应商批量入库作业",
     "guards": [
       "supplier_api_connection:catalog_sync"
@@ -7530,7 +7530,7 @@
     "handler": "supplier_api::adoption_batches::list",
     "code": "supplier_api_connection:catalog_sync",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "查询可恢复的供应商批量入库作业",
     "guards": [
       "supplier_api_connection:catalog_sync"
@@ -7542,7 +7542,7 @@
     "handler": "supplier_api::adoption_batches::detail",
     "code": "supplier_api_connection:catalog_sync",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "查询供应商批量入库作业",
     "guards": [
       "supplier_api_connection:catalog_sync"
@@ -7554,7 +7554,7 @@
     "handler": "supplier_api::adoption_batches::control_work",
     "code": "supplier_api_connection:catalog_sync",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "恢复供应商批次保存与核对",
     "guards": [
       "supplier_api_connection:catalog_sync"
@@ -7566,7 +7566,7 @@
     "handler": "supplier_api::adoption_batches::save",
     "code": "supplier_api_connection:catalog_sync",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "保存供应商批量入库草稿",
     "guards": [
       "supplier_api_connection:catalog_sync"
@@ -7578,7 +7578,7 @@
     "handler": "supplier_api::adoption_batches::preview",
     "code": "supplier_api_connection:catalog_sync",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "核对供应商批量入库结果",
     "guards": [
       "supplier_api_connection:catalog_sync"
@@ -7590,7 +7590,7 @@
     "handler": "supplier_api::adoption_batches::submit",
     "code": "supplier_api_connection:catalog_sync",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "确认供应商批量入库作业",
     "guards": [
       "supplier_api_connection:catalog_sync"
@@ -7602,7 +7602,7 @@
     "handler": "supplier_api::adoption_batches::reconcile",
     "code": "supplier_api_connection:catalog_sync",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "核实供应商批量入库原操作结果",
     "guards": [
       "supplier_api_connection:catalog_sync"
@@ -7614,7 +7614,7 @@
     "handler": "supplier_api::adoptions::preview",
     "code": "supplier_api_connection:catalog_sync",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "同步供应商商品目录",
     "guards": [
       "supplier_api_connection:catalog_sync"
@@ -7626,7 +7626,7 @@
     "handler": "supplier_api::adoptions::confirm",
     "code": "supplier_api_connection:catalog_sync",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "同步供应商商品目录",
     "guards": [
       "supplier_api_connection:catalog_sync"
@@ -7638,7 +7638,7 @@
     "handler": "supplier_api::adoptions::resolve",
     "code": "supplier_api_connection:catalog_sync",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "同步供应商商品目录",
     "guards": [
       "supplier_api_connection:catalog_sync"
@@ -7650,8 +7650,8 @@
     "handler": "supplier_api::references::options",
     "code": "supplier_api_connection:view_reference_metadata",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
-    "description": "查看供应商接口配置选项",
+    "group_desc": "供应商 API 连接与能力管理",
+    "description": "查看供应商平台配置选项",
     "guards": [
       "supplier_api_connection:view_reference_metadata"
     ]
@@ -7662,7 +7662,7 @@
     "handler": "supplier_api::dangaoshushu::read",
     "code": "supplier_api_connection:protocol_read",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "读取供应商协议目录资料",
     "guards": [
       "supplier_api_connection:protocol_read"
@@ -7674,7 +7674,7 @@
     "handler": "supplier_api::dangaoshushu::reference_tickets",
     "code": "supplier_api_connection:manage_credential_reference",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "签发供应商技术绑定票据",
     "guards": [
       "supplier_api_connection:manage_credential_reference"
@@ -7686,7 +7686,7 @@
     "handler": "supplier_api::connector_types::options",
     "code": "supplier_api_connection:create",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "创建供应商 API 连接",
     "guards": [
       "supplier_api_connection:create"
@@ -7698,7 +7698,7 @@
     "handler": "supplier_api::supplier_api_connection_list",
     "code": "supplier_api_connection:list",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "查询供应商 API 连接列表",
     "guards": [
       "supplier_api_connection:list"
@@ -7710,7 +7710,7 @@
     "handler": "supplier_api::supplier_api_connection_create",
     "code": "supplier_api_connection:create",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "创建供应商 API 连接",
     "guards": [
       "supplier_api_connection:create"
@@ -7722,7 +7722,7 @@
     "handler": "supplier_api::supplier_api_connection_detail",
     "code": "supplier_api_connection:detail",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "查询供应商 API 连接详情",
     "guards": [
       "supplier_api_connection:detail"
@@ -7734,8 +7734,8 @@
     "handler": "supplier_api::supplier_api_connection_command",
     "code": "supplier_api_connection:command",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
-    "description": "执行供应商 API 连接治理强命令",
+    "group_desc": "供应商 API 连接与能力管理",
+    "description": "执行供应商 API 连接管理操作",
     "guards": [
       "supplier_api_connection:detail"
     ]
@@ -7746,7 +7746,7 @@
     "handler": "supplier_api::supplier_api_connection_job_detail",
     "code": "supplier_api_connection:detail",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "查询供应商 API 连接后台任务",
     "guards": [
       "supplier_api_connection:detail"
@@ -7758,7 +7758,7 @@
     "handler": "supplier_api::catalog::identity_review",
     "code": "supplier_api_connection:detail",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "查看供应商 API 连接详情",
     "guards": [
       "supplier_api_connection:detail"
@@ -7770,7 +7770,7 @@
     "handler": "supplier_api::catalog::confirm_identity_review",
     "code": "supplier_api_connection:catalog_sync",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "同步供应商商品目录",
     "guards": [
       "supplier_api_connection:catalog_sync"
@@ -7782,7 +7782,7 @@
     "handler": "supplier_api::catalog::list",
     "code": "supplier_api_connection:detail",
     "group": "API 供应商连接",
-    "group_desc": "供应商 API 连接与能力治理（W20）",
+    "group_desc": "供应商 API 连接与能力管理",
     "description": "查看供应商 API 连接详情",
     "guards": [
       "supplier_api_connection:detail"
@@ -7998,7 +7998,7 @@
     "handler": "supplier_fulfillment::supplier_fulfillment_order_list",
     "code": "supplier_fulfillment_order:list",
     "group": "供应商订单",
-    "group_desc": "供应商履约订单、动作与退款事实管理",
+    "group_desc": "供应商履约订单、操作与退款记录管理",
     "description": "查询供应商履约订单列表",
     "guards": [
       "supplier_fulfillment_order:list"
@@ -8010,7 +8010,7 @@
     "handler": "supplier_fulfillment::supplier_fulfillment_order_submit",
     "code": "supplier_fulfillment_order:submit",
     "group": "供应商订单",
-    "group_desc": "供应商履约订单、动作与退款事实管理",
+    "group_desc": "供应商履约订单、操作与退款记录管理",
     "description": "向供应商提交下单",
     "guards": [
       "supplier_fulfillment_order:submit"
@@ -8022,7 +8022,7 @@
     "handler": "supplier_fulfillment::supplier_fulfillment_order_investigation",
     "code": "supplier_fulfillment_order:investigate",
     "group": "供应商订单",
-    "group_desc": "供应商履约订单、动作与退款事实管理",
+    "group_desc": "供应商履约订单、操作与退款记录管理",
     "description": "从订单入口调查供应商原动作结果",
     "guards": [
       "supplier_fulfillment_order:investigate"
@@ -8034,7 +8034,7 @@
     "handler": "supplier_fulfillment::supplier_fulfillment_order_task_investigation",
     "code": "supplier_fulfillment_order:investigate",
     "group": "供应商订单",
-    "group_desc": "供应商履约订单、动作与退款事实管理",
+    "group_desc": "供应商履约订单、操作与退款记录管理",
     "description": "从正式任务调查供应商原动作结果",
     "guards": [
       "supplier_fulfillment_order:investigate"
@@ -8046,7 +8046,7 @@
     "handler": "supplier_fulfillment::supplier_fulfillment_order_task_completion",
     "code": "supplier_fulfillment_order:complete",
     "group": "供应商订单",
-    "group_desc": "供应商履约订单、动作与退款事实管理",
+    "group_desc": "供应商履约订单、操作与退款记录管理",
     "description": "根据已验证结果完成供应商履约任务",
     "guards": [
       "supplier_fulfillment_order:complete"
@@ -8058,7 +8058,7 @@
     "handler": "supplier_fulfillment::supplier_fulfillment_order_detail",
     "code": "supplier_fulfillment_order:detail",
     "group": "供应商订单",
-    "group_desc": "供应商履约订单、动作与退款事实管理",
+    "group_desc": "供应商履约订单、操作与退款记录管理",
     "description": "查询供应商履约订单详情",
     "guards": [
       "supplier_fulfillment_order:detail"
@@ -8070,7 +8070,7 @@
     "handler": "supplier_fulfillment::supplier_fulfillment_order_cancel",
     "code": "supplier_fulfillment_order:cancel",
     "group": "供应商订单",
-    "group_desc": "供应商履约订单、动作与退款事实管理",
+    "group_desc": "供应商履约订单、操作与退款记录管理",
     "description": "向供应商提交取消",
     "guards": [
       "supplier_fulfillment_order:cancel"
@@ -8082,7 +8082,7 @@
     "handler": "supplier_fulfillment::supplier_fulfillment_order_refund",
     "code": "supplier_fulfillment_order:refund",
     "group": "供应商订单",
-    "group_desc": "供应商履约订单、动作与退款事实管理",
+    "group_desc": "供应商履约订单、操作与退款记录管理",
     "description": "向供应商提交退款",
     "guards": [
       "supplier_fulfillment_order:refund"
@@ -8094,7 +8094,7 @@
     "handler": "supplier_fulfillment::supplier_fulfillment_order_reject",
     "code": "supplier_fulfillment_order:reject",
     "group": "供应商订单",
-    "group_desc": "供应商履约订单、动作与退款事实管理",
+    "group_desc": "供应商履约订单、操作与退款记录管理",
     "description": "登记供应商拒单结果",
     "guards": [
       "supplier_fulfillment_order:reject"
@@ -8106,7 +8106,7 @@
     "handler": "supplier_fulfillment::supplier_fulfillment_order_handover",
     "code": "supplier_fulfillment_order:handover",
     "group": "供应商订单",
-    "group_desc": "供应商履约订单、动作与退款事实管理",
+    "group_desc": "供应商履约订单、操作与退款记录管理",
     "description": "交接供应商履约订单跟进人",
     "guards": [
       "supplier_fulfillment_order:handover"
@@ -8118,7 +8118,7 @@
     "handler": "supplier_fulfillment::supplier_fulfillment_order_handover_candidates",
     "code": "supplier_fulfillment_order:handover",
     "group": "供应商订单",
-    "group_desc": "供应商履约订单、动作与退款事实管理",
+    "group_desc": "供应商履约订单、操作与退款记录管理",
     "description": "查询供应商履约订单交接待选目标",
     "guards": [
       "supplier_fulfillment_order:handover"
@@ -8130,7 +8130,7 @@
     "handler": "supplier_fulfillment::supplier_refund_fact_post",
     "code": "supplier_refund_fact:post",
     "group": "供应商订单",
-    "group_desc": "供应商履约订单、动作与退款事实管理",
+    "group_desc": "供应商履约订单、操作与退款记录管理",
     "description": "登记供应商退款成功结果",
     "guards": [
       "supplier_refund_fact:post"
@@ -8142,7 +8142,7 @@
     "handler": "supplier_fulfillment::execution_setup::supplier_order_execution_setup",
     "code": "supplier_fulfillment_order:detail",
     "group": "供应商订单",
-    "group_desc": "供应商履约订单、动作与退款事实管理",
+    "group_desc": "供应商履约订单、操作与退款记录管理",
     "description": "读取自动执行配送资料",
     "guards": [
       "supplier_fulfillment_order:detail"
@@ -8154,7 +8154,7 @@
     "handler": "supplier_fulfillment::execution_setup::save_supplier_order_execution_setup",
     "code": "supplier_fulfillment_order:submit",
     "group": "供应商订单",
-    "group_desc": "供应商履约订单、动作与退款事实管理",
+    "group_desc": "供应商履约订单、操作与退款记录管理",
     "description": "补充自动执行配送资料",
     "guards": [
       "supplier_fulfillment_order:submit"
@@ -8166,7 +8166,7 @@
     "handler": "supplier_fulfillment::execution_setup::supplier_order_execution_address_candidates",
     "code": "supplier_fulfillment_order:submit",
     "group": "供应商订单",
-    "group_desc": "供应商履约订单、动作与退款事实管理",
+    "group_desc": "供应商履约订单、操作与退款记录管理",
     "description": "查询供应商收货地址候选",
     "guards": [
       "supplier_fulfillment_order:submit"
@@ -8178,7 +8178,7 @@
     "handler": "supplier_fulfillment::execution_setup::query_supplier_order_execution_result",
     "code": "supplier_fulfillment_order:submit",
     "group": "供应商订单",
-    "group_desc": "供应商履约订单、动作与退款事实管理",
+    "group_desc": "供应商履约订单、操作与退款记录管理",
     "description": "查询原供应商执行结果",
     "guards": [
       "supplier_fulfillment_order:submit"
@@ -8394,7 +8394,7 @@
     "handler": "integration_ops::inbox_message_list",
     "code": "inbox_message:list",
     "group": "集成治理",
-    "group_desc": "入站消息、错误任务与对账差异（W29）",
+    "group_desc": "外部同步消息、异常任务与对账差异",
     "description": "查询入站消息列表",
     "guards": [
       "inbox_message:list"
@@ -8406,7 +8406,7 @@
     "handler": "integration_ops::inbox_message_register",
     "code": "inbox_message:register",
     "group": "集成治理",
-    "group_desc": "入站消息、错误任务与对账差异（W29）",
+    "group_desc": "外部同步消息、异常任务与对账差异",
     "description": "登记入站消息",
     "guards": [
       "inbox_message:register"
@@ -8418,7 +8418,7 @@
     "handler": "integration_ops::inbox_message_detail",
     "code": "inbox_message:detail",
     "group": "集成治理",
-    "group_desc": "入站消息、错误任务与对账差异（W29）",
+    "group_desc": "外部同步消息、异常任务与对账差异",
     "description": "查询入站消息详情",
     "guards": [
       "inbox_message:detail"
@@ -8430,7 +8430,7 @@
     "handler": "integration_ops::inbox_message_write_back",
     "code": "inbox_message:writeback",
     "group": "集成治理",
-    "group_desc": "入站消息、错误任务与对账差异（W29）",
+    "group_desc": "外部同步消息、异常任务与对账差异",
     "description": "回写入站消息处理结果",
     "guards": [
       "inbox_message:writeback"
@@ -8442,7 +8442,7 @@
     "handler": "integration_ops::error_task_list",
     "code": "integration_error_task:list",
     "group": "集成治理",
-    "group_desc": "入站消息、错误任务与对账差异（W29）",
+    "group_desc": "外部同步消息、异常任务与对账差异",
     "description": "查询集成错误任务列表",
     "guards": [
       "integration_error_task:list"
@@ -8454,7 +8454,7 @@
     "handler": "integration_ops::error_task_create",
     "code": "integration_error_task:create",
     "group": "集成治理",
-    "group_desc": "入站消息、错误任务与对账差异（W29）",
+    "group_desc": "外部同步消息、异常任务与对账差异",
     "description": "登记集成错误任务",
     "guards": [
       "integration_error_task:create"
@@ -8466,7 +8466,7 @@
     "handler": "integration_ops::error_task_detail",
     "code": "integration_error_task:detail",
     "group": "集成治理",
-    "group_desc": "入站消息、错误任务与对账差异（W29）",
+    "group_desc": "外部同步消息、异常任务与对账差异",
     "description": "查询集成错误任务详情",
     "guards": [
       "integration_error_task:detail"
@@ -8478,7 +8478,7 @@
     "handler": "integration_ops::integration_task_action",
     "code": "integration_task:process",
     "group": "集成治理",
-    "group_desc": "入站消息、错误任务与对账差异（W29）",
+    "group_desc": "外部同步消息、异常任务与对账差异",
     "description": "执行集成任务非终结动作",
     "guards": [
       "integration_task:process"
@@ -8490,7 +8490,7 @@
     "handler": "integration_ops::integration_task_completion",
     "code": "integration_task:complete",
     "group": "集成治理",
-    "group_desc": "入站消息、错误任务与对账差异（W29）",
+    "group_desc": "外部同步消息、异常任务与对账差异",
     "description": "根据已验证结果完成集成任务",
     "guards": [
       "integration_task:complete"
@@ -8502,7 +8502,7 @@
     "handler": "integration_ops::difference_list",
     "code": "reconciliation_difference:list",
     "group": "集成治理",
-    "group_desc": "入站消息、错误任务与对账差异（W29）",
+    "group_desc": "外部同步消息、异常任务与对账差异",
     "description": "查询对账差异列表",
     "guards": [
       "reconciliation_difference:list"
@@ -8514,7 +8514,7 @@
     "handler": "integration_ops::difference_create",
     "code": "reconciliation_difference:create",
     "group": "集成治理",
-    "group_desc": "入站消息、错误任务与对账差异（W29）",
+    "group_desc": "外部同步消息、异常任务与对账差异",
     "description": "登记对账差异",
     "guards": [
       "reconciliation_difference:create"
@@ -8526,7 +8526,7 @@
     "handler": "integration_ops::difference_detail",
     "code": "reconciliation_difference:detail",
     "group": "集成治理",
-    "group_desc": "入站消息、错误任务与对账差异（W29）",
+    "group_desc": "外部同步消息、异常任务与对账差异",
     "description": "查询对账差异详情",
     "guards": [
       "reconciliation_difference:detail"
@@ -8538,7 +8538,7 @@
     "handler": "integration_ops::difference_decision",
     "code": "reconciliation_difference:decide",
     "group": "集成治理",
-    "group_desc": "入站消息、错误任务与对账差异（W29）",
+    "group_desc": "外部同步消息、异常任务与对账差异",
     "description": "提交无正式任务的对账差异决定",
     "guards": [
       "reconciliation_difference:decide"

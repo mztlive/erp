@@ -66,7 +66,8 @@ impl SeedRequest {
             Self::Supplier(row) => row.validate(),
             Self::Product(row) => row.validate(),
         };
-        validation.map_err(|error| Error::ValidationError(format!("演示种子字段无效：{error}")))?;
+        validation
+            .map_err(|_| Error::ValidationError("演示初始化数据校验未通过，请联系支持人员核对".into()))?;
 
         match self {
             Self::Product(row) => validate_product(row, previous)?,
@@ -89,7 +90,7 @@ impl SeedRequest {
 // 解析并校验整份主数据 JSON 后才返回执行步骤；身份重复、领域字段无效或前置引用缺失时阻断，不生成部分清单。
 pub(super) fn load(json: &str) -> Result<Vec<DemoStep>> {
     let requests: Vec<SeedRequest> = serde_json::from_str(json)
-        .map_err(|error| Error::ValidationError(format!("演示种子 JSON 无效：{error}")))?;
+        .map_err(|_| Error::ValidationError("演示初始化数据格式有误，请联系支持人员核对".into()))?;
 
     let mut known = HashMap::new();
     let mut sku_numbers = HashSet::new();

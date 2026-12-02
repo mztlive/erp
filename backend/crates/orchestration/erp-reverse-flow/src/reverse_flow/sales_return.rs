@@ -1287,7 +1287,7 @@ struct ValidatedReturnSources {
     pub facts: Vec<FulfillmentPurchaseSource>,
 }
 
-const CREATE_MIXED_SOURCE: &str = "所选明细涉及多个原采购单或混合自有库存，请使用批量拆单接口提交";
+const CREATE_MIXED_SOURCE: &str = "所选明细涉及多个原采购单或混合自有库存，请使用批量拆单方式提交";
 const HISTORICAL_MIXED_SOURCE: &str = "该历史草稿混合了多个原采购单的商品，请作废后重新发起以自动拆单";
 
 async fn confirm_case_purchase_source(
@@ -1426,7 +1426,7 @@ pub(super) fn parse_fact_type(raw: Option<&str>) -> Result<FulfillmentFactType> 
         "DELIVERY" | "delivery" => Ok(FulfillmentFactType::Delivery),
         "ELECTRONIC_DELIVERY" | "electronic_delivery" => Ok(FulfillmentFactType::ElectronicDelivery),
         "SERVICE_FULFILLMENT" | "service_fulfillment" => Ok(FulfillmentFactType::ServiceFulfillment),
-        other => Err(Error::ValidationError(format!("不支持的来源履约事实类型：{other}"))),
+        _ => Err(Error::ValidationError("暂不支持所选来源履约类型，请重新选择交货记录后再试".to_string())),
     }
 }
 

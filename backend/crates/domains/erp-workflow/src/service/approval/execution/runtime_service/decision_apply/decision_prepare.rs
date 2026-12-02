@@ -220,7 +220,7 @@ async fn load_open_decision_tasks(
         actor.id(),
         subject.spec.owner_role.as_str(),
     ) {
-        return Err(Error::ConflictError("APPROVAL_RESPONSIBILITY_CONFLICT".to_string()));
+        return Err(Error::ConflictError("当前审批任务的处理人已发生变化，请刷新审批页面后重试".to_string()));
     }
 
     let open_tasks =
@@ -258,7 +258,7 @@ fn ensure_decision_binding(
         || binding.additional_assignees != execution.additional_assignees
         || !binding.has_participant(actor_id)
     {
-        return Err(Error::ConflictError("APPROVAL_RESPONSIBILITY_CONFLICT".into()));
+        return Err(Error::ConflictError("当前审批任务的处理人已发生变化，请刷新审批页面后重试".into()));
     }
     Ok(())
 }

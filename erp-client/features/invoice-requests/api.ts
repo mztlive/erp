@@ -343,7 +343,7 @@ export async function getRequestSaveState(
         wire.version < 1 ||
         !status
     ) {
-        throw new Error("未取得完整的服务端申请版本和状态，请重新核对")
+        throw new Error("未取得完整的开票申请版本与状态，请刷新后重新核对。")
     }
     return { id, version: wire.version, status }
 }

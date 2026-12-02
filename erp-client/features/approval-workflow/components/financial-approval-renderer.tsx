@@ -709,23 +709,23 @@ function FinancialApprovalContent({
                         basis: "原单口径",
                         formulaTooltipId: `${prefix}-original-amount-help`,
                         formulaTooltipLabel: "原单金额口径",
-                        formulaTooltip: `取快照所记录的原关联资金单据或往来分录金额，作为本次${reversal ? "冲正" : "退款"}核对基准。`,
+                        formulaTooltip: `取提交记录保留的原关联资金单据或往来分录金额，作为本次${reversal ? "冲正" : "退款"}核对基准。`,
                         value: (
                             <FinancialAmount value={originalAmount?.value} />
                         ),
-                        footnote: !originalAmount ? "快照未记录" : undefined,
+                        footnote: !originalAmount ? "提交时未记录" : undefined,
                     },
                     balance
                         ? {
                               id: "balance",
                               label: balance.label,
-                              basis: "快照余额",
+                              basis: "提交时余额",
                               formulaTooltipId: `${prefix}-balance-help`,
                               formulaTooltipLabel: "余额占比口径",
                               formulaTooltip:
                                   ratio != null
-                                      ? "占比 = 快照所列余额 ÷ 原单金额 × 100%。"
-                                      : "取本次提交快照所列往来余额，请结合原单与核销记录复核。",
+                                      ? "占比 = 提交时所列余额 ÷ 原单金额 × 100%。"
+                                      : "取本次提交记录所列往来余额，请结合原单与核销记录复核。",
                               value: <FinancialAmount value={balance.value} />,
                               extra:
                                   ratio != null ? (
@@ -890,7 +890,7 @@ function FinancialApprovalContent({
                                         >
                                             {query
                                                 ? "没有匹配的明细"
-                                                : "快照未展开原单核销明细，请核对原单或凭证。"}
+                                                : "本次提交未展开原单核销明细，请核对原单或凭证。"}
                                         </TableCell>
                                     </TableRow>
                                 ) : null}

@@ -49,7 +49,7 @@ async fn prepare_void_with<'a>(
     }
     statement
         .ensure_version(req.version)
-        .map_err(|_| Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string()))?;
+        .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
 
     statement.void_draft()?;
     Ok((statement, false))

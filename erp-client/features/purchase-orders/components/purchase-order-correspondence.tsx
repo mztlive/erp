@@ -170,7 +170,7 @@ function PurchaseEmailDialog({
                 setResult(
                     getErrorMessage(
                         error,
-                        "发送结果暂无法确认，可使用下方按钮查询原请求结果。",
+                        "发送结果暂无法确认，可使用下方按钮查询原发送结果。",
                     ),
                 )
             }

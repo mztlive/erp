@@ -70,7 +70,7 @@ pub async fn ensure_customer_acceptance_task(
             Ok(task)
         },
         Some(_) => Err(Error::BusinessLogicError(
-            "当前销售单存在多个开放客户验收任务，请联系管理员处理后重试".to_string(),
+            "当前销售单存在多个待处理的客户验收任务，请联系管理员处理后重试".to_string(),
         )),
         None => create_customer_acceptance_task(db, authorization, &order, reason, executor).await,
     }
@@ -198,7 +198,9 @@ fn ensure_command_identity(
     expected_task_version: Option<u64>,
 ) -> Result<()> {
     if work_item_id.is_some() != expected_task_version.is_some() {
-        return Err(Error::ValidationError("客户验收任务主键和期望版本必须同时提供".to_string()));
+        return Err(Error::ValidationError(
+            "提交客户验收时必须同时提供验收任务信息与当前版本，请刷新后重试".to_string(),
+        ));
     }
     if work_item_id.is_some_and(|id| id != task.base.id) {
         return Err(Error::ConflictError("客户验收任务已变化，请刷新后重试".to_string()));

@@ -80,7 +80,9 @@ export async function fetchSalesChangeDraft(
         !Number.isSafeInteger(draft.next_line_no) ||
         !draft.base_gross_amount
     ) {
-        throw new Error("改单服务尚未更新，请更新后端服务后重新打开。")
+        throw new Error(
+            "当前暂无法打开改单功能，请刷新页面后重试；如仍不可用，请联系管理员。",
+        )
     }
     return draft
 }

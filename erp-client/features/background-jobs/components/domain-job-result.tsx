@@ -46,7 +46,7 @@ function connectionPresentation(
     job: BackgroundJobView,
     catalog: boolean,
 ): DomainJobPresentation {
-    const operation = catalog ? "目录同步" : "接口检测"
+    const operation = catalog ? "目录同步" : "连接检测"
     const completed = job.status === "succeeded"
     const cancelled = job.status === "cancelled"
     const failed = job.status === "failed"
@@ -68,7 +68,7 @@ function connectionPresentation(
         permission: job.domain_job_id
             ? "supplier_api_connection:detail"
             : "supplier_api_connection:list",
-        actionLabel: catalog ? "查看目录同步记录" : "查看接口检测记录",
+        actionLabel: catalog ? "查看目录同步记录" : "查看连接检测记录",
     }
 }
 

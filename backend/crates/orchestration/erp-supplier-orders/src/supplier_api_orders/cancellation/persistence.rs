@@ -76,7 +76,9 @@ impl SupplierApiOrderProcess {
             .fulfillment_connector(&connection)
             .map_err(|error| Error::BusinessLogicError(error.summary))?;
         if connector.cancellations().is_none() {
-            return Err(Error::BusinessLogicError("当前协议未实现原订单取消".into()));
+            return Err(Error::BusinessLogicError(
+                "当前供应商对接方式不支持自动取消原订单，请联系供应商处理".into(),
+            ));
         }
 
         let order = self

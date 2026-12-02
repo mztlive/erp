@@ -24,7 +24,7 @@ pub(super) async fn load_payment_subject(
         .sales_order_revisions()
         .find_by_id(revision_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("来源正式销售版本不存在".into()))?;
+        .ok_or_else(|| Error::NotFound("关联的已生效销售单版本不存在，请刷新后核对".into()))?;
     subject_from_revision(sales_order_id, &revision)
 }
 
@@ -36,10 +36,9 @@ fn subject_from_revision(
         return Err(Error::ConflictError("采购依据中的生效版本不属于所选销售单，请核对来源销售单".into()));
     }
 
-    let name = revision
-        .settlement_party_snapshot
-        .as_ref()
-        .ok_or_else(|| Error::ConflictError("来源正式销售版本缺少我方结算主体名称".into()))?;
+    let name = revision.settlement_party_snapshot.as_ref().ok_or_else(|| {
+        Error::ConflictError("关联的已生效销售单缺少我方结算主体名称，请先补充后再试".into())
+    })?;
     Ok(PaymentSubjectSnapshot::new(
         revision.settlement_party_id.clone(),
         name.settlement_party_name.clone(),

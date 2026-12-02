@@ -96,7 +96,7 @@ impl OrderTracking {
             && observation.refund.is_some_and(|status| status != RefundStatus::None)
         {
             return Err(Error::BusinessLogicError(
-                "供应商退款进度需要单笔退款依据，不自动生成退款或成本冲减".into(),
+                "供应商退款进度需关联单笔退款记录，不会自动生成退款或成本冲减".into(),
             ));
         }
         Ok(())
@@ -149,7 +149,7 @@ impl OrderTracking {
             .map(|line| {
                 line.delivery_id
                     .clone()
-                    .ok_or_else(|| Error::BusinessLogicError("API 直发缺少冻结发货单关联，请核对".into()))
+                    .ok_or_else(|| Error::BusinessLogicError("供应商平台直发缺少关联的发货单，请核对".into()))
             })
             .collect::<Result<BTreeSet<_>>>()
             .map(|ids| ids.into_iter().collect())

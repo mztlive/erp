@@ -29,8 +29,8 @@ pub struct CreateDifferenceRequest {
     pub business_object_type: String,
     /// 差异对象 ID。
     #[validate(
-        custom(function = "non_blank", message = "差异对象ID不能为空"),
-        length(max = 128, message = "差异对象ID过长")
+        custom(function = "non_blank", message = "差异对象编号不能为空"),
+        length(max = 128, message = "差异对象编号过长")
     )]
     pub business_object_id: String,
     /// 差异分类。

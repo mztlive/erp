@@ -386,7 +386,7 @@ async fn load_completion_task(
         .work_items()
         .find_by_id(command.work_item_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商履约正式任务不存在".to_string()))?;
+        .ok_or_else(|| Error::NotFound("供应商履约任务不存在，请刷新工作台后重试".to_string()))?;
     validate_w26_task(
         &work_item,
         command.decision.order_id.as_ref(),

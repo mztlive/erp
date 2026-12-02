@@ -221,7 +221,7 @@ function useSettlementCenterActions({
                 status: isUnknown ? "unknown" : "rejected",
                 title: isUnknown ? "结论登记结果待确认" : "结论登记未完成",
                 description: isUnknown
-                    ? "网络超时或响应异常，原请求可能已生效。请先刷新结算单核对；再次提交将复用原请求号避免重复登记。"
+                    ? "网络超时或响应异常，原操作可能已生效。请先刷新结算单核对；再次提交将沿用原操作记录，避免重复登记。"
                     : getErrorMessage(error, "提交失败，请稍后重试"),
             })
         }
@@ -319,7 +319,7 @@ function useSettlementCenterActions({
                 status: isUnknown ? "unknown" : "rejected",
                 title: isUnknown ? "提交复核结果待确认" : "提交复核未完成",
                 description: isUnknown
-                    ? "网络连接中断或响应超时，提交复核结果尚未确认。请先刷新核对当前状态；再次提交将沿用原请求避免重复提交。"
+                    ? "网络连接中断或响应超时，提交复核结果尚未确认。请先刷新核对当前状态；再次提交将沿用原操作记录，避免重复提交。"
                     : getErrorMessage(error, "提交复核失败，请稍后重试"),
             })
             throw error
@@ -372,7 +372,7 @@ function useSettlementCenterActions({
                 status: isUnknown ? "unknown" : "rejected",
                 title: isUnknown ? "确认结算结果待确认" : "确认结算未完成",
                 description: isUnknown
-                    ? "确认结算响应超时，系统可能已入账并生成应付。请先刷新结算单核对；再次提交将沿用原请求避免重复入账。"
+                    ? "确认结算响应超时，系统可能已入账并生成应付。请先刷新结算单核对；再次提交将沿用原操作记录，避免重复入账。"
                     : getErrorMessage(error, "确认结算失败，请稍后重试"),
             })
             throw error
@@ -424,7 +424,7 @@ function useSettlementCenterActions({
                 status: isUnknown ? "unknown" : "rejected",
                 title: isUnknown ? "驳回复核结果待确认" : "驳回复核未完成",
                 description: isUnknown
-                    ? "驳回请求响应超时，结果尚未确认。请先刷新核对当前状态；再次提交将沿用原请求避免重复提交。"
+                    ? "驳回操作响应超时，结果尚未确认。请先刷新核对当前状态；再次提交将沿用原操作记录，避免重复提交。"
                     : getErrorMessage(error, "驳回复核失败，请稍后重试"),
             })
         }

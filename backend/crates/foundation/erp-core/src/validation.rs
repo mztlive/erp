@@ -96,7 +96,7 @@ fn normalize_optional_contact(
     invalid_format_message: &str,
 ) -> Result<Option<String>> {
     let value = normalize_optional_text(value, label, max_len)
-        .map_err(|error| Error::from(format!("{too_long_message}：{error}")))?;
+        .map_err(|_| Error::from(format!("{too_long_message}，最多支持 {max_len} 个字符，请缩短后重试")))?;
     let Some(value) = value else {
         return Ok(None);
     };
@@ -219,11 +219,11 @@ mod tests {
     fn contact_length_errors_precede_format_errors() {
         assert!(matches!(
             normalize_optional_email(Some("invalid".into()), 3),
-            Err(Error::LogicError(message)) if message == "邮箱长度过长：邮箱长度不符合要求"
+            Err(Error::LogicError(message)) if message == "邮箱长度过长，最多支持 3 个字符，请缩短后重试"
         ));
         assert!(matches!(
             normalize_optional_phone(Some("12345".into()), 3),
-            Err(Error::LogicError(message)) if message == "手机号长度过长：手机号长度不符合要求"
+            Err(Error::LogicError(message)) if message == "手机号长度过长，最多支持 3 个字符，请缩短后重试"
         ));
 
         assert!(matches!(

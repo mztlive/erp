@@ -355,8 +355,8 @@ impl BatchPriceWarning {
     /// 对应当前售价关系的中文提示。
     pub fn label(self) -> &'static str {
         match self {
-            Self::DropshipBelowPurchaseQuote => "公司代发参考价低于接口采购报价，请确认",
-            Self::BulkBelowPurchaseQuote => "公司集采参考价低于接口采购报价，请确认",
+            Self::DropshipBelowPurchaseQuote => "公司代发参考价低于供应商报价，请确认",
+            Self::BulkBelowPurchaseQuote => "公司集采参考价低于供应商报价，请确认",
             Self::BulkHigherThanDropship => "公司集采参考价高于公司代发参考价，请确认",
         }
     }

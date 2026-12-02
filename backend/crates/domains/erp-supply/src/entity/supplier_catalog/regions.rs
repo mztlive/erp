@@ -23,7 +23,7 @@ impl SourceServiceRegions {
             return Err(Error::ValidationError("商品城市补查未返回完整允许地区集合".into()));
         };
         if snapshot.stamp.observed_at < received_at {
-            return Err(Error::ConflictError("商品城市观察早于回调".into()));
+            return Err(Error::ConflictError("商品区域状态已有更新，请刷新后再试".into()));
         }
 
         for code in &included {

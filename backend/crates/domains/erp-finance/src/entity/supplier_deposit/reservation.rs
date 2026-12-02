@@ -115,9 +115,9 @@ impl SupplierDepositReservation {
     /// 输入约定：
     /// - `evidence`：无外部风险的核验记录，不得仅为一次查不到订单。
     pub fn clear_exposure(&mut self, evidence: String) -> Result<()> {
-        let evidence = super::required(evidence, "无扣款及冻结风险核验依据")?;
+        let evidence = super::required(evidence, "无扣款及冻结风险核验记录")?;
         if self.clearance_evidence_reference.as_ref().is_some_and(|previous| previous != &evidence) {
-            return Err(Error::from("原资金风险消解依据不得覆盖"));
+            return Err(Error::from("已确认的风险解除记录不可覆盖"));
         }
         self.clearance_evidence_reference = Some(evidence);
         self.exposure = DepositExposure::Cleared;

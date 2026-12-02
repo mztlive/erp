@@ -35,7 +35,11 @@ impl AccessMapping for InquiryMapping {
                 doc! { "business_org_unit_id": { "$in": ids.iter().collect::<Vec<_>>() } }
             },
             AccessFact::Collaborating => doc! { "id": { "$in": [] } },
-            _ => return Err(erp_identity::Error::ValidationError("询价不支持该授权事实".into())),
+            _ => {
+                return Err(erp_identity::Error::ValidationError(
+                    "当前查询条件不支持此询价授权范围，请调整后重试".into(),
+                ));
+            },
         };
         Ok(QueryFragment::Match(condition))
     }
@@ -108,7 +112,11 @@ impl AccessMapping for TaskInquiryMapping {
             AccessFact::Completed(completed) => {
                 doc! {"status": if *completed { "COMPLETED" } else { "OPEN" }, "owner_user_id": context.actor.id()}
             },
-            _ => return Err(erp_identity::Error::ValidationError("采购询价不支持该事实".into())),
+            _ => {
+                return Err(erp_identity::Error::ValidationError(
+                    "当前查询条件不支持此采购询价授权范围，请调整后重试".into(),
+                ));
+            },
         };
         Ok(QueryFragment::Exists {
             collection: Database::WORK_ITEMS.into(),

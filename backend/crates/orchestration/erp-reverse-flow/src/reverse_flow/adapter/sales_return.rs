@@ -116,7 +116,7 @@ pub fn sales_return_object_readable(organization_id: &str, assignee_user_id: &st
 /// 责任组织取来源销售单的结算主体。
 pub fn sales_return_responsible_org_id(organization_id: &str) -> Result<String> {
     if organization_id.trim().is_empty() {
-        return Err(Error::ValidationError("销售售后处理单缺少结算主体，无法冻结责任组织".to_string()));
+        return Err(Error::ValidationError("销售售后处理单缺少结算主体，请补充后再提交".to_string()));
     }
     Ok(organization_id.to_string())
 }
@@ -135,8 +135,9 @@ pub fn build_sales_return_snapshot(
         total_decimal += line.requested_quantity.to_decimal();
     }
     let total_quantity = (!total_decimal.is_zero()).then(|| Quantity::try_from(total_decimal)).transpose()?;
-    let line_count = u32::try_from(lines.len())
-        .map_err(|_| Error::ValidationError("售后明细行数超出审批快照上限".to_string()))?;
+    let line_count = u32::try_from(lines.len()).map_err(|_| {
+        Error::ValidationError("售后明细行数过多，超出审批支持上限，请拆分后提交".to_string())
+    })?;
     Ok(ApprovalSubjectSnapshotPayload {
         document_no: case.return_no.clone(),
         responsible_org_id: sales_return_responsible_org_id(responsible_org_id)?,

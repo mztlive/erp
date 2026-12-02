@@ -156,7 +156,7 @@ pub(super) fn sales_change_responsible_org_id(
 ) -> Result<String> {
     let org = settlement_party_id.to_string();
     if org.trim().is_empty() {
-        return Err(Error::ValidationError("销售变更单缺少结算主体，无法冻结责任组织".to_string()));
+        return Err(Error::ValidationError("销售变更单缺少结算主体，请补充后再提交".to_string()));
     }
     Ok(org)
 }

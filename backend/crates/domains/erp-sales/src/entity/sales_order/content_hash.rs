@@ -81,7 +81,7 @@ impl SalesContentHash {
             None => format!("{prefix}:{id}"),
         };
         if wire.len() > CONTENT_HASH_MAX_LEN {
-            return Err(Error::from("内容指纹过长"));
+            return Err(Error::from("单据校验标识过长"));
         }
         Ok(Self(wire))
     }
@@ -115,9 +115,9 @@ mod tests {
     #[test]
     fn length_boundary_fails_when_wire_exceeds_working_copy_max() {
         let id = "a".repeat(CONTENT_HASH_MAX_LEN);
-        assert_eq!(SalesContentHash::draft(&id, 1).unwrap_err().to_string(), "内容指纹过长");
-        assert_eq!(SalesContentHash::change(&id, 1).unwrap_err().to_string(), "内容指纹过长");
-        assert_eq!(SalesContentHash::submission(&id).unwrap_err().to_string(), "内容指纹过长");
+        assert_eq!(SalesContentHash::draft(&id, 1).unwrap_err().to_string(), "单据校验标识过长");
+        assert_eq!(SalesContentHash::change(&id, 1).unwrap_err().to_string(), "单据校验标识过长");
+        assert_eq!(SalesContentHash::submission(&id).unwrap_err().to_string(), "单据校验标识过长");
 
         let max_submission_id = "b".repeat(CONTENT_HASH_MAX_LEN - "sub:".len());
         assert_eq!(

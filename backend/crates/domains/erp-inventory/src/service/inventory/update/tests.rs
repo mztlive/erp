@@ -90,7 +90,7 @@ async fn updates_authorize_the_actual_adjustment_before_business_reads_or_versio
 
         let result = adjustment_for_update(&db, &authorization, &actor, &id, 1, &mut NoTransaction).await;
         assert!(matches!(result, Err(Error::ValidationError(message))
-            if message == "库存调整修改必须使用快照事务"));
+            if message == "当前无法安全更新库存调整单，请刷新后重试"));
         assert_eq!(authorization.calls.load(Ordering::SeqCst), 0);
 
         for version in [1, 999] {

@@ -87,7 +87,7 @@ export class InquirySalesCommandLedger extends FormalCommandKeyLedger {
         } catch {
             super.settle(slot, "failed")
             throw new Error(
-                "无法暂存本次开单记录，尚未发送请求。请清理浏览器缓存或关闭无痕模式后重试。",
+                "无法暂存本次开单记录，本次尚未提交。请清理浏览器缓存或关闭无痕模式后重试。",
             )
         }
         return command

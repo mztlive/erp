@@ -152,10 +152,12 @@ fn validate_account(
         || account.settlement_party_name.as_deref()
             != Some(revision.payment_subject.settlement_party_name.as_str())
     {
-        return Err(Error::ConflictError("采购供应商、正式金额与应付来源不一致".into()));
+        return Err(Error::ConflictError("采购供应商、生效金额与应付账款不一致，请核对后重试".into()));
     }
     if account.open_total < Amount::zero() || account.payment_request_reserved_total > account.open_total {
-        return Err(Error::ConflictError("采购应付余额异常，须先处理正式调整及未付占用".into()));
+        return Err(Error::ConflictError(
+            "采购应付余额异常，请先处理已生效的金额调整和未付占用后再试".into(),
+        ));
     }
     Ok(())
 }

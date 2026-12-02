@@ -390,7 +390,7 @@ pub fn payment_due_at(due_date: BusinessDate) -> Result<Instant> {
     let due_at = timezone
         .with_ymd_and_hms(year, month, day, 23, 59, 59)
         .single()
-        .ok_or_else(|| Error::from("计划付款日无法转换为工作项时限"))?;
+        .ok_or_else(|| Error::from("计划付款日期超出支持范围，请修改后重试"))?;
     Ok(Instant::from_unix_secs(due_at.timestamp()))
 }
 

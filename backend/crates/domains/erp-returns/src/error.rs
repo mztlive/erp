@@ -128,7 +128,7 @@ mod tests {
     fn optimistic_lock_maps_to_conflict_refresh_message() {
         let error = Error::from(persistence_core::Error::OptimisticLockingError);
         assert_eq!(error.class(), ErrorClass::Conflict);
-        assert_eq!(error.to_string(), "数据冲突: 数据已被其他请求修改，请刷新后重试");
+        assert_eq!(error.to_string(), "数据冲突: 当前资料已有更新版本，请刷新核对后再试");
     }
 
     // 验证错误分类对照表：唯一冲突/乐观锁/瞬态事务恒为 Conflict，业务类恒为 BusinessRule。

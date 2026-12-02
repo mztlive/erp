@@ -418,7 +418,7 @@ impl SalesOrderService {
     {
         let (mut working_copy, version) = working_copy;
         if !working_copy.matches_version(version) {
-            return Err(Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string()));
+            return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
         }
 
         let order_id = SalesOrderId::new(order.base.id.clone());

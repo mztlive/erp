@@ -104,8 +104,12 @@ impl SupplierHandoverReceipt {
             StructuredReceiptMatch::SamePayload => Ok(()),
             StructuredReceiptMatch::DifferentPayload => {
                 let message = match self.result {
-                    SupplierHandoverResult::Supplier(_) => "同一幂等键已用于不同的供应商交接",
-                    SupplierHandoverResult::Capability(_) => "同一幂等键已用于不同的能力交接",
+                    SupplierHandoverResult::Supplier(_) => {
+                        "同一提交标识已用于不同的供应商交接，请刷新页面后重试"
+                    },
+                    SupplierHandoverResult::Capability(_) => {
+                        "同一提交标识已用于不同的能力交接，请刷新页面后重试"
+                    },
                 };
                 Err(Error::ConflictError(message.into()))
             },

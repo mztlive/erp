@@ -50,11 +50,11 @@ impl CustomerProfileRequestFingerprint {
     pub fn parse_compatible(value: impl AsRef<str>) -> Result<Self> {
         let value = value.as_ref();
         if value.is_empty() || value != value.trim() {
-            return Err(Error::from("客户资料请求指纹格式无效"));
+            return Err(Error::from("本次客户资料提交校验信息无效，请刷新页面后重试"));
         }
         let digest = value.strip_prefix(REQUEST_FINGERPRINT_V1_PREFIX).unwrap_or(value);
         if digest.len() != SHA256_HEX_LEN || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(Error::from("客户资料请求指纹格式无效"));
+            return Err(Error::from("本次客户资料提交校验信息无效，请刷新页面后重试"));
         }
         Ok(Self(format!("{REQUEST_FINGERPRINT_V1_PREFIX}{}", digest.to_ascii_lowercase())))
     }
@@ -288,7 +288,7 @@ impl CustomerProfileCommand {
             data.change_reason.as_str(),
         ];
         if required.iter().any(|value| value.trim().is_empty()) {
-            return Err(Error::from("客户资料命令结果身份、请求指纹或变更原因不能为空"));
+            return Err(Error::from("客户资料保存信息不完整，请核对后重试"));
         }
 
         Ok(Self {
@@ -371,7 +371,7 @@ impl CustomerProfileCommand {
             || self.initiated_by != context.initiated_by()
             || !same_fingerprint
         {
-            return Err(Error::from("客户资料幂等命令与当前请求不匹配"));
+            return Err(Error::from("本次提交编号已用于其他客户资料操作，请核对客户信息后重新提交"));
         }
         Ok(())
     }
@@ -384,13 +384,14 @@ fn replay_customer_id(
 ) -> Result<Option<String>> {
     match operation {
         CustomerProfileOperation::Create if customer_id.is_some() => {
-            Err(Error::from("创建客户资料命令不能携带既有客户 ID"))
+            Err(Error::from("新增客户时不能指定已有客户编号，请刷新后重试"))
         },
         CustomerProfileOperation::Create => Ok(None),
         CustomerProfileOperation::Update => {
-            let customer_id = customer_id.ok_or_else(|| Error::from("修订客户资料命令缺少客户 ID"))?;
+            let customer_id =
+                customer_id.ok_or_else(|| Error::from("修改客户资料时缺少客户编号，请刷新页面后重试"))?;
             if customer_id.is_empty() || customer_id != customer_id.trim() {
-                return Err(Error::from("修订客户资料命令缺少客户 ID"));
+                return Err(Error::from("修改客户资料时缺少客户编号，请刷新页面后重试"));
             }
             Ok(Some(customer_id))
         },

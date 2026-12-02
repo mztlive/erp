@@ -173,7 +173,7 @@ impl SelectionAccess {
 // 选品对象完整授权后，确认业务读取仍在同一快照内；事务外的对象检查不能代替它。
 fn ensure_snapshot(executor: &mut dyn Executor) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("选品对象授权与读取必须使用同一快照事务".into()));
+        return Err(Error::ValidationError("当前无法一致读取选品册权限与内容，请刷新后重试".into()));
     }
     Ok(())
 }
@@ -221,13 +221,13 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(error, Error::ValidationError(message)
-            if message == "选品对象授权与读取必须使用同一快照事务"));
+            if message == "当前无法一致读取选品册权限与内容，请刷新后重试"));
         let error = access
             .require_proposal(&actor, &permissions::PROPOSAL_DETAIL, "proposal", &mut ReadExecutor::default())
             .await
             .unwrap_err();
         assert!(matches!(error, Error::ValidationError(message)
-            if message == "选品对象授权与读取必须使用同一快照事务"));
+            if message == "当前无法一致读取选品册权限与内容，请刷新后重试"));
 
         let error = access
             .require_booklet(

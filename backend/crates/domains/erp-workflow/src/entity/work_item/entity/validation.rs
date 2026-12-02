@@ -44,14 +44,14 @@ impl WorkItemSubjectVersions {
     /// `values`：业务对象生产者允许的版本集合。
     pub fn constrained(values: Vec<String>) -> Result<Self> {
         if values.is_empty() {
-            return Err(Error::from("受约束的工作项对象版本不能为空"));
+            return Err(Error::from("关联单据的版本信息不能为空，请刷新后重试"));
         }
         let mut normalized = values
             .into_iter()
             .map(|value| {
                 normalize_required_text(
                     value,
-                    "工作项对象版本不能为空",
+                    "关联单据的版本信息不能为空，请刷新后重试",
                     SUBJECT_VERSION_MAX_LEN,
                     "工作项对象版本过长",
                 )
@@ -296,7 +296,7 @@ impl WorkItem {
             return Err(Error::from("只有供给分配任务可以创建释放后继任务"));
         }
         if self.status == WorkItemStatus::Open {
-            return Err(Error::from("开放供给分配任务不能创建释放后继任务"));
+            return Err(Error::from("当前仍有处理中的供给分配任务，暂不能发起释放操作"));
         }
 
         let responsibility_key =

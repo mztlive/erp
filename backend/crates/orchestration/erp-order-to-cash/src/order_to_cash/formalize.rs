@@ -244,12 +244,16 @@ pub(super) async fn persist_procurement_work_items(
             )
             .await?;
         if existing.len() > 1 {
-            return Err(Error::ConflictError("同一销售责任行集合存在多条开放供给分配任务".to_string()));
+            return Err(Error::ConflictError(
+                "同一销售明细组存在多条待处理的供给分配任务，请联系管理员核对".to_string(),
+            ));
         }
         if let Some(existing) = existing.first()
             && existing.responsibility_scope_ids() != item.responsibility_scope_ids()
         {
-            return Err(Error::ConflictError("开放供给分配任务的冻结责任范围与当前解析不一致".to_string()));
+            return Err(Error::ConflictError(
+                "待处理的供给分配任务与当前销售责任范围不一致，请刷新后核对".to_string(),
+            ));
         }
 
         if existing.is_empty() {

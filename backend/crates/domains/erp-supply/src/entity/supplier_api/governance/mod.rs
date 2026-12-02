@@ -135,7 +135,7 @@ impl SupplierConnectionGovernance<'_> {
             return vec![governance_blocker(
                 action,
                 "CONNECTOR_TYPE_REQUIRED",
-                "请联系管理员补充接口类型",
+                "请联系管理员补充供应商平台类型",
                 None,
             )];
         }
@@ -184,7 +184,7 @@ impl SupplierConnectionGovernance<'_> {
             blockers.push(governance_blocker(
                 action,
                 "REFERENCE_REGISTRY_UNAVAILABLE",
-                "权威引用注册表未接入，不能绑定或轮换引用",
+                "平台配置服务尚未接入，暂不能绑定或更换配置",
                 Some("W19"),
             ));
         }
@@ -203,7 +203,7 @@ impl SupplierConnectionGovernance<'_> {
         vec![governance_blocker(
             action,
             "SUPPLIER_CONNECTOR_UNAVAILABLE",
-            "服务端接口配置未就绪，请联系管理员",
+            "供应商平台配置尚未就绪，请联系管理员",
             None,
         )]
     }
@@ -240,7 +240,7 @@ impl SupplierConnectionGovernance<'_> {
             return vec![governance_blocker(
                 action,
                 "TECHNICAL_HEALTH_MISSING",
-                "当前接口配置尚未通过连接测试",
+                "当前连接配置尚未通过测试，请先测试连接",
                 None,
             )];
         }

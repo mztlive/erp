@@ -43,7 +43,7 @@ pub fn ensure_void_target(
         return Err(Error::ConflictError("采购单已作废，当前请求没有匹配的作废收据".to_string()));
     }
     if current_version != expected_lock_version {
-        return Err(Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string()));
+        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
     }
     if !matches!(status, PurchaseOrderStatus::Draft | PurchaseOrderStatus::Rejected) {
         return Err(Error::BusinessLogicError("只有草稿状态且没有下游事实的采购单可以作废".to_string()));

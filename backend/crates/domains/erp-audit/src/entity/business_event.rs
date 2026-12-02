@@ -333,9 +333,9 @@ impl BusinessEventContext {
     fn event(&self, content: BusinessEventContent) -> Result<BusinessAuditEvent> {
         let resource_id = normalize_required_text(
             content.target_id,
-            "资源ID不能为空",
+            "业务对象编号不能为空，请检查后重试",
             RESOURCE_ID_MAX_LEN,
-            "资源ID长度不符合要求",
+            "业务对象编号长度不符合要求",
         )?;
         validate_plain_text(&resource_id)?;
         let resource_number_snapshot = normalized_snapshot(content.target_number, "业务编号")?;
@@ -370,7 +370,7 @@ impl BusinessEventContext {
         facts: Vec<AuditFact>,
     ) -> Result<(Vec<BusinessAuditFieldChange>, Vec<BusinessAuditFact>)> {
         if changes.len() + facts.len() > PROJECTION_MAX_LEN {
-            return Err(validation_error("审计投影字段数量超过上限"));
+            return Err(validation_error("审计记录字段数量超过上限"));
         }
 
         let mut used_fields = HashSet::new();
@@ -404,7 +404,7 @@ impl BusinessEventContext {
     fn checked_field<'a>(&'a self, code: &str, used: &mut HashSet<&'static str>) -> Result<&'a AuditField> {
         let field = self.action.field(code)?;
         if !used.insert(field.code) {
-            return Err(validation_error("审计投影字段重复"));
+            return Err(validation_error("审计记录字段重复"));
         }
         Ok(field)
     }
@@ -511,12 +511,12 @@ fn validate_label(label: &str) -> Result<()> {
 
 // 清理名称与关联号等事件快照，只保留限长且无控制字符的文本；空白表示事件发生时未知。
 fn normalized_snapshot(value: Option<String>, field: &str) -> Result<Option<String>> {
-    normalized_snapshot_with_message(value, field, "审计字段不能包含控制字符")
+    normalized_snapshot_with_message(value, field, "审计字段包含不支持的特殊字符，请修改后重试")
 }
 
 fn validate_plain_text(value: &str) -> Result<()> {
     if value.chars().any(char::is_control) {
-        return Err(validation_error("审计字段不能包含控制字符"));
+        return Err(validation_error("审计字段包含不支持的特殊字符，请修改后重试"));
     }
     Ok(())
 }
@@ -618,7 +618,7 @@ mod tests {
         let too_long = "名".repeat(129);
         assert!(matches!(
             actor().with_actor_name_snapshot(Some(too_long.clone())),
-            Err(CoreError::LogicError(message)) if message == "操作人名称长度不符合要求"
+            Err(CoreError::LogicError(message)) if message == "操作人姓名长度不符合要求"
         ));
         assert!(matches!(
             actor().with_request_id(Some(too_long)),
@@ -628,11 +628,11 @@ mod tests {
         for invalid in ["名\n称", "名\0称"] {
             assert!(matches!(
                 actor().with_actor_name_snapshot(Some(invalid.into())),
-                Err(CoreError::LogicError(message)) if message == "操作人名称包含控制字符"
+                Err(CoreError::LogicError(message)) if message == "操作人姓名包含不支持的特殊字符，请修改后重试"
             ));
             assert!(matches!(
                 actor().with_request_id(Some(invalid.into())),
-                Err(CoreError::LogicError(message)) if message == "请求编号包含控制字符"
+                Err(CoreError::LogicError(message)) if message == "操作流水号包含不支持的特殊字符，请刷新后重试"
             ));
         }
     }
@@ -843,7 +843,7 @@ mod tests {
         let duplicate = AuditFact { field: "confirmation_status".into(), value: AuditValue::Changed };
         let unknown = AuditFact { field: "unregistered".into(), value: AuditValue::Changed };
         for (facts, expected) in [
-            (vec![duplicate.clone(), unknown.clone()], "审计投影字段重复"),
+            (vec![duplicate.clone(), unknown.clone()], "审计记录字段重复"),
             (vec![unknown, duplicate], "业务字段未登记在审计白名单中"),
         ] {
             let mut data = content();

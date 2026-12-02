@@ -251,7 +251,7 @@ pub struct SupplierSupplyExceptionDecision {
     #[serde(rename = "type")]
     pub decision_type: SupplierSupplyExceptionDecisionType,
     /// 任务绑定的供应商供给。
-    #[validate(length(min = 1, max = 128, message = "供给ID不能为空或过长"))]
+    #[validate(length(min = 1, max = 128, message = "供给信息不能为空或过长"))]
     pub offering_id: String,
     /// 已核对处置的外部或内部证据引用。
     #[validate(
@@ -271,7 +271,7 @@ pub struct SupplierSupplyExceptionDecision {
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct CompleteSupplierSupplyExceptionTaskRequest {
     /// 当前正式工作项。
-    #[validate(length(min = 1, max = 128, message = "任务ID不能为空或过长"))]
+    #[validate(length(min = 1, max = 128, message = "任务信息不能为空或过长"))]
     pub work_item_id: String,
     /// 当前工作项版本。
     #[validate(length(min = 1, max = 20, message = "任务版本格式非法"))]

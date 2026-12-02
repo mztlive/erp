@@ -25,6 +25,7 @@ import {
     sumFixed,
 } from "@/lib/fixed-decimal"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { getErrorMessage } from "@/lib/api/errors"
 import { useArrangement, useSaveArrangement } from "../hooks/queries"
 import type {
     AddressAllocation,
@@ -112,7 +113,12 @@ export function ArrangementDialog({
                     />
                 ) : query.isError ? (
                     <div role="alert" className="space-y-3">
-                        <p>{query.error.message}</p>
+                        <p>
+                            {getErrorMessage(
+                                query.error,
+                                "收货安排读取失败，请点击重新读取。",
+                            )}
+                        </p>
                         <Button
                             id={`${prefix}-retry`}
                             onClick={() => void query.refetch()}
@@ -284,7 +290,10 @@ function ArrangementEditor({
             } catch (error) {
                 if (committed)
                     setRefreshError(
-                        error instanceof Error ? error.message : "任务刷新失败",
+                        getErrorMessage(
+                            error,
+                            "任务刷新失败，请重新载入任务。",
+                        ),
                     )
             }
         },
@@ -671,7 +680,7 @@ function ArrangementEditor({
             <FormValidationSummary form={form} />
             {mutation.isError ? (
                 <p role="alert" className="text-body-compact text-destructive">
-                    {mutation.error.message}
+                    {getErrorMessage(mutation.error, "保存失败，请重试。")}
                     。已保留您刚才填写的内容；若单据已被他人更新，请关闭窗口后重新打开核对。
                 </p>
             ) : null}
@@ -687,9 +696,10 @@ function ArrangementEditor({
                                 .then(onClose)
                                 .catch((error: unknown) =>
                                     setRefreshError(
-                                        error instanceof Error
-                                            ? error.message
-                                            : "任务刷新失败",
+                                        getErrorMessage(
+                                            error,
+                                            "任务刷新失败，请重新载入任务。",
+                                        ),
                                     ),
                                 )
                         }}

@@ -75,7 +75,7 @@ impl SupplierPortalProcess {
         executor: &mut dyn Executor,
     ) -> Result<CompiledScope> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError("内部门户读取必须使用快照事务".into()));
+            return Err(Error::Internal("内部门户读取必须使用快照事务".into()));
         }
 
         let access = suppliers.resolve(actor, &supplier::DETAIL, executor).await?;
@@ -243,7 +243,7 @@ mod read_tests {
         for executor in [&mut NoTransaction as &mut dyn Executor, &mut ReadExecutor::default()] {
             assert!(matches!(
                 SupplierPortalProcess::management_supplier(&db, &access, &actor, "supplier", executor).await,
-                Err(Error::ValidationError(message)) if message == "内部门户读取必须使用快照事务"
+                Err(Error::Internal(message)) if message == "内部门户读取必须使用快照事务"
             ));
         }
     }

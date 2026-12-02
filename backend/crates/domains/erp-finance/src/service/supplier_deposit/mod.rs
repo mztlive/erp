@@ -39,7 +39,7 @@ impl SupplierDepositService {
 
 fn require_transaction(executor: &mut dyn Executor) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::BusinessLogicError("预存款资金写入必须加入调用方事务".into()));
+        return Err(Error::BusinessLogicError("当前无法安全保存预存款资金变动，请稍后重试".into()));
     }
     Ok(())
 }

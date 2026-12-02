@@ -23,7 +23,7 @@ pub struct SubmitSettlementReviewRequest {
     /// 固定对象级动作。
     pub action: SettlementObjectAction,
     /// 结算单 ID；必须与路径一致。
-    #[validate(length(min = 1, max = 128, message = "结算单ID长度必须在1-128之间"))]
+    #[validate(length(min = 1, max = 128, message = "结算单编号长度必须在1-128之间"))]
     pub statement_id: String,
     /// 查询所得结算单乐观锁版本。
     #[validate(range(min = 1, message = "单据或资料版本无效，请刷新当前页面后再试"))]
@@ -40,12 +40,12 @@ pub struct SubmitSettlementReviewRequest {
     /// 本次复核任务的明确责任人。
     #[validate(
         custom(function = "non_blank", message = "复核人不能为空"),
-        length(max = 128, message = "复核人ID不能超过128个字符")
+        length(max = 128, message = "复核人信息不能超过128个字符")
     )]
     pub reviewer_user_id: String,
     /// 客户端稳定操作 ID，用于结果查询关联。
-    #[validate(length(min = 1, max = 64, message = "操作ID长度必须在1-64之间"))]
-    #[validate(custom(function = "safe_command_id", message = "操作ID格式非法"))]
+    #[validate(length(min = 1, max = 64, message = "操作编号长度必须在1-64之间"))]
+    #[validate(custom(function = "safe_command_id", message = "操作编号格式无效"))]
     pub operation_id: String,
     /// 正式命令幂等键。
     #[validate(length(min = 1, max = 128, message = "本次操作标识无效，请刷新页面后重新操作"))]
@@ -92,7 +92,7 @@ pub enum SettlementReviewAction {
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct SettlementReviewDecisionData {
     /// 结算单 ID；必须与路径一致。
-    #[validate(length(min = 1, max = 128, message = "结算单ID长度必须在1-128之间"))]
+    #[validate(length(min = 1, max = 128, message = "结算单编号长度必须在1-128之间"))]
     pub statement_id: String,
     /// 查询所得结算单乐观锁版本。
     #[validate(range(min = 1, message = "单据或资料版本无效，请刷新当前页面后再试"))]
@@ -100,8 +100,8 @@ pub struct SettlementReviewDecisionData {
     /// 固定强类型决定。
     pub action: SettlementReviewAction,
     /// 客户端稳定操作 ID。
-    #[validate(length(min = 1, max = 64, message = "操作ID长度必须在1-64之间"))]
-    #[validate(custom(function = "safe_command_id", message = "操作ID格式非法"))]
+    #[validate(length(min = 1, max = 64, message = "操作编号长度必须在1-64之间"))]
+    #[validate(custom(function = "safe_command_id", message = "操作编号格式无效"))]
     pub operation_id: String,
     /// 驳回原因代码；驳回必填，确认必须为空。
     pub reason_code: Option<String>,
@@ -138,7 +138,7 @@ impl SettlementReviewDecisionData {
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct SettlementReviewCommand {
     /// 当前正式复核任务。
-    #[validate(length(min = 1, max = 128, message = "待办ID长度必须在1-128之间"))]
+    #[validate(length(min = 1, max = 128, message = "待办任务长度必须在1-128之间"))]
     pub work_item_id: String,
     /// 查询所得任务版本（字符串用于跨端稳定表示）。
     #[validate(custom(function = "non_blank", message = "待办版本不能为空"))]

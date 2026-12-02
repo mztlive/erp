@@ -247,9 +247,9 @@ impl InboxMessage {
     pub fn new(id: InboxMessageId, data: InboxMessageData) -> Result<Self> {
         let source_event_id = normalize_required_text(
             data.source_event_id,
-            "来源事件ID不能为空",
+            "来源事件编号不能为空",
             SOURCE_EVENT_ID_MAX_LEN,
-            "来源事件ID过长",
+            "来源事件编号过长",
         )?;
         let business_fact_key = normalize_required_text(
             data.business_fact_key,

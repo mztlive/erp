@@ -166,7 +166,7 @@ impl AdjustmentReasonType {
             return Err(Error::from(format!(
                 "调整原因 {} 的明细方向必须为 {}",
                 self.label(),
-                expected.as_str()
+                expected.label()
             )));
         }
         Ok(())

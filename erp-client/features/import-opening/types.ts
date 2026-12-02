@@ -125,7 +125,7 @@ export const PIPELINE_STAGE_LABEL: Record<ImportPipelineStage, string> = {
     VALIDATE: "格式检查",
     TRIAL: "数据预检",
     CONFIRM: "部门核对",
-    APPLY: "正式导入",
+    APPLY: "写入台账",
     RESULT: "导入结果",
 }
 
@@ -161,7 +161,7 @@ export const BATCH_STATUS_LABEL: Record<ImportBatchStatus, string> = {
     TRIAL_READY: "预检完成",
     AWAITING_CONFIRMATION: "待业务确认",
     CONFIRMATION_BLOCKED: "待补齐核对任务",
-    READY_TO_APPLY: "待正式导入",
+    READY_TO_APPLY: "待写入台账",
     APPLYING: "正在导入",
     PARTIAL_SUCCESS: "部分成功",
     SUCCEEDED: "已成功",

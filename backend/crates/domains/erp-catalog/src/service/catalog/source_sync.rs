@@ -100,7 +100,7 @@ impl CatalogService {
         actor: &AuditActor,
     ) -> Result<Option<ProductSourceDiffView>> {
         if req.idempotency_key.trim().is_empty() || req.idempotency_key.len() > 128 {
-            return Err(Error::ValidationError("差异确认操作号无效".into()));
+            return Err(Error::ValidationError("本次差异确认的提交编号无效，请刷新页面后重试".into()));
         }
 
         let service = self.clone();
@@ -422,7 +422,7 @@ impl ResolutionStore for MongoResolutionStore<'_> {
         Ok(ResolutionFacts {
             product_version: self
                 .product_version
-                .ok_or_else(|| Error::Forbidden("商品维护权限尚未核验".into()))?,
+                .ok_or_else(|| Error::Forbidden("当前账号的商品维护权限尚未校验通过，请刷新后重试".into()))?,
             source,
             current,
         })

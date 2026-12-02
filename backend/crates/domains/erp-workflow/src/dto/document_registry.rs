@@ -63,7 +63,7 @@ pub(crate) use application_core::normalize_sort;
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct RegisterBusinessDocumentRequest {
     /// 单据注册 ID（强类型单据域正式化时提供，作为幂等键）。
-    #[validate(length(max = 64, message = "单据ID过长"))]
+    #[validate(length(max = 64, message = "单据编号过长，请修改后重试"))]
     pub id: Option<String>,
     /// 强类型业务表类型。
     pub document_type: DocumentType,
@@ -355,7 +355,7 @@ pub struct CreateDocumentParticipantRequest {
     /// 参与角色。
     pub participant_role: ParticipantRole,
     /// 参与人用户 ID。
-    #[validate(custom(function = "non_blank", message = "参与人用户ID不能为空"))]
+    #[validate(custom(function = "non_blank", message = "参与人员不能为空，请选择后重试"))]
     pub participant_user_id: String,
     /// 参与人名称快照。
     #[validate(custom(function = "non_blank", message = "参与人名称不能为空"))]

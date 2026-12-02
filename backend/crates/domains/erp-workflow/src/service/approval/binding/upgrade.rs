@@ -394,7 +394,7 @@ pub(super) fn ensure_registered_upgrade_subject(
         || document.document_type != facts.document_type
         || conflicting_document_no
     {
-        return Err(Error::ConflictError("业务单据注册事实与强业务对象不一致".to_string()));
+        return Err(Error::ConflictError("单据信息与当前业务记录不一致，请刷新后重试".to_string()));
     }
     Ok(())
 }
@@ -555,15 +555,17 @@ fn immutable_upgrade_metadata(receipt: &ApprovalCommandReceipt, action: &Workflo
 // `error`：实体层返回的升级失败原因。
 fn map_binding_upgrade_error(error: ApprovalBindingUpgradeError) -> Error {
     match error {
-        ApprovalBindingUpgradeError::MissingBinding => Error::ValidationError("尚未绑定审批定义".to_string()),
+        ApprovalBindingUpgradeError::MissingBinding => {
+            Error::ValidationError("该单据尚未关联审批流程，请刷新后重试".to_string())
+        },
         ApprovalBindingUpgradeError::Formalized => {
-            Error::ConflictError("已提交单据不能升级审批绑定".to_string())
+            Error::ConflictError("已提交的单据不能更新审批流程".to_string())
         },
         ApprovalBindingUpgradeError::ApprovalStarted => {
-            Error::ConflictError("已启动单据不能升级审批绑定".to_string())
+            Error::ConflictError("审批中的单据不能更新审批流程".to_string())
         },
         ApprovalBindingUpgradeError::VersionConflict => Error::concurrent_modification(),
-        ApprovalBindingUpgradeError::EmptyReason => Error::ValidationError("升级原因不能为空".to_string()),
+        ApprovalBindingUpgradeError::EmptyReason => Error::ValidationError("请填写更新原因".to_string()),
         ApprovalBindingUpgradeError::BindingInvariant(error) => Error::Logic(error),
     }
 }

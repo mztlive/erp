@@ -161,9 +161,9 @@ impl ApplyResultItem {
                     external_identity_map_id,
                     target_document_id: normalize_required_text(
                         target_document_id.unwrap_or_default(),
-                        "导入成功结果必须提供目标单据 ID",
+                        "导入成功结果必须关联目标单据",
                         TARGET_MAX_LEN,
-                        "目标单据 ID 过长",
+                        "目标单据编号过长",
                     )?,
                     target_object_reference: normalize_optional_text(
                         target_object_reference,
@@ -173,7 +173,7 @@ impl ApplyResultItem {
                 })
             },
             ApplyResultOutcome::Failed => {
-                ensure_absent(target_document_id.as_deref(), "失败结果不得携带目标单据 ID")?;
+                ensure_absent(target_document_id.as_deref(), "导入失败结果不能关联目标单据")?;
                 ensure_absent(target_object_reference.as_deref(), "失败结果不得携带目标对象引用")?;
                 Ok(Self::Failed {
                     row_id,
@@ -183,7 +183,7 @@ impl ApplyResultItem {
                 })
             },
             ApplyResultOutcome::Skipped => {
-                ensure_absent(target_document_id.as_deref(), "跳过结果不得携带目标单据 ID")?;
+                ensure_absent(target_document_id.as_deref(), "已跳过的导入行不能关联目标单据")?;
                 ensure_absent(target_object_reference.as_deref(), "跳过结果不得携带目标对象引用")?;
                 Ok(Self::Skipped {
                     row_id,
@@ -199,7 +199,7 @@ impl ApplyResultItem {
 // 按原值检查行 ID；同一行出现两次即失败，不能通过去重掩盖重复或矛盾结果。
 fn ensure_unique_row_ids(drafts: &[ApplyResultDraft]) -> Result<()> {
     if let Some(duplicate) = first_duplicate_key(drafts, |draft| draft.row_id.as_ref()) {
-        return Err(Error::from(format!("行结果 ID 重复: {duplicate}")));
+        return Err(Error::from(format!("导入行结果存在重复记录（{duplicate}），请检查后重试")));
     }
     Ok(())
 }

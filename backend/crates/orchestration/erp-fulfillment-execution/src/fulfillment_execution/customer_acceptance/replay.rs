@@ -196,7 +196,7 @@ fn snapshot(executor: &mut dyn Executor) -> Result<()> {
     if executor.boundary().is_some_and(|boundary| boundary.is_snapshot() && boundary.is_current(executor)) {
         Ok(())
     } else {
-        Err(Error::ValidationError("验收命令回放必须使用原授权快照".into()))
+        Err(Error::ValidationError("客户验收结果核验状态异常，请刷新页面后重试".into()))
     }
 }
 

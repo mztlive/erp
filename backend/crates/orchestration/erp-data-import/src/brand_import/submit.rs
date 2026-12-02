@@ -32,7 +32,7 @@ impl BrandImportProcess {
         request.key()?;
         let json = serde_json::to_string(&request).map_err(|_| Error::Internal("导入内容编码失败".into()))?;
         if json.len() > 5 * 1024 * 1024 {
-            return Err(Error::ValidationError("导入内容不能超过 5 MB".into()));
+            return Err(Error::ValidationError("导入内容不能超过 5 MiB，请拆分文件后重试".into()));
         }
 
         let source = CommandFingerprint::from_parts([

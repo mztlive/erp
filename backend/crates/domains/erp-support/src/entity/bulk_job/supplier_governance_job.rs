@@ -114,7 +114,7 @@ impl BackgroundJob {
     /// 确定性构造；不访问 MongoDB、时钟、全局 ID 生成器、密钥或外部网关。
     pub fn for_supplier_governance(spec: SupplierGovernanceJobSpec) -> Result<Self> {
         if spec.connection_id.trim().is_empty() {
-            return Err(erp_core::Error::from("连接 ID 不能为空"));
+            return Err(erp_core::Error::from("请选择供应商连接后重试"));
         }
         if spec.requested_by.trim().is_empty() {
             return Err(erp_core::Error::from("发起人不能为空"));
@@ -122,7 +122,7 @@ impl BackgroundJob {
         let hash_prefix = spec
             .idempotency_hash
             .get(..JOB_NO_HASH_LEN)
-            .ok_or_else(|| erp_core::Error::from("幂等摘要长度不足以派生任务编号"))?;
+            .ok_or_else(|| erp_core::Error::from("本次操作的提交编号格式无效，请重新发起操作"))?;
         Self::new(
             spec.job_id,
             BackgroundJobData {

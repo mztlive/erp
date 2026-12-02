@@ -57,7 +57,9 @@ pub(super) fn voucher_request(request: &CreateProductRequest) -> Result<CreateVo
         effective_from: Some(request.effective_from),
         effective_to: request.effective_to,
     };
-    result.validate().map_err(|error| Error::ValidationError(format!("演示卡券字段无效：{error}")))?;
+    result
+        .validate()
+        .map_err(|_| Error::ValidationError("演示卡券配置校验未通过，请联系支持人员核对".into()))?;
     Ok(result)
 }
 

@@ -59,7 +59,7 @@ impl SalesOrderCommandProcess {
             .await?
         {
             if !working_copy.matches_version(req_version) {
-                return Err(Error::ConflictError("数据已被其他请求修改，请刷新后重试".to_string()));
+                return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
             }
             return Ok((working_copy, stable, false));
         }

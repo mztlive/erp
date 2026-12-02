@@ -42,10 +42,10 @@ export function IntegrationEvidencePanel({
                                         )}
                                     </span>
                                     {attempt.requestSummary
-                                        ? ` · 请求 ${attempt.requestSummary}`
+                                        ? ` · 发送记录 ${attempt.requestSummary}`
                                         : ""}
                                     {attempt.responseSummary
-                                        ? ` · 响应 ${attempt.responseSummary}`
+                                        ? ` · 返回结果 ${attempt.responseSummary}`
                                         : ""}
                                 </div>
                             </li>

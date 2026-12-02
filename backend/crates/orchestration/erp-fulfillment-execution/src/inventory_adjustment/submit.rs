@@ -291,7 +291,7 @@ async fn load_adjustment_submission_draft(
         .await?
         .ok_or_else(|| Error::NotFound("库存调整单不存在".into()))?;
     if !adjustment.matches_version(req.expected_version) {
-        return Err(Error::ConflictError("数据已被其他请求修改，请刷新后重试".into()));
+        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".into()));
     }
     let target_subject_version = adjustment
         .approval_subject_version

@@ -281,7 +281,7 @@ pub struct ConfirmBusinessCapabilityRequirementCommand {
     pub expected_connection_version: u64,
     #[validate(range(min = 1, message = "能力版本必须大于0"))]
     pub expected_capability_version: u64,
-    #[validate(custom(function = "non_blank", message = "操作ID不能为空"))]
+    #[validate(custom(function = "non_blank", message = "操作编号不能为空"))]
     pub operation_id: String,
     #[validate(custom(function = "non_blank", message = "本次操作缺少提交标识，请刷新页面后重新操作"))]
     pub idempotency_key: String,
@@ -306,7 +306,7 @@ pub struct UpdateSupplierCapabilitiesCommand {
     pub expected_capability_versions: BTreeMap<String, u64>,
     #[validate(custom(function = "non_blank", message = "原因代码不能为空"))]
     pub reason_code: String,
-    #[validate(custom(function = "non_blank", message = "操作ID不能为空"))]
+    #[validate(custom(function = "non_blank", message = "操作编号不能为空"))]
     pub operation_id: String,
     #[validate(custom(function = "non_blank", message = "本次操作缺少提交标识，请刷新页面后重新操作"))]
     pub idempotency_key: String,

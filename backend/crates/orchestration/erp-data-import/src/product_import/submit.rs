@@ -173,9 +173,7 @@ impl ProductImportProcess {
                 Box::pin(async move {
                     authorize(&authorization, &operator, executor).await?;
                     db.background_jobs().find_by_request_id(&request_id, executor).await?.ok_or_else(|| {
-                        Error::ConflictError(
-                            "导入任务正在由另一请求登记，请刷新任务列表并核对是否已提交".into(),
-                        )
+                        Error::ConflictError("导入任务正在登记中，请刷新任务列表并核对是否已提交".into())
                     })
                 })
             })

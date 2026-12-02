@@ -183,9 +183,9 @@ impl SalesOrderRevision {
 
         let content_hash = normalize_required_text(
             data.content_hash,
-            "内容指纹不能为空",
+            "单据校验标识不能为空",
             CONTENT_HASH_MAX_LEN,
-            "内容指纹过长",
+            "单据校验标识过长",
         )?;
         let snapshots = HeaderSnapshots::build(&data.snapshot)?;
         let project_name = normalize_optional_text(data.project_name, "项目名称", PROJECT_NAME_MAX_LEN)?;

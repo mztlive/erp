@@ -52,18 +52,18 @@ impl SupplierOfferingService {
         let connection = offering
             .source_connection_id
             .as_ref()
-            .ok_or_else(|| Error::ValidationError("API 供给缺少来源连接".into()))?;
+            .ok_or_else(|| Error::ValidationError("供应商平台供给缺少来源连接，请重新选择".into()))?;
         let product = offering
             .supplier_product_code
             .as_deref()
-            .ok_or_else(|| Error::ValidationError("API 供给缺少来源商品编号".into()))?;
+            .ok_or_else(|| Error::ValidationError("供应商平台供给缺少来源商品编号，请重新同步".into()))?;
         let id = SupplierCatalogItem::source_id(connection.as_ref(), product, &offering.supplier_sku_code);
         self.db
             .supplier_catalog_items()
             .find_by_id(&id, executor)
             .await?
             .filter(|item| item.supplier_id == offering.supplier_id.as_ref())
-            .ok_or_else(|| Error::ValidationError("API 供给缺少对应的供应商目录，请先同步商品".into()))
+            .ok_or_else(|| Error::ValidationError("供应商平台供给缺少对应的供应商目录，请先同步商品".into()))
     }
 
     /// 将已核验的来源报价同步到供给修订，不修改状态、公司销售价或历史修订。
@@ -79,23 +79,22 @@ impl SupplierOfferingService {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         if offering.source_type != OfferingSourceType::Api {
-            return Err(Error::ValidationError("仅 API 来源供给允许同步采购报价".into()));
+            return Err(Error::ValidationError("仅供应商平台同步的供给允许同步采购报价".into()));
         }
         if item.requires_identity_review || item.purchase_price.is_none() {
             return Ok(());
         }
 
-        let id = offering
-            .stable
-            .current_revision_id
-            .as_deref()
-            .ok_or_else(|| Error::BusinessLogicError("API 供给当前条款缺失".into()))?;
+        let id =
+            offering.stable.current_revision_id.as_deref().ok_or_else(|| {
+                Error::BusinessLogicError("供应商平台供给缺少当前条款，请刷新后重试".into())
+            })?;
         let current = self
             .db
             .supplier_offering_revisions()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("API 供给当前条款不存在".into()))?;
+            .ok_or_else(|| Error::NotFound("供应商平台供给当前条款不存在，请刷新后重试".into()))?;
 
         let current_no = self.current_revision_no(offering, executor).await?;
         let next_no = offering.next_revision_no(current_no, current_no)?;

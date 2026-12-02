@@ -79,11 +79,11 @@ impl CustomerAssignmentRequest {
     //
     // 不得把目标归属 ID 或乐观锁版本带入建立命令。
     fn into_assign_command(self) -> Result<CustomerAssignmentCommand> {
-        reject_present(self.assignment_id, "Assign 不得携带目标归属 ID")?;
-        reject_present(self.version, "Assign 不得携带乐观锁版本")?;
-        let user_id = require_field(self.user_id, "Assign 必须携带销售人员")?;
-        let assignment_role = require_field(self.assignment_role, "Assign 必须携带归属角色")?;
-        let valid_from = require_field(self.valid_from, "Assign 必须携带生效开始日期")?;
+        reject_present(self.assignment_id, "新分配客户归属时不能指定已有归属记录，请刷新后重试")?;
+        reject_present(self.version, "新分配客户归属时无需提供版本号，请刷新后重试")?;
+        let user_id = require_field(self.user_id, "分配客户归属时请选择销售人员")?;
+        let assignment_role = require_field(self.assignment_role, "分配客户归属时请选择归属角色")?;
+        let valid_from = require_field(self.valid_from, "分配客户归属时请填写生效开始日期")?;
 
         Ok(CustomerAssignmentCommand::Assign(AssignCustomerAssignment::new(
             user_id,
@@ -102,12 +102,12 @@ impl CustomerAssignmentRequest {
     //
     // 不得把销售人员、归属角色或开始日期带入结束命令；版本必须大于 0。
     fn into_end_command(self) -> Result<CustomerAssignmentCommand> {
-        reject_present(self.user_id, "End 不得携带销售人员")?;
-        reject_present(self.assignment_role, "End 不得携带归属角色")?;
-        reject_present(self.valid_from, "End 不得携带生效开始日期")?;
-        let assignment_id = require_field(self.assignment_id, "End 必须携带目标归属 ID")?;
-        let valid_to = require_field(self.valid_to, "End 必须携带生效结束日期")?;
-        let version = require_field(self.version, "End 必须携带乐观锁版本")?;
+        reject_present(self.user_id, "结束客户归属时无需填写销售人员，请刷新后重试")?;
+        reject_present(self.assignment_role, "结束客户归属时无需填写归属角色，请刷新后重试")?;
+        reject_present(self.valid_from, "结束客户归属时无需填写生效开始日期，请刷新后重试")?;
+        let assignment_id = require_field(self.assignment_id, "结束客户归属时请选择要结束的归属记录")?;
+        let valid_to = require_field(self.valid_to, "结束客户归属时请填写生效结束日期")?;
+        let version = require_field(self.version, "结束客户归属时缺少版本号，请刷新页面后重试")?;
 
         Ok(CustomerAssignmentCommand::End(EndCustomerAssignment::new(
             assignment_id,

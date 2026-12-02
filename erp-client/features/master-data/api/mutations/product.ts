@@ -122,7 +122,9 @@ export async function createProduct(
               )
             : await apiPost<ProductDto>("/admin/products", command)
         if (!created.current_revision_id) {
-            throw new Error("商品创建成功但未返回当前修订，禁止伪造修订身份")
+            throw new Error(
+                "商品已创建，但资料版本暂未刷新，请刷新页面核对最新记录。",
+            )
         }
         return {
             outcome: "succeeded",
@@ -190,7 +192,9 @@ export async function updateProductRevision(
                   command,
               )
         if (!updated.current_revision_id) {
-            throw new Error("商品更新成功但未返回当前修订，禁止伪造修订身份")
+            throw new Error(
+                "商品已更新，但资料版本暂未刷新，请刷新页面核对最新记录。",
+            )
         }
         return {
             outcome: "succeeded",
@@ -229,7 +233,9 @@ export async function disableProduct(
             },
         )
         if (!updated.current_revision_id) {
-            throw new Error("商品停用成功但未返回当前修订，禁止伪造修订身份")
+            throw new Error(
+                "商品已停用，但资料版本暂未刷新，请刷新页面核对最新记录。",
+            )
         }
         return {
             outcome: "succeeded",

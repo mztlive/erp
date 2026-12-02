@@ -118,7 +118,7 @@ impl AuditLog {
         message: Option<String>,
     ) -> AuditResult<AuditLogData> {
         if resource_id.trim().is_empty() {
-            return Err(AuditError::ValidationError("资源ID不能为空".to_string()));
+            return Err(AuditError::ValidationError("业务对象编号不能为空，请检查后重试".to_string()));
         }
         let (actor_id, actor_account, actor_type) = actor.into_parts();
         Ok(AuditLogData {
@@ -145,7 +145,7 @@ impl AuditLog {
             RESOURCE_TYPE_MAX_LEN,
             "资源类型长度不符合要求",
         )?;
-        let resource_id = normalize_optional_text(data.resource_id, "资源ID", RESOURCE_ID_MAX_LEN)?;
+        let resource_id = normalize_optional_text(data.resource_id, "业务对象编号", RESOURCE_ID_MAX_LEN)?;
         let message = normalize_optional_text(data.message, "消息", MESSAGE_MAX_LEN)?;
 
         Ok(Self {
@@ -309,7 +309,7 @@ mod tests {
             let actor = AuditActor::new(id.into(), account.into(), AccountKind::Admin);
             assert!(matches!(
                 BusinessEventContext::new(actor, registered_action("auth.login", "auth").unwrap()),
-                Err(AuditError::ValidationError(message)) if message == "审计字段不能包含控制字符"
+                Err(AuditError::ValidationError(message)) if message == "审计字段包含不支持的特殊字符，请修改后重试"
             ));
         }
     }

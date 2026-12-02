@@ -73,7 +73,7 @@ impl SupplierDepositAuthorization {
             base: BaseModel::new(required(id, "人工执行授权")?),
             account_id: required(data.account_id, "预存款账户")?,
             authorized_by: required(data.actor_id, "原任务出纳")?,
-            approval_reference: required(data.approval_reference, "原付款申请批准依据")?,
+            approval_reference: required(data.approval_reference, "原付款申请审批记录")?,
             grant_version: 1,
             valid_from: data.now,
             valid_until: Instant::try_from_unix_secs(valid_until)?,
@@ -140,7 +140,7 @@ impl SupplierDepositAuthorization {
         }
         positive(amount)?;
         required(self.authorized_by.clone(), "授权人")?;
-        required(self.approval_reference.clone(), "财务授权依据")?;
+        required(self.approval_reference.clone(), "财务审批记录")?;
         if self.account_id != account
             || self.revoked
             || self.grant_version != version

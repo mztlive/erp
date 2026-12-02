@@ -162,7 +162,7 @@ export function useIntegrationActions({
             }
             afterResult(result)
         } catch (e) {
-            setActionError(getErrorMessage(e, "动作失败"))
+            setActionError(getErrorMessage(e, "操作未完成，请刷新后重试。"))
         }
     }
 
@@ -224,7 +224,12 @@ export function useIntegrationActions({
             commandIdentities.current.delete(identity.key)
             afterResult(result)
         } catch (e) {
-            setActionError(getErrorMessage(e, "解决失败"))
+            setActionError(
+                getErrorMessage(
+                    e,
+                    "完成处理未成功，请刷新核对当前状态并重试。",
+                ),
+            )
         }
     }
 

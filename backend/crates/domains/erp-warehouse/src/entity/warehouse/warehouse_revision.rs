@@ -52,12 +52,20 @@ impl fmt::Debug for SensitiveText {
 impl SensitiveText {
     /// 将调用方准备的密文列内容与带密钥 HMAC-SHA256 指纹封装为敏感值。两项去空白后不能为空、不得超长，指纹必须是 64 位十六进制；任一不合规时返回错误。
     pub fn new(encrypted: String, fingerprint: String) -> Result<Self> {
-        let encrypted =
-            normalize_required_text(encrypted, "加密值不能为空", ENCRYPTED_MAX_LEN, "加密值过长")?;
-        let fingerprint =
-            normalize_required_text(fingerprint, "指纹不能为空", FINGERPRINT_MAX_LEN, "指纹过长")?;
+        let encrypted = normalize_required_text(
+            encrypted,
+            "敏感信息加密失败，请稍后重试",
+            ENCRYPTED_MAX_LEN,
+            "敏感信息内容过长",
+        )?;
+        let fingerprint = normalize_required_text(
+            fingerprint,
+            "敏感信息校验失败，请稍后重试",
+            FINGERPRINT_MAX_LEN,
+            "敏感信息校验失败，请稍后重试",
+        )?;
         if fingerprint.len() != 64 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(Error::from("指纹必须是 64 位十六进制"));
+            return Err(Error::from("敏感信息校验失败，请稍后重试"));
         }
 
         Ok(Self { encrypted, fingerprint })

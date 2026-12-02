@@ -29,9 +29,9 @@ impl AuditActor {
     /// 将鉴权时已读取的名称固定为审计快照，不查询账号或补齐历史名称。去掉首尾空白，空白视为缺失；
     /// 超过 128 个字符或裁剪后含控制字符时拒绝。
     pub fn with_actor_name_snapshot(mut self, name: Option<String>) -> CoreResult<Self> {
-        let name = normalize_optional_text(name, "操作人名称", 128)?;
+        let name = normalize_optional_text(name, "操作人姓名", 128)?;
         if name.as_ref().is_some_and(|value| value.chars().any(char::is_control)) {
-            return Err(CoreError::from("操作人名称包含控制字符"));
+            return Err(CoreError::from("操作人姓名包含不支持的特殊字符，请修改后重试"));
         }
         self.actor_name_snapshot = name;
         Ok(self)
@@ -47,7 +47,7 @@ impl AuditActor {
     pub fn with_request_id(mut self, request_id: Option<String>) -> CoreResult<Self> {
         let request_id = normalize_optional_text(request_id, "请求编号", 128)?;
         if request_id.as_ref().is_some_and(|value| value.chars().any(char::is_control)) {
-            return Err(CoreError::from("请求编号包含控制字符"));
+            return Err(CoreError::from("操作流水号包含不支持的特殊字符，请刷新后重试"));
         }
         self.request_id = request_id;
         Ok(self)

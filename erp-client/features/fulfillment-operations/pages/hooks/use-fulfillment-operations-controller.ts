@@ -501,7 +501,7 @@ export function useFulfillmentOperationsController({
     const setTypeFilter = React.useCallback(
         (next: FulfillmentOperationType | "all") => {
             if (dirty || lastResult?.status === "unknown") {
-                setActionError("有没保存的修改，先保存或放弃再切换类型")
+                setActionError("有未保存的修改，请先保存或放弃后再切换类型")
                 return
             }
             setLastResult(null)
@@ -517,7 +517,7 @@ export function useFulfillmentOperationsController({
     /** 空态出口：类型、单号、仓库、到期、门禁和来源对象筛选一次清干净 */
     const clearAllFilters = React.useCallback(() => {
         if (dirty || lastResult?.status === "unknown") {
-            setActionError("有没保存的修改，先保存或放弃再清除筛选")
+            setActionError("有未保存的修改，请先保存或放弃后再清除筛选")
             return
         }
         setLastResult(null)
@@ -537,7 +537,7 @@ export function useFulfillmentOperationsController({
     const handlePatch = React.useCallback(
         (patch: Record<string, string | null | undefined>) => {
             if (dirty || lastResult?.status === "unknown") {
-                setActionError("有没保存的修改，先保存或放弃再改筛选")
+                setActionError("有未保存的修改，请先保存或放弃后再调整筛选")
                 return
             }
             setLastResult(null)

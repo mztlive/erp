@@ -237,7 +237,7 @@ fn validate_existing_id(
 ) -> Result<()> {
     let existing_id = existing_id.trim();
     if existing_id.is_empty() {
-        return Err(Error::from(format!("既有{} ID 不能为空", kind.label())));
+        return Err(Error::from(format!("已有{}信息不完整，请刷新页面后重试", kind.label())));
     }
     if operation == CustomerProfileOperation::Create {
         return Err(Error::from(format!("创建客户时不能引用既有{}", kind.label())));

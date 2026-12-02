@@ -138,7 +138,7 @@ impl Reads {
             WorkbenchPaymentExecutionExcel => payment::task_page(state, query, actor).await,
             Receivables | SupplierPayables => funds(state, kind, query, actor).await,
             SupplierQuoteArchive | SupplierQuotePreview | ProductPoolExcel => {
-                Err(Error::ValidationError("此任务必须沿原功能授权快照读取".into()))
+                Err(Error::ValidationError("此任务须按原权限范围读取，请重新进入任务".into()))
             },
             MasterData => master(state, query, actor).await,
             _ => Err(Error::ValidationError("此任务不是列表查询".into())),
@@ -179,7 +179,9 @@ async fn master(state: &Application, query: &Value, actor: &AuditActor) -> Resul
     match query["resource"].as_str() {
         Some("supplier") => output(state.supplier_service().supplier_list(&input(query)?, actor).await?),
         Some("product") => output(state.catalog_center().product_list(&input(query)?, actor).await?),
-        Some("sellable") => Err(Error::ValidationError("商品池任务必须沿原功能授权快照读取".into())),
+        Some("sellable") => {
+            Err(Error::ValidationError("商品池任务须按原权限范围读取，请重新进入任务".into()))
+        },
         _ => Err(Error::ValidationError("未知的主数据目录".into())),
     }
 }
@@ -235,7 +237,7 @@ impl Reads {
                     self.quote_page(query, actor, executor).await
                 }
             },
-            _ => Err(Error::ValidationError("此任务不支持原功能授权快照分页".into())),
+            _ => Err(Error::ValidationError("此任务不支持按原权限范围分页查询".into())),
         }
     }
 

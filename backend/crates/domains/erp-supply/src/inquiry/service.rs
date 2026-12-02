@@ -161,7 +161,7 @@ impl InquirySupplyService {
 
         if let Some(mut existing) = existing {
             if existing.base.id != normalized.base.id {
-                return Err(Error::ConflictError("费用内部依据稳定身份不符".into()));
+                return Err(Error::ConflictError("费用关联信息与原记录不一致，请刷新后核对".into()));
             }
             existing.data = normalized.data;
             self.db.inquiry_fee_bases().update(&mut existing, executor).await?;

@@ -145,7 +145,7 @@ export const WORK_ITEM_TYPE_LABEL: Record<
     "INTEGRATION_RESULT_UNKNOWN" | "BUSINESS_EXCEPTION",
     string
 > = {
-    INTEGRATION_RESULT_UNKNOWN: "接口结果待确认",
+    INTEGRATION_RESULT_UNKNOWN: "平台执行结果待确认",
     BUSINESS_EXCEPTION: "业务异常",
 }
 

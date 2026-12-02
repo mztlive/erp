@@ -308,7 +308,7 @@ pub(super) mod tests {
             PurchaseChangeSubmissionLine::new(PurchaseChangeSubmissionLineId::new("pcsl-2"), bad_amounts)
                 .unwrap_err();
         assert!(matches!(error, Error::LogicError(message)
-            if message == "行金额三元组与含税单价×数量×税率复算不一致（sku-1）"));
+            if message == "明细行含税金额、不含税金额与税额按单价、数量和税率核算不一致，请核对后重试"));
 
         let fee_with_quantity = PurchaseChangeSubmissionLineData {
             line_type: PurchaseLineType::LogisticsFee,

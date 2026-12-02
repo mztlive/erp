@@ -289,7 +289,7 @@ impl IntegrationErrorTask {
     /// `id` 为实体主键（`erp_core::ids::IntegrationErrorTaskId`）。
     pub fn new(id: IntegrationErrorTaskId, data: IntegrationErrorTaskData) -> Result<Self> {
         let business_object_id =
-            normalize_optional_text(data.business_object_id, "业务对象ID", BUSINESS_OBJECT_ID_MAX_LEN)?;
+            normalize_optional_text(data.business_object_id, "业务对象编号", BUSINESS_OBJECT_ID_MAX_LEN)?;
         if data.message_id.is_none() && business_object_id.is_none() {
             return Err(Error::from("错误任务必须关联消息或业务对象"));
         }

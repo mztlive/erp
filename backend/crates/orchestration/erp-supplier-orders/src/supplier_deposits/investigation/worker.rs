@@ -171,9 +171,9 @@ impl SupplierMessageFundsInvestigation for SupplierFundsInvestigationWorker {
             return Err(Error::Forbidden("资金消息账号不属于原技术连接".into()));
         }
 
-        let source = connector
-            .funds_source()
-            .ok_or_else(|| Error::BusinessLogicError("资金只读协议尚未核实，原消息保留待查".into()))?;
+        let source = connector.funds_source().ok_or_else(|| {
+            Error::BusinessLogicError("当前供应商对接方式尚不支持资金明细查询，原消息已保留待人工核对".into())
+        })?;
         self.run_connection(&connection).await?;
 
         let effect = source

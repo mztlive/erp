@@ -64,7 +64,8 @@ export function ContractImportProgress({
             </div>
             <div className="mt-4 space-y-4 sm:ml-8">
                 <p className="text-body-compact text-muted-foreground">
-                    {active?.description ?? "任务正在处理，等待后端进度更新。"}
+                    {active?.description ??
+                        "任务正在处理，请稍候或刷新查看最新进度。"}
                 </p>
                 {active ? (
                     <>

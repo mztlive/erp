@@ -3,7 +3,7 @@ import { classifyFormalCommandError } from "@/lib/formal-command"
 import type { FormalActionResponse } from "@/features/purchase-orders/types"
 
 export function apiErrorMessage(error: unknown): string {
-    return getErrorMessage(error, "请求未完成，请稍后重试。")
+    return getErrorMessage(error, "操作未完成，请稍后重试。")
 }
 
 export function apiErrorCode(error: unknown): string {

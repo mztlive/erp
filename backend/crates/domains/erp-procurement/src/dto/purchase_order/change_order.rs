@@ -151,7 +151,7 @@ pub struct EffectPurchaseChangeRequest {
     #[validate(range(min = 1, message = "单据或资料版本无效，请刷新当前页面后再试"))]
     pub expected_lock_version: u64,
     /// 目标提交。
-    #[validate(custom(function = "non_blank", message = "提交ID不能为空"))]
+    #[validate(custom(function = "non_blank", message = "请选择采购变更提交记录"))]
     pub submission_id: String,
     /// 幂等键。
     #[validate(custom(function = "non_blank", message = "本次操作缺少提交标识，请刷新页面后重新操作"))]

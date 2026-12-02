@@ -288,7 +288,7 @@ impl RefundExecution {
         if request.manual_evidence_reference.as_deref().map(str::trim)
             != self.manual_evidence.as_ref().map(|e| e.reference.as_str())
         {
-            return Err(Error::ConflictError("退款结果的人工或接口来源与原收据不一致".into()));
+            return Err(Error::ConflictError("退款结果的人工或平台来源与原记录不一致，请核对后重试".into()));
         }
         if !matches!(self.state, RefundExecutionState::Received | RefundExecutionState::Applied)
             || request.external_refund_no != receipt.value.external_refund_no

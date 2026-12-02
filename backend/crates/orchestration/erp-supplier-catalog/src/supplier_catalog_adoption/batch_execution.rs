@@ -702,7 +702,7 @@ mod tests {
         }
 
         let failure = Error::ConflictError("来源报价已变化".into());
-        let reason = failure.to_string();
+        let reason = failure.row_message();
         record_execution_result(&mut changed, Err(failure)).unwrap();
         let valid_item_id = valid.source.base.id.clone();
         record_execution_result(

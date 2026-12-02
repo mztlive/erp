@@ -764,7 +764,7 @@ mod tests {
         let broken_amount =
             SalesOrderSubmissionData { net_amount: amt("26.08"), lines: vec![line_data(0)], ..header_data() };
         let error = SalesOrderSubmission::new(SalesOrderSubmissionId::new("s-1"), broken_amount).unwrap_err();
-        assert_eq!(error.to_string(), "表头金额必须满足 gross = net + tax");
+        assert_eq!(error.to_string(), "表头含税金额必须等于不含税金额与税额之和，请核对后重试");
 
         let duplicated_lines =
             SalesOrderSubmissionData { lines: vec![line_data(1), line_data(1)], ..header_data() };

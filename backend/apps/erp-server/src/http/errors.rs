@@ -16,12 +16,20 @@ const TECHNICAL_MESSAGE_TERMS: &[&str] = &[
     "work_item",
     "idempotency",
     "lockVersion",
+    "multipart",
+    "json",
+    "http",
+    "url",
+    "token",
     "幂等",
     "投影",
     "水位",
     "快照",
     "内容指纹",
     "锁版本",
+    "乐观锁",
+    "租约",
+    "工作项",
     "服务端",
     "客户端",
     "前端",
@@ -29,11 +37,20 @@ const TECHNICAL_MESSAGE_TERMS: &[&str] = &[
     "Mongo",
     "SQL",
     "状态机接口",
+    "状态机",
     "接口未交付",
     "接口",
     "事务",
     "指纹",
     "后端",
+    "反序列化",
+    "控制字符",
+    "结构化",
+    "命令回执",
+    "唯一索引",
+    "主键",
+    "其他请求",
+    "聚合",
     "validation error",
     "payload",
     "canonical",
@@ -52,25 +69,25 @@ const USER_ACTION_MARKERS: &[&str] = &["请", "可以", "可在", "重新", "刷
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("系统内部错误: {0}")]
+    #[error("系统处理异常: {0}")]
     Internal(String),
 
-    #[error("请求参数错误: {0}")]
+    #[error("填写内容不符合要求: {0}")]
     BadRequest(String),
 
-    #[error("资源不存在: {0}")]
+    #[error("未找到相关资料: {0}")]
     NotFound(String),
 
-    #[error("数据冲突: {0}")]
+    #[error("资料状态冲突: {0}")]
     Conflict(String),
 
-    #[error("业务规则不满足: {0}")]
+    #[error("暂不满足业务条件: {0}")]
     Unprocessable(String),
 
     #[error("权限不足: {0}")]
     Forbidden(String),
 
-    #[error("认证失败: {0}")]
+    #[error("登录认证失效: {0}")]
     Unauthorized(String),
 
     #[error("操作结果暂无法确认，请查询当前状态后再决定是否重试")]
@@ -104,7 +121,7 @@ impl From<persistence_core::Error> for Error {
                 Self::Conflict(duplicate_index_conflict_message(error.duplicate_index_name()))
             },
             persistence_core::Error::OptimisticLockingError => {
-                Self::Conflict("数据已被其他请求修改，请刷新后重试".to_string())
+                Self::Conflict("当前资料已有更新版本，请刷新核对后再试".to_string())
             },
             persistence_core::Error::TransientTransactionConflict(_) => {
                 Self::Conflict(CONCURRENT_OPERATION_MESSAGE.to_string())
@@ -341,10 +358,10 @@ fn historical_index_message(index: &str) -> Option<&'static str> {
     match index {
         "uk_procurement_confirmation_lines_confirmation_line"
         | "uk_procurement_confirmation_lines_active_confirmation_line" => {
-            Some("该采购确认已有相同分行序号，请刷新后重试")
+            Some("该采购确认已有相同明细行序号，请刷新后重试")
         },
         "uk_product_publication_revisions_publication_revision" => {
-            Some("该发布修订序号已被占用，请刷新后重试")
+            Some("该发布版本序号已被占用，请刷新后重试")
         },
         _ => None,
     }
@@ -612,6 +629,7 @@ fn is_internal_code_token(token: &str) -> bool {
     if matches!(
         token,
         "SKU"
+            | "SPU"
             | "API"
             | "ERP"
             | "PDF"
@@ -985,7 +1003,29 @@ mod tests {
         let message =
             duplicate_index_conflict_message(Some("uk_product_publication_revisions_publication_revision"));
 
-        assert_eq!(message, "该发布修订序号已被占用，请刷新后重试");
+        assert_eq!(message, "该发布版本序号已被占用，请刷新后重试");
+    }
+
+    #[tokio::test]
+    async fn extended_technical_terms_use_safe_fallback_while_ordinary_terms_stay_readable() {
+        for raw in [
+            "Multipart 表单无效",
+            "无法解析 json 请求",
+            "http 协议错误",
+            "url 格式错误",
+            "token 已失效",
+            "乐观锁版本冲突",
+        ] {
+            let response = Error::BadRequest(raw.into()).into_response();
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["errorMessage"], "提交内容不符合要求，请检查后重试", "{raw}");
+        }
+
+        let response = Error::Unprocessable("实体商品已下架".into()).into_response();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["errorMessage"], "实体商品已下架，请核对相关业务条件后再操作");
     }
 }
 

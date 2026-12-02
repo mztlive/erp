@@ -75,7 +75,9 @@ impl IntegrationResolutionProcess {
     ) -> Result<DirectReconciliationResult> {
         command.validate()?;
         if command.difference_id != path_id {
-            return Err(Error::ValidationError("路径差异 ID 与命令不一致".to_string()));
+            return Err(Error::ValidationError(
+                "指定的差异记录与提交内容不一致，请刷新页面后重试".to_string(),
+            ));
         }
 
         let receipt = command_identity(

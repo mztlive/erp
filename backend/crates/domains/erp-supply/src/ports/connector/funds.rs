@@ -51,7 +51,7 @@ impl OrderFundsCoverage {
             || self.account_id.trim().is_empty()
             || self.approved_total != query.approved_total
         {
-            return Err(Error::BusinessLogicError("资金保障回执未覆盖原执行组批准预算".into()));
+            return Err(Error::BusinessLogicError("资金保障记录未覆盖原采购执行批准的预算".into()));
         }
         Ok(())
     }

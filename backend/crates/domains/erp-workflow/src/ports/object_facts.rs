@@ -404,7 +404,7 @@ impl ObjectFactPort for FailClosedObjectFactPort {
         _comment: Option<&str>,
         _replacement_work_item_id: Option<&str>,
     ) -> Result<W29CloseFact> {
-        Err(crate::error::Error::ValidationError("W29 关闭适配未接线，已按安全策略拒绝".to_string()))
+        Err(crate::error::Error::ValidationError("异常任务关闭功能尚未接入，请联系管理员核对".to_string()))
     }
 
     async fn persist_w29_close(

@@ -108,7 +108,7 @@ impl CompactEvidenceSet {
 //
 // `kind_code` 为证据类型稳定代码。
 fn encode_compact_member(kind_code: &str, record_id: &str) -> Result<String> {
-    let kind_code = parse_kind(kind_code.trim(), "证据记录 ID 必须使用唯一的 type:id 格式")?;
+    let kind_code = parse_kind(kind_code.trim(), "证据引用格式无效，请重新选择有效证据")?;
     let record = EvidenceRecordRef::parse(record_id)?;
     Ok(format!("{kind_code}:{record}"))
 }

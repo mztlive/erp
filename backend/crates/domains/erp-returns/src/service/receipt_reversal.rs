@@ -86,7 +86,7 @@ pub fn prepare_receipt_reversal_submit(reversal: &mut ReceiptReversal, expected_
 impl ReturnsService {
     /// 客户端请求直接过账回款冲正时恒返回 `ConflictError`；最终过账由审批运行时触发。
     pub fn reject_receipt_reversal_client_post() -> Result<std::convert::Infallible> {
-        Err(Error::ConflictError("回款冲正过账只能由审批最终通过动作执行，客户端不得直接过账".to_string()))
+        Err(Error::ConflictError("回款冲正过账须在审批最终通过后自动执行，不可直接操作".to_string()))
     }
 
     /// 按主键在调用方原执行器中读取回款冲正单。
@@ -232,7 +232,7 @@ mod tests {
 
         let error = prepare_receipt_reversal_submit(&mut reversal, 0).unwrap_err();
         assert!(
-            matches!(error, Error::ConflictError(message) if message == "数据已被其他请求修改，请刷新后重试")
+            matches!(error, Error::ConflictError(message) if message == "当前资料已有更新版本，请刷新核对后再试")
         );
         assert_eq!(reversal, before);
 
@@ -258,7 +258,7 @@ mod tests {
         assert_eq!(reversal.base.version, version);
 
         assert!(
-            matches!(ReturnsService::reject_receipt_reversal_client_post(), Err(Error::ConflictError(message)) if message == "回款冲正过账只能由审批最终通过动作执行，客户端不得直接过账")
+            matches!(ReturnsService::reject_receipt_reversal_client_post(), Err(Error::ConflictError(message)) if message == "回款冲正过账须在审批最终通过后自动执行，不可直接操作")
         );
     }
 }

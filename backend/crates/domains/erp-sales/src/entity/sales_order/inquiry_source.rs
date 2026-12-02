@@ -367,7 +367,7 @@ impl InquirySalesLineSelection {
             .requirements
             .iter()
             .find(|snapshot| snapshot.version == feedback.requirement_version)
-            .ok_or_else(|| invalid("已接受反馈缺少原需求快照"))?;
+            .ok_or_else(|| invalid("已确认的询价反馈缺少原需求明细，请刷新后重试"))?;
         let demand = requirement
             .data
             .lines

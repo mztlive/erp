@@ -62,7 +62,7 @@ impl SupplierAddressSource for JdVopConnector {
             || address.snapshot_reference.is_empty()
             || address.address_fingerprint.is_empty()
         {
-            return Err(mapping("京东地址与原连接或执行快照不符"));
+            return Err(mapping("京东地址与原连接或已确认信息不符，请重新核对"));
         }
 
         let mut parent_code = None;

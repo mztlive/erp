@@ -39,7 +39,7 @@ type SectionFeedback = {
 
 const DISABLE_REASONS = [
     { value: "PAUSE_NEW_ORDERS", label: "暂停向供应商发送新订单" },
-    { value: "MAINTENANCE", label: "供应商平台维护或接口升级" },
+    { value: "MAINTENANCE", label: "供应商平台维护或升级" },
     { value: "COST_CHECK", label: "核对价格、库存或对账异常" },
     { value: "AUTH_ROTATION", label: "轮换账号授权或密钥" },
 ] as const
@@ -183,7 +183,7 @@ export function ConnectionSettingsPanel({
                             <AlertTitle>供应商接口尚未就绪</AlertTitle>
                             <AlertDescription>
                                 {conn.deploymentMessage ||
-                                    "请联系管理员完成服务端接口配置并核验授权。"}
+                                    "请联系管理员完成供应商平台连接配置并核验授权。"}
                             </AlertDescription>
                         </Alert>
                     ) : !canCreateOrders ? (
@@ -191,7 +191,7 @@ export function ConnectionSettingsPanel({
                             <AlertTitle>当前尚未开放采购下单</AlertTitle>
                             <AlertDescription>
                                 {conn.deploymentMessage ||
-                                    "可用功能按实际接口能力显示，完成采购执行条件与上线核验后才能开放新的订单。"}
+                                    "可用功能按实际对接能力显示，完成采购执行条件与上线核验后才能开放新的订单。"}
                             </AlertDescription>
                         </Alert>
                     ) : null}
@@ -251,7 +251,7 @@ export function ConnectionSettingsPanel({
                 </p>
                 <p className="text-body-compact text-muted-foreground">
                     开启前自动验证连接，采购审批与执行条件仍须满足。
-                    关闭不影响商品同步、选品、原请求查询、取消处理和已有订单跟踪。
+                    关闭不影响商品同步、选品、原订单查询、取消处理和已有订单跟踪。
                 </p>
                 {orderFeedback ? (
                     <Alert variant={orderFeedback.tone}>
@@ -271,7 +271,7 @@ export function ConnectionSettingsPanel({
                         <p className="text-xs text-muted-foreground">
                             {blocker?.message ??
                                 (!canCreateOrders && !enabled
-                                    ? "当前接口未具备采购下单能力，请联系管理员核验配置和接入条件。"
+                                    ? "当前连接暂未具备采购下单能力，请联系管理员核验配置和接入条件。"
                                     : "当前账号没有修改自动下单设置的权限。")}
                         </p>
                     </PermissionGuard>
@@ -315,7 +315,7 @@ export function ConnectionSettingsPanel({
                 }
             >
                 <p className="text-xs text-muted-foreground">
-                    验证供应商接口访问权限，不会创建订单。
+                    验证供应商平台访问权限，不会创建订单。
                 </p>
                 {testFeedback ? (
                     <Alert variant={testFeedback.tone}>
@@ -345,7 +345,7 @@ export function ConnectionSettingsPanel({
             </DetailWorkspaceSection>
 
             <DetailWorkspaceSection
-                ariaLabel="接口信息"
+                ariaLabel="连接信息"
                 title={conn.connectorTypeLabel}
                 width="form"
             >
@@ -369,7 +369,7 @@ export function ConnectionSettingsPanel({
                     </div>
                     {conn.declaredCapabilities.length === 0 ? (
                         <p className="text-xs text-muted-foreground">
-                            当前没有已实现并通过配置校验的接口能力，请先核验配置与账号授权。
+                            当前没有已开通并通过校验的连接能力，请先核验配置与账号授权。
                         </p>
                     ) : null}
                 </div>
@@ -387,7 +387,7 @@ export function ConnectionSettingsPanel({
                 description={
                     enabled
                         ? "关闭后系统将暂停向该供应商平台自动提交新采购订单，请确认并选择暂停原因。"
-                        : "开启前系统会自动验证接口连接；开启后符合审批和预算条件的采购单将自动提交至该供应商平台。"
+                        : "开启前系统会自动验证平台连接；开启后符合审批和预算条件的采购单将自动提交至该供应商平台。"
                 }
                 actionLabel={enabled ? "关闭自动下单" : "允许自动下单"}
                 confirmLabel={enabled ? "确认关闭自动下单" : "确认允许自动下单"}
@@ -413,10 +413,10 @@ export function ConnectionSettingsPanel({
                     enabled
                         ? [
                               "停止向该供应商提交新的自动采购订单。",
-                              "不影响商品库同步、选品、原请求查询、取消处理及已有订单跟踪。",
+                              "不影响商品库同步、选品、原订单查询、取消处理及已有订单跟踪。",
                           ]
                         : [
-                              "系统将先验证接口连接健康状态。",
+                              "系统将先验证平台连接健康状态。",
                               "仅对已完成采购审批且满足预算条件的订单生效。",
                           ]
                 }

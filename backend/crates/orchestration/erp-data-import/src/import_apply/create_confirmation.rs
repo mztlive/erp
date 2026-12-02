@@ -309,7 +309,7 @@ fn validate_trial_snapshot(
         import_rule_version,
     )?;
     if !batch.has_rule_version(import_rule_version) {
-        return Err(Error::ConflictError("导入规则版本已变化".to_string()));
+        return Err(Error::ConflictError("导入规则版本已变化，请重新试算后再提交".to_string()));
     }
     Ok(())
 }

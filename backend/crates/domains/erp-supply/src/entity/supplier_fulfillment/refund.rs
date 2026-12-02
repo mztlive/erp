@@ -125,9 +125,9 @@ impl SupplierRefundFact {
         )?;
         let source_event_id = normalize_required_text(
             data.source_event_id,
-            "来源事件ID不能为空",
+            "来源事件编号不能为空",
             SOURCE_EVENT_ID_MAX_LEN,
-            "来源事件ID过长",
+            "来源事件编号过长",
         )?;
 
         if data.refund_amount.to_decimal() <= Decimal::ZERO {
@@ -184,7 +184,7 @@ impl SupplierRefundFact {
         }
 
         if total != self.refund_amount {
-            return Err(Error::from("各 APPLY 分配含税金额合计必须等于退款头金额"));
+            return Err(Error::from("各有效退款分配的含税金额合计必须等于退款单总金额"));
         }
         Ok(())
     }
@@ -294,7 +294,7 @@ impl SupplierRefundAllocation {
             return Err(Error::from("办理冲正时必须关联原分配记录，请核对原单据"));
         }
         if !is_reverse && data.reverses_allocation_id.is_some() {
-            return Err(Error::from("APPLY 分配不得引用原分配"));
+            return Err(Error::from("正常退款分配不能引用其他分配记录"));
         }
 
         Ok(Self {

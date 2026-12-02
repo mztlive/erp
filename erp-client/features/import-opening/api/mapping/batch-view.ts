@@ -198,7 +198,7 @@ export function buildBatchView(
         formalDataFormed: formal,
         notFormalDataMessage: formal
             ? ""
-            : "当前数据尚在核对阶段，正式导入完成前不会计入业务台账。",
+            : "当前数据尚在核对阶段，写入台账完成前不会计入业务数据。",
         resultAssets: [],
         metrics: {
             total: batch.total_rows,

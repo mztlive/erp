@@ -40,7 +40,9 @@ impl SettlementPartyDirectoryPage {
         )?;
 
         if query.scope_version.as_ref().is_some_and(|version| version != &page.scope_version) {
-            return Err(Error::ConflictError("DATA_SCOPE_CHANGED：目录已变化，请重新查询".into()));
+            return Err(Error::ConflictError(
+                "DATA_SCOPE_CHANGED：数据范围已变化，请从第一页重新查询".into(),
+            ));
         }
 
         Ok(Self {

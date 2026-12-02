@@ -16,8 +16,8 @@ pub struct RegisterInboxMessageRequest {
     pub source_system_id: crate::entity::integration_ops::SourceSystemId,
     /// 来源事件 ID（消息层幂等身份，与来源系统组合唯一）。
     #[validate(
-        custom(function = "non_blank", message = "来源事件ID不能为空"),
-        length(max = 256, message = "来源事件ID过长")
+        custom(function = "non_blank", message = "来源事件编号不能为空"),
+        length(max = 256, message = "来源事件编号过长")
     )]
     pub source_event_id: String,
     /// 消息类型（商城关键事实或供应商回调）。

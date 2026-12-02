@@ -106,7 +106,7 @@ async fn authorize_review_read(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("商品身份核对读取必须使用快照事务".into()));
+        return Err(Error::Internal("商品身份核对读取必须使用快照事务".into()));
     }
     authorization
         .require(actor, &supplier_api::CONNECTION_DETAIL, AccessTarget::record(connection)?, executor)
@@ -302,9 +302,7 @@ mod read_tests {
         let error = authorize_review_read(&authorization, "connection", &actor, &mut ReadExecutor::default())
             .await
             .unwrap_err();
-        assert!(
-            matches!(error, Error::ValidationError(message) if message == "商品身份核对读取必须使用快照事务")
-        );
+        assert!(matches!(error, Error::Internal(message) if message == "商品身份核对读取必须使用快照事务"));
 
         let error =
             authorize_review_read(&authorization, "connection", &actor, &mut SnapshotExecutor::default())

@@ -334,9 +334,9 @@ impl SalesChangeOrder {
 
         let target_content_hash = normalize_required_text(
             target_content_hash.into(),
-            "目标内容指纹不能为空",
+            "变更目标校验标识不能为空",
             TARGET_HASH_MAX_LEN,
-            "目标内容指纹过长",
+            "变更目标校验标识过长",
         )?;
 
         self.current_submission_id = Some(submission_id);

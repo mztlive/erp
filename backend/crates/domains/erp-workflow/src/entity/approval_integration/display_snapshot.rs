@@ -189,7 +189,7 @@ fn validate_display(
     impact_summary: Option<&str>,
 ) -> Result<()> {
     if document_id.trim().is_empty() || source.extra_sections.len() > 128 || source.lines.len() > 100 {
-        return Err(Error::from("审批展示快照超出允许范围"));
+        return Err(Error::from("审批单据展示内容过多，请精简后重试"));
     }
 
     let texts = [document_id, source.list_summary.as_str()]
@@ -206,7 +206,7 @@ fn validate_display(
             [line.title.as_str()].into_iter().chain(line.quantity.as_deref()).chain(line.due_label.as_deref())
         }));
     if texts.into_iter().any(|text| text.chars().count() > 8192) {
-        return Err(Error::from("审批展示快照文本过长"));
+        return Err(Error::from("审批单据展示文本过长，请精简后重试"));
     }
     Ok(())
 }
@@ -320,20 +320,20 @@ mod tests {
         sales.validate().unwrap();
 
         sales.source.lines[0].due_label = Some("字".repeat(8193));
-        assert_eq!(sales.validate().unwrap_err().to_string(), "审批展示快照文本过长");
+        assert_eq!(sales.validate().unwrap_err().to_string(), "审批单据展示文本过长，请精简后重试");
         sales.source.lines[0].due_label = None;
         sales.source.extra_sections[0].object_id = Some("字".repeat(8193));
-        assert_eq!(sales.validate().unwrap_err().to_string(), "审批展示快照文本过长");
+        assert_eq!(sales.validate().unwrap_err().to_string(), "审批单据展示文本过长，请精简后重试");
         sales.source.extra_sections[0].object_id = None;
 
         sales.source.lines.push(sales.source.lines[0].clone());
-        assert_eq!(sales.validate().unwrap_err().to_string(), "审批展示快照超出允许范围");
+        assert_eq!(sales.validate().unwrap_err().to_string(), "审批单据展示内容过多，请精简后重试");
         sales.source.lines.pop();
         sales.source.extra_sections.push(ApprovalBriefSection::new("字段".into(), "值".into()));
-        assert_eq!(sales.validate().unwrap_err().to_string(), "审批展示快照超出允许范围");
+        assert_eq!(sales.validate().unwrap_err().to_string(), "审批单据展示内容过多，请精简后重试");
         sales.source.extra_sections.pop();
         sales.document_id.clear();
-        assert_eq!(sales.validate().unwrap_err().to_string(), "审批展示快照超出允许范围");
+        assert_eq!(sales.validate().unwrap_err().to_string(), "审批单据展示内容过多，请精简后重试");
     }
 
     #[test]
@@ -347,9 +347,9 @@ mod tests {
         display.source_sales.truncate(1);
         assert_eq!(display.validate().unwrap_err().to_string(), "审批关联销售版本身份无效");
         display.source_sales[0].revision_no = 1;
-        assert_eq!(display.validate().unwrap_err().to_string(), "审批展示快照超出允许范围");
+        assert_eq!(display.validate().unwrap_err().to_string(), "审批单据展示内容过多，请精简后重试");
         display.root_document_id = "purchase-1".into();
-        assert_eq!(display.validate().unwrap_err().to_string(), "审批展示快照文本过长");
+        assert_eq!(display.validate().unwrap_err().to_string(), "审批单据展示文本过长，请精简后重试");
     }
 
     #[test]
@@ -359,9 +359,9 @@ mod tests {
         display.impact_summary = Some("字".repeat(8192));
         display.validate().unwrap();
         display.counterparty_label = Some("字".repeat(8193));
-        assert_eq!(display.validate().unwrap_err().to_string(), "审批展示快照文本过长");
+        assert_eq!(display.validate().unwrap_err().to_string(), "审批单据展示文本过长，请精简后重试");
         display.counterparty_label = None;
         display.impact_summary = Some("字".repeat(8193));
-        assert_eq!(display.validate().unwrap_err().to_string(), "审批展示快照文本过长");
+        assert_eq!(display.validate().unwrap_err().to_string(), "审批单据展示文本过长，请精简后重试");
     }
 }

@@ -151,7 +151,8 @@ export function IntegrationActionZone({
                     {item.actionBlockers.map((b) => (
                         <li key={`${b.action}-${b.code}`}>
                             <span className="font-medium text-foreground">
-                                {INTEGRATION_ACTION_LABEL[b.action] ?? b.action}
+                                {INTEGRATION_ACTION_LABEL[b.action] ??
+                                    "当前操作"}
                             </span>
                             ：{b.message}
                         </li>

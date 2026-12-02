@@ -139,7 +139,7 @@ fn validate_sources(
                     || !goods.iter().any(|good| &good.purchase_line_id == line)
             })
         {
-            return Err(invalid("接口预算明细不属于冻结采购或数量无效"));
+            return Err(invalid("供应商平台预算明细不属于冻结采购或数量无效"));
         }
     }
 
@@ -163,7 +163,7 @@ fn goods_shares(good: &ApprovedGoods, groups: &[BudgetGroup]) -> Result<Vec<Budg
 
     let assigned = weights.values().try_fold(Decimal::ZERO, |sum, value| add(sum, *value))?;
     if assigned != good.quantity.to_decimal() {
-        return Err(invalid("接口执行组未完整覆盖批准采购数量，不能分配费用"));
+        return Err(invalid("供应商平台下单分组未完整覆盖批准采购数量，不能分配费用"));
     }
 
     allocate(good.amount, &weights)
@@ -209,7 +209,7 @@ fn freight_allocation(
         return Ok(None);
     }
     if !expense.is_freight {
-        return Err(invalid("本次接口履约涉及尚未支持的采购收费，请明确费用归属后处理"));
+        return Err(invalid("本次供应商平台履约涉及尚未支持的采购收费，请明确费用归属后处理"));
     }
 
     let weights = freight_weights(&candidates, groups)?;
@@ -219,7 +219,7 @@ fn freight_allocation(
         .map(|group| &group.connection_id)
         .collect();
     if connections.len() != 1 {
-        return Err(invalid("批准运费涉及多个接口连接，须先明确各连接费用预算"));
+        return Err(invalid("批准运费涉及多个供应商平台连接，须先明确各连接费用预算"));
     }
 
     Ok(Some(FreightAllocation {
@@ -246,7 +246,7 @@ fn freight_weights(goods: &[&ApprovedGoods], groups: &[BudgetGroup]) -> Result<B
 fn allocate(total: Amount, weights: &BTreeMap<String, Decimal>) -> Result<Vec<BudgetShare>> {
     let denominator = weights.values().try_fold(Decimal::ZERO, |sum, weight| add(sum, *weight))?;
     if denominator <= Decimal::ZERO || weights.values().any(|weight| *weight < Decimal::ZERO) {
-        return Err(invalid("采购费用缺少可核验的正金额分配依据"));
+        return Err(invalid("采购费用缺少可核验的正金额分配说明"));
     }
 
     let mut remaining = total.to_decimal();

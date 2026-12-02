@@ -181,7 +181,10 @@ mod tests {
         };
         let err = req.prepare().unwrap_err();
         assert!(matches!(err, Error::ValidationError(_)));
-        assert!(err.to_string().contains("新回款必须提交 receipt"));
+        assert!(
+            err.to_string()
+                .contains("登记新回款时请填写回款信息；登记已有草稿时，请打开该草稿并刷新后再提交")
+        );
     }
 
     #[test]
@@ -208,7 +211,10 @@ mod tests {
         };
         let err = req.prepare().unwrap_err();
         assert!(matches!(err, Error::ValidationError(_)));
-        assert!(err.to_string().contains("新回款必须提交 receipt"));
+        assert!(
+            err.to_string()
+                .contains("登记新回款时请填写回款信息；登记已有草稿时，请打开该草稿并刷新后再提交")
+        );
     }
 
     #[test]

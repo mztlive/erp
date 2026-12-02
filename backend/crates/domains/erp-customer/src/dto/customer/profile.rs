@@ -187,7 +187,10 @@ pub struct CustomerSensitiveFieldView {
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct RevealCustomerSensitiveRequest {
     /// 详情接口签发的短时令牌。
-    #[validate(custom(function = "non_blank", message = "揭示令牌不能为空"))]
+    #[validate(custom(
+        function = "non_blank",
+        message = "查看敏感资料的凭证不能为空，请重新打开该资料页面"
+    ))]
     pub reveal_token: String,
 }
 

@@ -57,8 +57,8 @@ pub struct ImportExecutionCommand {
     pub comment: Option<String>,
     /// 请求幂等身份；原值不进入审计消息。
     #[validate(
-        length(max = 128, message = "请求身份过长"),
-        custom(function = "non_blank", message = "请求身份不能为空")
+        length(max = 128, message = "本次操作的提交编号过长，请重新发起操作"),
+        custom(function = "non_blank", message = "缺少本次操作的提交编号，请重新发起操作")
     )]
     pub request_id: String,
 }
@@ -173,7 +173,7 @@ impl TryFrom<ImportExecutionCommand> for PreparedImportExecution {
             action: command.action,
             reason_code,
             comment: optional_text(command.comment),
-            request_id: required_text(&command.request_id, "请求身份不能为空")?,
+            request_id: required_text(&command.request_id, "缺少本次操作的提交编号，请重新发起操作")?,
         })
     }
 }

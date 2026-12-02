@@ -203,7 +203,7 @@ impl ReturnsService {
     }
     /// 客户端请求直接过账客户退款时恒返回 `ConflictError`；最终过账由审批运行时触发。
     pub fn reject_client_post() -> Result<std::convert::Infallible> {
-        Err(Error::ConflictError("客户退款过账只能由审批最终通过动作执行，客户端不得直接过账".to_string()))
+        Err(Error::ConflictError("客户退款过账须在审批最终通过后自动执行，不可直接操作".to_string()))
     }
 }
 /// 创建退款的原事务重读回款后，先与准备阶段版本比对，再检查已过账与经营客户关联。

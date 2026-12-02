@@ -137,7 +137,7 @@ export async function fetchIntegrationQueue(
     ]
     if (query.errorClass)
         filterParts.push(
-            `类别=${ERROR_CLASS_LABEL[query.errorClass] ?? query.errorClass}`,
+            `类别=${ERROR_CLASS_LABEL[query.errorClass] ?? "其他异常"}`,
         )
     if (query.q) filterParts.push(`搜索=${query.q}`)
     if (handlers) filterParts.push("当前处理人已筛选")

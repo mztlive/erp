@@ -40,7 +40,7 @@ pub(crate) fn validate_amount_triple(
     tax_amount: Amount,
 ) -> Result<()> {
     if gross_amount.to_decimal() != net_amount.to_decimal() + tax_amount.to_decimal() {
-        return Err(Error::from("表头金额必须满足 gross = net + tax"));
+        return Err(Error::from("表头含税金额必须等于不含税金额与税额之和，请核对后重试"));
     }
     Ok(())
 }

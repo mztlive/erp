@@ -115,7 +115,7 @@ impl SalesInquiryImportProcess {
             Instant::now().unix_secs(),
         )?;
         if preview.result.is_some() {
-            return Err(Error::ConflictError("该预览已由其他确认命令处理".into()));
+            return Err(Error::ConflictError("该导入预览已被处理，请刷新列表后查看结果".into()));
         }
 
         inquiry.ensure_version(command.expected_version)?;

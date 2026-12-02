@@ -33,6 +33,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { LoadingButton } from "@/components/ui/loading-button"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { getErrorMessage } from "@/lib/api/errors"
 import { cn } from "@/lib/utils"
 import { publicImageUrl, savePublicSession, submitPublicSession } from "../api"
 import { salesSelectionKeys } from "../queries"
@@ -292,9 +293,7 @@ export const SelectionForm = ({
                     setDirty(true)
                 }
                 setMessage(
-                    error instanceof Error
-                        ? error.message
-                        : "保存未成功，请检查份数后重试。",
+                    getErrorMessage(error, "保存未成功，请检查份数后重试。"),
                 )
             }
         },

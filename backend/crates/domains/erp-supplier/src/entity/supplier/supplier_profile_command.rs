@@ -77,7 +77,7 @@ impl SupplierProfileCommand {
             data.idempotency_key,
             "缺少本次操作的提交编号，请重新发起操作",
             IDEMPOTENCY_KEY_MAX_LEN,
-            "幂等键过长",
+            "提交标识过长，请刷新页面后重试",
         )?;
         if data.supplier_id.trim().is_empty()
             || data.supplier_no.trim().is_empty()
@@ -85,7 +85,7 @@ impl SupplierProfileCommand {
             || data.request_fingerprint.trim().is_empty()
             || data.change_reason.trim().is_empty()
         {
-            return Err(Error::from("供应商命令结果身份、请求指纹或变更原因不能为空"));
+            return Err(Error::from("供应商资料保存结果不完整或缺少变更原因，请核对后重试"));
         }
         ProfileFingerprint::parse(&data.request_fingerprint)?;
 
@@ -117,10 +117,10 @@ impl SupplierProfileCommand {
     ) -> Result<()> {
         if self.operation != operation || !fingerprints_match(&self.request_fingerprint, request_fingerprint)
         {
-            return Err(Error::from("幂等键已用于不同的供应商资料请求"));
+            return Err(Error::from("本次提交标识已用于不同的供应商资料保存，请刷新页面后重试"));
         }
         if supplier_id.is_some_and(|expected| self.supplier_id != expected) {
-            return Err(Error::from("幂等键已用于其他供应商命令"));
+            return Err(Error::from("本次提交标识已用于其他供应商操作，请刷新页面后重试"));
         }
         Ok(())
     }
@@ -131,7 +131,7 @@ impl SupplierProfileCommand {
     /// 纯内存比较，不触及外部状态。
     pub fn ensure_version(actual: u64, expected: u64) -> Result<()> {
         if actual != expected {
-            return Err(Error::from("数据已被其他请求修改，请刷新后重试"));
+            return Err(Error::from("当前资料已有更新版本，请刷新核对后再试"));
         }
         Ok(())
     }
@@ -170,7 +170,7 @@ impl<'a> ProfileFingerprint<'a> {
             || !digest.bytes().all(|b| b.is_ascii_hexdigit())
             || value.trim() != value
         {
-            return Err(Error::from("供应商资料请求指纹格式无效"));
+            return Err(Error::from("提交校验标识格式无效，请刷新页面后重试"));
         }
         Ok(Self(digest))
     }
@@ -297,7 +297,7 @@ mod tests {
                     .ensure_replayable("update", Some("other-supplier"), &invalid)
                     .unwrap_err()
                     .to_string(),
-                "幂等键已用于不同的供应商资料请求"
+                "本次提交标识已用于不同的供应商资料保存，请刷新页面后重试"
             );
             assert!(command.ensure_replayable("update", Some("supplier-1"), &invalid).is_err());
         }

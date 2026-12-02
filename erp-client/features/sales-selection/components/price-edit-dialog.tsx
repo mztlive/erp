@@ -15,7 +15,7 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog"
 import { sumFixed } from "@/lib/fixed-decimal"
-import { isApiError } from "@/lib/api/errors"
+import { getErrorMessage, isApiError } from "@/lib/api/errors"
 import { createIdempotencyKey } from "../lib/validation"
 import type { DisplayItem } from "../types"
 import type { UpdateSelectionPricesInput } from "../api/books"
@@ -96,9 +96,7 @@ export function PriceEditDialog({
                 setError(
                     unknown
                         ? "改价结果尚未确认。请点击「确认改价结果」查询本次操作，避免重复加价。"
-                        : isApiError(cause)
-                          ? cause.message
-                          : "改价失败，请重试。",
+                        : getErrorMessage(cause, "改价失败，请重试。"),
                 )
             }
         },
@@ -223,7 +221,10 @@ export function PriceEditDialog({
                                         <MoneyValue
                                             value={sumFixed(
                                                 ["100", parsed.data],
-                                                { maxScale: 2, outputScale: 2 },
+                                                {
+                                                    maxScale: 2,
+                                                    outputScale: 2,
+                                                },
                                             )}
                                             display="exact"
                                         />

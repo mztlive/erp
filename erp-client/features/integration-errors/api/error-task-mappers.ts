@@ -28,7 +28,7 @@ export function mapErrorTask(
     formalWorkItem?: WorkItemProjection,
 ): IntegrationResolutionItemView {
     const errorClass = mapErrorClass(task.error_class)
-    const label = ERROR_CLASS_LABEL[errorClass] ?? task.error_class
+    const label = ERROR_CLASS_LABEL[errorClass] ?? "外部异常"
     const severity = severityOf(task.error_class)
     const workItem = formalWorkItem
         ? mapFormalWorkItem(formalWorkItem)
@@ -147,7 +147,7 @@ export function mapErrorTask(
             ? [
                   {
                       workspaceId: "W20",
-                      label: "打开接口设置",
+                      label: "打开连接设置",
                       href: buildSupplierConnectionSettingsHref(
                           source.connection_id,
                       ),

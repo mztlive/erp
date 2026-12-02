@@ -110,7 +110,7 @@ async fn exact_qualification_keeps_persistence_failure_without_retry() {
     let adapter = CatalogQualificationAdapter { query: query.clone() };
 
     assert!(matches!(adapter.qualified_refs(&refs, "2026-09-07".parse().unwrap(), &mut executor).await,
-        Err(erp_sales::Error::ConflictError(message)) if message == "数据已被其他请求修改，请刷新后重试"));
+        Err(erp_sales::Error::ConflictError(message)) if message == "当前资料已有更新版本，请刷新核对后再试"));
     assert_eq!(query.calls.load(Ordering::SeqCst), 1);
 }
 

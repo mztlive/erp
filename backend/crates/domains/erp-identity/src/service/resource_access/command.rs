@@ -24,7 +24,9 @@ impl ResourceGrantService {
                 Box::pin(async move {
                     this.authorize_manager(&actor, executor).await?;
                     if update.key.rule != "manual" || update.key.business_type != "manual" {
-                        return Err(Error::ValidationError("管理员只能创建 manual 来源".into()));
+                        return Err(Error::ValidationError(
+                            "管理员仅支持手动添加授权来源，请核对授权方式后重试".into(),
+                        ));
                     }
                     let existing =
                         resource_grants::sources(&this.db).find_by_id(&update.key.id()?, executor).await?;

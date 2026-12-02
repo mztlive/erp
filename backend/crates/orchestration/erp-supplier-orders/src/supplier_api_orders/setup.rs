@@ -203,7 +203,9 @@ impl TryFrom<ExecutionGeocode> for GeocodedAddress {
             || longitude < Decimal::from(-180)
             || longitude > Decimal::from(180)
         {
-            return Err(Error::ValidationError("请提供已核验的城市、区县与 BD-09 坐标".into()));
+            return Err(Error::ValidationError(
+                "请提供已核验的城市、区县与百度经纬度坐标，核对后重试".into(),
+            ));
         }
         Ok(Self {
             city_name: value.city_name.trim().into(),
@@ -352,8 +354,8 @@ fn public_execution_blocker(reason: &str, stage: ApiOrderStage) -> &'static str 
     if reason.contains("地址") || reason.contains("坐标") {
         return "请按供应商要求补齐并核对收货资料";
     }
-    if reason.contains("配置") || reason.contains("接口类型") {
-        return "供应商接口配置尚未就绪，请联系管理员处理";
+    if reason.contains("配置") || reason.contains("接口类型") || reason.contains("直连") {
+        return "供应商直连配置尚未就绪，请联系管理员处理";
     }
     "当前执行需要经办人核对，请联系采购负责人处理"
 }

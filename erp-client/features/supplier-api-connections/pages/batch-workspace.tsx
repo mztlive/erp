@@ -476,7 +476,7 @@ export function BatchWorkspace({
                     requestIdentity.current = null
                     setSubmissionNotice(
                         result.status === "NOT_ACCEPTED"
-                            ? "原确认未受理，已停止接收该次请求。请重新核对后确认入库。"
+                            ? "原确认未受理，已停止本次提交。请重新核对后确认入库。"
                             : "原确认已受理，请查看本批实际处理结果。",
                     )
                 } else {

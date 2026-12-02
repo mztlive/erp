@@ -230,7 +230,7 @@ fn replay_reauthorization(
         || previous.previous_version != recovery.expected_version
         || previous.payload_fingerprint != fingerprint
     {
-        return Err(Error::ConflictError("同一重新授权操作不能用于不同依据或令牌".into()));
+        return Err(Error::ConflictError("本次重新授权操作不可更换核验凭证或登录信息，请刷新后重试".into()));
     }
     Ok(false)
 }

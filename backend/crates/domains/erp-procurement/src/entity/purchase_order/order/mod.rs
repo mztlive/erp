@@ -182,9 +182,9 @@ impl PurchaseOrder {
 
         let creation_basis_id = normalize_required_text(
             data.creation_basis_id,
-            "采购创建依据不能为空",
+            "请选择采购来源",
             CREATION_BASIS_ID_MAX_LEN,
-            "采购创建依据过长",
+            "采购来源信息过长",
         )?;
         let owner_user_id = normalize_required_text(
             data.owner_user_id,

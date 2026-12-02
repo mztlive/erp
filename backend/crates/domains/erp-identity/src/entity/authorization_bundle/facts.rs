@@ -12,31 +12,31 @@ impl PolicyRoleState {
         subjects: Vec<String>,
     ) -> Result<Option<Self>> {
         if !parents.is_empty() {
-            return Err(Error::ValidationError("文件格式1.0不支持角色继承，请保留原授权入口".into()));
+            return Err(Error::ValidationError(
+                "当前导入文件格式不支持角色继承，请在原角色管理页面操作".into(),
+            ));
         }
         let Some(role) = role else {
             if !subjects.is_empty() || !permissions.is_empty() {
                 return Err(Error::ValidationError(
-                    "角色实体缺失但存在授权记录，请先治理后使用文件入口".into(),
+                    "部分角色信息缺失但仍存在授权记录，请先清理异常角色后再导入".into(),
                 ));
             }
             return Ok(None);
         };
 
         if subjects.len() > 1000 {
-            return Err(Error::ValidationError("角色影响超过1000个人员，请分批治理后再使用文件入口".into()));
+            return Err(Error::ValidationError("角色影响人员超过1000人，请分批调整后再使用文件导入".into()));
         }
         if subjects.iter().any(|subject| subject.starts_with("role:")) {
-            return Err(Error::ValidationError("角色被其他角色继承，不能用1.0文件管理".into()));
+            return Err(Error::ValidationError("存在角色继承关系，暂不支持通过当前格式文件管理".into()));
         }
         let affected_user_ids = subjects
             .into_iter()
             .map(|subject| {
-                subject
-                    .strip_prefix("user:admin:")
-                    .filter(|id| !id.is_empty())
-                    .map(str::to_owned)
-                    .ok_or_else(|| Error::ValidationError("角色绑定包含非后台主体，不能用1.0文件管理".into()))
+                subject.strip_prefix("user:admin:").filter(|id| !id.is_empty()).map(str::to_owned).ok_or_else(
+                    || Error::ValidationError("角色绑定中包含非后台账号，暂不支持通过文件导入".into()),
+                )
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Some(Self { role, permissions, affected_user_ids }))
@@ -48,7 +48,7 @@ impl PolicyUserState {
     /// 遇到非角色分组或非法角色标识时拒绝，避免丢失文件无法表达的主体关系。
     pub(crate) fn from_role_keys(version: u64, keys: Vec<String>) -> Result<Self> {
         if keys.iter().any(|key| !key.starts_with("role:")) {
-            return Err(Error::ValidationError("人员绑定包含非角色分组，不能用1.0文件管理".into()));
+            return Err(Error::ValidationError("人员绑定中包含非角色权限项，暂不支持通过文件导入".into()));
         }
         Ok(Self { version, role_ids: RoleIdSet::from_casbin_role_keys(keys)?.into() })
     }

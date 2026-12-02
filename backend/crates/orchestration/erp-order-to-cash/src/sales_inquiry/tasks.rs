@@ -80,7 +80,9 @@ impl SalesInquiryProcess {
 
         for mut item in self.active_tasks(&inquiry.base.id, executor).await? {
             if !item.inquiry_task_current(&inquiry.base.id, inquiry.requirement_version, &lines) {
-                return Err(Error::ConflictError("询价任务与当前需求或冻结责任范围不一致".into()));
+                return Err(Error::ConflictError(
+                    "询价任务与当前询价需求或责任范围不一致，请刷新后重试".into(),
+                ));
             }
             let owner = item
                 .owner_user_id
