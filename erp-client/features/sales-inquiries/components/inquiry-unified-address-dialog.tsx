@@ -26,6 +26,7 @@ import {
 } from "@/features/regions"
 import { SalesDeliverySmartPaste } from "@/features/sales-orders/components/sales-delivery-smart-paste"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { cn } from "@/lib/utils"
 import type {
     InquiryAddressGroup,
     InquiryAddressInput,
@@ -237,52 +238,106 @@ export function InquiryUnifiedAddressDialog({
                             )}
 
                             {existingAddresses.length > 0 ? (
-                                <div className="space-y-1.5">
-                                    <Label>复用本单已有地址</Label>
-                                    <div className="flex flex-wrap gap-1.5">
-                                        {existingAddresses.map((group) => (
-                                            <Button
-                                                key={group.key}
-                                                id={`${idPrefix}-reuse-${toAutomationIdSegment(group.key).slice(0, 24)}`}
-                                                type="button"
-                                                variant="outline"
-                                                size="xs"
-                                                className="h-auto max-w-full justify-start gap-1.5 py-1 text-left"
-                                                onClick={() =>
-                                                    fillFromAddress({
-                                                        recipient:
-                                                            group.recipient,
-                                                        phone: group.phone,
-                                                        region_code:
-                                                            group.region_code,
-                                                        address: group.address,
-                                                    })
-                                                }
-                                            >
-                                                <span className="font-medium text-foreground">
-                                                    {group.recipient ||
-                                                        "未填收货人"}
-                                                </span>
-                                                <span className="num text-muted-foreground">
-                                                    {group.phone}
-                                                </span>
-                                                <span className="max-w-44 truncate text-muted-foreground">
-                                                    {group.region_name ||
-                                                        (group.region_code ? (
-                                                            <RegionName
-                                                                code={
-                                                                    group.region_code
-                                                                }
-                                                            />
-                                                        ) : null)}
-                                                    {group.address}
-                                                </span>
-                                                <span className="num rounded-sm bg-muted px-1 text-tiny text-muted-foreground">
-                                                    {group.lineCount} 项
-                                                </span>
-                                            </Button>
-                                        ))}
+                                <div className="space-y-2">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <Label className="text-xs font-medium text-foreground/80">
+                                            复用本单已有地址
+                                        </Label>
+                                        <span className="num text-xs text-muted-foreground">
+                                            共 {existingAddresses.length}{" "}
+                                            个 · 点击快速填入
+                                        </span>
                                     </div>
+                                    <form.Subscribe
+                                        selector={(state) => state.values}
+                                    >
+                                        {(values) => (
+                                            <div className="grid max-h-44 grid-cols-1 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-2">
+                                                {existingAddresses.map(
+                                                    (group) => {
+                                                        const isSelected =
+                                                            values.recipient.trim() ===
+                                                                group.recipient &&
+                                                            values.phone.trim() ===
+                                                                group.phone &&
+                                                            values.region_code ===
+                                                                group.region_code &&
+                                                            values.address.trim() ===
+                                                                group.address
+                                                        return (
+                                                            <button
+                                                                key={group.key}
+                                                                id={`${idPrefix}-reuse-${toAutomationIdSegment(group.key).slice(0, 24)}`}
+                                                                type="button"
+                                                                aria-pressed={
+                                                                    isSelected
+                                                                }
+                                                                className={cn(
+                                                                    "group flex w-full flex-col gap-1 rounded-lg border px-3 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+                                                                    isSelected
+                                                                        ? "border-primary/70 bg-primary/5"
+                                                                        : "border-border/80 bg-card hover:border-border hover:bg-muted/40",
+                                                                )}
+                                                                onClick={() =>
+                                                                    fillFromAddress(
+                                                                        {
+                                                                            recipient:
+                                                                                group.recipient,
+                                                                            phone: group.phone,
+                                                                            region_code:
+                                                                                group.region_code,
+                                                                            address:
+                                                                                group.address,
+                                                                        },
+                                                                    )
+                                                                }
+                                                            >
+                                                                <div className="flex items-center justify-between gap-2">
+                                                                    <div className="flex min-w-0 items-center gap-1.5">
+                                                                        <span className="truncate text-xs font-medium text-foreground">
+                                                                            {group.recipient ||
+                                                                                "未填收货人"}
+                                                                        </span>
+                                                                        <span className="num shrink-0 text-xs text-muted-foreground">
+                                                                            {
+                                                                                group.phone
+                                                                            }
+                                                                        </span>
+                                                                    </div>
+                                                                    <span
+                                                                        className={cn(
+                                                                            "num shrink-0 rounded-full px-1.5 py-0.5 text-tiny leading-none font-medium",
+                                                                            isSelected
+                                                                                ? "bg-primary/15 text-primary"
+                                                                                : "bg-muted text-muted-foreground",
+                                                                        )}
+                                                                    >
+                                                                        {
+                                                                            group.lineCount
+                                                                        }{" "}
+                                                                        项
+                                                                    </span>
+                                                                </div>
+                                                                <p className="truncate text-xs text-muted-foreground">
+                                                                    {group.region_name ||
+                                                                        (group.region_code ? (
+                                                                            <RegionName
+                                                                                code={
+                                                                                    group.region_code
+                                                                                }
+                                                                            />
+                                                                        ) : null)}
+                                                                    {
+                                                                        group.address
+                                                                    }
+                                                                </p>
+                                                            </button>
+                                                        )
+                                                    },
+                                                )}
+                                            </div>
+                                        )}
+                                    </form.Subscribe>
                                 </div>
                             ) : null}
 
@@ -300,7 +355,7 @@ export function InquiryUnifiedAddressDialog({
                                 }
                             />
 
-                            <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="grid gap-3 border-t border-border/60 pt-4 sm:grid-cols-2">
                                 <form.AppField name="recipient">
                                     {(field) => (
                                         <field.TextField

@@ -37,7 +37,8 @@ const headers = [
 const productDisplayColumnCount = 3
 const legacyHeaders = [...headers.slice(0, 3), "类型", ...headers.slice(3)]
 const maxRows = 20_000
-const maxFileBytes = 5 * 1024 * 1024
+export const salesDeliveryWorkbookMaxMb = 50
+const maxFileBytes = salesDeliveryWorkbookMaxMb * 1024 * 1024
 const productHeaders = [
     "商品明细",
     "商品名称",
@@ -375,7 +376,9 @@ export async function readSalesDeliveryWorkbook(
     target: string,
 ) {
     if (!/\.xlsx$/i.test(file.name) || file.size > maxFileBytes)
-        throw new Error("请选择不超过 5 MB 的 .xlsx 文件")
+        throw new Error(
+            `请选择不超过 ${salesDeliveryWorkbookMaxMb} MB 的 .xlsx 文件`,
+        )
     const workbook = await loadWorkbookFromFile(file).catch(() => {
         throw new Error("无法读取 Excel，请将文件另存为 .xlsx 后重试")
     })
@@ -406,8 +409,9 @@ export async function readSalesDeliveryWorkbook(
     }
     if (
         readCell(sheet.getCell("A1")) === headers[0] ||
-        readCell(sheet.getCell(headers.length)) === headers.at(-1) ||
-        readCell(sheet.getCell(legacyHeaders.length)) === legacyHeaders.at(-1)
+        readCell(sheet.getCell(1, headers.length)) === headers.at(-1) ||
+        readCell(sheet.getCell(1, legacyHeaders.length)) ===
+            legacyHeaders.at(-1)
     )
         throw new Error("导出文件缺少商品明细记录，请从当前销售单重新导出")
     return readCustomerSheet(sheet, context, target)

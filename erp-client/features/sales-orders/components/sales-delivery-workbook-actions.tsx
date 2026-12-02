@@ -32,6 +32,7 @@ import {
     createSalesDeliveryWorkbook,
     readPastedDeliveryRows,
     readSalesDeliveryWorkbook,
+    salesDeliveryWorkbookMaxMb,
 } from "../lib/sales-delivery-workbook"
 import type { SalesOrderCreateFormApi } from "../lib/sales-order-create-form-types"
 import type { SalesOrderDraftLineInput } from "../types"
@@ -327,7 +328,7 @@ function SalesDeliveryWorkbookDialog({
                             id={`${prefix}-help`}
                             className="text-xs text-muted-foreground"
                         >
-                            支持 .xlsx，最多 5
+                            支持 .xlsx，最多 {salesDeliveryWorkbookMaxMb}{" "}
                             MB。导出文件按表内明细匹配，客户名单按上方所选商品导入。
                         </p>
                     </div>

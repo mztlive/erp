@@ -80,13 +80,13 @@ export function SalesDeliverySmartPaste({
                     支持从微信或表格直接粘贴一整段文本
                 </span>
             </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <Textarea
                     id={`${idPrefix}-smart-paste-input`}
                     rows={2}
                     value={raw}
                     placeholder="例：张三 13800138001 北京市朝阳区测试路 1 号"
-                    className="min-h-14 flex-1 bg-card text-body-compact"
+                    className="min-h-14 flex-1 resize-none bg-card text-body-compact"
                     onChange={(event) => {
                         setRaw(event.target.value)
                         if (feedback) setFeedback(null)
@@ -108,7 +108,7 @@ export function SalesDeliverySmartPaste({
                     variant="outline"
                     size="sm"
                     disabled={!raw.trim()}
-                    className="shrink-0 sm:mt-0.5"
+                    className="shrink-0 bg-card"
                     onClick={handleParse}
                 >
                     <SparklesIcon
