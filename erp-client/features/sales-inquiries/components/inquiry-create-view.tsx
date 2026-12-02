@@ -2,7 +2,13 @@
 
 import * as React from "react"
 import { useMutation } from "@tanstack/react-query"
-import { RotateCcwIcon, SaveIcon, UploadIcon } from "lucide-react"
+import {
+    Maximize2Icon,
+    Minimize2Icon,
+    RotateCcwIcon,
+    SaveIcon,
+    UploadIcon,
+} from "lucide-react"
 import {
     BusinessFailureState,
     DetailWorkspaceBody,
@@ -51,6 +57,7 @@ export function InquiryCreateView({
     const editorRef = React.useRef<InquiryDemandEditorHandle>(null)
     const [importOpen, setImportOpen] = React.useState(false)
     const [resetOpen, setResetOpen] = React.useState(false)
+    const [focusTable, setFocusTable] = React.useState(false)
     const [editorStatus, setEditorStatus] =
         React.useState<InquiryDemandEditorStatus>({
             dirty: false,
@@ -224,6 +231,28 @@ export function InquiryCreateView({
                 }
                 secondaryActions={
                     <>
+                        <Button
+                            id="sales-inquiry-create-focus-table"
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-pressed={focusTable}
+                            className={detailWorkspaceStyles.quietButton}
+                            onClick={() => setFocusTable((value) => !value)}
+                        >
+                            {focusTable ? (
+                                <Minimize2Icon
+                                    aria-hidden="true"
+                                    data-icon="inline-start"
+                                />
+                            ) : (
+                                <Maximize2Icon
+                                    aria-hidden="true"
+                                    data-icon="inline-start"
+                                />
+                            )}
+                            {focusTable ? "展开基本信息" : "专注表格"}
+                        </Button>
                         {canImport && (
                             <Button
                                 id="sales-inquiry-create-import-open"
@@ -297,6 +326,8 @@ export function InquiryCreateView({
                     userId={userId}
                     permissions={permissions}
                     externalSaveChrome
+                    basicInfoCollapsed={focusTable}
+                    onBasicInfoCollapsedChange={setFocusTable}
                     onImport={canImport ? () => setImportOpen(true) : undefined}
                     onStatusChange={setEditorStatus}
                     onSaved={() => undefined}

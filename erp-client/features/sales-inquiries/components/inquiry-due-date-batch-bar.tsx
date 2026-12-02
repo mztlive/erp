@@ -17,11 +17,15 @@ export function InquiryDueDateBatchBar({
     count,
     total,
     disabled,
+    compactTrigger = false,
+    idPrefix = "sales-inquiry-batch-due-date",
     onApply,
 }: {
     count: number
     total: number
     disabled: boolean
+    compactTrigger?: boolean
+    idPrefix?: string
     onApply: (date: string) => void
 }) {
     const [open, setOpen] = React.useState(false)
@@ -35,7 +39,7 @@ export function InquiryDueDateBatchBar({
             setOpen(false)
         },
     })
-    const prefix = "sales-inquiry-batch-due-date"
+    const prefix = idPrefix
 
     return (
         <Popover
@@ -51,8 +55,12 @@ export function InquiryDueDateBatchBar({
                     <Button
                         type="button"
                         variant="ghost"
-                        size="sm"
-                        className={detailWorkspaceStyles.subtleButton}
+                        size={compactTrigger ? "xs" : "sm"}
+                        className={
+                            compactTrigger
+                                ? "text-foreground hover:bg-card/80"
+                                : detailWorkspaceStyles.subtleButton
+                        }
                     />
                 }
                 disabled={disabled || targetCount === 0}
@@ -71,7 +79,7 @@ export function InquiryDueDateBatchBar({
                 )}
             </PopoverTrigger>
             <PopoverContent
-                align="end"
+                align={compactTrigger ? "start" : "end"}
                 className="w-80 max-w-[calc(100vw-2rem)]"
             >
                 <PopoverTitle>
