@@ -290,6 +290,22 @@ export const InquiryDeliveryEditor = withForm({
             )
         }
 
+        const handleInlineQuantityChange = (
+            allocationId: string,
+            quantity: string,
+        ) => {
+            if (disabled) return
+            const current = form.getFieldValue(allocationsPath)
+            form.setFieldValue(
+                allocationsPath,
+                current.map((item) =>
+                    item.allocation_id === allocationId
+                        ? { ...item, quantity }
+                        : item,
+                ),
+            )
+        }
+
         const removeAddresses = (ids: ReadonlySet<string>) => {
             if (disabled) return
             const current = form.getFieldValue(allocationsPath)
@@ -484,10 +500,15 @@ export const InquiryDeliveryEditor = withForm({
                                     allocations={line.allocations}
                                     unit={unit}
                                     inquiry={inquiry}
+                                    lineId={line.line_id}
+                                    quantityScale={line.quantity_scale}
                                     selectedIds={selectedIds}
                                     disabled={disabled}
                                     onSelectionChange={setSelectedIds}
                                     onEdit={editAddress}
+                                    onQuantityChange={
+                                        handleInlineQuantityChange
+                                    }
                                     onRemove={removeAddresses}
                                     onImport={() => setImportOpen(true)}
                                     extraActions={

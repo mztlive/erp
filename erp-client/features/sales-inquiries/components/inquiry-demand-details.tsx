@@ -2,12 +2,15 @@
 
 import * as React from "react"
 import { useStore } from "@tanstack/react-form"
+import { ChevronDownIcon } from "lucide-react"
 import {
     DetailFormGrid,
     DetailWorkspaceSection,
     MoneyValue,
+    detailWorkspaceStyles,
 } from "@/components/business"
 import { toFieldErrors, withForm } from "@/components/form"
+import { Button } from "@/components/ui/button"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Label } from "@/components/ui/label"
@@ -15,7 +18,7 @@ import { RequiredMark } from "@/components/ui/required-mark"
 import { StatusBadge } from "@/components/ui/status-badge"
 import { CustomerSearchCombobox } from "@/features/entity-selectors/components/customer-search-combobox"
 import { demandFormDefaults } from "../lib/demand-form"
-import { summarizeDemand } from "../lib/demand-summary"
+import type { DemandSummary } from "../lib/demand-summary"
 import { inquiryDateInput, inquiryDateSeconds } from "../lib/format"
 import type { SalesInquiry } from "../types"
 
@@ -27,13 +30,110 @@ export const InquiryDemandDetails = withForm({
     props: {
         inquiry: undefined as SalesInquiry | undefined,
         feeOwner: null as React.ReactNode,
+        summary: undefined as DemandSummary | undefined,
+        collapsed: false,
+        onExpand: undefined as (() => void) | undefined,
     },
-    render: function DemandDetails({ form, inquiry, feeOwner }) {
-        const values = useStore(form.store, (state) => state.values)
-        const summary = React.useMemo(
-            () => (inquiry ? null : summarizeDemand(values)),
-            [inquiry, values],
+    render: function DemandDetails({
+        form,
+        inquiry,
+        feeOwner,
+        summary,
+        collapsed = false,
+        onExpand,
+    }) {
+        const customerId = useStore(
+            form.store,
+            (state) => state.values.customer_id,
         )
+        const customerName = useStore(
+            form.store,
+            (state) => state.values.customer_name,
+        )
+        const deadlineAt = useStore(
+            form.store,
+            (state) => state.values.deadline_at,
+        )
+        const hasNote = useStore(form.store, (state) =>
+            Boolean(state.values.draft.note.trim()),
+        )
+
+        if (!inquiry && collapsed && summary) {
+            return (
+                <div
+                    id="sales-inquiry-basic-collapsed-bar"
+                    className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 py-2.5 text-xs"
+                >
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+                        <div className="flex items-center gap-2">
+                            <span
+                                aria-hidden="true"
+                                className={
+                                    customerId
+                                        ? "size-1.5 shrink-0 rounded-full bg-success"
+                                        : "size-1.5 shrink-0 rounded-full bg-warning"
+                                }
+                            />
+                            <span className="text-muted-foreground">
+                                客户：
+                            </span>
+                            <span
+                                className={
+                                    customerId
+                                        ? "max-w-64 truncate font-medium text-foreground"
+                                        : "font-medium text-warning-soft-foreground"
+                                }
+                            >
+                                {customerId
+                                    ? customerName || "已选择客户"
+                                    : "未选择客户"}
+                            </span>
+                        </div>
+                        <span className="num text-muted-foreground">
+                            截止日：{inquiryDateInput(deadlineAt) || "未设置"}
+                        </span>
+                        {hasNote ? (
+                            <span className="text-muted-foreground">
+                                已填需求说明
+                            </span>
+                        ) : null}
+                        <span className="num text-muted-foreground">
+                            商品 {summary.lineCount} 项
+                            {summary.pendingDeliveryCount > 0
+                                ? ` · ${summary.pendingDeliveryCount} 项待完善配送`
+                                : ""}
+                        </span>
+                        {summary.referenceTotal !== null ? (
+                            <span className="text-muted-foreground">
+                                参考合计{" "}
+                                <MoneyValue
+                                    value={summary.referenceTotal}
+                                    display="exact"
+                                    showHint={false}
+                                />
+                            </span>
+                        ) : null}
+                    </div>
+                    {onExpand ? (
+                        <Button
+                            id="sales-inquiry-basic-expand"
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            className={detailWorkspaceStyles.inlineLinkButton}
+                            onClick={onExpand}
+                        >
+                            <ChevronDownIcon
+                                aria-hidden="true"
+                                data-icon="inline-start"
+                                className="size-3.5"
+                            />
+                            展开基本信息
+                        </Button>
+                    ) : null}
+                </div>
+            )
+        }
 
         if (!inquiry && summary) {
             return (
@@ -221,24 +321,21 @@ export const InquiryDemandDetails = withForm({
                                     <span
                                         aria-hidden="true"
                                         className={
-                                            values.customer_id
+                                            customerId
                                                 ? "size-1.5 shrink-0 rounded-full bg-success"
                                                 : "size-1.5 shrink-0 rounded-full bg-warning"
                                         }
                                     />
                                     <span
                                         className={
-                                            values.customer_id
+                                            customerId
                                                 ? "min-w-0 truncate text-foreground"
                                                 : "text-muted-foreground"
                                         }
-                                        title={
-                                            values.customer_name || undefined
-                                        }
+                                        title={customerName || undefined}
                                     >
-                                        {values.customer_id
-                                            ? values.customer_name ||
-                                              "已选择客户"
+                                        {customerId
+                                            ? customerName || "已选择客户"
                                             : "未选择客户"}
                                     </span>
                                 </div>

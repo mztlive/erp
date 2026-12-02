@@ -9,6 +9,8 @@ import {
     DownloadIcon,
     FileTextIcon,
     FileSpreadsheetIcon,
+    Maximize2Icon,
+    Minimize2Icon,
     PanelRightCloseIcon,
     TriangleAlertIcon,
     UploadIcon,
@@ -216,6 +218,7 @@ export function InquiryProcurementView({
     const [exportQuotesOpen, setExportQuotesOpen] = React.useState(false)
     const [importQuotesOpen, setImportQuotesOpen] = React.useState(false)
     const [referenceOpen, setReferenceOpen] = React.useState(false)
+    const [focusTable, setFocusTable] = React.useState(false)
     const [wide, setWide] = React.useState(false)
     const embeddedRoot = React.useRef<HTMLDivElement>(null)
     const [bodyHost, setBodyHost] = React.useState<HTMLDivElement | null>(null)
@@ -824,6 +827,31 @@ export function InquiryProcurementView({
 
                 const headerSecondary = (
                     <>
+                        {!embedded && (
+                            <Button
+                                id="procurement-inquiry-focus-table"
+                                type="button"
+                                size="sm"
+                                variant={focusTable ? "secondary" : "outline"}
+                                aria-pressed={focusTable}
+                                onClick={() =>
+                                    setFocusTable((current) => !current)
+                                }
+                            >
+                                {focusTable ? (
+                                    <Minimize2Icon
+                                        aria-hidden="true"
+                                        data-icon="inline-start"
+                                    />
+                                ) : (
+                                    <Maximize2Icon
+                                        aria-hidden="true"
+                                        data-icon="inline-start"
+                                    />
+                                )}
+                                {focusTable ? "展开概览" : "专注表格"}
+                            </Button>
+                        )}
                         <InquiryHistoryButton
                             inquiry={inquiry}
                             variant={embedded ? "ghost" : "outline"}
@@ -1627,11 +1655,15 @@ export function InquiryProcurementView({
                                             tabs={navigation}
                                         />
                                         <DetailWorkspaceBody
-                                            summary={summaryBar}
+                                            summary={
+                                                focusTable
+                                                    ? undefined
+                                                    : summaryBar
+                                            }
                                             alerts={alerts}
                                             saveDockOpen={saveDockOpen}
                                         >
-                                            {overview}
+                                            {!focusTable && overview}
                                             {panels}
                                         </DetailWorkspaceBody>
                                     </>

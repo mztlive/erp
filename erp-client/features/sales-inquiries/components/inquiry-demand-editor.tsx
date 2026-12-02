@@ -1,8 +1,18 @@
 "use client"
 
 import * as React from "react"
-import { PlusIcon, UploadIcon } from "lucide-react"
-import { DetailFormGrid, DetailWorkspaceSection } from "@/components/business"
+import {
+    ClipboardPasteIcon,
+    MapPinIcon,
+    PlusIcon,
+    TruckIcon,
+    UploadIcon,
+} from "lucide-react"
+import {
+    DetailFormGrid,
+    DetailWorkspaceSection,
+    detailWorkspaceStyles,
+} from "@/components/business"
 import { useAppForm } from "@/components/form"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -17,12 +27,18 @@ import { hasPermission } from "@/lib/permissions"
 import { useWorkspaceDirtyState } from "@/lib/workspace-form-guard"
 import { inquiryPath } from "../api"
 import { useInquiryCommand } from "../hooks/use-inquiry-command"
-import { deliveryProgress } from "../lib/delivery-progress"
+import {
+    applyUnifiedAddressToLines,
+    lineHasOccupiedAllocation,
+    summarizeInquiryDelivery,
+    type InquiryAddressInput,
+} from "../lib/demand-delivery-pool"
 import type { DemandFormValues } from "../lib/demand-form"
 import {
     isLineQuantityValid,
     isLineReferencePriceValid,
     summarizeDemand,
+    type DemandSummary,
 } from "../lib/demand-summary"
 import { inquiryDateSeconds } from "../lib/format"
 import {
@@ -31,10 +47,19 @@ import {
     writeInquiryLocalValue,
 } from "../lib/local-draft"
 import type { InquiryLine, SalesInquiry } from "../types"
+import {
+    InquiryDemandBatchTermsPopover,
+    type BatchDemandTermsPatch,
+} from "./inquiry-demand-batch-terms-popover"
 import { InquiryDemandDetails } from "./inquiry-demand-details"
-import { InquiryDemandLines } from "./inquiry-demand-lines"
+import {
+    InquiryDemandLines,
+    type DeliverySheetRequest,
+} from "./inquiry-demand-lines"
+import { InquiryDemandPasteDialog } from "./inquiry-demand-paste-dialog"
 import { InquiryDueDateBatchBar } from "./inquiry-due-date-batch-bar"
 import { InquiryProgress } from "./inquiry-progress"
+import { InquiryUnifiedAddressDialog } from "./inquiry-unified-address-dialog"
 
 export type InquiryDemandEditorHandle = {
     save: () => void
@@ -58,6 +83,38 @@ type DemandRevision = {
     onCancel: () => void
     onSubmitted: () => void
 }
+
+type EditorMeta = DemandSummary & {
+    customerId: string
+    deadlineAt: number
+}
+
+function toEditorMeta(values: DemandFormValues): EditorMeta {
+    const summary = summarizeDemand(values)
+    return {
+        ...summary,
+        customerId: values.customer_id,
+        deadlineAt: values.deadline_at,
+    }
+}
+
+function sameEditorMeta(a: EditorMeta, b: EditorMeta): boolean {
+    return (
+        a.lineCount === b.lineCount &&
+        a.physicalCount === b.physicalCount &&
+        a.readyDeliveryCount === b.readyDeliveryCount &&
+        a.pendingDeliveryCount === b.pendingDeliveryCount &&
+        a.overAllocatedCount === b.overAllocatedCount &&
+        a.missingDueDateCount === b.missingDueDateCount &&
+        a.invalidQuantityCount === b.invalidQuantityCount &&
+        a.pricedLineCount === b.pricedLineCount &&
+        a.referenceTotal === b.referenceTotal &&
+        a.customerId === b.customerId &&
+        a.deadlineAt === b.deadlineAt
+    )
+}
+
+const EMPTY_INQUIRY_LINES: readonly InquiryLine[] = []
 
 function validateRevisionReason({ value }: { value: string | undefined }) {
     if (!value?.trim()) return "请填写修改原因"
@@ -166,6 +223,8 @@ export function InquiryDemandEditor({
     revision,
     storageScope,
     externalSaveChrome = false,
+    basicInfoCollapsed = false,
+    onBasicInfoCollapsedChange,
 }: {
     ref?: React.Ref<InquiryDemandEditorHandle>
     inquiry?: SalesInquiry
@@ -182,6 +241,9 @@ export function InquiryDemandEditor({
     storageScope?: string
     /** 创建页由顶部吸顶 Chrome 承接唯一主动作，不再渲染页底重复保存条。 */
     externalSaveChrome?: boolean
+    /** 创建页「专注表格」模式下折叠基本信息区以释放表格垂直视口。 */
+    basicInfoCollapsed?: boolean
+    onBasicInfoCollapsedChange?: (collapsed: boolean) => void
 }) {
     const storageKey = inquiryStorageKey(
         userId,
@@ -231,6 +293,8 @@ export function InquiryDemandEditor({
             onStatusChange={onStatusChange}
             revision={revision}
             externalSaveChrome={externalSaveChrome}
+            basicInfoCollapsed={basicInfoCollapsed}
+            onBasicInfoCollapsedChange={onBasicInfoCollapsedChange}
         />
     ) : (
         <div className="py-6">
@@ -262,6 +326,8 @@ function DemandEditorContent({
     onStatusChange,
     revision,
     externalSaveChrome,
+    basicInfoCollapsed,
+    onBasicInfoCollapsedChange,
 }: {
     ref?: React.Ref<InquiryDemandEditorHandle>
     initial: DemandFormValues
@@ -280,6 +346,8 @@ function DemandEditorContent({
     onStatusChange?: (status: InquiryDemandEditorStatus) => void
     revision?: DemandRevision
     externalSaveChrome: boolean
+    basicInfoCollapsed: boolean
+    onBasicInfoCollapsedChange?: (collapsed: boolean) => void
 }) {
     const router = useRouter()
     const command = useInquiryCommand(
@@ -290,22 +358,27 @@ function DemandEditorContent({
                 : "new"),
     )
     const [pickerOpen, setPickerOpen] = React.useState(false)
+    const [unifiedAddressOpen, setUnifiedAddressOpen] = React.useState(false)
+    const [pasteOpen, setPasteOpen] = React.useState(false)
+    const [pasteScope, setPasteScope] = React.useState<{
+        lines: readonly InquiryLine[]
+        isFiltered: boolean
+    }>({ lines: initial.draft.lines, isFiltered: false })
+    const [deliverySheetRequest, setDeliverySheetRequest] =
+        React.useState<DeliverySheetRequest | null>(null)
+    const filteredLinesRef = React.useRef<readonly InquiryLine[]>(
+        initial.draft.lines,
+    )
+
     const [failure, setFailure] = React.useState<string | null>(null)
     const [localFailure, setLocalFailure] = React.useState(false)
     const [saved, setSaved] = React.useState(false)
     const [dirty, setDirty] = React.useState(restoredDirty)
     const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set())
-    const [editorMeta, setEditorMeta] = React.useState(() => {
-        const summary = summarizeDemand(initial)
-        return {
-            lineCount: summary.lineCount,
-            pendingDeliveryCount: summary.pendingDeliveryCount,
-            customerId: initial.customer_id,
-            deadlineAt: initial.deadline_at,
-            pricedLineCount: summary.pricedLineCount,
-            referenceTotal: summary.referenceTotal,
-        }
-    })
+    const [editorMeta, setEditorMeta] = React.useState<EditorMeta>(() =>
+        toEditorMeta(initial),
+    )
+
     const canSave =
         hasPermission(permissions, "sellable_sku:list") &&
         hasPermission(
@@ -318,6 +391,121 @@ function DemandEditorContent({
         )
     const [editVersion, setEditVersion] = React.useState(baseVersion)
     const [formDefaults, setFormDefaults] = React.useState(initial)
+
+    const mountedRef = React.useRef(true)
+    const persistTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
+        null,
+    )
+    const pendingPersistRef = React.useRef<{
+        base_version: number
+        values: DemandFormValues
+    } | null>(null)
+    const metaTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
+        null,
+    )
+    const prevMetaQuickRef = React.useRef({
+        lineCount: initial.draft.lines.length,
+        customerId: initial.customer_id,
+        deadlineAt: initial.deadline_at,
+    })
+
+    const cancelLocalPersist = React.useCallback(() => {
+        if (persistTimerRef.current !== null) {
+            clearTimeout(persistTimerRef.current)
+            persistTimerRef.current = null
+        }
+        pendingPersistRef.current = null
+    }, [])
+
+    const flushLocalPersist = React.useCallback(() => {
+        if (persistTimerRef.current !== null) {
+            clearTimeout(persistTimerRef.current)
+            persistTimerRef.current = null
+        }
+        const payload = pendingPersistRef.current
+        if (!payload) return
+        pendingPersistRef.current = null
+        try {
+            writeInquiryLocalValue(storageKey, payload)
+            if (mountedRef.current) setLocalFailure(false)
+        } catch {
+            if (mountedRef.current) setLocalFailure(true)
+        }
+    }, [storageKey])
+
+    const scheduleLocalPersist = React.useCallback(
+        (values: DemandFormValues, version: number) => {
+            pendingPersistRef.current = { base_version: version, values }
+            if (persistTimerRef.current !== null) {
+                clearTimeout(persistTimerRef.current)
+            }
+            persistTimerRef.current = setTimeout(() => {
+                flushLocalPersist()
+            }, 350)
+        },
+        [flushLocalPersist],
+    )
+
+    const cancelMetaTimer = React.useCallback(() => {
+        if (metaTimerRef.current !== null) {
+            clearTimeout(metaTimerRef.current)
+            metaTimerRef.current = null
+        }
+    }, [])
+
+    const applyEditorMetaImmediate = React.useCallback(
+        (values: DemandFormValues) => {
+            cancelMetaTimer()
+            prevMetaQuickRef.current = {
+                lineCount: values.draft.lines.length,
+                customerId: values.customer_id,
+                deadlineAt: values.deadline_at,
+            }
+            const next = toEditorMeta(values)
+            setEditorMeta((prev) => (sameEditorMeta(prev, next) ? prev : next))
+        },
+        [cancelMetaTimer],
+    )
+
+    const scheduleEditorMeta = React.useCallback(
+        (values: DemandFormValues) => {
+            const quick = prevMetaQuickRef.current
+            const structuralChanged =
+                values.draft.lines.length !== quick.lineCount ||
+                values.customer_id !== quick.customerId ||
+                values.deadline_at !== quick.deadlineAt
+            if (structuralChanged) {
+                applyEditorMetaImmediate(values)
+                return
+            }
+            cancelMetaTimer()
+            metaTimerRef.current = setTimeout(() => {
+                metaTimerRef.current = null
+                const next = toEditorMeta(values)
+                if (mountedRef.current) {
+                    setEditorMeta((prev) =>
+                        sameEditorMeta(prev, next) ? prev : next,
+                    )
+                }
+            }, 180)
+        },
+        [applyEditorMetaImmediate, cancelMetaTimer],
+    )
+
+    React.useEffect(() => {
+        mountedRef.current = true
+        const onBeforeUnload = () => {
+            flushLocalPersist()
+        }
+        window.addEventListener("beforeunload", onBeforeUnload)
+        return () => {
+            mountedRef.current = false
+            window.removeEventListener("beforeunload", onBeforeUnload)
+            cancelMetaTimer()
+            flushLocalPersist()
+        }
+    }, [cancelMetaTimer, flushLocalPersist])
+
     const form = useAppForm({
         defaultValues: formDefaults,
         listeners: {
@@ -326,28 +514,13 @@ function DemandEditorContent({
                 setDirty(true)
                 onDirtyChange?.(true)
                 const values = formApi.state.values
-                const summary = summarizeDemand(values)
-                setEditorMeta({
-                    lineCount: summary.lineCount,
-                    pendingDeliveryCount: summary.pendingDeliveryCount,
-                    customerId: values.customer_id,
-                    deadlineAt: values.deadline_at,
-                    pricedLineCount: summary.pricedLineCount,
-                    referenceTotal: summary.referenceTotal,
-                })
-                try {
-                    writeInquiryLocalValue(storageKey, {
-                        base_version: editVersion,
-                        values,
-                    })
-                    setLocalFailure(false)
-                } catch {
-                    setLocalFailure(true)
-                }
+                scheduleEditorMeta(values)
+                scheduleLocalPersist(values, editVersion)
             },
         },
         onSubmitInvalid: () => {
             if (!inquiry && !form.state.values.customer_id) {
+                if (basicInfoCollapsed) onBasicInfoCollapsedChange?.(false)
                 const target = document.getElementById("sales-inquiry-customer")
                 target?.scrollIntoView({ block: "center", behavior: "smooth" })
                 target?.focus({ preventScroll: true })
@@ -355,6 +528,7 @@ function DemandEditorContent({
         },
         onSubmit: async ({ value, formApi }) => {
             setFailure(null)
+            flushLocalPersist()
             try {
                 for (const line of value.draft.lines) {
                     const segment = toAutomationIdSegment(line.line_id)
@@ -427,6 +601,7 @@ function DemandEditorContent({
                             },
                         },
                     )
+                    cancelLocalPersist()
                     toast.add({
                         title: "已提交需求修改并重新询价",
                         type: "success",
@@ -434,6 +609,7 @@ function DemandEditorContent({
                     return
                 }
                 if (!value.customer_id) {
+                    if (basicInfoCollapsed) onBasicInfoCollapsedChange?.(false)
                     const target = document.getElementById(
                         "sales-inquiry-customer",
                     )
@@ -472,6 +648,7 @@ function DemandEditorContent({
                           },
                     inquiry ? "PUT" : "POST",
                 )
+                cancelLocalPersist()
                 localStorage.removeItem(storageKey)
                 if (result.version != null) setEditVersion(result.version)
                 setSaved(true)
@@ -479,15 +656,7 @@ function DemandEditorContent({
                 if (formApi.state.values === value) {
                     setFormDefaults(normalizedValue)
                     formApi.reset(normalizedValue)
-                    const savedSummary = summarizeDemand(normalizedValue)
-                    setEditorMeta({
-                        lineCount: savedSummary.lineCount,
-                        pendingDeliveryCount: savedSummary.pendingDeliveryCount,
-                        customerId: normalizedValue.customer_id,
-                        deadlineAt: normalizedValue.deadline_at,
-                        pricedLineCount: savedSummary.pricedLineCount,
-                        referenceTotal: savedSummary.referenceTotal,
-                    })
+                    applyEditorMetaImmediate(normalizedValue)
                 }
                 onDirtyChange?.(false)
                 toast.add({
@@ -519,6 +688,7 @@ function DemandEditorContent({
         )
 
     const handleReset = React.useCallback(() => {
+        cancelLocalPersist()
         try {
             localStorage.removeItem(storageKey)
         } catch {
@@ -533,20 +703,21 @@ function DemandEditorContent({
         setSaved(false)
         setDirty(false)
         onDirtyChange?.(false)
-        const freshSummary = summarizeDemand(fresh)
-        setEditorMeta({
-            lineCount: freshSummary.lineCount,
-            pendingDeliveryCount: freshSummary.pendingDeliveryCount,
-            customerId: fresh.customer_id,
-            deadlineAt: fresh.deadline_at,
-            pricedLineCount: freshSummary.pricedLineCount,
-            referenceTotal: freshSummary.referenceTotal,
-        })
+        applyEditorMetaImmediate(fresh)
         toast.add({
             title: copyFrom ? "已恢复原询价内容" : "已清空未创建内容",
             type: "info",
         })
-    }, [copyFrom, form, inquiry, onDirtyChange, storageKey, userId])
+    }, [
+        applyEditorMetaImmediate,
+        cancelLocalPersist,
+        copyFrom,
+        form,
+        inquiry,
+        onDirtyChange,
+        storageKey,
+        userId,
+    ])
 
     React.useImperativeHandle(
         ref,
@@ -601,6 +772,7 @@ function DemandEditorContent({
             command.resolution?.path ===
                 `${inquiryPath(false, inquiry.id)}/reinquire`
         ) {
+            cancelLocalPersist()
             try {
                 localStorage.removeItem(storageKey)
             } catch {
@@ -624,6 +796,7 @@ function DemandEditorContent({
             return
         setEditVersion(result.version)
         if (!inquiry && result.inquiry_id && command.resolution?.replayed) {
+            cancelLocalPersist()
             writeInquiryLocalValue(
                 inquiryStorageKey(userId, `${result.inquiry_id}:demand`),
                 { base_version: result.version, values: form.state.values },
@@ -637,35 +810,174 @@ function DemandEditorContent({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [command.resolution, command.isPending])
 
-    const applyBatchDueDate = (date: string) => {
-        if (command.isPending || Boolean(revision && busy)) return
-        const dueAt = inquiryDateSeconds(date)
-        if (!Number.isFinite(dueAt)) return
-        const current = form.getFieldValue("draft.lines")
-        const scoped = selectedIds.size > 0
-        const targetCount = scoped
-            ? current.filter((line) => selectedIds.has(line.line_id)).length
-            : current.length
-        if (!targetCount) return
-        form.setFieldValue(
-            "draft.lines",
-            current.map((line) =>
-                !scoped || selectedIds.has(line.line_id)
-                    ? { ...line, delivery_due_at: dueAt }
-                    : line,
-            ),
-        )
-        if (scoped) setSelectedIds(new Set())
-        toast.add({
-            title: scoped ? "已批量设置交付日" : "已统一设置交付日",
-            description: `已将 ${targetCount} 项商品设为 ${date}。`,
-            type: "success",
-        })
-    }
-
     const linesDisabled = command.isPending || Boolean(revision && busy)
-    const showInlineFooter =
-        Boolean(revision) || (!inquiry && !externalSaveChrome)
+
+    const applyBatchDueDate = React.useCallback(
+        (date: string) => {
+            if (linesDisabled) return
+            const dueAt = inquiryDateSeconds(date)
+            if (!Number.isFinite(dueAt)) return
+            const current = form.getFieldValue("draft.lines")
+            const scoped = selectedIds.size > 0
+            const targetCount = scoped
+                ? current.filter((line) => selectedIds.has(line.line_id)).length
+                : current.length
+            if (!targetCount) return
+            form.setFieldValue(
+                "draft.lines",
+                current.map((line) =>
+                    !scoped || selectedIds.has(line.line_id)
+                        ? { ...line, delivery_due_at: dueAt }
+                        : line,
+                ),
+            )
+            if (scoped) setSelectedIds(new Set())
+            toast.add({
+                title: scoped ? "已批量设置交付日" : "已统一设置交付日",
+                description: `已将 ${targetCount} 项商品设为 ${date}。`,
+                type: "success",
+            })
+        },
+        [form, linesDisabled, selectedIds],
+    )
+
+    const applyBatchTerms = React.useCallback(
+        (patch: BatchDemandTermsPatch) => {
+            if (linesDisabled) return
+            const current = form.getFieldValue("draft.lines")
+            const scoped = selectedIds.size > 0
+            const targetCount = scoped
+                ? current.filter((line) => selectedIds.has(line.line_id)).length
+                : current.length
+            if (!targetCount) return
+            form.setFieldValue(
+                "draft.lines",
+                current.map((line) => {
+                    if (scoped && !selectedIds.has(line.line_id)) return line
+                    return {
+                        ...line,
+                        ...(patch.fulfillment_kind !== undefined
+                            ? { fulfillment_kind: patch.fulfillment_kind }
+                            : {}),
+                        ...(patch.delivery_terms !== undefined
+                            ? { delivery_terms: patch.delivery_terms }
+                            : {}),
+                        ...(patch.quantity !== undefined
+                            ? { quantity: patch.quantity }
+                            : {}),
+                    }
+                }),
+            )
+            if (scoped) setSelectedIds(new Set())
+            toast.add({
+                title: scoped
+                    ? "已批量设置交付条件与数量"
+                    : "已统一设置交付条件与数量",
+                description: `已更新 ${targetCount} 项商品配置。`,
+                type: "success",
+            })
+        },
+        [form, linesDisabled, selectedIds],
+    )
+
+    const applyUnifiedAddress = React.useCallback(
+        (address: InquiryAddressInput) => {
+            if (linesDisabled) return
+            const current = form.getFieldValue("draft.lines")
+            const scoped = selectedIds.size > 0
+            const result = applyUnifiedAddressToLines(current, address, {
+                inquiry,
+                targetLineIds: scoped ? selectedIds : undefined,
+            })
+            if (result.appliedCount === 0) {
+                toast.add({
+                    title: "未更新任何实物商品",
+                    description:
+                        result.skippedOccupiedCount > 0
+                            ? `所选范围含 ${result.skippedOccupiedCount} 项销售占用商品，不可批量替换地址。`
+                            : "所选范围没有可配置的实物商品。",
+                    type: "warning",
+                })
+                return
+            }
+            form.setFieldValue("draft.lines", result.nextLines)
+            if (scoped) setSelectedIds(new Set())
+            const skippedParts: string[] = []
+            if (result.skippedOccupiedCount > 0) {
+                skippedParts.push(
+                    `跳过 ${result.skippedOccupiedCount} 项已占用地址商品`,
+                )
+            }
+            if (result.skippedNonPhysicalCount > 0) {
+                skippedParts.push(
+                    `跳过 ${result.skippedNonPhysicalCount} 项非实物商品`,
+                )
+            }
+            toast.add({
+                title: scoped ? "已批量设置收货地址" : "已设置统一收货地址",
+                description: `已应用到 ${result.appliedCount} 项实物商品${skippedParts.length > 0 ? `（${skippedParts.join("、")}）` : ""}。`,
+                type: "success",
+            })
+        },
+        [form, inquiry, linesDisabled, selectedIds],
+    )
+
+    const openPasteDialog = React.useCallback(
+        (linesToPaste?: readonly InquiryLine[], isFiltered = false) => {
+            const allLines = form.getFieldValue("draft.lines")
+            setPasteScope({
+                lines: linesToPaste ?? filteredLinesRef.current ?? allLines,
+                isFiltered,
+            })
+            setPasteOpen(true)
+        },
+        [form],
+    )
+
+    const openAddressOverview = React.useCallback(() => {
+        setDeliverySheetRequest((prev) => ({
+            nonce: (prev?.nonce ?? 0) + 1,
+            tab: "overview",
+        }))
+    }, [])
+
+    const currentLinesForDialogs =
+        unifiedAddressOpen || pasteOpen
+            ? form.getFieldValue("draft.lines")
+            : EMPTY_INQUIRY_LINES
+    const unifiedTargetStats = React.useMemo(() => {
+        const scopeLines =
+            selectedIds.size > 0
+                ? currentLinesForDialogs.filter((line) =>
+                      selectedIds.has(line.line_id),
+                  )
+                : currentLinesForDialogs
+        let physicalCount = 0
+        let occupiedSkippedCount = 0
+        let nonPhysicalSkippedCount = 0
+        for (const line of scopeLines) {
+            if (line.fulfillment_kind !== "physical") {
+                nonPhysicalSkippedCount += 1
+            } else if (lineHasOccupiedAllocation(inquiry, line)) {
+                occupiedSkippedCount += 1
+            } else {
+                physicalCount += 1
+            }
+        }
+        return {
+            physicalCount,
+            occupiedSkippedCount,
+            nonPhysicalSkippedCount,
+        }
+    }, [currentLinesForDialogs, inquiry, selectedIds])
+
+    const deliverySummary = React.useMemo(
+        () =>
+            unifiedAddressOpen
+                ? summarizeInquiryDelivery(currentLinesForDialogs, inquiry)
+                : null,
+        [currentLinesForDialogs, inquiry, unifiedAddressOpen],
+    )
 
     const statusAlerts = (
         <>
@@ -687,18 +999,9 @@ function DemandEditorContent({
                                 }
                                 setFormDefaults(values)
                                 form.reset(values)
-                                const nextSummary = summarizeDemand(values)
-                                setEditorMeta({
-                                    lineCount: nextSummary.lineCount,
-                                    pendingDeliveryCount:
-                                        nextSummary.pendingDeliveryCount,
-                                    customerId: values.customer_id,
-                                    deadlineAt: values.deadline_at,
-                                    pricedLineCount:
-                                        nextSummary.pricedLineCount,
-                                    referenceTotal: nextSummary.referenceTotal,
-                                })
+                                applyEditorMetaImmediate(values)
                                 try {
+                                    cancelLocalPersist()
                                     writeInquiryLocalValue(storageKey, {
                                         base_version: inquiry.version,
                                         values,
@@ -753,56 +1056,111 @@ function DemandEditorContent({
         </>
     )
 
+    const selectedCount = selectedIds.size
     const linesToolbar = (
-        <form.Subscribe selector={(state) => state.values.draft.lines}>
-            {(lines) => {
-                const selectedCount = lines.filter((line) =>
-                    selectedIds.has(line.line_id),
-                ).length
-                return (
-                    <>
-                        {productActions}
-                        {lines.length > 0 && (
-                            <InquiryDueDateBatchBar
-                                count={selectedCount}
-                                total={lines.length}
-                                disabled={linesDisabled}
-                                onApply={applyBatchDueDate}
-                            />
+        <>
+            {productActions}
+            {editorMeta.lineCount > 0 && (
+                <>
+                    <Button
+                        id="sales-inquiry-unified-address-trigger"
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className={detailWorkspaceStyles.subtleButton}
+                        disabled={linesDisabled}
+                        onClick={() => setUnifiedAddressOpen(true)}
+                    >
+                        <MapPinIcon
+                            aria-hidden="true"
+                            data-icon="inline-start"
+                            className="size-3.5"
+                        />
+                        {selectedCount > 0 ? (
+                            <>
+                                批量设地址（
+                                <span className="num">{selectedCount}</span>）
+                            </>
+                        ) : (
+                            "统一设地址"
                         )}
-                        {onImport && inquiry && (
-                            <Button
-                                id="sales-inquiry-import-open"
-                                variant="outline"
-                                size="sm"
-                                type="button"
-                                onClick={onImport}
-                            >
-                                <UploadIcon
-                                    aria-hidden="true"
-                                    data-icon="inline-start"
-                                />
-                                导入选品文件
-                            </Button>
-                        )}
-                        <Button
-                            id="sales-inquiry-add-products"
-                            variant="outline"
-                            size="sm"
-                            type="button"
-                            disabled={Boolean(revision && busy)}
-                            onClick={() => setPickerOpen(true)}
-                        >
-                            <PlusIcon
-                                aria-hidden="true"
-                                data-icon="inline-start"
-                            />
-                            添加商品
-                        </Button>
-                    </>
-                )
-            }}
-        </form.Subscribe>
+                    </Button>
+                    <InquiryDueDateBatchBar
+                        count={selectedCount}
+                        total={editorMeta.lineCount}
+                        disabled={linesDisabled}
+                        onApply={applyBatchDueDate}
+                    />
+                    <InquiryDemandBatchTermsPopover
+                        count={selectedCount}
+                        total={editorMeta.lineCount}
+                        disabled={linesDisabled}
+                        onApply={applyBatchTerms}
+                    />
+                    <Button
+                        id="sales-inquiry-address-overview-open"
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className={detailWorkspaceStyles.subtleButton}
+                        disabled={linesDisabled}
+                        onClick={openAddressOverview}
+                    >
+                        <TruckIcon
+                            aria-hidden="true"
+                            data-icon="inline-start"
+                            className="size-3.5"
+                        />
+                        地址总览
+                    </Button>
+                    <Button
+                        id="sales-inquiry-paste-open"
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className={detailWorkspaceStyles.subtleButton}
+                        disabled={linesDisabled}
+                        onClick={() => {
+                            const filtered = filteredLinesRef.current
+                            openPasteDialog(
+                                filtered,
+                                filtered.length < editorMeta.lineCount,
+                            )
+                        }}
+                    >
+                        <ClipboardPasteIcon
+                            aria-hidden="true"
+                            data-icon="inline-start"
+                            className="size-3.5"
+                        />
+                        批量粘贴
+                    </Button>
+                </>
+            )}
+            {onImport && inquiry && (
+                <Button
+                    id="sales-inquiry-import-open"
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    onClick={onImport}
+                >
+                    <UploadIcon aria-hidden="true" data-icon="inline-start" />
+                    导入选品文件
+                </Button>
+            )}
+            <Button
+                id="sales-inquiry-add-products"
+                variant="outline"
+                size="sm"
+                type="button"
+                disabled={Boolean(revision && busy)}
+                onClick={() => setPickerOpen(true)}
+            >
+                <PlusIcon aria-hidden="true" data-icon="inline-start" />
+                添加商品
+            </Button>
+        </>
     )
 
     const linesContent = (
@@ -814,8 +1172,19 @@ function DemandEditorContent({
             onSelectedIdsChange={setSelectedIds}
             onAddProducts={() => setPickerOpen(true)}
             onImport={onImport}
+            onOpenUnifiedAddress={() => setUnifiedAddressOpen(true)}
+            onOpenPaste={(filtered, filteredFlag) =>
+                openPasteDialog(filtered, filteredFlag)
+            }
+            onBatchDueDate={applyBatchDueDate}
+            onBatchTerms={applyBatchTerms}
+            deliverySheetRequest={deliverySheetRequest}
+            filteredLinesRef={filteredLinesRef}
         />
     )
+
+    const showInlineFooter =
+        Boolean(revision) || (!inquiry && !externalSaveChrome)
 
     return (
         <form
@@ -886,6 +1255,9 @@ function DemandEditorContent({
                         form={form}
                         inquiry={inquiry}
                         feeOwner={feeOwner}
+                        summary={editorMeta}
+                        collapsed={basicInfoCollapsed}
+                        onExpand={() => onBasicInfoCollapsedChange?.(false)}
                     />
                 )}
 
@@ -895,31 +1267,19 @@ function DemandEditorContent({
                         title="商品需求"
                         width="full"
                         badge={
-                            <form.Subscribe
-                                selector={(state) => state.values.draft.lines}
-                            >
-                                {(lines) => {
-                                    const pending = lines.filter(
-                                        (line) =>
-                                            !deliveryProgress(line).complete,
-                                    ).length
-                                    return (
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <span className="num rounded-sm bg-muted/80 px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
-                                                {lines.length} 项
-                                            </span>
-                                            {pending > 0 ? (
-                                                <span className="text-xs text-warning-soft-foreground">
-                                                    <span className="num">
-                                                        {pending}
-                                                    </span>{" "}
-                                                    项待完善配送
-                                                </span>
-                                            ) : null}
-                                        </div>
-                                    )
-                                }}
-                            </form.Subscribe>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="num rounded-sm bg-muted/80 px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+                                    {editorMeta.lineCount} 项
+                                </span>
+                                {editorMeta.pendingDeliveryCount > 0 ? (
+                                    <span className="text-xs text-warning-soft-foreground">
+                                        <span className="num">
+                                            {editorMeta.pendingDeliveryCount}
+                                        </span>{" "}
+                                        项待完善配送
+                                    </span>
+                                ) : null}
+                            </div>
                         }
                         actions={linesToolbar}
                     >
@@ -932,45 +1292,32 @@ function DemandEditorContent({
                     >
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             <div className="space-y-1.5">
-                                <form.Subscribe
-                                    selector={(state) =>
-                                        state.values.draft.lines
-                                    }
-                                >
-                                    {(lines) => {
-                                        const pending = lines.filter(
-                                            (line) =>
-                                                !deliveryProgress(line)
-                                                    .complete,
-                                        ).length
-                                        return (
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                <h2 className="text-section-title font-semibold tracking-tight text-foreground">
-                                                    商品需求
-                                                </h2>
-                                                <span className="num rounded-sm bg-muted/80 px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
-                                                    {lines.length} 项
-                                                </span>
-                                                {pending > 0 ? (
-                                                    <span className="text-xs text-warning-soft-foreground">
-                                                        <span className="num">
-                                                            {pending}
-                                                        </span>{" "}
-                                                        项待完善配送
-                                                    </span>
-                                                ) : null}
-                                                {saved ? (
-                                                    <span
-                                                        role="status"
-                                                        className="text-xs text-muted-foreground"
-                                                    >
-                                                        · 需求已保存
-                                                    </span>
-                                                ) : null}
-                                            </div>
-                                        )
-                                    }}
-                                </form.Subscribe>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <h2 className="text-section-title font-semibold tracking-tight text-foreground">
+                                        商品需求
+                                    </h2>
+                                    <span className="num rounded-sm bg-muted/80 px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+                                        {editorMeta.lineCount} 项
+                                    </span>
+                                    {editorMeta.pendingDeliveryCount > 0 ? (
+                                        <span className="text-xs text-warning-soft-foreground">
+                                            <span className="num">
+                                                {
+                                                    editorMeta.pendingDeliveryCount
+                                                }
+                                            </span>{" "}
+                                            项待完善配送
+                                        </span>
+                                    ) : null}
+                                    {saved ? (
+                                        <span
+                                            role="status"
+                                            className="text-xs text-muted-foreground"
+                                        >
+                                            · 需求已保存
+                                        </span>
+                                    ) : null}
+                                </div>
                                 {inquiry &&
                                     (inquiry.feedback_round > 0 ||
                                         inquiry.sales_progress.completed_lines >
@@ -1073,6 +1420,41 @@ function DemandEditorContent({
                         } catch (error) {
                             setFailure(getErrorMessage(error))
                         }
+                    }}
+                />
+
+                <InquiryUnifiedAddressDialog
+                    hideTrigger
+                    mode={selectedIds.size > 0 ? "selected" : "all"}
+                    open={unifiedAddressOpen}
+                    onOpenChange={setUnifiedAddressOpen}
+                    physicalCount={unifiedTargetStats.physicalCount}
+                    occupiedSkippedCount={
+                        unifiedTargetStats.occupiedSkippedCount
+                    }
+                    nonPhysicalSkippedCount={
+                        unifiedTargetStats.nonPhysicalSkippedCount
+                    }
+                    initialAddress={deliverySummary?.unifiedAddress}
+                    existingAddresses={deliverySummary?.groups ?? []}
+                    disabled={linesDisabled}
+                    onApply={applyUnifiedAddress}
+                />
+
+                <InquiryDemandPasteDialog
+                    open={pasteOpen}
+                    onOpenChange={setPasteOpen}
+                    allLines={currentLinesForDialogs}
+                    filteredLines={pasteScope.lines}
+                    isFiltered={pasteScope.isFiltered}
+                    disabled={linesDisabled}
+                    onApply={(nextLines, updatedCount) => {
+                        form.setFieldValue("draft.lines", nextLines)
+                        toast.add({
+                            title: "批量粘贴已写入",
+                            description: `已更新 ${updatedCount} 项商品需求。`,
+                            type: "success",
+                        })
                     }}
                 />
             </fieldset>

@@ -26,11 +26,13 @@ import { toast } from "@/components/ui/toast"
 import { PermissionGuard } from "@/features/auth/components/permission-guard"
 import { PersonDirectoryFilter } from "@/features/entity-selectors/components/person-directory-filter"
 import { getErrorMessage } from "@/lib/api/errors"
+import { formatCurrencyFixed } from "@/lib/fixed-decimal"
 import { classifyFormalCommandError } from "@/lib/formal-command"
 import { hasPermission } from "@/lib/permissions"
 import { inquiryPath } from "../api"
 import { useInquiryCommand } from "../hooks/use-inquiry-command"
 import {
+    INQUIRY_CONCLUSION_LABEL,
     INQUIRY_STATUS_LABEL,
     INQUIRY_STATUS_TONE,
     type ProcurementInquiry,
@@ -86,6 +88,7 @@ export function InquiryActions({
     validateBeforePublish,
     beforePublish,
     onPublishingChange,
+    reinquiryRequest,
 }: {
     inquiry: SalesInquiry | ProcurementInquiry
     procurement: boolean
@@ -100,6 +103,7 @@ export function InquiryActions({
     validateBeforePublish?: () => boolean
     beforePublish?: () => Promise<InquiryPublishContext | null>
     onPublishingChange?: (publishing: boolean) => void
+    reinquiryRequest?: { nonce: number; lineIds: string[] }
     workspace?: boolean
     fillHeight?: boolean
     renderActions?: (slots: InquiryActionsRenderSlots) => React.ReactNode
@@ -107,6 +111,7 @@ export function InquiryActions({
     const [action, setAction] = React.useState<InquiryAction | null>(null)
     const [error, setError] = React.useState<string | null>(null)
     const submitting = React.useRef(false)
+    const lastReinquiryNonceRef = React.useRef<number | null>(null)
     const submitRequiresReason = inquiry.requirement_version > 0
     const requiresReason = (item: InquiryAction) =>
         item === "submit"
@@ -295,6 +300,70 @@ export function InquiryActions({
         permissionForAction(item).every((code) =>
             hasPermission(permissions, code),
         )
+    const canReinquireNow =
+        !procurement &&
+        !disabled &&
+        !feedbackDirty &&
+        actions.includes("reinquire") &&
+        canRunAction("reinquire") &&
+        !(feedbackRound != null && feedbackRound !== inquiry.feedback_round)
+
+    React.useEffect(() => {
+        if (
+            !reinquiryRequest ||
+            reinquiryRequest.nonce === lastReinquiryNonceRef.current
+        ) {
+            return
+        }
+        lastReinquiryNonceRef.current = reinquiryRequest.nonce
+        if (!canReinquireNow) return
+        const validIds = new Set(demandLines.map((line) => line.line_id))
+        const nextLineIds = reinquiryRequest.lineIds.filter((id) =>
+            validIds.has(id),
+        )
+        form.setFieldValue("line_ids", nextLineIds)
+        setError(null)
+        setAction("reinquire")
+    }, [canReinquireNow, demandLines, form, reinquiryRequest])
+
+    const latestFeedback =
+        inquiry.feedbacks.find(
+            (item) => item.round === inquiry.feedback_round,
+        ) ??
+        [...inquiry.feedbacks].sort(
+            (left, right) => right.round - left.round,
+        )[0]
+    const latestFeedbackLineMap = new Map(
+        latestFeedback?.data.lines.map((line) => [line.line_id, line]),
+    )
+    const reinquireLineOptions = demandLines.map((line) => {
+        const feedbackLine = latestFeedbackLineMap.get(line.line_id)
+        const conclusionLabel = feedbackLine
+            ? INQUIRY_CONCLUSION_LABEL[feedbackLine.conclusion]
+            : "暂无报价"
+        const unitPriceRaw =
+            feedbackLine && feedbackLine.conclusion !== "unavailable"
+                ? feedbackLine.prices[0]?.unit_price_gross?.trim()
+                : undefined
+        let priceLabel = ""
+        if (unitPriceRaw) {
+            try {
+                priceLabel = formatCurrencyFixed(unitPriceRaw, {
+                    maxScale: 6,
+                })
+            } catch {
+                priceLabel = unitPriceRaw
+            }
+        }
+        const conclusionAndPrice = priceLabel
+            ? `${conclusionLabel}/${priceLabel}`
+            : conclusionLabel
+        return {
+            value: line.line_id,
+            label: `${line.product_name} · SKU ${line.sku_code} · ${conclusionAndPrice}`,
+            keywords: `${line.sku_code} ${line.specification}`,
+        }
+    })
     const isPrimaryWorkflowAction = (item: InquiryAction) =>
         item === "submit" ||
         item === "accept" ||
@@ -619,12 +688,15 @@ export function InquiryActions({
                                                             ...values,
                                                         ])
                                                     }
-                                                    options={demandLines.map(
-                                                        (line) => ({
-                                                            value: line.line_id,
-                                                            label: line.product_name,
-                                                        }),
-                                                    )}
+                                                    getChipLabel={(option) =>
+                                                        option.label
+                                                            .split(" · ")
+                                                            .slice(0, 2)
+                                                            .join(" · ")
+                                                    }
+                                                    options={
+                                                        reinquireLineOptions
+                                                    }
                                                 />
                                             </div>
                                         )}

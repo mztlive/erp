@@ -209,13 +209,49 @@ function SupplierQuoteExportContent({
                             invalid > 0 ||
                             groups.length > 200) && (
                             <Alert variant="warning">
-                                <AlertDescription>
-                                    {missing > 0 &&
-                                        `${missing} 条所选商品没有匹配到已选供应商，请补齐供给关系、勾选供应商或取消相应商品。`}
-                                    {invalid > 0 &&
-                                        `${invalid} 条所选商品资料不完整，请处理商品提示或取消勾选。`}
-                                    {groups.length > 200 &&
-                                        "一次最多生成 200 家供应商的报价表，请减少所选供应商。"}
+                                <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                                    <span>
+                                        {missing > 0 &&
+                                            `${missing} 条所选商品没有匹配到已选供应商，请补齐供给关系、勾选供应商或取消相应商品。`}
+                                        {invalid > 0 &&
+                                            `${invalid} 条所选商品资料不完整，请处理商品提示或取消勾选。`}
+                                        {groups.length > 200 &&
+                                            "一次最多生成 200 家供应商的报价表，请减少所选供应商。"}
+                                    </span>
+                                    {(missing > 0 || invalid > 0) && (
+                                        <Button
+                                            id="supplier-quote-export-exclude-invalid"
+                                            type="button"
+                                            size="xs"
+                                            variant="outline"
+                                            disabled={
+                                                download.isPending ||
+                                                query.isFetching
+                                            }
+                                            onClick={() => {
+                                                download.reset()
+                                                const badIds = source.lines
+                                                    .filter(
+                                                        (line) =>
+                                                            Boolean(
+                                                                line.issue,
+                                                            ) ||
+                                                            !covered.has(
+                                                                line.lineId,
+                                                            ),
+                                                    )
+                                                    .map((line) => line.lineId)
+                                                setExcludedLines((prev) => [
+                                                    ...new Set([
+                                                        ...prev,
+                                                        ...badIds,
+                                                    ]),
+                                                ])
+                                            }}
+                                        >
+                                            一键取消无供给/异常商品
+                                        </Button>
+                                    )}
                                 </AlertDescription>
                             </Alert>
                         )}
