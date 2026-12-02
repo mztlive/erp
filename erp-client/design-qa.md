@@ -1,7 +1,7 @@
 # ERP 视觉与交互质量验收基线（Design & Interaction QA Baseline）
 
 > **适用范围**：`erp-client` 全站工作台、任务与审批队列、4 大原型办理工作台、角色工作台（`WB-01..WB-05`）、浮层与双轨抽屉、键盘效率引擎及 UI 主题静态门禁。
-> **架构真源**：[`docs/task-interaction-refactoring-plan.md`](../docs/task-interaction-refactoring-plan.md)、[`docs/typography-design-system.md`](../docs/typography-design-system.md)、[`docs/list-table-design-system.md`](../docs/list-table-design-system.md)、[`docs/sheet-design-system.md`](../docs/sheet-design-system.md)、[`erp-client/AGENTS.md`](./AGENTS.md)。
+> **架构真源**：[`docs/task-page-design-system.md`](../docs/task-page-design-system.md)、[`docs/typography-design-system.md`](../docs/typography-design-system.md)、[`docs/list-table-design-system.md`](../docs/list-table-design-system.md)、[`docs/sheet-design-system.md`](../docs/sheet-design-system.md)、[`erp-client/AGENTS.md`](./AGENTS.md)。
 
 ---
 

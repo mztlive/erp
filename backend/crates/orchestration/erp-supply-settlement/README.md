@@ -50,4 +50,4 @@ Process 为每条跨域写命令开启事务。决定写入的授权、事实读
 - [`erp-fulfillment-execution`](../erp-fulfillment-execution/README.md) 负责履约执行命令；本 crate 只单向复用其[供应链回执持久化步骤](../erp-fulfillment-execution/src/supply_execution/receipt.rs)，沿用结算事务和供给域回执，不调用履约写命令。
 - [`erp-finance-posting`](../erp-finance-posting/README.md) 编排付款、核销、发票等独立财务用例；结算确认直接复用财务域的应付和成本步骤，不另起财务 Process。[`erp-approval-runtime`](../erp-approval-runtime/README.md) 提供通用审批实例运行步骤；结算走固定的财务复核工作项，不依赖它启动通用审批实例。
 
-跨编排依赖遵循[依赖与接入要求](../../README.md#依赖与接入要求)，不引入应用装配、具体协议适配器或旧 `erp-processes`。
+跨编排依赖遵循[依赖与接入要求](../../README.md#依赖与接入要求)，不引入应用装配或具体协议适配器。

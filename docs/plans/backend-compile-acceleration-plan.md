@@ -4,9 +4,9 @@
 
 相关基线文档与工具：
 
-- [后端开发规则](../backend/AGENTS.md)
-- [后端 Crate 边界登记表](../backend/scripts/crate-layers.json) 与 [分层校验规则](../backend/scripts/crate_layers.py)
-- [生产构建镜像定义](../deploy/jenkins/Dockerfile.web-api)
+- [后端开发规则](../../backend/AGENTS.md)
+- [后端 Crate 边界登记表](../../backend/scripts/crate-layers.json) 与 [分层校验规则](../../backend/scripts/crate_layers.py)
+- [生产构建镜像定义](../../deploy/jenkins/Dockerfile.web-api)
 
 ---
 

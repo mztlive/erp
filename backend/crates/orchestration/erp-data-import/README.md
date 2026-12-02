@@ -6,7 +6,7 @@
 
 - [erp-import](../../domains/erp-import/README.md) 保存历史导入的批次、来源行、确认、应用结果和命令回执，定义这些记录的状态规则；`import_apply` 协调它们与工作项、后台任务及审计的写入。商品、品牌、供应商等模板导入不是 `erp-import` 的历史批次。
 - [erp-support](../../domains/erp-support/README.md) 管理共享后台任务、逐项状态和文件资产元数据；对象字节由 [storage](../../platform/storage/README.md) 读写。合同识别任务归 `erp-contract`，询价预览和确认回执归 `erp-sales`，并非都由共享后台任务承载。
-- `erp-server` 的 [wiring](../../../apps/erp-server/src/wiring/application/imports.rs) 注入配置好领域 Port 的服务、共享授权、存储与识别提供者，并为历史确认注入工作项授权能力。HTTP 负责协议适配，应用 worker 负责调度；本 crate 不反向依赖应用入口或旧 `erp-processes`。
+- `erp-server` 的 [wiring](../../../apps/erp-server/src/wiring/application/imports.rs) 注入配置好领域 Port 的服务、共享授权、存储与识别提供者，并为历史确认注入工作项授权能力。HTTP 负责协议适配，应用 worker 负责调度；本 crate 不反向依赖应用入口。
 
 ## 目录结构
 

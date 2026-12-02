@@ -3,8 +3,6 @@ name = "erp-server"
 version = "0.1.0"
 edition = "2024"
 autotests = false
-# 历史真实环境验收例程保持原始字节，不纳入活动构建目标。
-autoexamples = false
 default-run = "web-api"
 
 

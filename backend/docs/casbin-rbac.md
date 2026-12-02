@@ -10,17 +10,16 @@
 
 MongoDB 的 `roles` 集合保存角色展示信息与启用状态，`casbin_rules` 集合保存 `g`/`p`
 policy，`casbin_policy_state` 的单例文档保存全局 policy revision。
-[`erp_identity::MongoCasbinAdapter`](../crates/domains/erp-identity/src/repository/casbin_adapter.rs)
-仅通过 Casbin `Adapter` 为 Enforcer 全量加载规则，Enforcer 关闭自动保存。过滤加载、保存、
-清空及单条或批量增删（含按条件删除）均返回不支持错误；`is_filtered()` 始终为 `false`。
-需要在原事务快照内复核版本的调用方可直接使用 `MongoCasbinAdapter::policy_revision(executor)`，
-不读取 Enforcer 缓存。
+[`erp_identity::PolicyStore`](../crates/domains/erp-identity/src/repository/policy_store.rs)
+通过 `load_snapshot` 全量加载规则到轻量内存图 `PolicySnapshot`（替代重型外部规则引擎，沿用 `casbin_rules` 与 `casbin_policy_state` 集合结构），不提供过滤加载或绕过事务的通用自动保存。
+需要在原事务快照内复核版本的调用方可直接使用 `PolicyStore::policy_revision(executor)`，
+不读取内存策略缓存。
 
 ## 请求授权链路
 
 1. `authenticate` 中间件验证 JWT，并为后台账号注入稳定的 RBAC 主体。
-2. admin 路由通过 `with_permission` 绑定显式目录中的权限常量，转换为领域 `Permission` 后执行鉴权。
-3. `services::iam::RbacService` 使用 Casbin Enforcer 按主体、资源和动作判定。
+2. admin 路由通过 `permission_route` 绑定公共目录权限元数据；具体业务入口由用例调用 `AuthorizationService` 执行领域授权与对象/范围校验。
+3. `erp_identity::RbacService` 使用内存 `PolicySnapshot` 按主体、资源和动作判定。
 4. 未认证返回 `401`，无权限返回 `403`，授权引擎或存储异常返回不泄露内部细节的 `500`。
 
 ## 写入与事务边界
@@ -38,20 +37,20 @@ policy，`casbin_policy_state` 的单例文档保存全局 policy revision。
 或删除同一角色时，不会因事务快照的旧读而提交指向已删除角色的 `g`/`p` 规则。角色版本是
 内部持久化元数据，不属于 HTTP 响应契约。
 
-角色和账号的 Repository 负责领域实体，`MongoCasbinAdapter` 的显式业务方法负责替换或清除
+角色和账号的 Repository 负责领域实体，`PolicyStore` 的显式业务方法负责替换或清除
 主体角色绑定、替换角色权限、删除角色规则和推进 revision。这些方法不自行开启或提交事务。
 普通管理操作由 `RbacService::run_authorized_policy_transaction` 把授权快照 revision
 与最终写事务绑定；内建角色初始化使用无操作人快照的 `run_system_policy_transaction`。
-不得通过 Casbin `Adapter` 通用写方法或绕过业务事务修改 policy。
+不得绕过业务事务直接修改 `casbin_rules` policy。
 
 每个包含 policy 变更的事务都会在同一 MongoDB session 内递增全局 revision。全部实例写入
 同一个 revision 文档，因此跨实例并发 policy 写会产生事务写冲突并向调用方返回 `409`，
 而不会让两个基于不同快照的写同时提交。调用方收到并发冲突后可以基于最新数据重新发起
 请求。
 
-## 多实例 Enforcer 刷新与失败关闭
+## 多实例策略缓存刷新与失败关闭
 
-事务中的 policy 写入不会直接修改内存 Enforcer。所有写入由
+事务中的 policy 写入不会直接修改内存 `PolicySnapshot`。所有写入由
 `RbacService` 的 policy 事务运行器在独立 Tokio 任务中持有事务与刷新流程：
 
 - 提交成功后立即从 MongoDB 重新加载本实例的 policy。
@@ -64,7 +63,7 @@ policy，`casbin_policy_state` 的单例文档保存全局 policy revision。
 - 提交结果为 `CommitOutcomeUnknown` 时将当前进程标记为 policy 一致性未知；Service 映射为
   独立的 `OutcomeUnknown`，Web API 返回稳定 `500` 和非敏感的查询后再重试提示。
 - 明确回滚或提交失败时不把未提交 policy 加载到内存。
-- HTTP 超时或客户端断开只会取消等待者，不会中断已经开始的提交重试和 Enforcer 刷新。
+- HTTP 超时或客户端断开只会取消等待者，不会中断已经开始的提交重试和策略快照刷新。
 
 刷新开始或失败时，当前进程的 `policy_stale` 保持为 `true`。后续授权和 policy 查询会先
 重试加载；加载仍失败就返回错误，不继续使用旧授权缓存。这是当前进程内的 fail-closed
@@ -114,7 +113,7 @@ HTTP 应用启动时在 `ensure_root_role` 之后执行 `ensure_identity_foundat
 （CLI `reset-password`）。已绑定系统角色的账号不能通过普通账号更新、
 删除或恢复入口操作。
 
-普通角色创建、更新、删除和账号管理会使用同一个稳定 Enforcer 快照比较权限范围：
+普通角色创建、更新、删除和账号管理会使用同一个稳定策略快照比较权限范围：
 
 - 新角色权限和待分配角色的隐式权限不得超过操作人的隐式权限。
 - 更新或删除角色时，角色当前隐式权限也不得超过操作人权限。
@@ -122,7 +121,7 @@ HTTP 应用启动时在 `ensure_root_role` 之后执行 `ensure_identity_foundat
 - 授权检查捕获的 revision 会在最终 MongoDB 事务内比较并递增；授权后 policy 已变化时，
   整个业务写入以并发冲突回滚，避免检查与写入之间的越权窗口。
 
-`entities::RoleId`、`RoleIdSet` 和 `Permission` 负责角色 ID、集合去重及
+`erp_identity::{RoleId, RoleIdSet}` 和 `erp_permissions::Permission` 负责角色 ID、集合去重及
 `resource:action` 的解析与规范化。Handler 不重复实现这些规则。
 
 修改权限模型后运行后端全仓门禁；若生成的前端权限定义或管理端代码发生变化，再运行前端

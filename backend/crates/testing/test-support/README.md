@@ -21,25 +21,23 @@
 | [src/filter.rs](src/filter.rs)、[src/jwt.rs](src/jwt.rs) | 内存过滤条件求值、测试 JWT 签发及对应库单测。 |
 | [src/api.rs](src/api.rs) | 接受调用方路由的进程内 HTTP 客户端。 |
 | [src/db.rs](src/db.rs)、[src/seed.rs](src/seed.rs)、[src/indexes.rs](src/indexes.rs) | 历史测试数据库管理、账号种子和索引名称断言。 |
-| [tests/smoke.rs](tests/smoke.rs) | 历史集成测试源码，包含进程内路由示例和真实 MongoDB 夹具用例；未登记为测试目标，不运行。 |
 
 ## 架构设计
 
 ### 使用场景
 
-优先在消费方的库单测中用 `matches_filter` 检查过滤条件或用 `mint_jwt` 构造测试令牌。需要验证路由行为时，只向 `TestApi` 传入不依赖真实外部服务的路由；已有数据库夹具和验收例程仅供查阅，不作为新测试范本。
+优先在消费方的库单测中用 `matches_filter` 检查过滤条件或用 `mint_jwt` 构造测试令牌。需要验证路由行为时，只向 `TestApi` 传入不依赖真实外部服务的路由；已有数据库夹具仅供查阅，不作为新测试范本。
 
 ### 协作示例
 
 - [可售 SKU 仓储库单测](../../read-models/erp-read-models/src/catalog_supply/repository/sellable.rs) 先断言完整 BSON，再用 `matches_filter` 验证其支持的 `$or` 条件，确认 SKU 与修订 ID 必须成对匹配。
-- [历史 smoke 文件](tests/smoke.rs) 用本地 `/ping` 和 `/echo` 路由展示 `TestApi`；[历史 S2 HTTP 验收例程](../../../apps/erp-server/examples/s2_http_acceptance.rs) 则使用 `seed_admin_account` 写入真实 MongoDB，并自行启动环回监听，不是 `TestApi` 的用法。
 - [结算仓储的历史库测试](../../orchestration/erp-supply-settlement/src/supply_settlement/repository/persistence_tests.rs) 以 `#[ignore]` 和 `require_mongo!` 双重门控调用 `TestDb`。`mongo_env_present` 和宏只检查 `ERP_TEST_MONGO_URI` 是否存在且非空白，不探测连通性或验证副本集；缺少配置时宏打印提示并从当前测试函数返回。
 
 ### 使用与边界要求
 
 1. 消费方只能在 `[dev-dependencies]` 声明 `test-support = { workspace = true }`，例如 [erp-read-models 的清单](../../read-models/erp-read-models/Cargo.toml)。本 crate 不进入生产依赖链，也不得反向依赖 `erp-server`（包含 `web-api`）或历史 `database`、`services` crate，以免形成依赖环。
 2. 路由及其状态由调用方装配；历史夹具直接使用 `mongodb` 驱动，种子角色使用 `erp-identity` 类型。`mint_jwt` 与种子共用登录名派生规则和账号版本，签名与声明须和[服务端 JWT 实现](../../../apps/erp-server/src/http/auth/jwt.rs)保持同步。它签发后台管理员令牌，采用 HMAC-SHA256；密钥至少 32 字节，用于路由测试时须与测试应用的 `app.secret` 一致。
-3. 按[后端开发规则](../../../AGENTS.md#验证)，不得新增、修改或运行集成测试，不得执行历史验收例程、`--include-ignored`，或依赖真实 MongoDB、S3 等外部服务的测试。真实 MongoDB 单节点副本集及 `ERP_TEST_MONGO_URI` 只是历史夹具的前置条件，不是运行许可。保留 `autotests = false`，不得显式登记或恢复 `tests/smoke.rs` 等历史测试目标。
+3. 按[后端开发规则](../../../AGENTS.md#验证)，不得新增、修改或运行集成测试，不得执行`--include-ignored`，或依赖真实 MongoDB、S3 等外部服务的测试。真实 MongoDB 单节点副本集及 `ERP_TEST_MONGO_URI` 只是历史夹具的前置条件，不是运行许可。保留 `autotests = false`，不得恢复或新增独立集成测试目标。
 
 ## 验证要求
 

@@ -6,7 +6,7 @@
 
 本 crate 不依赖其他业务领域。业务模块提供事实读取器和 Mapping；server 的 `wiring/authorization/` 装配事实读取器和 Mapping；identity 固定并执行授权规则。
 
-公共权限值与目录由 `erp-permissions` 提供，identity 的 `Permission` 导出引用同一类型。业务用例使用统一公共 API，HTTP 和 worker 通过完整 Facts/Mapping 装配取得共享服务。接口与验收合同见 [授权服务改进](docs/authorization-service-improvement.md)。
+公共权限值与目录由 `erp-permissions` 提供，identity 的 `Permission` 导出引用同一类型。业务用例使用统一公共 API，HTTP 和 worker 通过完整 Facts/Mapping 装配取得共享服务。系统总体设计见[权限系统设计](../../../../docs/authorization-system-design.md)。
 
 ## 内部子域边界
 

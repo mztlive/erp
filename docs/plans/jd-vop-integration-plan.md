@@ -9,7 +9,7 @@
 3. 首期交付普通实物商品的目录同步、选品入库、采购预检、预占下单、订单确认、父子单跟踪、物流查询、订单取消及适用订单的真实收货通知。支付方式固定采用合同开通的预存款，京东请求使用 `paymentType=4`。
 4. 首期不启用虚拟商品、安装及预约服务、赠品选购、延保、混合支付、金采、未税价下单、自动充值、自动售后申请和自动开票。供应商要求附加履约流程而系统尚不支持的商品必须阻断自动发单，不得降级为普通快递单。订单自带附件须保留来源证据，不作为新增收费商品或采购行。
 5. 采用通用架构扩展：新增独立订单确认能力、供应商父子订单关系及数量映射，发单与跟踪统一按连接类型分派；在现有财务体系内增加通用供应商预存款账户、资金占用和使用核销，不建立京东专用账本或重复银行付款流程。
-6. 继续执行[供应商 API 商品与自动履约执行合同](supplier-api-product-contract.md)及[批量选品入库执行合同](supplier-api-batch-adoption-contract.md)。采购审批、已批准金额、公司销售价格、资料人工维护、未知结果调查及财务记账边界保持有效。
+6. 继续执行《供应商 API 商品与自动履约执行合同》及《批量选品入库执行合同》（历史基线合同）。采购审批、已批准金额、公司销售价格、资料人工维护、未知结果调查及财务记账边界保持有效。
 7. 本方案规定开发目标与执行约束；实现及验收状态以第 11 节状态台账和第 12 节验收矩阵为准。已实现模块不得继续笼统记为待实现，未接入正式启动或未取得验收证据的功能不得记为交付完成。凭据开通、数据库迁移、真实供应商联调和发布分别记录，不以文档核对代替上线验收。
 8. 线下销售单沿用现有业务主流程；京东接入必须完成第 2.2、2.3 节规定的采购执行、履约回写及变更衔接。仅增加京东 HTTP 客户端或目录同步不得认定为线下销售自动履约接入完成。
 9. 首期纳入“充值登记一次、按订单占用、扣款核实后核销”的预存款改造。保留逐单采购付款申请审批；自动余额执行还须取得财务明确授权。第 9.1—9.6 节规定预存款支付的专项规则，允许合格资金占用作为发单依据，但不将占用视为正式付款核销。实施时须同步更新受影响的采购付款安排、付款执行和履约门槛合同，普通银行付款规则保持有效。
@@ -31,7 +31,7 @@
 | `backend/crates/domains/erp-supply/src/entity/supplier_catalog.rs` | 来源目录、采购报价与公司关联 | 复用身份和版本机制，补充来源分组策略及采购限制 |
 | `backend/crates/orchestration/erp-master-data/src/supplier_catalog_adoption/` | 自动匹配、建品、供给和资料同步 | 复用既有流程，不在京东适配器内建品 |
 | `backend/crates/domains/erp-integration/src/entity/supplier_callback.rs` | 已认证推送证据和补查意图 | 增加独立的拉取消息收件箱，不把拉取消息伪装成已验签回调 |
-| `backend/apps/web-api/src/app_state.rs`、`core/supplier_order_worker.rs` | 生产装配与后台运行 | 仅配置京东时也必须启动发单、跟踪及消息处理 |
+| `backend/apps/erp-server/src/wiring/application/supplier_connectors.rs`、`src/worker/supplier_orders.rs` | 生产装配与后台运行 | 仅配置京东时也必须启动发单、跟踪及消息处理 |
 | `erp-client/features/supplier-api-connections/` | 连接设置、商品库、单项及批量选品 | 复用入口，补充京东只读状态和失败原因 |
 
 ### 2.1 必须消除的架构差异
@@ -207,7 +207,7 @@ cargo run -p cli -- --config-path ./config.toml jd-vop-credential-import --file 
 2. `jd_vop.execution` 提供真实执行依据、普通实物范围、预检有效期、开票资料和外部资金账号；资料归属必须与主配置一致。完整资料经校验后装配读写传输及密文编解码器，不通过业务布尔开关补造资料。
 3. 原订单确认资金依据缺失时不得提供创建和独立确认；已有订单查询、取消及收货通知仍按其能力和正式业务准入执行。财务资金证据能力须另有经验证的交易规则和账号资料。
 4. 消息候选来自全部注册协议；通知接入独立核验技术绑定，订单和资金操作在对应流程校验资金账号与业务资格。消息轮询遵守账号配置间隔。
-5. 字段、账号绑定、回调升级和发布步骤执行 [API 供应商实现规范第 11 节](supplier-api-implementation.md#11-京东执行配置与发布操作)。配置存在及装配成功不构成 G0、G2F 或 G6 真实业务验收。
+5. 字段、账号绑定、回调升级和发布步骤执行 API 供应商实现规范第 11 节（京东执行配置与发布操作）。配置存在及装配成功不构成 G0、G2F 或 G6 真实业务验收。
 
 ## 5. 商品同步和字段映射
 
@@ -432,8 +432,8 @@ flowchart TD
 
 ### 9.6 现有合同和业务入口适配
 
-1. 实施阶段同步修订[采购付款安排衔接合同](purchase-payment-arrangement-contract.md)：付款申请保留审批，执行方式区分银行付款和预存款；预存款账户替代该方式的收款银行账户选择。明确申请额度占用、账户资金占用、正式核销三类事实，未核销占用不能被其他付款方式再次使用。
-2. [财务责任合同](finance-responsibility-contract.md)继续约束人工任务责任。补充自动余额执行的授权配置、系统执行身份及失败转人工规则；自动处理不得占用人工轮次后冒充该人员操作，已有人工任务不得被无依据改派或关闭。
+1. 实施阶段同步修订《采购付款安排衔接合同》：付款申请保留审批，执行方式区分银行付款和预存款；预存款账户替代该方式的收款银行账户选择。明确申请额度占用、账户资金占用、正式核销三类事实，未核销占用不能被其他付款方式再次使用。
+2. 《财务责任合同》继续约束人工任务责任。补充自动余额执行的授权配置、系统执行身份及失败转人工规则；自动处理不得占用人工轮次后冒充该人员操作，已有人工任务不得被无依据改派或关闭。
 3. 新增供应商预存款账户及明细入口，提供充值登记/到账核对、资金占用、订单使用、返款、对账差异和自动执行授权。详情可以追溯充值凭证、付款申请、采购单、京东执行组和原资金流水；权限覆盖主体、供应商及账户范围。
 4. 采购及履约页面分别显示“付款待批准”“余额待占用”“资金已占用”“扣款待核实”“已核销”“返款待核实”。余额不足、授权失效、采购变更、对账差异不得统一显示为未付款；销售端仍只展示有权限的交付及异常摘要。
 5. 初始上线不得把京东余额直接导入为可用充值。存量余额必须按真实资金来源、已扣款/冻结/返款及既有 ERP 付款逐笔核对，经批准登记期初依据并防止重复核销；未完成核对的账户不得开放自动执行。
@@ -535,19 +535,19 @@ G2F 依赖 G0 的资金口径和 G1 的接口模型，可与 G2 并行开发；�
 
 | 范围 | 证据入口或命令 | 已记录结果 | 不覆盖的范围 |
 | --- | --- | --- | --- |
-| 订单及流程库回归 | `backend/` 下 `env -u ERP_TEST_MONGO_URI cargo test -p erp-processes --lib` | 1,279 通过、6 忽略、0 失败 | 忽略项、真实外部接口、数据库事务并发、正式启动接通及发布 |
-| 子单数量及重复观察 | `connectors/jd_vop/order_mapping.rs` 内 `shipped_children_apply_once_independently_of_waybills_and_parent_state`、`dispatch_requires_supported_leaf_state_and_consistent_details`；`order.rs` 内 `completed_leaf_uses_validated_child_quantities_without_waybill_quantities` | 随上述库单测通过；覆盖部分子单、16→19 去重、缺运单、不完整数量及异常状态等规则 | 真实京东账号发货及真实 ERP 过账 |
-| 最终物流补录改动 | `env -u ERP_TEST_MONGO_URI cargo test -p erp-processes --lib supplier_order_tracking`；包含 `shipment_tracking.rs` 的运单关联测试 | 最终定向复验 12 通过、0 失败 | 真实数据库提交、失败回滚及页面展示验收 |
+| 订单及流程库回归 | `backend/` 下 `env -u ERP_TEST_MONGO_URI cargo test -p erp-supplier-orders --lib`（原 `erp-processes` 历史记录） | 1,279 通过、6 忽略、0 失败 | 忽略项、真实外部接口、数据库事务并发、正式启动接通及发布 |
+| 子单数量及重复观察 | `erp-connector-jd-vop/src/order_mapping.rs` 内 `shipped_children_apply_once_independently_of_waybills_and_parent_state`、`dispatch_requires_supported_leaf_state_and_consistent_details`；`order.rs` 内 `completed_leaf_uses_validated_child_quantities_without_waybill_quantities` | 随上述库单测通过；覆盖部分子单、16→19 去重、缺运单、不完整数量及异常状态等规则 | 真实京东账号发货及真实 ERP 过账 |
+| 最终物流补录改动 | `env -u ERP_TEST_MONGO_URI cargo test -p erp-supplier-orders --lib supplier_order_tracking`（原 `erp-processes` 历史记录）；包含 `shipment_tracking.rs` 的运单关联测试 | 最终定向复验 12 通过、0 失败 | 真实数据库提交、失败回滚及页面展示验收 |
 | 数量守恒领域规则 | `env -u ERP_TEST_MONGO_URI cargo test -p erp-supply --lib order_tracking` | 16 通过、0 失败 | 全部财务或采购场景 |
-| 页面授权后台流程 | `env -u ERP_TEST_MONGO_URI cargo test -p erp-processes --lib connectors::jd_vop::credential::authorization` | 15 通过、0 失败；含回调匹配、换取与保存编排、未知结果、账号绑定及迟到结果限制 | 真实账号授权；不能据此关闭 B03 |
-| Rust 格式及 lint | `cargo fmt --all --check`；`cargo clippy -p erp-processes -p erp-supply --all-targets` | 通过；依赖 `proc-macro-error2` 存在未来 Rust 兼容性提示 | 所有 workspace 目标及运行验收 |
+| 页面授权后台流程 | `env -u ERP_TEST_MONGO_URI cargo test -p erp-supplier-orders --lib` / `erp-connector-jd-vop` 授权相关单测（原 `erp-processes` 历史记录） | 15 通过、0 失败；含回调匹配、换取与保存编排、未知结果、账号绑定及迟到结果限制 | 真实账号授权；不能据此关闭 B03 |
+| Rust 格式及 lint | `cargo fmt --all --check`；`cargo clippy -p erp-supplier-orders -p erp-supply --all-targets`（原 `erp-processes` 历史记录） | 通过；依赖 `proc-macro-error2` 存在未来 Rust 兼容性提示 | 所有 workspace 目标及运行验收 |
 | 领域边界 | `./scripts/check-domain-boundaries.sh --cutover` | 通过 | 业务场景验收 |
 | 代码体积 | `./scripts/check-rust-size.sh`；使用同一脚本扫描函数核对本次涉及的 9 个 Rust 文件 | 全仓不通过：7 个文件及 94 个方法超限；本次 9 个文件无超限 | 不得记录为全仓体积门禁通过；后续改动须重新核查 |
 | 前端静态及构建 | `erp-client/` 下 `npm run lint`、`npm run format:check`、`npx tsc --noEmit`、`npm run build` | 通过 | 浏览器视觉、真实交互、账号权限及服务端运行版本 |
 
 ### 11.4 后续执行顺序
 
-1. **先处理 B01/B02。** 从 `backend/apps/web-api/src/app_state/supplier_connectors.rs`、`backend/config/src/jd_vop.rs`、`connectors/jd_vop/order_payload.rs` 和 `runtime.rs` 核对资料来源及正式装配合同；区分已有实现与缺失入口后实施，不复制测试账号资料、不直接放开写能力。
+1. **先处理 B01/B02。** 从 `backend/apps/erp-server/src/wiring/application/supplier_connectors.rs`、`backend/config/src/jd_vop.rs`、`crates/adapters/erp-connector-jd-vop/src/order_payload.rs` 和 `runtime.rs` 核对资料来源及正式装配合同；区分已有实现与缺失入口后实施，不复制测试账号资料、不直接放开写能力。
 2. **单独处理 B03。** 先只读诊断原授权操作及凭据状态，再按已核实结果恢复；记录真实授权和只读连接测试。账号问题与正式装配问题分别关闭。
 3. **完成 B04。** 逐项核查 M01—M09 及 JD01—JD37，记录代码位置、正式入口、实际执行的验证和剩余动作。优先核查采购预算与资金资格、原订单恢复、履约回写、变更和取消返款，保留所有尚未验证项。
 4. **执行获准的 G6。** 在范围明确后核对真实账号、数据迁移、数据库事务、页面和回滚；常规单元测试及本次文档更新不授权真实下单、扣款或生产变更。

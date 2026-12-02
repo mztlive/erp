@@ -14,8 +14,7 @@
         "lint:ui-theme": "node scripts/check-ui-theme.mjs",
         "lint:fix": "oxlint --fix .",
         "format": "oxfmt .",
-        "format:check": "oxfmt --check .",
-        "openapi:lint": "redocly lint ../docs/approval-workflow-openapi.yaml"
+        "format:check": "oxfmt --check ."
     },
     "dependencies": {
         "@base-ui/react": "^1.6.0",
@@ -46,7 +45,6 @@
         "zod": "^4.4.3"
     },
     "devDependencies": {
-        "@redocly/cli": "^2.46.1",
         "@tailwindcss/postcss": "^4",
         "@types/node": "^20",
         "@types/react": "^19",

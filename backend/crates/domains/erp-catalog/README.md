@@ -54,7 +54,7 @@
 
 确认差异可采用来源值、保留公司值或编辑后确认。[确认命令](src/source_sync/command.rs)先授权，再查幂等回执；首次执行核对商品、来源及涉及 SKU 的版本，将字段决定、必要的修订、审计和回执同事务写入。同一操作号重试同一请求返回原结果，载荷不同或首次提交的版本过期则拒绝。[来源索引](src/indexes/source_sync.rs)通过 `indexes::ensure` 增量登记；回滚保留来源基线、商品修订和确认回执。
 
-原引用《供应商 API 商品与自动履约执行合同》已从当前版本移除，可在 Git 历史的 `f4de1dff6:docs/supplier-api-product-contract.md` 查阅。当前实现的入口见[供应目录与供给编排](../../orchestration/erp-supplier-catalog/README.md)及[供应商订单编排](../../orchestration/erp-supplier-orders/README.md)；业务背景见 [API 接入供应商供给与 ERP 商品发布](../../../../docs/erp-phase-2.md#7-api-接入供应商供给与-erp-商品发布)。
+原引用《供应商 API 商品与自动履约执行合同》与《第二期方案》已从当前版本移除，可在 Git 历史的 `f4de1dff6:docs/supplier-api-product-contract.md` 查阅。当前实现的入口见[供应目录与供给编排](../../orchestration/erp-supplier-catalog/README.md)及[供应商订单编排](../../orchestration/erp-supplier-orders/README.md)。
 
 ## 修改与验证
 

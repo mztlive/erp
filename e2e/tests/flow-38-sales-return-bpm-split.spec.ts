@@ -1,6 +1,6 @@
 /**
  * 流程: [flow-38 / T16] 销售售后接入原采购负责人动态 BPM 审批与按原采购单自动拆单
- * 文档: docs/sales-return-bpm-procurement-split-plan.md §7.3 T16
+ * 范围: 销售售后单（DocumentType::SalesReturnCase）动态审批与按原采购单拆单闭环
  * 账号: admin / xiaoshou / lisiyong / caigou / caigoushenpi + 临时采购账号 caigou_b
  *
  * 覆盖核心闭环:

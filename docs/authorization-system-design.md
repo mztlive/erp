@@ -1,6 +1,6 @@
 # ERP 权限系统设计
 
-本文规定公共权限、业务授权、服务装配和记录读取授权的职责及执行合同。接口、迁移清单和验收条件见 [授权服务改进](../backend/crates/domains/erp-identity/docs/authorization-service-improvement.md)。
+本文规定公共权限、业务授权、服务装配和记录读取授权的职责及执行合同。各 crate 职责与代码导航见 [erp-permissions](../backend/crates/foundation/erp-permissions/README.md) 与 [erp-identity](../backend/crates/domains/erp-identity/README.md)。
 
 ## 模块职责与依赖
 
@@ -210,4 +210,4 @@ worker 负责消费、恢复、有界对账、队列观测和停止排空。记�
 
 库测试、静态检查和完整装配构造不证明真实 MongoDB 事务、服务启动或生产验收。前端类型、构建检查不证明浏览器配置及展示流程已验收。
 
-本文维护模块职责、装配及执行合同。各 crate README 维护调用方式、扩展入口和代码导航；[授权服务改进](../backend/crates/domains/erp-identity/docs/authorization-service-improvement.md) 维护迁移和验收要求；[记录授权改造](resource-authorization-design.md) 维护记录授权业务接线合同。
+本文维护模块职责、装配及执行合同。各 crate README 维护调用方式、扩展入口和代码导航；[记录授权改造](resource-authorization-design.md) 维护记录授权业务接线合同。

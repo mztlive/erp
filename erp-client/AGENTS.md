@@ -10,10 +10,6 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # erp-client 开发规范
 
-## 效率要求
-
-非我主动要求时，不要使用 use computer 或 use browser 技能。
-
 ## 1. 本项目是纯 SPA
 
 产品形态是客户端 SPA。Next.js App Router 只做路由壳。
