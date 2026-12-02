@@ -242,6 +242,26 @@ fn map_list_items(
             let sales_order_id = row.sales_order_id.to_string();
             let sales_order_no =
                 sales_no_for(facts.sales_order_nos.get(&sales_order_id).map(String::as_str))?;
+            let sales_owner_id = facts
+                .sales_order_owner_ids
+                .get(&sales_order_id)
+                .map(String::as_str)
+                .map(str::trim)
+                .filter(|id| !id.is_empty());
+            let sales_owner_name = optional_display_name(
+                sales_owner_id,
+                sales_owner_id.and_then(|id| facts.owner_names.get(id).map(String::as_str)),
+            );
+            let customer_id = facts
+                .sales_order_customer_ids
+                .get(&sales_order_id)
+                .map(String::as_str)
+                .map(str::trim)
+                .filter(|id| !id.is_empty());
+            let customer_name = optional_display_name(
+                customer_id,
+                customer_id.and_then(|id| facts.customer_names.get(id).map(String::as_str)),
+            );
             let supplier_id = row.supplier_id.as_ref();
             let supplier_name =
                 supplier_display(supplier_id, facts.supplier_names.get(supplier_id).map(String::as_str));
@@ -270,6 +290,8 @@ fn map_list_items(
                 purchase_no: row.purchase_no,
                 sales_order_id,
                 sales_order_no,
+                sales_owner_name,
+                customer_name,
                 supplier_id: row.supplier_id.to_string(),
                 supplier_name,
                 purchase_type: row.purchase_type,
@@ -338,6 +360,16 @@ pub(super) fn supplier_display(supplier_id: &str, name: Option<&str>) -> String 
 // 缺失不得回退为 ID，必须失败关闭.
 fn sales_no_for(no: Option<&str>) -> Result<String> {
     no.map(str::to_owned).ok_or_else(Error::purchase_related_sales_order_missing)
+}
+
+// 生成采购单查询视图时，过滤空白及与对象 ID 相同的污染名称；缺失时返回 `None`。
+fn optional_display_name(object_id: Option<&str>, name: Option<&str>) -> Option<String> {
+    let trimmed = name.map(str::trim).filter(|value| !value.is_empty())?;
+    let object_id = object_id.map(str::trim).filter(|value| !value.is_empty());
+    if object_id.is_some_and(|id| id == trimmed) {
+        return None;
+    }
+    Some(trimmed.to_owned())
 }
 
 // 生成采购单查询视图时，解析负责人展示名。
@@ -464,7 +496,11 @@ mod query_mapping_tests {
     fn list_mapping_preserves_row_order_and_owned_fields() {
         let mut facts = PurchaseOrderListFacts::default();
         facts.sales_order_nos.insert("so-1".to_string(), "SO-1".to_string());
+        facts.sales_order_owner_ids.insert("so-1".to_string(), "seller-1".to_string());
+        facts.sales_order_customer_ids.insert("so-1".to_string(), "cust-1".to_string());
+        facts.customer_names.insert("cust-1".to_string(), "星辰科技".to_string());
         facts.owner_names.insert("buyer-1".to_string(), "张三".to_string());
+        facts.owner_names.insert("seller-1".to_string(), "李四".to_string());
         facts.submissions.insert("sub-1".to_string(), submission("sub-1", "10.00"));
         let mut second = list_row("po-1");
         second.owner_user_id = Some("  ".to_string());
@@ -472,6 +508,8 @@ mod query_mapping_tests {
         let items = map_list_items(vec![list_row("po-2"), second], &facts).unwrap();
         assert_eq!(items.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), ["po-2", "po-1"]);
         assert_eq!(items[0].purchase_no, "PO-po-2");
+        assert_eq!(items[0].sales_owner_name.as_deref(), Some("李四"));
+        assert_eq!(items[0].customer_name.as_deref(), Some("星辰科技"));
         assert_eq!(items[0].payment_term_code, "NET-30");
         assert_eq!(items[0].current_submission_id.as_deref(), Some("sub-1"));
         assert_eq!(items[0].current_revision_id, None);
@@ -483,6 +521,36 @@ mod query_mapping_tests {
 
         assert_eq!(items[1].owner_user_id, None);
         assert_eq!(items[1].owner_name, "未指定");
+        assert_eq!(items[1].sales_owner_name.as_deref(), Some("李四"));
+        assert_eq!(items[1].customer_name.as_deref(), Some("星辰科技"));
+    }
+
+    // 验证采购单查询：销售负责人与客户名称缺失、空白或被标识污染时返回 None。
+    #[test]
+    fn list_mapping_filters_missing_blank_and_id_polluted_sales_and_customer_names() {
+        let mut facts = PurchaseOrderListFacts::default();
+        facts.sales_order_nos.insert("so-1".to_string(), "SO-1".to_string());
+        facts.sales_order_owner_ids.insert("so-1".to_string(), "seller-1".to_string());
+        facts.sales_order_customer_ids.insert("so-1".to_string(), "cust-1".to_string());
+
+        // 缺失映射时均为 None
+        let items = map_list_items(vec![list_row("po-1")], &facts).unwrap();
+        assert_eq!(items[0].sales_owner_name, None);
+        assert_eq!(items[0].customer_name, None);
+
+        // 空白或与 ID 相同时均过滤为 None
+        facts.owner_names.insert("seller-1".to_string(), "   ".to_string());
+        facts.customer_names.insert("cust-1".to_string(), "cust-1".to_string());
+        let items = map_list_items(vec![list_row("po-1")], &facts).unwrap();
+        assert_eq!(items[0].sales_owner_name, None);
+        assert_eq!(items[0].customer_name, None);
+
+        // 带空白的真实名称保留并裁剪
+        facts.owner_names.insert("seller-1".to_string(), " 李四 ".to_string());
+        facts.customer_names.insert("cust-1".to_string(), " 星辰科技 ".to_string());
+        let items = map_list_items(vec![list_row("po-1")], &facts).unwrap();
+        assert_eq!(items[0].sales_owner_name.as_deref(), Some("李四"));
+        assert_eq!(items[0].customer_name.as_deref(), Some("星辰科技"));
     }
 
     // 验证采购单查询：非空列表关联销售单缺失时必须停止映射。

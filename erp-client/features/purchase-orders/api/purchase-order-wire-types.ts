@@ -24,6 +24,8 @@ export type BackendListItem = {
     purchase_no: string
     sales_order_id: string
     sales_order_no: string
+    sales_owner_name?: string | null
+    customer_name?: string | null
     supplier_id: string
     supplier_name: string
     purchase_type: PurchaseType | string

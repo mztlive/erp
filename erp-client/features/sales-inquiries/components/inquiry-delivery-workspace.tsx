@@ -7,6 +7,7 @@ import {
     ChevronLeftIcon,
     ChevronRightIcon,
     ChevronUpIcon,
+    CircleAlertIcon,
     MapPinIcon,
     PencilIcon,
     SearchIcon,
@@ -15,7 +16,8 @@ import {
 } from "lucide-react"
 import { z } from "zod"
 import {
-    DetailWorkspaceSubTabs,
+    DetailFormGrid,
+    DetailWorkspaceTabs,
     OptionCombobox,
     detailWorkspaceStyles,
 } from "@/components/business"
@@ -34,6 +36,7 @@ import {
     useRegionIndex,
 } from "@/features/regions"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { cn } from "@/lib/utils"
 import { deliveryProgress } from "../lib/delivery-progress"
 import {
     applyAddressToUnsetPhysicalLines,
@@ -41,6 +44,7 @@ import {
     syncAddressAcrossInquiryLines,
     type InquiryAddressGroup,
     type InquiryAddressInput,
+    type InquiryDeliverySummary,
 } from "../lib/demand-delivery-pool"
 import { demandFormDefaults } from "../lib/demand-form"
 import type { InquiryLine, SalesInquiry } from "../types"
@@ -86,6 +90,10 @@ export const InquiryDeliveryWorkspace = withForm({
         inquiry: undefined as SalesInquiry | undefined,
         disabled: false,
         unitLabel: (() => "") as (code: string) => string,
+        skuImages: undefined as
+            | ReadonlyMap<string, string | undefined>
+            | undefined,
+        deliverySummary: undefined as InquiryDeliverySummary | undefined,
     },
     render: function DeliveryWorkspace({
         form,
@@ -96,11 +104,13 @@ export const InquiryDeliveryWorkspace = withForm({
         inquiry,
         disabled,
         unitLabel,
+        skuImages,
+        deliverySummary,
     }) {
         const lines = useStore(form.store, (state) => state.values.draft.lines)
-        const summary = React.useMemo(
-            () => summarizeInquiryDelivery(lines, inquiry),
-            [inquiry, lines],
+        const computedSummary = React.useMemo(
+            () => deliverySummary ?? summarizeInquiryDelivery(lines, inquiry),
+            [deliverySummary, inquiry, lines],
         )
 
         const activeIndex = lines.findIndex(
@@ -111,21 +121,27 @@ export const InquiryDeliveryWorkspace = withForm({
 
         return (
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                <div className="shrink-0 border-b border-border/60 bg-card px-sheet-inline pt-1 pb-3">
-                    <DetailWorkspaceSubTabs
+                <div className="shrink-0 border-b border-border/60 bg-card px-sheet-inline">
+                    <DetailWorkspaceTabs
                         value={tab}
                         onValueChange={(next) =>
                             onTabChange(next as InquiryDeliveryWorkspaceTab)
                         }
                         ariaLabel="配送配置视角"
-                        idPrefix="sales-inquiry-delivery-workspace-tab"
-                        className="p-0"
+                        tabIdPrefix="sales-inquiry-delivery-workspace-tab"
                         items={[
                             {
                                 id: "product",
                                 label: "按商品分配",
                                 badge: (
-                                    <span className="num rounded-sm bg-muted px-1.5 text-tiny text-muted-foreground">
+                                    <span
+                                        className={cn(
+                                            "num rounded-sm px-1.5 py-0.5 text-tiny leading-none font-medium transition-colors",
+                                            tab === "product"
+                                                ? "bg-sidebar-accent text-primary"
+                                                : "bg-muted text-muted-foreground",
+                                        )}
+                                    >
                                         {lines.length}
                                     </span>
                                 ),
@@ -134,8 +150,15 @@ export const InquiryDeliveryWorkspace = withForm({
                                 id: "overview",
                                 label: "按地址总览",
                                 badge: (
-                                    <span className="num rounded-sm bg-muted px-1.5 text-tiny text-muted-foreground">
-                                        {summary.uniqueAddressCount}
+                                    <span
+                                        className={cn(
+                                            "num rounded-sm px-1.5 py-0.5 text-tiny leading-none font-medium transition-colors",
+                                            tab === "overview"
+                                                ? "bg-sidebar-accent text-primary"
+                                                : "bg-muted text-muted-foreground",
+                                        )}
+                                    >
+                                        {computedSummary.uniqueAddressCount}
                                     </span>
                                 ),
                             },
@@ -143,20 +166,27 @@ export const InquiryDeliveryWorkspace = withForm({
                     />
                 </div>
 
-                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-sheet-inline py-5">
+                {tab === "product" && activeLine && lines.length > 1 ? (
+                    <ProductAllocationBar
+                        lines={lines}
+                        activeLine={activeLine}
+                        activeIndex={resolvedIndex}
+                        onSelectLine={(lineId) => onActiveLineIdChange(lineId)}
+                    />
+                ) : null}
+
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-sheet-inline py-4">
                     {tab === "product" ? (
                         activeLine ? (
-                            <ProductAllocationPane
+                            <InquiryDeliveryEditor
                                 form={form}
-                                lines={lines}
-                                activeLine={activeLine}
-                                activeIndex={resolvedIndex}
+                                key={activeLine.line_id}
+                                line={activeLine}
+                                unit={unitLabel(activeLine.unit_code)}
+                                imageAssetId={skuImages?.get(activeLine.sku_id)}
+                                index={resolvedIndex}
                                 inquiry={inquiry}
                                 disabled={disabled}
-                                unitLabel={unitLabel}
-                                onSelectLine={(lineId) =>
-                                    onActiveLineIdChange(lineId)
-                                }
                             />
                         ) : (
                             <p className="py-12 text-center text-xs text-muted-foreground">
@@ -166,7 +196,7 @@ export const InquiryDeliveryWorkspace = withForm({
                     ) : (
                         <AddressOverviewPane
                             lines={lines}
-                            summary={summary}
+                            summary={computedSummary}
                             inquiry={inquiry}
                             disabled={disabled}
                             onInspectLine={(lineId) => {
@@ -184,156 +214,134 @@ export const InquiryDeliveryWorkspace = withForm({
     },
 })
 
-const ProductAllocationPane = withForm({
-    defaultValues: demandFormDefaults,
-    props: {
-        lines: [] as readonly InquiryLine[],
-        activeLine: null as InquiryLine | null,
-        activeIndex: 0,
-        inquiry: undefined as SalesInquiry | undefined,
-        disabled: false,
-        unitLabel: (() => "") as (code: string) => string,
-        onSelectLine: (() => undefined) as (lineId: string) => void,
-    },
-    render: function ProductPane({
-        form,
-        lines,
-        activeLine,
-        activeIndex,
-        inquiry,
-        disabled,
-        unitLabel,
-        onSelectLine,
-    }) {
-        const pendingLines = React.useMemo(
-            () => lines.filter((line) => !deliveryProgress(line).complete),
-            [lines],
-        )
+function ProductAllocationBar({
+    lines,
+    activeLine,
+    activeIndex,
+    onSelectLine,
+}: {
+    lines: readonly InquiryLine[]
+    activeLine: InquiryLine
+    activeIndex: number
+    onSelectLine: (lineId: string) => void
+}) {
+    const pendingLines = React.useMemo(
+        () => lines.filter((line) => !deliveryProgress(line).complete),
+        [lines],
+    )
 
-        const productOptions = React.useMemo(
-            () =>
-                lines.map((line, index) => {
-                    const progress = deliveryProgress(line)
-                    return {
-                        value: line.line_id,
-                        label: `#${index + 1} ${line.product_name}`,
-                        description: `${line.sku_code} · ${progress.label}`,
-                    }
-                }),
-            [lines],
-        )
+    const productOptions = React.useMemo(
+        () =>
+            lines.map((line, index) => {
+                const progress = deliveryProgress(line)
+                return {
+                    value: line.line_id,
+                    label: `#${index + 1} ${line.product_name}`,
+                    keywords: `${line.sku_code} ${line.specification ?? ""} ${progress.label}`,
+                }
+            }),
+        [lines],
+    )
 
-        if (!activeLine) return null
+    const prevLine = activeIndex > 0 ? lines[activeIndex - 1] : undefined
+    const nextLine =
+        activeIndex < lines.length - 1 ? lines[activeIndex + 1] : undefined
 
-        const prevLine = activeIndex > 0 ? lines[activeIndex - 1] : undefined
-        const nextLine =
-            activeIndex < lines.length - 1 ? lines[activeIndex + 1] : undefined
+    // 查找当前位置之后的下一个待完善商品；若后续没有则回环到第一个待完善商品。
+    const nextPendingLine =
+        lines
+            .slice(activeIndex + 1)
+            .find((line) => !deliveryProgress(line).complete) ??
+        pendingLines.find((line) => line.line_id !== activeLine.line_id)
 
-        // 查找当前位置之后的下一个待完善商品；若后续没有则回环到第一个待完善商品。
-        const nextPendingLine =
-            lines
-                .slice(activeIndex + 1)
-                .find((line) => !deliveryProgress(line).complete) ??
-            pendingLines.find((line) => line.line_id !== activeLine.line_id)
+    const otherPendingCount = pendingLines.filter(
+        (line) => line.line_id !== activeLine.line_id,
+    ).length
 
-        const otherPendingCount = pendingLines.filter(
-            (line) => line.line_id !== activeLine.line_id,
-        ).length
-
-        return (
-            <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                        <Button
-                            id="sales-inquiry-delivery-prev-line"
-                            type="button"
-                            variant="outline"
-                            size="icon-xs"
-                            aria-label="上一项"
-                            title="上一项"
-                            disabled={!prevLine}
-                            onClick={() =>
-                                prevLine && onSelectLine(prevLine.line_id)
-                            }
-                        >
-                            <ChevronLeftIcon
-                                className="size-3.5"
-                                aria-hidden="true"
-                            />
-                        </Button>
-                        <span className="num shrink-0 px-1 text-xs font-medium text-muted-foreground">
-                            {activeIndex + 1} / {lines.length}
-                        </span>
-                        <Button
-                            id="sales-inquiry-delivery-next-line"
-                            type="button"
-                            variant="outline"
-                            size="icon-xs"
-                            aria-label="下一项"
-                            title="下一项"
-                            disabled={!nextLine}
-                            onClick={() =>
-                                nextLine && onSelectLine(nextLine.line_id)
-                            }
-                        >
-                            <ChevronRightIcon
-                                className="size-3.5"
-                                aria-hidden="true"
-                            />
-                        </Button>
-
-                        {lines.length > 1 ? (
-                            <div className="min-w-44 flex-1">
-                                <OptionCombobox
-                                    id="sales-inquiry-delivery-line-jump"
-                                    aria-label="切换商品"
-                                    allowClear={false}
-                                    options={productOptions}
-                                    value={activeLine.line_id}
-                                    onValueChange={(value) => {
-                                        if (value) onSelectLine(value)
-                                    }}
-                                />
-                            </div>
-                        ) : null}
-                    </div>
-
-                    {pendingLines.length > 0 ? (
-                        <Button
-                            id="sales-inquiry-delivery-next-pending"
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            className="bg-warning-soft/75 text-warning-soft-foreground hover:bg-warning-soft"
-                            disabled={!nextPendingLine}
-                            onClick={() =>
-                                nextPendingLine &&
-                                onSelectLine(nextPendingLine.line_id)
-                            }
-                        >
-                            下一待完善{" "}
-                            <span className="num">
-                                {otherPendingCount > 0
-                                    ? otherPendingCount
-                                    : pendingLines.length}
-                            </span>
-                        </Button>
-                    ) : null}
+    return (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-surface-sunken/55 px-sheet-inline py-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+                <div className="inline-flex h-control-sm shrink-0 items-center overflow-hidden rounded-md border border-border bg-card">
+                    <Button
+                        id="sales-inquiry-delivery-prev-line"
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className="h-full w-7 rounded-none border-r border-border/70 text-muted-foreground hover:text-foreground"
+                        aria-label="上一项"
+                        title="上一项"
+                        disabled={!prevLine}
+                        onClick={() =>
+                            prevLine && onSelectLine(prevLine.line_id)
+                        }
+                    >
+                        <ChevronLeftIcon
+                            className="size-3.5"
+                            aria-hidden="true"
+                        />
+                    </Button>
+                    <span className="num min-w-12 px-2 text-center text-xs font-medium text-muted-foreground">
+                        {activeIndex + 1} / {lines.length}
+                    </span>
+                    <Button
+                        id="sales-inquiry-delivery-next-line"
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className="h-full w-7 rounded-none border-l border-border/70 text-muted-foreground hover:text-foreground"
+                        aria-label="下一项"
+                        title="下一项"
+                        disabled={!nextLine}
+                        onClick={() =>
+                            nextLine && onSelectLine(nextLine.line_id)
+                        }
+                    >
+                        <ChevronRightIcon
+                            className="size-3.5"
+                            aria-hidden="true"
+                        />
+                    </Button>
                 </div>
 
-                <InquiryDeliveryEditor
-                    form={form}
-                    key={activeLine.line_id}
-                    line={activeLine}
-                    unit={unitLabel(activeLine.unit_code)}
-                    index={activeIndex}
-                    inquiry={inquiry}
-                    disabled={disabled}
-                />
+                <div className="min-w-44 flex-1">
+                    <OptionCombobox
+                        id="sales-inquiry-delivery-line-jump"
+                        aria-label="切换商品"
+                        size="sm"
+                        allowClear={false}
+                        inputClassName="bg-card"
+                        options={productOptions}
+                        value={activeLine.line_id}
+                        onValueChange={(value) => {
+                            if (value) onSelectLine(value)
+                        }}
+                    />
+                </div>
             </div>
-        )
-    },
-})
+
+            {pendingLines.length > 0 ? (
+                <Button
+                    id="sales-inquiry-delivery-next-pending"
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-control-sm shrink-0 border border-warning-border/80 bg-warning-soft/75 px-2.5 text-xs font-medium text-warning-soft-foreground hover:bg-warning-soft"
+                    disabled={!nextPendingLine}
+                    onClick={() =>
+                        nextPendingLine && onSelectLine(nextPendingLine.line_id)
+                    }
+                >
+                    下一待完善{" "}
+                    <span className="num">
+                        {otherPendingCount > 0
+                            ? otherPendingCount
+                            : pendingLines.length}
+                    </span>
+                </Button>
+            ) : null}
+        </div>
+    )
+}
 
 function AddressOverviewPane({
     lines,
@@ -437,13 +445,19 @@ function AddressOverviewPane({
     return (
         <div className="space-y-4">
             {summary.unsetPhysicalCount > 0 ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning-border/70 bg-warning-soft/55 px-3.5 py-2.5 text-body-compact">
-                    <span className="text-warning-soft-foreground">
-                        尚有{" "}
-                        <span className="num font-semibold">
-                            {summary.unsetPhysicalCount}
-                        </span>{" "}
-                        项实物商品未设置配送地址
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning-border/70 bg-warning-soft/50 px-3.5 py-2.5 text-body-compact">
+                    <span className="flex items-center gap-1.5 text-warning-soft-foreground">
+                        <CircleAlertIcon
+                            className="size-3.5 shrink-0 text-warning"
+                            aria-hidden="true"
+                        />
+                        <span>
+                            尚有{" "}
+                            <span className="num font-semibold">
+                                {summary.unsetPhysicalCount}
+                            </span>{" "}
+                            项实物商品未设置配送地址
+                        </span>
                     </span>
                     {firstUnsetPhysical ? (
                         <Button
@@ -462,29 +476,36 @@ function AddressOverviewPane({
                 </div>
             ) : null}
 
-            <div className="relative">
-                <SearchIcon
-                    className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                    aria-hidden="true"
-                />
-                <Input
-                    id="sales-inquiry-delivery-overview-search"
-                    size="sm"
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                    placeholder="按收货人、电话、地区、详细地址或商品名称搜索…"
-                    className="pr-7 pl-8"
-                />
-                {search ? (
-                    <button
-                        id="sales-inquiry-delivery-overview-search-clear"
-                        type="button"
-                        aria-label="清空地址搜索"
-                        className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-foreground"
-                        onClick={() => setSearch("")}
-                    >
-                        <XIcon className="size-3.5" aria-hidden="true" />
-                    </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="relative min-w-52 flex-1">
+                    <SearchIcon
+                        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                        aria-hidden="true"
+                    />
+                    <Input
+                        id="sales-inquiry-delivery-overview-search"
+                        size="sm"
+                        value={search}
+                        onChange={(event) => setSearch(event.target.value)}
+                        placeholder="按收货人、电话、地区、详细地址或商品名称搜索…"
+                        className="pr-7 pl-8"
+                    />
+                    {search ? (
+                        <button
+                            id="sales-inquiry-delivery-overview-search-clear"
+                            type="button"
+                            aria-label="清空地址搜索"
+                            className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-foreground"
+                            onClick={() => setSearch("")}
+                        >
+                            <XIcon className="size-3.5" aria-hidden="true" />
+                        </button>
+                    ) : null}
+                </div>
+                {summary.groups.length > 0 ? (
+                    <span className="num shrink-0 text-xs text-muted-foreground">
+                        共 {filteredGroups.length} 个地址
+                    </span>
                 ) : null}
             </div>
 
@@ -519,7 +540,7 @@ function AddressOverviewPane({
                         return (
                             <div
                                 key={group.key}
-                                className="space-y-2.5 rounded-lg border border-border/80 bg-card p-3.5"
+                                className="space-y-2.5 rounded-lg border border-border/75 bg-card p-3.5 transition-colors hover:border-border"
                             >
                                 <div className="flex flex-wrap items-start justify-between gap-2">
                                     <div className="min-w-0 flex-1 space-y-1">
@@ -551,16 +572,25 @@ function AddressOverviewPane({
                                                 />
                                             ) : null}
                                         </div>
-                                        <p className="text-xs text-muted-foreground wrap-anywhere">
-                                            {group.region_name ||
-                                                (group.region_code ? (
-                                                    <RegionName
-                                                        code={group.region_code}
-                                                    />
-                                                ) : (
-                                                    "未选地区"
-                                                ))}{" "}
-                                            {group.address || "未填详细地址"}
+                                        <p className="flex items-start gap-1.5 text-xs text-muted-foreground wrap-anywhere">
+                                            <MapPinIcon
+                                                className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/70"
+                                                aria-hidden="true"
+                                            />
+                                            <span>
+                                                {group.region_name ||
+                                                    (group.region_code ? (
+                                                        <RegionName
+                                                            code={
+                                                                group.region_code
+                                                            }
+                                                        />
+                                                    ) : (
+                                                        "未选地区"
+                                                    ))}{" "}
+                                                {group.address ||
+                                                    "未填详细地址"}
+                                            </span>
                                         </p>
                                     </div>
 
@@ -648,14 +678,14 @@ function AddressOverviewPane({
                                 </div>
 
                                 {isExpanded ? (
-                                    <div className="space-y-1 border-t border-border/60 pt-2">
+                                    <div className="space-y-0.5 rounded-md bg-surface-sunken/65 p-1.5">
                                         {group.lineIds.map((lineId) => {
                                             const line = lineById.get(lineId)
                                             if (!line) return null
                                             return (
                                                 <div
                                                     key={lineId}
-                                                    className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-xs hover:bg-muted/50"
+                                                    className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-xs transition-colors hover:bg-card"
                                                 >
                                                     <span className="min-w-0 truncate text-foreground">
                                                         {line.product_name}{" "}
@@ -736,7 +766,10 @@ function OverviewAddressInlineEditor({
     })
 
     return (
-        <div className="space-y-3 border-t border-border/60 pt-3">
+        <DetailFormGrid
+            layout="stack"
+            className="space-y-3 rounded-md border border-border/60 bg-surface-sunken/40 p-3"
+        >
             <p className="text-xs text-muted-foreground">
                 保存后将同步更新所有未冻结关联商品的收件资料（共{" "}
                 <span className="num font-medium text-foreground">
@@ -827,6 +860,6 @@ function OverviewAddressInlineEditor({
                     保存并同步更新
                 </Button>
             </div>
-        </div>
+        </DetailFormGrid>
     )
 }

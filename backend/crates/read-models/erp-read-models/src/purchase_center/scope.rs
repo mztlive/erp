@@ -280,6 +280,8 @@ mod tests {
                     purchase_no: "PO-1".to_string(),
                     sales_order_id: "so-1".to_string(),
                     sales_order_no: "SO-1".to_string(),
+                    sales_owner_name: Some("李四".to_string()),
+                    customer_name: Some("测试客户".to_string()),
                     supplier_id: "sup-1".to_string(),
                     supplier_name: "供应商".to_string(),
                     purchase_type: PurchaseType::Physical,
@@ -322,5 +324,7 @@ mod tests {
         assert_eq!(json["scope_version"], "scope-v1");
         assert_eq!(json["items"][0]["owner_user_id"], "buyer-1");
         assert_eq!(json["items"][0]["owner_name"], "张三");
+        assert_eq!(json["items"][0]["sales_owner_name"], "李四");
+        assert_eq!(json["items"][0]["customer_name"], "测试客户");
     }
 }

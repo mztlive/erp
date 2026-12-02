@@ -379,6 +379,8 @@ export type PurchaseOrderListItem = Readonly<{
     reviewLabel: string
     salesOrderId: string
     salesOrderNo: string
+    salesOwnerName?: string
+    customerName?: string
     supplierId: string
     supplierName: string
     purchaseType: PurchaseType

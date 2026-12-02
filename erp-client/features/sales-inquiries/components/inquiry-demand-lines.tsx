@@ -7,6 +7,7 @@ import {
     ChevronRightIcon,
     ClipboardPasteIcon,
     CopyIcon,
+    InfoIcon,
     MapPinIcon,
     PackageIcon,
     PlusIcon,
@@ -53,6 +54,7 @@ import { toAutomationIdSegment } from "@/lib/automation-id"
 import { cn } from "@/lib/utils"
 import { useInquirySkuDetailsQuery } from "../hooks/queries"
 import { deliveryProgress } from "../lib/delivery-progress"
+import { summarizeInquiryDelivery } from "../lib/demand-delivery-pool"
 import { demandFormDefaults } from "../lib/demand-form"
 import {
     isLineQuantityValid,
@@ -508,6 +510,11 @@ export const InquiryDemandLines = withForm({
                     draft: { lines, note: "" },
                 } as typeof demandFormDefaults),
             [lines],
+        )
+
+        const deliverySummary = React.useMemo(
+            () => summarizeInquiryDelivery(lines, inquiry),
+            [inquiry, lines],
         )
 
         const counts = React.useMemo(() => {
@@ -1387,17 +1394,35 @@ export const InquiryDemandLines = withForm({
                             closeButtonId="sales-inquiry-delivery-close"
                             finalFocus={returnFocus}
                         >
-                            <SheetHeader className="bg-card pb-2">
-                                <SheetTitle>
-                                    {workspaceTab === "overview"
-                                        ? "配送地址总览"
-                                        : "配送与交付"}
-                                </SheetTitle>
-                                <SheetDescription>
-                                    配置配送数量、收件地址与交付条件
-                                    {inquiry
-                                        ? "；已有销售占用的地址不可替换或移除。"
-                                        : "。"}
+                            <SheetHeader className="gap-1 bg-card pt-5 pb-1">
+                                <SheetTitle>配送与交付</SheetTitle>
+                                <SheetDescription className="num">
+                                    {deliverySummary.physicalCount > 0 ? (
+                                        <>
+                                            共 {lines.length} 项商品 ·{" "}
+                                            {deliverySummary.uniqueAddressCount}{" "}
+                                            个去重地址 · 已完善{" "}
+                                            {
+                                                deliverySummary.completePhysicalCount
+                                            }
+                                            /{deliverySummary.physicalCount} 项
+                                            {deliverySummary.pendingPhysicalCount >
+                                            0 ? (
+                                                <>
+                                                    {" "}
+                                                    ·{" "}
+                                                    <span className="font-medium text-warning-soft-foreground">
+                                                        {
+                                                            deliverySummary.pendingPhysicalCount
+                                                        }{" "}
+                                                        项待完善
+                                                    </span>
+                                                </>
+                                            ) : null}
+                                        </>
+                                    ) : (
+                                        <>共 {lines.length} 项非实物交付商品</>
+                                    )}
                                 </SheetDescription>
                             </SheetHeader>
                             <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
@@ -1414,17 +1439,26 @@ export const InquiryDemandLines = withForm({
                                     inquiry={inquiry}
                                     disabled={disabled}
                                     unitLabel={unitLabel}
+                                    skuImages={skuDetails.images}
+                                    deliverySummary={deliverySummary}
                                 />
                             </div>
-                            <SheetFooter className="border-t border-border/60 bg-card">
-                                <p className="mr-auto text-xs text-muted-foreground">
-                                    {inquiry
-                                        ? "关闭后请在页面保存需求。"
-                                        : "关闭后点击右上角“创建询价草稿”保存。"}
+                            <SheetFooter className="justify-between border-t border-border/60 bg-card">
+                                <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                                    <InfoIcon
+                                        className="size-3.5 shrink-0 text-muted-foreground/70"
+                                        aria-hidden="true"
+                                    />
+                                    <span>
+                                        {inquiry
+                                            ? "关闭后请在页面保存需求；已有销售占用的地址不可替换或移除。"
+                                            : "关闭后点击右上角“创建询价草稿”保存。"}
+                                    </span>
                                 </p>
                                 <Button
                                     id="sales-inquiry-delivery-done"
                                     type="button"
+                                    className="min-w-20"
                                     onClick={() => setWorkspaceOpen(false)}
                                 >
                                     完成

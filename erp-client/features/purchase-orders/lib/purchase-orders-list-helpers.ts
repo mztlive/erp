@@ -7,7 +7,7 @@ export function displayPurchaseOrderNo(row: PurchaseOrderListItem): string {
 }
 
 const CSV_HEADER =
-    "采购单号,状态,供应商,来源销售单,类型,含税金额,付款,履约,负责人"
+    "采购单号,状态,供应商,销售单号,销售,客户名称,类型,含税金额,付款,履约,负责人"
 
 /** 列表导出 CSV（与页面导出动作一致：成本隐藏时金额列打码）。 */
 export function buildPurchaseOrdersCsv(
@@ -20,6 +20,8 @@ export function buildPurchaseOrdersCsv(
             row.statusLabel,
             row.supplierName,
             row.salesOrderNo,
+            row.salesOwnerName ?? "",
+            row.customerName ?? "",
             PURCHASE_TYPE_LABEL[row.purchaseType],
             row.costMasked ? "***" : row.grossAmount,
             row.paymentProgress,

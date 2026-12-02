@@ -77,6 +77,59 @@ export function buildPurchaseOrdersListColumns({
             },
         },
         {
+            id: "source",
+            accessorKey: "salesOrderNo",
+            header: "销售单号",
+            meta: { label: "销售单号", width: "default", numeric: true },
+            enableSorting: false,
+            cell: ({ row }) => {
+                const order = row.original
+                if (!order.salesOrderNo) return <TableEmptyCell />
+                if (!canOpenSource || !order.salesOrderId) {
+                    return (
+                        <TableTextCell
+                            value={order.salesOrderNo}
+                            clamp={1}
+                            numeric
+                        />
+                    )
+                }
+                const id = toAutomationIdSegment(order.purchaseOrderId)
+                return (
+                    <Link
+                        id={`${PREFIX}-${id}-sales-order`}
+                        href={`/sales/orders/${order.salesOrderId}?from=W08&returnTo=${encodeURIComponent(listReturnHref)}`}
+                        className="num block w-0 min-w-full truncate rounded-sm text-muted-foreground underline-offset-2 hover:underline group-focus-within/row:text-primary group-hover/row:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+                        aria-label={`查看销售单 ${order.salesOrderNo}`}
+                        title={order.salesOrderNo}
+                        onClick={(event) => event.stopPropagation()}
+                    >
+                        {order.salesOrderNo}
+                    </Link>
+                )
+            },
+        },
+        {
+            id: "salesOwner",
+            accessorKey: "salesOwnerName",
+            header: "销售",
+            meta: { label: "销售", width: "default" },
+            enableSorting: false,
+            cell: ({ row }) => (
+                <TableTextCell value={row.original.salesOwnerName} clamp={1} />
+            ),
+        },
+        {
+            id: "customer",
+            accessorKey: "customerName",
+            header: "客户名称",
+            meta: { label: "客户名称", width: "default" },
+            enableSorting: false,
+            cell: ({ row }) => (
+                <TableTextCell value={row.original.customerName} clamp={1} />
+            ),
+        },
+        {
             id: "type",
             header: "类型 / 履约",
             meta: { label: "类型与履约责任", width: "default" },
@@ -198,39 +251,6 @@ export function buildPurchaseOrdersListColumns({
                     clamp={1}
                 />
             ),
-        },
-        {
-            id: "source",
-            accessorKey: "salesOrderNo",
-            header: "来源销售单",
-            meta: { label: "来源销售单", width: "default", align: "end" },
-            enableSorting: false,
-            cell: ({ row }) => {
-                const order = row.original
-                if (!order.salesOrderNo) return <TableEmptyCell />
-                if (!canOpenSource || !order.salesOrderId) {
-                    return (
-                        <TableTextCell
-                            value={order.salesOrderNo}
-                            clamp={1}
-                            numeric
-                        />
-                    )
-                }
-                const id = toAutomationIdSegment(order.purchaseOrderId)
-                return (
-                    <Link
-                        id={`${PREFIX}-${id}-sales-order`}
-                        href={`/sales/orders/${order.salesOrderId}?from=W08&returnTo=${encodeURIComponent(listReturnHref)}`}
-                        className="num block w-0 min-w-full truncate rounded-sm text-muted-foreground underline-offset-2 hover:underline group-focus-within/row:text-primary group-hover/row:text-primary focus-visible:outline-2 focus-visible:outline-primary"
-                        aria-label={`查看来源销售单 ${order.salesOrderNo}`}
-                        title={order.salesOrderNo}
-                        onClick={(event) => event.stopPropagation()}
-                    >
-                        {order.salesOrderNo}
-                    </Link>
-                )
-            },
         },
     ]
 }

@@ -1,6 +1,11 @@
 import {
+    clampZeroFixed,
+    compactFixed,
     compareDecimal,
+    divideFixed,
     formatFixedDisplay,
+    minFixed,
+    multiplyFixed,
     subtractFixed,
     sumFixed,
 } from "@/lib/fixed-decimal"
@@ -138,6 +143,52 @@ export function deliveryAttention(line: InquiryLine): string | null {
         return `配送已分配 ${quantity(allocated)} · ${issues.join(" · ")}`
     } catch {
         return "配送数量无效，请核对需求及分配数量"
+    }
+}
+
+/** 计算当前商品行的已分配数量与进度百分比（0–100 字符串，纯定点小数计算）。 */
+export function deliveryAllocationMetrics(line: InquiryLine): {
+    allocated: string
+    percent: string
+} {
+    const scale = line.quantity_scale
+    let allocated = "0"
+    try {
+        allocated = compactFixed(sumDeliveryQuantities(line.allocations, scale))
+    } catch {
+        return { allocated: "0", percent: "0" }
+    }
+
+    if (line.fulfillment_kind !== "physical") {
+        return { allocated, percent: "100" }
+    }
+
+    try {
+        if (compareDecimal(line.quantity || "0", "0", scale) <= 0) {
+            return { allocated, percent: "0" }
+        }
+        const clamped = clampZeroFixed(allocated, {
+            maxScale: scale,
+            outputScale: scale,
+        })
+        const ratio = divideFixed(clamped, line.quantity, {
+            numeratorMaxScale: scale,
+            denominatorMaxScale: scale,
+            outputScale: 4,
+        })
+        const pct = multiplyFixed(ratio, "100", {
+            leftMaxScale: 4,
+            rightMaxScale: 0,
+            outputScale: 0,
+        })
+        return {
+            allocated,
+            percent: compactFixed(
+                minFixed(pct, "100", { maxScale: 0, outputScale: 0 }),
+            ),
+        }
+    } catch {
+        return { allocated, percent: "0" }
     }
 }
 

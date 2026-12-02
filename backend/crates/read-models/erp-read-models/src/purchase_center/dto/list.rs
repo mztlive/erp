@@ -13,6 +13,10 @@ pub struct PurchaseOrderListItemView {
     pub sales_order_id: String,
     /// 来源销售单业务单号。
     pub sales_order_no: String,
+    /// 来源销售单负责销售姓名；账号不存在或空白时为空。
+    pub sales_owner_name: Option<String>,
+    /// 来源销售单客户名称（现行主体法定名称）；客户或主体资料缺失时为空。
+    pub customer_name: Option<String>,
     /// 唯一供应商。
     pub supplier_id: String,
     /// 供应商名称（D07 主体修订快照）。

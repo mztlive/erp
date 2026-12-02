@@ -120,6 +120,8 @@ export function mapListItem(row: BackendListItem): PurchaseOrderListItem {
         reviewLabel: REVIEW_STATUS_LABEL[reviewStatus],
         salesOrderId: row.sales_order_id,
         salesOrderNo: row.sales_order_no,
+        salesOwnerName: row.sales_owner_name?.trim() || undefined,
+        customerName: row.customer_name?.trim() || undefined,
         supplierId: row.supplier_id,
         supplierName: readableName(
             row.supplier_name,

@@ -199,7 +199,48 @@ mod tests {
         assert!(text.contains("\"'=bad()\""));
         assert!(text.contains("\"a,\"\"b\""));
         assert!(text.contains("123456789.123456"));
-        assert!(text.ends_with("\"\",\"0\""));
+        assert!(text.contains("\"\",\"0\""));
+    }
+
+    #[test]
+    fn exports_purchase_orders_with_sales_columns_and_nullable_fallbacks() {
+        let (filename, csv) = render(
+            TransferKind::PurchaseOrders,
+            &json!({}),
+            &[
+                json!({
+                    "purchase_no": "PO-1",
+                    "status": "EFFECTIVE",
+                    "supplier_name": "供应商甲",
+                    "sales_order_no": "SO-1",
+                    "sales_owner_name": "李四",
+                    "customer_name": "星辰科技",
+                    "purchase_type": "PHYSICAL",
+                    "gross_amount": "100.00",
+                    "payment_progress": "NONE",
+                    "fulfillment_progress": "COMPLETED",
+                    "owner_name": "张三"
+                }),
+                json!({
+                    "purchase_no": "PO-2",
+                    "status": "DRAFT",
+                    "supplier_name": "供应商乙",
+                    "sales_order_no": "SO-2",
+                    "sales_owner_name": null,
+                    "customer_name": null,
+                    "purchase_type": "SERVICE",
+                    "gross_amount": "0.00",
+                    "payment_progress": "NONE",
+                    "fulfillment_progress": "NONE",
+                    "owner_name": "未指定"
+                }),
+            ],
+        )
+        .unwrap();
+        assert_eq!(filename, "采购单列表.csv");
+        assert!(csv.contains("\"销售单号\",\"销售\",\"客户名称\""));
+        assert!(csv.contains("\"SO-1\",\"李四\",\"星辰科技\""));
+        assert!(csv.contains("\"SO-2\",\"\",\"\""));
     }
 }
 
@@ -223,7 +264,9 @@ const COLUMNS_2: Columns = (
         ("purchase_no", "采购单号"),
         ("status", "状态"),
         ("supplier_name", "供应商"),
-        ("sales_order_no", "来源销售单"),
+        ("sales_order_no", "销售单号"),
+        ("sales_owner_name", "销售"),
+        ("customer_name", "客户名称"),
         ("purchase_type", "类型"),
         ("gross_amount", "含税金额"),
         ("payment_progress", "付款"),

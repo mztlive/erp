@@ -22,9 +22,6 @@ import { hasPermission } from "@/lib/permissions"
 
 const PREFIX = "procurement-orders-list"
 const PAGE_SIZES = [20, 50, 100]
-// 窄窗只保留身份列冻结，避免两侧固定列遮住表体。
-const TABLE_CLASS =
-    "max-sm:[&_[data-column-id=source][data-column-pinned=right]]:right-auto! max-sm:[&_[data-column-id=source][data-column-pinned=right]]:shadow-none!"
 const PURCHASE_ORDER_VIEWS = Object.entries(PO_STATUS_FILTER_LABEL) as Array<
     [PurchaseOrderStatusFilter, string]
 >
@@ -114,7 +111,6 @@ export function PurchaseOrdersListPage() {
             ]}
             surface={{
                 ariaLabel: "采购单列表",
-                tableClassName: TABLE_CLASS,
                 toolbar: (
                     <PurchaseOrdersListToolbar
                         filters={filters}
@@ -132,18 +128,19 @@ export function PurchaseOrdersListPage() {
                         columns={columns}
                         defaultColumnOrder={[
                             "document",
+                            "source",
+                            "salesOwner",
+                            "customer",
                             "type",
                             "status",
                             "tracks",
                             "amount",
                             "owner",
                             "paymentTerm",
-                            "source",
                         ]}
                         defaultColumnVisibility={{ paymentTerm: false }}
                         defaultColumnPinning={{
                             left: ["document"],
-                            right: canOpenSource ? ["source"] : [],
                         }}
                         getRowId={(row) => row.purchaseOrderId}
                         rowLabel={(row) =>

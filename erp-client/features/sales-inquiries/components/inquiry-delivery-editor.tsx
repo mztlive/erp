@@ -2,9 +2,16 @@
 
 import * as React from "react"
 import { useStore } from "@tanstack/react-form"
-import { CopyIcon } from "lucide-react"
+import {
+    BriefcaseIcon,
+    CopyIcon,
+    InfoIcon,
+    TruckIcon,
+    ZapIcon,
+} from "lucide-react"
 import { withForm } from "@/components/form"
 import {
+    DetailFormGrid,
     OptionCombobox,
     QuantityValue,
     detailWorkspaceStyles,
@@ -20,12 +27,15 @@ import {
 } from "@/components/ui/popover"
 import { StatusBadge } from "@/components/ui/status-badge"
 import { toast } from "@/components/ui/toast"
+import { SkuThumbnail } from "@/features/sales-orders/components/sku-thumbnail"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { compactFixed, compareDecimal, sumFixed } from "@/lib/fixed-decimal"
+import { cn } from "@/lib/utils"
 import type { AddressImportChanges } from "../lib/address-import-plan"
 import { demandFormDefaults } from "../lib/demand-form"
 import {
     allocationRestrictions,
+    deliveryAllocationMetrics,
     deliveryProgress,
     newAllocation,
     sumDeliveryQuantities,
@@ -41,6 +51,15 @@ const DELIVERY_KINDS = [
     { value: "service", label: "服务交付" },
 ]
 
+const DELIVERY_KIND_ICONS: Record<
+    InquiryLine["fulfillment_kind"],
+    typeof TruckIcon
+> = {
+    physical: TruckIcon,
+    virtual: ZapIcon,
+    service: BriefcaseIcon,
+}
+
 export const InquiryDeliveryEditor = withForm({
     defaultValues: demandFormDefaults,
     props: {
@@ -49,6 +68,7 @@ export const InquiryDeliveryEditor = withForm({
         inquiry: undefined as SalesInquiry | undefined,
         disabled: false,
         unit: "",
+        imageAssetId: undefined as string | undefined,
     },
     render: function DeliveryEditor({
         form,
@@ -57,6 +77,7 @@ export const InquiryDeliveryEditor = withForm({
         inquiry,
         disabled,
         unit,
+        imageAssetId,
     }) {
         const [editing, setEditing] = React.useState<{
             initial: InquiryAllocation
@@ -88,6 +109,23 @@ export const InquiryDeliveryEditor = withForm({
                   )
                 : []
         const progress = deliveryProgress({ ...line, unit_code: unit ?? "" })
+        const metrics = deliveryAllocationMetrics(line)
+        const KindIcon = DELIVERY_KIND_ICONS[line.fulfillment_kind]
+        const kindLabel =
+            DELIVERY_KINDS.find((kind) => kind.value === line.fulfillment_kind)
+                ?.label ?? "实物配送"
+        const statusTone =
+            progress.complete && !progress.overAllocated
+                ? "success"
+                : progress.complete && progress.overAllocated
+                  ? "info"
+                  : "warning"
+        const progressBarClass =
+            progress.complete && !progress.overAllocated
+                ? "bg-success"
+                : progress.complete && progress.overAllocated
+                  ? "bg-info"
+                  : "bg-warning"
         const linePath = `draft.lines[${index}]` as const
         const allocationsPath = `${linePath}.allocations` as const
 
@@ -338,72 +376,119 @@ export const InquiryDeliveryEditor = withForm({
                     <form.Field name={allocationsPath} mode="array">
                         {() => (
                             <>
-                                <div className="rounded-lg border border-border/70 bg-surface-sunken/85 p-3.5">
-                                    <div className="flex flex-wrap items-start justify-between gap-3">
-                                        <div className="min-w-0">
-                                            <h3 className="text-section-title font-semibold text-foreground wrap-anywhere">
-                                                {line.product_name}
-                                            </h3>
-                                            <p className="num mt-0.5 text-xs text-muted-foreground">
-                                                SKU {line.sku_code}
-                                                {line.specification &&
-                                                line.specification !== "无规格"
-                                                    ? ` · ${line.specification}`
-                                                    : ""}
-                                            </p>
-                                        </div>
-                                        <div className="flex shrink-0 items-center gap-2.5">
-                                            <div className="text-right">
-                                                <span className="text-xs text-muted-foreground">
-                                                    需求{" "}
-                                                </span>
-                                                <span className="text-section-title font-semibold text-foreground">
-                                                    <QuantityValue
-                                                        value={line.quantity}
-                                                        unit={unit}
-                                                    />
-                                                </span>
+                                <div className="overflow-hidden rounded-lg border border-border/75 bg-card">
+                                    <div className="px-4 py-3.5">
+                                        <div className="flex flex-wrap items-start justify-between gap-3">
+                                            <div className="flex min-w-0 flex-1 items-start gap-3">
+                                                <SkuThumbnail
+                                                    className="size-10 rounded-md"
+                                                    assetId={imageAssetId}
+                                                    label={line.product_name}
+                                                />
+                                                <div className="min-w-0 flex-1">
+                                                    <h3 className="text-section-title font-semibold text-foreground wrap-anywhere">
+                                                        {line.product_name}
+                                                    </h3>
+                                                    <p className="num mt-0.5 text-xs text-muted-foreground">
+                                                        SKU {line.sku_code}
+                                                        {line.specification &&
+                                                        line.specification !==
+                                                            "无规格"
+                                                            ? ` · ${line.specification}`
+                                                            : ""}
+                                                    </p>
+                                                </div>
                                             </div>
-                                            <StatusBadge
-                                                tone={
-                                                    progress.complete &&
-                                                    !progress.overAllocated
-                                                        ? "neutral"
-                                                        : "warning"
-                                                }
-                                                label={progress.label}
-                                            />
+                                            <div className="flex shrink-0 flex-col items-end gap-1">
+                                                <StatusBadge
+                                                    tone={statusTone}
+                                                    label={progress.label}
+                                                />
+                                                <div className="text-xs text-muted-foreground">
+                                                    {line.fulfillment_kind ===
+                                                    "physical" ? (
+                                                        <>
+                                                            已分配{" "}
+                                                            <span className="num font-semibold text-foreground">
+                                                                {
+                                                                    metrics.allocated
+                                                                }
+                                                            </span>{" "}
+                                                            /{" "}
+                                                            <QuantityValue
+                                                                value={
+                                                                    line.quantity
+                                                                }
+                                                                unit={unit}
+                                                                className="text-xs text-muted-foreground"
+                                                            />
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            需求{" "}
+                                                            <QuantityValue
+                                                                value={
+                                                                    line.quantity
+                                                                }
+                                                                unit={unit}
+                                                                className="font-medium text-foreground"
+                                                            />
+                                                        </>
+                                                    )}
+                                                </div>
+                                            </div>
                                         </div>
+
+                                        {line.fulfillment_kind ===
+                                        "physical" ? (
+                                            <div
+                                                aria-hidden="true"
+                                                className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-muted"
+                                            >
+                                                <div
+                                                    className={cn(
+                                                        "h-full rounded-full transition-all",
+                                                        progressBarClass,
+                                                    )}
+                                                    style={{
+                                                        width: `${metrics.percent}%`,
+                                                    }}
+                                                />
+                                            </div>
+                                        ) : null}
                                     </div>
 
-                                    <div className="mt-3 space-y-3 border-t border-border/60 pt-2.5">
+                                    <div className="border-t border-border/60 bg-surface-sunken/45 px-4 py-2.5">
                                         <div className="flex items-center justify-between gap-3">
-                                            <p className="min-w-0 text-xs">
-                                                <span className="font-medium text-foreground">
-                                                    {
-                                                        DELIVERY_KINDS.find(
-                                                            (kind) =>
-                                                                kind.value ===
-                                                                line.fulfillment_kind,
-                                                        )?.label
-                                                    }
+                                            <div className="flex min-w-0 items-center gap-2">
+                                                <KindIcon
+                                                    className="size-3.5 shrink-0 text-muted-foreground"
+                                                    aria-hidden="true"
+                                                />
+                                                <span className="shrink-0 rounded-sm border border-border/70 bg-card px-1.5 py-0.5 text-xs font-medium text-foreground">
+                                                    {kindLabel}
                                                 </span>
-                                                <span className="mx-1.5 text-border">
-                                                    ·
-                                                </span>
-                                                <span className="text-muted-foreground">
+                                                <span
+                                                    className={cn(
+                                                        "min-w-0 text-xs wrap-anywhere",
+                                                        line.delivery_terms
+                                                            ? "text-foreground/85"
+                                                            : "text-muted-foreground/80",
+                                                    )}
+                                                >
                                                     {line.delivery_terms ||
                                                         "未填写交付条件"}
                                                 </span>
-                                            </p>
+                                            </div>
                                             <Button
                                                 id={`${prefix}-edit-delivery-terms`}
                                                 type="button"
                                                 size="xs"
                                                 variant="ghost"
-                                                className={
-                                                    detailWorkspaceStyles.inlineLinkButton
-                                                }
+                                                className={cn(
+                                                    "shrink-0",
+                                                    detailWorkspaceStyles.inlineLinkButton,
+                                                )}
                                                 onClick={() =>
                                                     setEditingTerms(
                                                         (value) => !value,
@@ -416,53 +501,60 @@ export const InquiryDeliveryEditor = withForm({
                                             </Button>
                                         </div>
                                         {editingTerms && (
-                                            <div className="grid gap-3 sm:grid-cols-2">
-                                                <form.Field
-                                                    name={`draft.lines[${index}].fulfillment_kind`}
-                                                >
-                                                    {(field) => (
-                                                        <div className="space-y-1.5">
-                                                            <Label
-                                                                htmlFor={`${prefix}-fulfillment-kind`}
-                                                            >
-                                                                交付类型
-                                                            </Label>
-                                                            <OptionCombobox
-                                                                id={`${prefix}-fulfillment-kind`}
-                                                                aria-label="交付类型"
-                                                                allowClear={
-                                                                    false
-                                                                }
-                                                                options={
-                                                                    DELIVERY_KINDS
-                                                                }
-                                                                value={
-                                                                    field.state
-                                                                        .value
-                                                                }
-                                                                onValueChange={(
-                                                                    value,
-                                                                ) =>
-                                                                    field.handleChange(
-                                                                        value as InquiryLine["fulfillment_kind"],
-                                                                    )
-                                                                }
+                                            <DetailFormGrid
+                                                layout="stack"
+                                                className="mt-3 border-t border-border/60 pt-3"
+                                            >
+                                                <div className="grid gap-3 sm:grid-cols-2">
+                                                    <form.Field
+                                                        name={`draft.lines[${index}].fulfillment_kind`}
+                                                    >
+                                                        {(field) => (
+                                                            <div className="space-y-1.5">
+                                                                <Label
+                                                                    htmlFor={`${prefix}-fulfillment-kind`}
+                                                                >
+                                                                    交付类型
+                                                                </Label>
+                                                                <OptionCombobox
+                                                                    id={`${prefix}-fulfillment-kind`}
+                                                                    aria-label="交付类型"
+                                                                    size="sm"
+                                                                    allowClear={
+                                                                        false
+                                                                    }
+                                                                    options={
+                                                                        DELIVERY_KINDS
+                                                                    }
+                                                                    value={
+                                                                        field
+                                                                            .state
+                                                                            .value
+                                                                    }
+                                                                    onValueChange={(
+                                                                        value,
+                                                                    ) =>
+                                                                        field.handleChange(
+                                                                            value as InquiryLine["fulfillment_kind"],
+                                                                        )
+                                                                    }
+                                                                />
+                                                            </div>
+                                                        )}
+                                                    </form.Field>
+                                                    <form.AppField
+                                                        name={`draft.lines[${index}].delivery_terms`}
+                                                    >
+                                                        {(field) => (
+                                                            <field.TextField
+                                                                id={`${prefix}-delivery-terms`}
+                                                                label="交付条件"
+                                                                className="gap-1.5"
                                                             />
-                                                        </div>
-                                                    )}
-                                                </form.Field>
-                                                <form.AppField
-                                                    name={`draft.lines[${index}].delivery_terms`}
-                                                >
-                                                    {(field) => (
-                                                        <field.TextField
-                                                            id={`${prefix}-delivery-terms`}
-                                                            label="交付条件"
-                                                            className="gap-1.5"
-                                                        />
-                                                    )}
-                                                </form.AppField>
-                                            </div>
+                                                        )}
+                                                    </form.AppField>
+                                                </div>
+                                            </DetailFormGrid>
                                         )}
                                     </div>
                                 </div>
@@ -562,7 +654,7 @@ export const InquiryDeliveryEditor = withForm({
                                                             size="sm"
                                                             variant="ghost"
                                                             className={
-                                                                detailWorkspaceStyles.subtleButton
+                                                                detailWorkspaceStyles.quietButton
                                                             }
                                                         />
                                                     }
@@ -649,8 +741,14 @@ export const InquiryDeliveryEditor = withForm({
                                     }}
                                 />
                                 {line.fulfillment_kind === "physical" && (
-                                    <p className="text-xs text-muted-foreground">
-                                        提交采购前，收件资料须完整，配送数量合计不得少于需求数量；超量允许保存和提交。
+                                    <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                                        <InfoIcon
+                                            className="mt-0.5 size-3.5 shrink-0 text-muted-foreground/70"
+                                            aria-hidden="true"
+                                        />
+                                        <span>
+                                            提交采购前，收件资料须完整，配送数量合计不得少于需求数量；超量允许保存和提交。
+                                        </span>
                                     </p>
                                 )}
                             </>
