@@ -2,10 +2,11 @@
 
 import * as React from "react"
 import {
-    AlertCircleIcon,
+    BanIcon,
     CheckCheckIcon,
     ChevronLeftIcon,
     ChevronRightIcon,
+    EraserIcon,
     SearchIcon,
     Settings2Icon,
     XIcon,
@@ -14,8 +15,7 @@ import {
     BusinessFailureState,
     DetailInlineTable,
     MoneyValue,
-    QuantityValue,
-    RateValue,
+    OptionCombobox,
     TableToolbarScope,
     detailWorkspaceStyles,
 } from "@/components/business"
@@ -26,9 +26,11 @@ import { Label } from "@/components/ui/label"
 import {
     Popover,
     PopoverContent,
+    PopoverDescription,
+    PopoverHeader,
+    PopoverTitle,
     PopoverTrigger,
 } from "@/components/ui/popover"
-import { RequiredMark } from "@/components/ui/required-mark"
 import {
     Table,
     TableBody,
@@ -43,11 +45,6 @@ import { toast } from "@/components/ui/toast"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { useSupplierOfferingsForSkusQuery } from "@/features/supplier-offerings/hooks/queries"
 import { toAutomationIdSegment } from "@/lib/automation-id"
-import {
-    compareDecimal,
-    multiplyFixed,
-    subtractFixed,
-} from "@/lib/fixed-decimal"
 import { cn } from "@/lib/utils"
 import { useInquirySkuDetailsQuery } from "../hooks/queries"
 import { useInternalQuotes } from "../hooks/use-internal-quotes"
@@ -57,29 +54,23 @@ import {
     feedbackCommonTerms,
     feedbackFieldTarget,
     feedbackIssues,
-    groupFeedbackIssuesByTarget,
-    newFeedbackPrice,
+    type FeedbackIssue,
 } from "../lib/feedback-editing"
 import {
     feedbackLineSubtotal,
     summarizeFeedback,
 } from "../lib/feedback-summary"
-import { inquiryDateInput } from "../lib/format"
 import {
     latestSupplierQuotes,
     type InternalQuote,
 } from "../lib/internal-quotes"
-import {
-    type InquiryFeedbackLine,
-    type InquiryLine,
-    type InquiryPrice,
-} from "../types"
+import { type InquiryFeedbackLine, type InquiryLine } from "../types"
 import { InquiryFeedbackCommonTerms } from "./inquiry-feedback-common-terms"
-import { InquiryFeedbackConclusionCell } from "./inquiry-feedback-conclusion-cell"
-import { InquiryFeedbackDemand } from "./inquiry-feedback-demand"
-import { InquiryProductImage } from "./inquiry-product-image"
-import { InquiryQuoteHint } from "./inquiry-quote-hint"
-import { InquiryTaxRateInput } from "./inquiry-tax-rate-input"
+import { InquiryFeedbackPasteDialog } from "./inquiry-feedback-paste-dialog"
+import {
+    InquiryFeedbackRow,
+    type FeedbackNavColumn,
+} from "./inquiry-feedback-row"
 
 type EditableFeedbackTableProps = {
     readOnly?: false
@@ -91,8 +82,10 @@ type EditableFeedbackTableProps = {
     onInternalQuote?: (lineId: string) => void
     disabled: boolean
     toolbarActions?: React.ReactNode
+    batchPricingAction?: React.ReactNode
     quoteWorkbookActions?: React.ReactNode
     extraCostsFooter?: React.ReactNode
+    onSelectedIdsChange?: (ids: ReadonlySet<string>) => void
     feesTotal?: never
     feeCount?: never
 }
@@ -106,66 +99,76 @@ type ReadonlyFeedbackTableProps = {
     onInternalQuote?: never
     disabled?: never
     toolbarActions?: never
+    batchPricingAction?: never
     quoteWorkbookActions?: never
     extraCostsFooter?: never
+    onSelectedIdsChange?: never
     feesTotal?: string | null
     feeCount?: number
 }
 
-type LineFilter = "all" | "incomplete" | "complete" | "pending" | "anomaly"
+type LineFilter =
+    | "all"
+    | "pending"
+    | "anomaly"
+    | "partially_available"
+    | "unavailable"
+    | "no_quote"
+    | "complete"
 
-const WORKBENCH_PAGE_SIZE = 20
+type PageSizeOption = "20" | "50" | "100" | "all"
+type TableDensity = "compact" | "comfortable"
 
-const workbenchNumberInput =
-    "min-w-0 border-transparent bg-surface-sunken shadow-none hover:bg-card focus-visible:bg-card"
+const PAGE_SIZE_MAP = {
+    "20": 20,
+    "50": 50,
+    "100": 100,
+} as const
 
-function computeShortage(
-    availableQuantity: string,
-    demand: InquiryLine,
-): string | null {
-    if (!availableQuantity.trim()) return null
-    try {
-        const qty = compareDecimal(
-            availableQuantity,
-            "0",
-            demand.quantity_scale,
-        )
-        const wanted = compareDecimal(
-            availableQuantity,
-            demand.quantity,
-            demand.quantity_scale,
-        )
-        if (qty <= 0 || wanted >= 0) return null
-        return subtractFixed(demand.quantity, availableQuantity, {
-            maxScale: demand.quantity_scale,
-            outputScale: demand.quantity_scale,
-        })
-    } catch {
-        return null
-    }
-}
+const UNAVAILABLE_QUICK_PHRASES = [
+    "停产",
+    "暂无货源",
+    "交期无法满足",
+    "起订量不满足",
+    "供应商停供",
+] as const
 
-function missingFieldCueLabel(
+const EMPTY_ISSUES: readonly FeedbackIssue[] = []
+const EMPTY_QUOTES: InternalQuote[] = []
+const EMPTY_TOUCHED: readonly string[] = []
+
+const rowComputationCache = new WeakMap<
+    InquiryFeedbackLine,
+    WeakMap<
+        InquiryLine,
+        { issues: readonly FeedbackIssue[]; subtotal: string | null }
+    >
+>()
+
+function computeRowMeta(
     value: InquiryFeedbackLine,
-    field: string,
-): string {
-    const target = feedbackFieldTarget(value, field)
-    switch (target) {
-        case "conclusion":
-            return "待选结论"
-        case "available-quantity":
-            return "待填可供数"
-        case "gross-price":
-            return "待填单价"
-        case "tax-rate":
-            return "待填税率"
-        case "public-note":
-            return value.conclusion === "unavailable"
-                ? "待填不可供原因"
-                : "待填缺货原因"
-        default:
-            return "待完善"
+    line: InquiryLine,
+    readOnly: boolean,
+): { issues: readonly FeedbackIssue[]; subtotal: string | null } {
+    if (readOnly) {
+        return {
+            issues: EMPTY_ISSUES,
+            subtotal: feedbackLineSubtotal(value, line),
+        }
     }
+    let byLine = rowComputationCache.get(value)
+    if (!byLine) {
+        byLine = new WeakMap()
+        rowComputationCache.set(value, byLine)
+    }
+    const cached = byLine.get(line)
+    if (cached) return cached
+    const computed = {
+        issues: feedbackIssues(value, line),
+        subtotal: feedbackLineSubtotal(value, line),
+    }
+    byLine.set(line, computed)
+    return computed
 }
 
 export function InquiryFeedbackTable({
@@ -176,8 +179,10 @@ export function InquiryFeedbackTable({
     onInternalQuote,
     disabled = false,
     toolbarActions,
+    batchPricingAction,
     quoteWorkbookActions,
     extraCostsFooter,
+    onSelectedIdsChange,
     feesTotal = null,
     feeCount = 0,
     inquiryId = "",
@@ -195,14 +200,14 @@ export function InquiryFeedbackTable({
     lineLocation?: { lineId: string }
 } & (EditableFeedbackTableProps | ReadonlyFeedbackTableProps)) {
     const rowPrefix = readOnly ? idPrefix : "procurement-inquiry"
-    const editableWorkbench = workbench && !readOnly
+    const editable = !readOnly
     const quoteQuery = useInternalQuotes(
         inquiryId,
         taskId,
-        !readOnly && Boolean(onInternalQuote),
+        editable && Boolean(onInternalQuote),
     )
     const offerings = useSupplierOfferingsForSkusQuery(
-        !readOnly && onInternalQuote ? demand.map((line) => line.sku_id) : [],
+        editable && onInternalQuote ? demand.map((line) => line.sku_id) : [],
     )
     const quotesByLine = React.useMemo(() => {
         const active = new Set(
@@ -222,45 +227,61 @@ export function InquiryFeedbackTable({
     }, [quoteQuery.data, offerings.data])
 
     const common = feedbackCommonTerms(lines)
-    const defaultTerms = {
-        tax_rate:
-            common.tax_rate === "" ? null : (common.tax_rate ?? undefined),
-    }
+    const defaultTerms = React.useMemo(
+        () => ({
+            tax_rate:
+                common.tax_rate === "" ? null : (common.tax_rate ?? undefined),
+        }),
+        [common.tax_rate],
+    )
     const sku = useInquirySkuDetailsQuery(demand.map((line) => line.sku_id))
     const [filter, setFilter] = React.useState<LineFilter>("all")
     const [searchText, setSearchText] = React.useState("")
     const [page, setPage] = React.useState(0)
-    const [batchMessage, setBatchMessage] = React.useState("")
+    const [pageSizeOption, setPageSizeOption] =
+        React.useState<PageSizeOption>("20")
     const [checkedIds, setCheckedIds] = React.useState<ReadonlySet<string>>(
         () => new Set(),
     )
-    const [showTax, setShowTax] = React.useState(false)
+    const [showTax, setShowTax] = React.useState(() => !workbench)
+    const [density, setDensity] = React.useState<TableDensity>(() =>
+        workbench ? "compact" : "comfortable",
+    )
+    const [batchUnavailableOpen, setBatchUnavailableOpen] =
+        React.useState(false)
+    const [batchUnavailableReason, setBatchUnavailableReason] =
+        React.useState("")
     const [highlightedLine, setHighlightedLine] = React.useState<string>()
     const [location, setLocation] = React.useState<{
         lineId: string
         target?: string
     }>()
     const highlightTimer = React.useRef<ReturnType<typeof setTimeout>>(null)
+    const lastCheckedIdRef = React.useRef<string | null>(null)
     const [touchedFields, setTouchedFields] = React.useState<
         Record<string, readonly string[]>
     >({})
 
-    const markTouched = (lineId: string, field: string) => {
+    const markTouched = React.useCallback((lineId: string, field: string) => {
         setTouchedFields((current) => {
             const existing = current[lineId] ?? []
             if (existing.includes(field)) return current
             return { ...current, [lineId]: [...existing, field] }
         })
-    }
+    }, [])
 
-    const clearLineTouched = (lineId: string) => {
+    const clearLineTouched = React.useCallback((lineId: string) => {
         setTouchedFields((current) => {
             if (!(lineId in current)) return current
             const next = { ...current }
             delete next[lineId]
             return next
         })
-    }
+    }, [])
+
+    React.useEffect(() => {
+        onSelectedIdsChange?.(checkedIds)
+    }, [checkedIds, onSelectedIdsChange])
 
     const summary = React.useMemo(
         () => summarizeFeedback(lines, demand, []),
@@ -271,46 +292,73 @@ export function InquiryFeedbackTable({
         const demandById = new Map(demand.map((line) => [line.line_id, line]))
         return lines.flatMap((value) => {
             const line = demandById.get(value.line_id)
-            return line
-                ? [
-                      {
-                          value,
-                          line,
-                          issues: readOnly ? [] : feedbackIssues(value, line),
-                          subtotal: feedbackLineSubtotal(value, line),
-                      },
-                  ]
-                : []
+            if (!line) return []
+            const meta = computeRowMeta(value, line, readOnly)
+            return [
+                {
+                    value,
+                    line,
+                    issues: meta.issues,
+                    subtotal: meta.subtotal,
+                },
+            ]
         })
     }, [lines, demand, readOnly])
 
-    const anomalyCount = allRows.filter(
-        ({ value, issues }) =>
-            value.conclusion !== "pending" && issues.length > 0,
-    ).length
-    const activeFilter =
-        (filter === "pending" && summary.pendingCount === 0) ||
-        (filter === "anomaly" && anomalyCount === 0)
-            ? "all"
-            : filter
+    const filterCounts = React.useMemo(() => {
+        let pending = 0
+        let anomaly = 0
+        let partial = 0
+        let unavailable = 0
+        let noQuote = 0
+        let complete = 0
+        for (const row of allRows) {
+            if (row.value.conclusion === "pending") pending += 1
+            else if (row.issues.length > 0) anomaly += 1
+            if (row.value.conclusion === "partially_available") partial += 1
+            if (row.value.conclusion === "unavailable") unavailable += 1
+            if ((quotesByLine.get(row.line.line_id)?.length ?? 0) === 0)
+                noQuote += 1
+            if (row.issues.length === 0) complete += 1
+        }
+        return {
+            all: allRows.length,
+            pending,
+            anomaly,
+            partially_available: partial,
+            unavailable,
+            no_quote: noQuote,
+            complete,
+        }
+    }, [allRows, quotesByLine])
+
     const normalizedSearch = searchText.trim().toLowerCase()
     const rows = React.useMemo(() => {
         if (readOnly) return allRows
         return allRows.filter((row) => {
-            if (activeFilter === "incomplete" && row.issues.length === 0)
-                return false
-            if (activeFilter === "complete" && row.issues.length > 0)
+            if (filter === "pending" && row.value.conclusion !== "pending")
                 return false
             if (
-                activeFilter === "pending" &&
-                row.value.conclusion !== "pending"
-            )
-                return false
-            if (
-                activeFilter === "anomaly" &&
+                filter === "anomaly" &&
                 (row.value.conclusion === "pending" || row.issues.length === 0)
             )
                 return false
+            if (
+                filter === "partially_available" &&
+                row.value.conclusion !== "partially_available"
+            )
+                return false
+            if (
+                filter === "unavailable" &&
+                row.value.conclusion !== "unavailable"
+            )
+                return false
+            if (
+                filter === "no_quote" &&
+                (quotesByLine.get(row.line.line_id)?.length ?? 0) > 0
+            )
+                return false
+            if (filter === "complete" && row.issues.length > 0) return false
             if (normalizedSearch) {
                 const haystack = [
                     row.line.product_name,
@@ -323,44 +371,66 @@ export function InquiryFeedbackTable({
             }
             return true
         })
-    }, [allRows, activeFilter, normalizedSearch, readOnly])
+    }, [allRows, filter, normalizedSearch, quotesByLine, readOnly])
 
-    const totalPages = workbench
-        ? Math.max(1, Math.ceil(rows.length / WORKBENCH_PAGE_SIZE))
-        : 1
+    const effectivePageSize =
+        readOnly || pageSizeOption === "all"
+            ? Math.max(1, rows.length)
+            : PAGE_SIZE_MAP[pageSizeOption]
+    const totalPages =
+        readOnly || pageSizeOption === "all"
+            ? 1
+            : Math.max(1, Math.ceil(rows.length / effectivePageSize))
     const currentPage = Math.min(page, totalPages - 1)
-    const visibleRows = workbench
-        ? rows.slice(
-              currentPage * WORKBENCH_PAGE_SIZE,
-              (currentPage + 1) * WORKBENCH_PAGE_SIZE,
-          )
-        : rows
+    const visibleRows =
+        readOnly || pageSizeOption === "all"
+            ? rows
+            : rows.slice(
+                  currentPage * effectivePageSize,
+                  (currentPage + 1) * effectivePageSize,
+              )
 
-    const setLine = (value: InquiryFeedbackLine) => {
-        if (readOnly || disabled) return
-        onChange?.(
-            lines.map((item) =>
-                item.line_id === value.line_id ? value : item,
-            ),
-        )
-    }
+    const linesRef = React.useRef(lines)
+    linesRef.current = lines
+    const onChangeRef = React.useRef(onChange)
+    onChangeRef.current = onChange
+    const disabledRef = React.useRef(disabled)
+    disabledRef.current = disabled
+    const rowsRef = React.useRef(rows)
+    rowsRef.current = rows
+    const visibleRowsRef = React.useRef(visibleRows)
+    visibleRowsRef.current = visibleRows
+
+    const handleLineChange = React.useCallback(
+        (value: InquiryFeedbackLine) => {
+            if (readOnly || disabledRef.current) return
+            onChangeRef.current?.(
+                linesRef.current.map((item) =>
+                    item.line_id === value.line_id ? value : item,
+                ),
+            )
+        },
+        [readOnly],
+    )
 
     const locateLine = React.useCallback(
         (lineId: string, target?: string) => {
-            if (workbench) {
+            if (editable) {
                 setFilter("all")
                 setSearchText("")
                 if (target === "tax-rate") setShowTax(true)
                 const targetIndex = allRows.findIndex(
                     (row) => row.line.line_id === lineId,
                 )
-                if (targetIndex >= 0) {
-                    setPage(Math.floor(targetIndex / WORKBENCH_PAGE_SIZE))
+                if (targetIndex >= 0 && pageSizeOption !== "all") {
+                    setPage(
+                        Math.floor(targetIndex / PAGE_SIZE_MAP[pageSizeOption]),
+                    )
                 }
             }
             setLocation({ lineId, target })
         },
-        [allRows, workbench],
+        [allRows, editable, pageSizeOption],
     )
 
     React.useLayoutEffect(() => {
@@ -377,7 +447,7 @@ export function InquiryFeedbackTable({
                 ? (document.getElementById(targetId) ??
                   document.getElementById(`${prefix}-${target}`))
                 : row
-            if (workbench && row) {
+            if (editable && row) {
                 if (highlightTimer.current) clearTimeout(highlightTimer.current)
                 setHighlightedLine(lineId)
                 highlightTimer.current = setTimeout(
@@ -385,12 +455,12 @@ export function InquiryFeedbackTable({
                     2200,
                 )
             }
-            const scrollTarget = workbench ? (row ?? element) : element
+            const scrollTarget = editable ? (row ?? element) : element
             scrollTarget?.scrollIntoView({
                 block: "center",
                 inline: "nearest",
                 behavior:
-                    workbench &&
+                    editable &&
                     !window.matchMedia("(prefers-reduced-motion: reduce)")
                         .matches
                         ? "smooth"
@@ -400,10 +470,13 @@ export function InquiryFeedbackTable({
             focusTarget?.focus({ preventScroll: true })
         })
         return () => cancelAnimationFrame(frame)
-    }, [location, rowPrefix, workbench])
+    }, [location, rowPrefix, editable])
 
-    const focusIssue = (value: InquiryFeedbackLine, field: string) =>
-        locateLine(value.line_id, feedbackFieldTarget(value, field))
+    const focusIssue = React.useCallback(
+        (value: InquiryFeedbackLine, field: string) =>
+            locateLine(value.line_id, feedbackFieldTarget(value, field)),
+        [locateLine],
+    )
 
     React.useEffect(
         () => () => {
@@ -432,6 +505,64 @@ export function InquiryFeedbackTable({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [validationRequest, readOnly])
 
+    const handleToggleCheck = React.useCallback(
+        (lineId: string, checked: boolean, shiftKey: boolean) => {
+            setCheckedIds((previous) => {
+                const next = new Set(previous)
+                if (shiftKey && lastCheckedIdRef.current) {
+                    const currentRows = rowsRef.current
+                    const anchorIdx = currentRows.findIndex(
+                        (item) =>
+                            item.line.line_id === lastCheckedIdRef.current,
+                    )
+                    const targetIdx = currentRows.findIndex(
+                        (item) => item.line.line_id === lineId,
+                    )
+                    if (anchorIdx >= 0 && targetIdx >= 0) {
+                        const start = Math.min(anchorIdx, targetIdx)
+                        const end = Math.max(anchorIdx, targetIdx)
+                        for (let i = start; i <= end; i += 1) {
+                            const id = currentRows[i].line.line_id
+                            if (checked) next.add(id)
+                            else next.delete(id)
+                        }
+                        return next
+                    }
+                }
+                if (checked) next.add(lineId)
+                else next.delete(lineId)
+                return next
+            })
+            lastCheckedIdRef.current = lineId
+        },
+        [],
+    )
+
+    const handleVerticalNavigate = React.useCallback(
+        (lineId: string, column: FeedbackNavColumn, direction: 1 | -1) => {
+            const currentVisible = visibleRowsRef.current
+            const currentIdx = currentVisible.findIndex(
+                (item) => item.line.line_id === lineId,
+            )
+            if (currentIdx < 0) return
+            let cursor = currentIdx + direction
+            while (cursor >= 0 && cursor < currentVisible.length) {
+                const targetLineId = currentVisible[cursor].line.line_id
+                const targetId = `${rowPrefix}-line-${toAutomationIdSegment(targetLineId)}-${column}`
+                const element = document.getElementById(
+                    targetId,
+                ) as HTMLInputElement | null
+                if (element && !element.disabled) {
+                    element.focus()
+                    element.scrollIntoView({ block: "nearest" })
+                    return
+                }
+                cursor += direction
+            }
+        },
+        [rowPrefix],
+    )
+
     const checkedRows = allRows.filter(({ value }) =>
         checkedIds.has(value.line_id),
     )
@@ -459,16 +590,85 @@ export function InquiryFeedbackTable({
             )
         })
         if (changed > 0) onChange?.(nextLines)
-        const message =
-            changed > 0
-                ? `已将 ${changed} 件待确认商品设为可供应，可供数量等于需求，请填写供给单价。`
-                : "当前范围内没有待确认商品。"
-        if (editableWorkbench) toast.add({ title: message, type: "success" })
-        else setBatchMessage(message)
+        toast.add({
+            title:
+                changed > 0
+                    ? `已将 ${changed} 件待确认商品设为可供应`
+                    : "当前范围内没有待确认商品。",
+            description:
+                changed > 0 ? "可供数量等于需求，请填写供给单价。" : undefined,
+            type: changed > 0 ? "success" : "info",
+        })
     }
 
-    const taxVisible = !editableWorkbench || showTax
-    const columnCount = editableWorkbench ? (taxVisible ? 8 : 7) : 6
+    const applyBatchUnavailable = () => {
+        if (readOnly || disabled || checkedLines.length === 0) return
+        const trimmed = batchUnavailableReason.trim()
+        if (!trimmed) {
+            toast.add({ title: "请填写统一的不供应原因", type: "warning" })
+            return
+        }
+        const demandById = new Map(demand.map((item) => [item.line_id, item]))
+        const nextLines = lines.map((value) => {
+            if (!checkedIds.has(value.line_id)) return value
+            const demandLine = demandById.get(value.line_id)
+            if (!demandLine) return value
+            return {
+                ...changeFeedbackConclusion(
+                    value,
+                    demandLine,
+                    "unavailable",
+                    defaultTerms,
+                ),
+                public_note: trimmed,
+            }
+        })
+        onChange?.(nextLines)
+        setBatchUnavailableOpen(false)
+        setBatchUnavailableReason("")
+        toast.add({
+            title: `已将 ${checkedLines.length} 项商品设为不供应`,
+            type: "success",
+        })
+    }
+
+    const clearCheckedPrices = () => {
+        if (readOnly || disabled || checkedLines.length === 0) return
+        let cleared = 0
+        const nextLines = lines.map((value) => {
+            if (!checkedIds.has(value.line_id)) return value
+            if (value.conclusion === "unavailable" || !value.prices.length)
+                return value
+            const hasAnyPrice = value.prices.some(
+                (p) => p.unit_price_gross !== null && p.unit_price_gross !== "",
+            )
+            if (!hasAnyPrice) return value
+            cleared += 1
+            return {
+                ...value,
+                prices: value.prices.map((price) => ({
+                    ...price,
+                    unit_price_gross: null,
+                })),
+            }
+        })
+        if (cleared > 0) {
+            onChange?.(nextLines)
+        }
+        toast.add({
+            title:
+                cleared > 0
+                    ? `已清空 ${cleared} 项商品的供给单价`
+                    : "已选商品暂无可清空的单价",
+            type: cleared > 0 ? "success" : "info",
+        })
+    }
+
+    const compact = readOnly ? workbench : density === "compact"
+    const taxVisible = readOnly ? true : showTax
+    // 编辑态列：复选框 + 商品 + 结论 + 可供/需求 + 单价 + (税率?) + 要求交付 + 小计
+    // 只读态列：商品与交付 + 结论 + 可供/需求 + 单价 + 税率 + 小计
+    const columnCount = editable ? (taxVisible ? 8 : 7) : 6
     const pageCheckedCount = visibleRows.filter(({ value }) =>
         checkedIds.has(value.line_id),
     ).length
@@ -496,10 +696,32 @@ export function InquiryFeedbackTable({
             return next
         })
     }
-    const showInlineSearch = !readOnly && allRows.length > 5
-    const showWorkbenchFilterPills =
-        summary.pendingCount > 0 || anomalyCount > 0
-    const showWorkbenchSearch = allRows.length > 5 || Boolean(searchText)
+
+    const filterTabs: readonly {
+        id: LineFilter
+        label: string
+        count: number
+    }[] = [
+        { id: "all", label: "全部", count: filterCounts.all },
+        { id: "pending", label: "待回复", count: filterCounts.pending },
+        { id: "anomaly", label: "异常", count: filterCounts.anomaly },
+        {
+            id: "partially_available",
+            label: "部分可供",
+            count: filterCounts.partially_available,
+        },
+        {
+            id: "unavailable",
+            label: "不供应",
+            count: filterCounts.unavailable,
+        },
+        {
+            id: "no_quote",
+            label: "无供应商报价",
+            count: filterCounts.no_quote,
+        },
+        { id: "complete", label: "已完成", count: filterCounts.complete },
+    ]
 
     return (
         <TooltipProvider delay={200}>
@@ -533,18 +755,249 @@ export function InquiryFeedbackTable({
                         />
                     )}
 
-                    {editableWorkbench && (
-                        <div
-                            data-slot="inquiry-feedback-toolbar"
-                            className={cn(
-                                "flex min-h-10 min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md border border-transparent px-1.5 py-1",
-                                checkedLines.length > 0 &&
-                                    "border-info-border/70 bg-info-soft/50",
-                            )}
-                        >
-                            {checkedLines.length > 0 ? (
-                                <>
-                                    <span className="shrink-0 px-1 text-xs font-medium text-info-soft-foreground">
+                    {editable && (
+                        <div className="space-y-2">
+                            <div
+                                data-slot="inquiry-feedback-toolbar"
+                                className="flex min-h-10 min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5"
+                            >
+                                <div
+                                    role="group"
+                                    aria-label="按反馈状态筛选"
+                                    className={detailWorkspaceStyles.subTabs}
+                                >
+                                    {filterTabs.map((tab) => {
+                                        const active = filter === tab.id
+                                        const highlightWarning =
+                                            (tab.id === "pending" ||
+                                                tab.id === "anomaly") &&
+                                            tab.count > 0
+                                        return (
+                                            <button
+                                                key={tab.id}
+                                                id={`${idPrefix}-filter-${tab.id}`}
+                                                type="button"
+                                                aria-pressed={active}
+                                                data-active={
+                                                    active ? "true" : undefined
+                                                }
+                                                className={
+                                                    detailWorkspaceStyles.subTab
+                                                }
+                                                onClick={() => {
+                                                    setFilter(tab.id)
+                                                    setPage(0)
+                                                }}
+                                            >
+                                                {highlightWarning ? (
+                                                    <span
+                                                        aria-hidden="true"
+                                                        className="size-1.5 shrink-0 rounded-full bg-warning"
+                                                    />
+                                                ) : null}
+                                                <span>{tab.label}</span>
+                                                <span
+                                                    className={cn(
+                                                        "num text-xs",
+                                                        active
+                                                            ? highlightWarning
+                                                                ? "text-warning-soft-foreground"
+                                                                : "text-primary"
+                                                            : highlightWarning
+                                                              ? "text-warning-soft-foreground"
+                                                              : "text-muted-foreground/75",
+                                                    )}
+                                                >
+                                                    {tab.count}
+                                                </span>
+                                            </button>
+                                        )
+                                    })}
+                                </div>
+
+                                <div className="relative min-w-32 max-w-52 flex-1">
+                                    <SearchIcon
+                                        aria-hidden="true"
+                                        className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                                    />
+                                    <Input
+                                        id={`${idPrefix}-search`}
+                                        size="sm"
+                                        type="search"
+                                        value={searchText}
+                                        aria-label="筛选商品名称、规格或 SKU"
+                                        placeholder="筛商品 / SKU"
+                                        className="min-w-0 border-transparent bg-surface-sunken pr-7 pl-7 shadow-none hover:bg-card focus-visible:bg-card [&::-webkit-search-cancel-button]:hidden"
+                                        onChange={(event) => {
+                                            setSearchText(event.target.value)
+                                            setPage(0)
+                                        }}
+                                        onKeyDown={(event) => {
+                                            if (event.key === "Enter")
+                                                event.preventDefault()
+                                        }}
+                                    />
+                                    {searchText && (
+                                        <Button
+                                            id={`${idPrefix}-search-clear`}
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon-xs"
+                                            aria-label="清空商品筛选"
+                                            className="absolute top-1/2 right-0.5 -translate-y-1/2"
+                                            onClick={() => {
+                                                setSearchText("")
+                                                setPage(0)
+                                            }}
+                                        >
+                                            <XIcon aria-hidden="true" />
+                                        </Button>
+                                    )}
+                                </div>
+
+                                <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
+                                    {checkedLines.length === 0 &&
+                                        visiblePendingCount > 0 && (
+                                            <Button
+                                                id={`${idPrefix}-batch-available`}
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                className={
+                                                    detailWorkspaceStyles.subtleButton
+                                                }
+                                                disabled={disabled}
+                                                title="一键将当前列表中全部待回复商品设为可供应"
+                                                onClick={markPendingAvailable}
+                                            >
+                                                <CheckCheckIcon aria-hidden="true" />
+                                                待回复设为可供（
+                                                <span className="num">
+                                                    {visiblePendingCount}
+                                                </span>
+                                                ）
+                                            </Button>
+                                        )}
+                                    {checkedLines.length === 0 && (
+                                        <InquiryFeedbackCommonTerms
+                                            lines={lines}
+                                            disabled={disabled}
+                                            onChange={(patch) =>
+                                                onChange?.(
+                                                    applyFeedbackTerms(
+                                                        lines,
+                                                        demand,
+                                                        patch,
+                                                    ),
+                                                )
+                                            }
+                                        />
+                                    )}
+                                    <InquiryFeedbackPasteDialog
+                                        demand={demand}
+                                        lines={lines}
+                                        disabled={disabled}
+                                        defaultTerms={defaultTerms}
+                                        onChange={(nextLines) =>
+                                            onChange?.(nextLines)
+                                        }
+                                    />
+                                    {toolbarActions}
+                                    {quoteWorkbookActions}
+                                    <Popover>
+                                        <PopoverTrigger
+                                            render={
+                                                <Button
+                                                    id={`${idPrefix}-columns`}
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="sm"
+                                                />
+                                            }
+                                        >
+                                            <Settings2Icon aria-hidden="true" />
+                                            列与密度
+                                        </PopoverTrigger>
+                                        <PopoverContent
+                                            align="end"
+                                            className="w-52 space-y-3"
+                                        >
+                                            <div className="space-y-1.5">
+                                                <p className="text-xs font-medium text-muted-foreground">
+                                                    显示列
+                                                </p>
+                                                <Label
+                                                    htmlFor={`${idPrefix}-column-tax`}
+                                                    className="flex cursor-pointer items-center gap-2 text-body-compact font-normal"
+                                                >
+                                                    <NativeCheckbox
+                                                        id={`${idPrefix}-column-tax`}
+                                                        checked={showTax}
+                                                        onCheckedChange={
+                                                            setShowTax
+                                                        }
+                                                    />
+                                                    显示税率列
+                                                </Label>
+                                            </div>
+                                            <div className="space-y-1.5 border-t border-border/60 pt-2.5">
+                                                <p className="text-xs font-medium text-muted-foreground">
+                                                    表格密度
+                                                </p>
+                                                <div
+                                                    role="group"
+                                                    aria-label="表格密度"
+                                                    className="grid grid-cols-2 gap-1 rounded-md bg-muted/60 p-0.5"
+                                                >
+                                                    {(
+                                                        [
+                                                            {
+                                                                id: "compact",
+                                                                label: "紧凑",
+                                                            },
+                                                            {
+                                                                id: "comfortable",
+                                                                label: "舒适",
+                                                            },
+                                                        ] as const
+                                                    ).map((option) => (
+                                                        <button
+                                                            key={option.id}
+                                                            id={`${idPrefix}-density-${option.id}`}
+                                                            type="button"
+                                                            aria-pressed={
+                                                                density ===
+                                                                option.id
+                                                            }
+                                                            className={cn(
+                                                                "h-7 cursor-pointer rounded-sm text-xs transition-colors",
+                                                                density ===
+                                                                    option.id
+                                                                    ? "bg-card font-medium text-foreground shadow-2xs"
+                                                                    : "text-muted-foreground hover:text-foreground",
+                                                            )}
+                                                            onClick={() =>
+                                                                setDensity(
+                                                                    option.id,
+                                                                )
+                                                            }
+                                                        >
+                                                            {option.label}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </PopoverContent>
+                                    </Popover>
+                                </div>
+                            </div>
+
+                            {checkedLines.length > 0 && (
+                                <div
+                                    data-slot="inquiry-feedback-batch-bar"
+                                    className="flex min-h-10 min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 rounded-md border border-info-border/70 bg-info-soft/50 px-2.5 py-1.5"
+                                >
+                                    <span className="shrink-0 text-xs font-medium text-info-soft-foreground">
                                         已选{" "}
                                         <span className="num">
                                             {checkedLines.length}
@@ -576,6 +1029,7 @@ export function InquiryFeedbackTable({
                                     >
                                         清空
                                     </Button>
+
                                     <div className="ml-auto flex flex-wrap items-center gap-1">
                                         {visiblePendingCount > 0 && (
                                             <Button
@@ -594,6 +1048,106 @@ export function InquiryFeedbackTable({
                                                 ）
                                             </Button>
                                         )}
+
+                                        <Popover
+                                            open={batchUnavailableOpen}
+                                            onOpenChange={
+                                                setBatchUnavailableOpen
+                                            }
+                                        >
+                                            <PopoverTrigger
+                                                render={
+                                                    <Button
+                                                        id={`${idPrefix}-batch-unavailable-trigger`}
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        disabled={disabled}
+                                                    />
+                                                }
+                                            >
+                                                <BanIcon aria-hidden="true" />
+                                                批量设为不供应
+                                            </PopoverTrigger>
+                                            <PopoverContent
+                                                align="end"
+                                                className="w-80 space-y-3 p-3.5"
+                                            >
+                                                <PopoverHeader>
+                                                    <PopoverTitle className="text-body-compact font-semibold">
+                                                        批量设为不供应（
+                                                        {
+                                                            checkedLines.length
+                                                        }{" "}
+                                                        项）
+                                                    </PopoverTitle>
+                                                    <PopoverDescription>
+                                                        统一填写不可供原因（销售可见），同时清空已选行的供给单价。
+                                                    </PopoverDescription>
+                                                </PopoverHeader>
+                                                <div className="flex flex-wrap gap-1.5">
+                                                    {UNAVAILABLE_QUICK_PHRASES.map(
+                                                        (phrase) => (
+                                                            <Button
+                                                                key={phrase}
+                                                                type="button"
+                                                                size="xs"
+                                                                variant="outline"
+                                                                onClick={() =>
+                                                                    setBatchUnavailableReason(
+                                                                        phrase,
+                                                                    )
+                                                                }
+                                                            >
+                                                                {phrase}
+                                                            </Button>
+                                                        ),
+                                                    )}
+                                                </div>
+                                                <Textarea
+                                                    id={`${idPrefix}-batch-unavailable-reason`}
+                                                    rows={2}
+                                                    placeholder="请输入不可供原因，如：停产、暂无货源"
+                                                    value={
+                                                        batchUnavailableReason
+                                                    }
+                                                    onChange={(event) =>
+                                                        setBatchUnavailableReason(
+                                                            event.target.value,
+                                                        )
+                                                    }
+                                                />
+                                                <div className="flex justify-end gap-2">
+                                                    <Button
+                                                        type="button"
+                                                        size="xs"
+                                                        variant="outline"
+                                                        onClick={() =>
+                                                            setBatchUnavailableOpen(
+                                                                false,
+                                                            )
+                                                        }
+                                                    >
+                                                        取消
+                                                    </Button>
+                                                    <Button
+                                                        id={`${idPrefix}-batch-unavailable-confirm`}
+                                                        type="button"
+                                                        size="xs"
+                                                        disabled={
+                                                            disabled ||
+                                                            !batchUnavailableReason.trim()
+                                                        }
+                                                        onClick={
+                                                            applyBatchUnavailable
+                                                        }
+                                                    >
+                                                        确认设为不供应
+                                                    </Button>
+                                                </div>
+                                            </PopoverContent>
+                                        </Popover>
+
                                         <InquiryFeedbackCommonTerms
                                             lines={checkedLines}
                                             selection
@@ -619,338 +1173,21 @@ export function InquiryFeedbackTable({
                                                 )
                                             }}
                                         />
-                                    </div>
-                                </>
-                            ) : (
-                                <>
-                                    {showWorkbenchFilterPills ? (
-                                        <div
-                                            role="group"
-                                            aria-label="按反馈状态筛选"
-                                            className={
-                                                detailWorkspaceStyles.subTabs
-                                            }
-                                        >
-                                            {(
-                                                [
-                                                    {
-                                                        id: "all",
-                                                        label: "全部",
-                                                        count: allRows.length,
-                                                    },
-                                                    {
-                                                        id: "pending",
-                                                        label: "待回复",
-                                                        count: summary.pendingCount,
-                                                    },
-                                                    {
-                                                        id: "anomaly",
-                                                        label: "异常",
-                                                        count: anomalyCount,
-                                                    },
-                                                ] as const
-                                            )
-                                                .filter(
-                                                    (tab) =>
-                                                        tab.id === "all" ||
-                                                        tab.count > 0,
-                                                )
-                                                .map((tab) => (
-                                                    <button
-                                                        key={tab.id}
-                                                        id={`${idPrefix}-filter-${tab.id}`}
-                                                        type="button"
-                                                        aria-pressed={
-                                                            activeFilter ===
-                                                            tab.id
-                                                        }
-                                                        data-active={
-                                                            activeFilter ===
-                                                            tab.id
-                                                                ? "true"
-                                                                : undefined
-                                                        }
-                                                        className={
-                                                            detailWorkspaceStyles.subTab
-                                                        }
-                                                        onClick={() => {
-                                                            setFilter(tab.id)
-                                                            setPage(0)
-                                                        }}
-                                                    >
-                                                        {tab.label}
-                                                        <span className="num text-xs">
-                                                            {tab.count}
-                                                        </span>
-                                                    </button>
-                                                ))}
-                                        </div>
-                                    ) : null}
-                                    {showWorkbenchSearch ? (
-                                        <div className="relative min-w-24 max-w-44 flex-1">
-                                            <SearchIcon
-                                                aria-hidden="true"
-                                                className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
-                                            />
-                                            <Input
-                                                id={`${idPrefix}-search`}
-                                                size="sm"
-                                                type="search"
-                                                value={searchText}
-                                                aria-label="筛选商品名称、规格或 SKU"
-                                                placeholder="筛商品 / SKU"
-                                                className="min-w-0 border-transparent bg-surface-sunken pr-7 pl-7 shadow-none hover:bg-card focus-visible:bg-card [&::-webkit-search-cancel-button]:hidden"
-                                                onChange={(event) => {
-                                                    setSearchText(
-                                                        event.target.value,
-                                                    )
-                                                    setPage(0)
-                                                }}
-                                                onKeyDown={(event) => {
-                                                    if (event.key === "Enter")
-                                                        event.preventDefault()
-                                                }}
-                                            />
-                                            {searchText && (
-                                                <Button
-                                                    id={`${idPrefix}-search-clear`}
-                                                    type="button"
-                                                    variant="ghost"
-                                                    size="icon-xs"
-                                                    aria-label="清空商品筛选"
-                                                    className="absolute top-1/2 right-0.5 -translate-y-1/2"
-                                                    onClick={() => {
-                                                        setSearchText("")
-                                                        setPage(0)
-                                                    }}
-                                                >
-                                                    <XIcon aria-hidden="true" />
-                                                </Button>
-                                            )}
-                                        </div>
-                                    ) : null}
-                                    <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
-                                        {toolbarActions}
-                                        {quoteWorkbookActions}
-                                        <Popover>
-                                            <PopoverTrigger
-                                                render={
-                                                    <Button
-                                                        id={`${idPrefix}-columns`}
-                                                        type="button"
-                                                        variant="ghost"
-                                                        size="sm"
-                                                    />
-                                                }
-                                            >
-                                                <Settings2Icon aria-hidden="true" />
-                                                列设置
-                                            </PopoverTrigger>
-                                            <PopoverContent
-                                                align="end"
-                                                className="w-40"
-                                            >
-                                                <Label
-                                                    htmlFor={`${idPrefix}-column-tax`}
-                                                    className="flex items-center gap-2"
-                                                >
-                                                    <NativeCheckbox
-                                                        id={`${idPrefix}-column-tax`}
-                                                        checked={showTax}
-                                                        onCheckedChange={
-                                                            setShowTax
-                                                        }
-                                                    />
-                                                    税率
-                                                </Label>
-                                            </PopoverContent>
-                                        </Popover>
-                                    </div>
-                                </>
-                            )}
-                        </div>
-                    )}
 
-                    {!readOnly && !editableWorkbench && (
-                        <div className="space-y-2">
-                            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                                    <div
-                                        role="group"
-                                        aria-label="按填写状态筛选商品"
-                                        className={
-                                            detailWorkspaceStyles.subTabs
-                                        }
-                                    >
-                                        {(
-                                            [
-                                                {
-                                                    id: "all" as const,
-                                                    label: "全部",
-                                                    count: summary.totalCount,
-                                                },
-                                                {
-                                                    id: "incomplete" as const,
-                                                    label: "待完善",
-                                                    count: summary.incompleteCount,
-                                                },
-                                                {
-                                                    id: "complete" as const,
-                                                    label: "已完成",
-                                                    count: summary.completeCount,
-                                                },
-                                            ] as const
-                                        ).map((tab) => {
-                                            const active = filter === tab.id
-                                            const highlightWarning =
-                                                tab.id === "incomplete" &&
-                                                tab.count > 0
-                                            return (
-                                                <button
-                                                    key={tab.id}
-                                                    id={`procurement-feedback-filter-${tab.id}`}
-                                                    type="button"
-                                                    aria-pressed={active}
-                                                    data-active={
-                                                        active
-                                                            ? "true"
-                                                            : undefined
-                                                    }
-                                                    className={
-                                                        detailWorkspaceStyles.subTab
-                                                    }
-                                                    onClick={() =>
-                                                        setFilter(tab.id)
-                                                    }
-                                                >
-                                                    {highlightWarning ? (
-                                                        <span
-                                                            aria-hidden="true"
-                                                            className="size-1.5 shrink-0 rounded-full bg-warning"
-                                                        />
-                                                    ) : null}
-                                                    <span>{tab.label}</span>
-                                                    <span
-                                                        className={cn(
-                                                            "num text-xs",
-                                                            active
-                                                                ? highlightWarning
-                                                                    ? "text-warning-soft-foreground"
-                                                                    : "text-primary"
-                                                                : highlightWarning
-                                                                  ? "text-warning-soft-foreground"
-                                                                  : "text-muted-foreground/75",
-                                                        )}
-                                                    >
-                                                        {tab.count}
-                                                    </span>
-                                                </button>
-                                            )
-                                        })}
-                                    </div>
-                                    {showInlineSearch ? (
-                                        <div className="relative w-44 max-w-full">
-                                            <SearchIcon
-                                                aria-hidden="true"
-                                                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                                            />
-                                            <Input
-                                                id="procurement-feedback-search"
-                                                size="sm"
-                                                type="text"
-                                                value={searchText}
-                                                aria-label="筛选商品名称或 SKU"
-                                                placeholder="筛商品 / SKU"
-                                                className="border-transparent bg-muted/65 pr-7 pl-8 shadow-none hover:bg-muted focus-visible:border-primary/60 focus-visible:bg-card"
-                                                onChange={(event) =>
-                                                    setSearchText(
-                                                        event.target.value,
-                                                    )
-                                                }
-                                                onKeyDown={(event) => {
-                                                    if (event.key === "Enter") {
-                                                        event.preventDefault()
-                                                    }
-                                                }}
-                                            />
-                                            {searchText ? (
-                                                <button
-                                                    id="procurement-feedback-search-clear"
-                                                    type="button"
-                                                    aria-label="清空商品筛选"
-                                                    className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
-                                                    onClick={() =>
-                                                        setSearchText("")
-                                                    }
-                                                >
-                                                    <XIcon
-                                                        aria-hidden="true"
-                                                        className="size-3"
-                                                    />
-                                                </button>
-                                            ) : null}
-                                        </div>
-                                    ) : null}
-                                </div>
+                                        {batchPricingAction}
 
-                                <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1.5">
-                                    {visiblePendingCount > 0 ? (
                                         <Button
-                                            id="procurement-feedback-batch-available"
+                                            id={`${idPrefix}-batch-clear-price`}
                                             type="button"
-                                            size="sm"
                                             variant="ghost"
-                                            className="border border-primary/20 bg-sidebar-accent/70 px-2.5 text-body-compact font-medium text-sidebar-accent-foreground shadow-none hover:bg-sidebar-accent"
+                                            size="sm"
                                             disabled={disabled}
-                                            title="一键将当前列表中全部待确认商品设为可供应"
-                                            onClick={markPendingAvailable}
+                                            onClick={clearCheckedPrices}
                                         >
-                                            <CheckCheckIcon
-                                                aria-hidden="true"
-                                                data-icon="inline-start"
-                                            />
-                                            待确认全部设为可供
-                                            <span className="num rounded-sm bg-primary/12 px-1 text-tiny font-semibold text-primary">
-                                                {visiblePendingCount}
-                                            </span>
+                                            <EraserIcon aria-hidden="true" />
+                                            批量清空单价
                                         </Button>
-                                    ) : null}
-                                    <InquiryFeedbackCommonTerms
-                                        lines={lines}
-                                        disabled={disabled}
-                                        onChange={(patch) =>
-                                            onChange?.(
-                                                applyFeedbackTerms(
-                                                    lines,
-                                                    demand,
-                                                    patch,
-                                                ),
-                                            )
-                                        }
-                                    />
-                                    {toolbarActions}
-                                    {quoteWorkbookActions}
-                                </div>
-                            </div>
-
-                            {batchMessage && (
-                                <div
-                                    role="status"
-                                    className="flex items-center justify-between gap-2 rounded-md bg-surface-sunken/80 px-3 py-1.5 text-xs text-muted-foreground"
-                                >
-                                    <span>{batchMessage}</span>
-                                    <button
-                                        id="procurement-feedback-batch-message-dismiss"
-                                        type="button"
-                                        aria-label="关闭提示"
-                                        className="cursor-pointer text-muted-foreground/70 hover:text-foreground"
-                                        onClick={() => setBatchMessage("")}
-                                    >
-                                        <XIcon
-                                            aria-hidden="true"
-                                            className="size-3.5"
-                                        />
-                                    </button>
+                                    </div>
                                 </div>
                             )}
                         </div>
@@ -966,13 +1203,13 @@ export function InquiryFeedbackTable({
                         >
                             <Table
                                 data-density={
-                                    workbench ? "compact" : "comfortable"
+                                    compact ? "compact" : "comfortable"
                                 }
                                 className={
-                                    workbench
+                                    compact
                                         ? cn(
                                               "min-w-[35rem] table-fixed [--table-cell-inline:0.5rem]",
-                                              editableWorkbench &&
+                                              editable &&
                                                   taxVisible &&
                                                   "min-w-[42rem]",
                                           )
@@ -982,13 +1219,11 @@ export function InquiryFeedbackTable({
                                 }
                             >
                                 <colgroup>
-                                    {editableWorkbench && (
-                                        <col className="w-9" />
-                                    )}
+                                    {editable && <col className="w-9" />}
                                     <col />
                                     <col
                                         className={
-                                            workbench
+                                            compact
                                                 ? "w-[20%]"
                                                 : readOnly
                                                   ? "w-28"
@@ -997,7 +1232,7 @@ export function InquiryFeedbackTable({
                                     />
                                     <col
                                         className={
-                                            workbench
+                                            compact
                                                 ? "w-[13%]"
                                                 : readOnly
                                                   ? "w-32"
@@ -1006,7 +1241,7 @@ export function InquiryFeedbackTable({
                                     />
                                     <col
                                         className={
-                                            workbench
+                                            compact
                                                 ? "w-[18%]"
                                                 : readOnly
                                                   ? "w-36"
@@ -1016,18 +1251,16 @@ export function InquiryFeedbackTable({
                                     {taxVisible && (
                                         <col
                                             className={
-                                                workbench ? "w-[10%]" : "w-24"
+                                                compact ? "w-[10%]" : "w-24"
                                             }
                                         />
                                     )}
-                                    {editableWorkbench && (
-                                        <col className="w-[13%]" />
-                                    )}
+                                    {editable && <col className="w-[13%]" />}
                                     <col
                                         className={
-                                            editableWorkbench
+                                            editable
                                                 ? "w-[14%]"
-                                                : workbench
+                                                : compact
                                                   ? "w-[16%]"
                                                   : "w-36"
                                         }
@@ -1036,12 +1269,12 @@ export function InquiryFeedbackTable({
                                 <TableHeader
                                     className={cn(
                                         "sticky top-0 z-10",
-                                        workbench &&
+                                        compact &&
                                             "bg-transparent [&_th]:bg-surface-sunken [&_th:first-child]:rounded-l-md [&_th:last-child]:rounded-r-md [&_tr]:border-b-0",
                                     )}
                                 >
                                     <TableRow>
-                                        {editableWorkbench && (
+                                        {editable && (
                                             <TableHead data-align="center">
                                                 <NativeCheckbox
                                                     id={`${idPrefix}-select-visible`}
@@ -1062,13 +1295,13 @@ export function InquiryFeedbackTable({
                                             </TableHead>
                                         )}
                                         <TableHead>
-                                            {editableWorkbench
+                                            {editable
                                                 ? "商品与规格"
                                                 : "商品与交付"}
                                         </TableHead>
                                         <TableHead
                                             className={cn(
-                                                !workbench &&
+                                                !compact &&
                                                     "border-l border-border/50",
                                             )}
                                         >
@@ -1094,7 +1327,7 @@ export function InquiryFeedbackTable({
                                                 税率
                                             </TableHead>
                                         )}
-                                        {editableWorkbench && (
+                                        {editable && (
                                             <TableHead>要求交付</TableHead>
                                         )}
                                         <TableHead
@@ -1143,1038 +1376,86 @@ export function InquiryFeedbackTable({
                                         </TableRow>
                                     )}
                                     {visibleRows.map(
-                                        ({ value, line, issues, subtotal }) => {
-                                            const prefix = `${rowPrefix}-line-${toAutomationIdSegment(line.line_id)}`
-                                            const unit =
-                                                sku.units.get(line.unit_code) ??
-                                                (sku.isPending ? "加载中" : "")
-                                            const price = value.prices[0]
-                                            const unavailable =
-                                                value.conclusion ===
-                                                "unavailable"
-                                            const partial =
-                                                value.conclusion ===
-                                                "partially_available"
-                                            const hasIssues =
-                                                !readOnly && issues.length > 0
-                                            const showAttentionTint =
-                                                hasIssues &&
-                                                (value.conclusion !==
-                                                    "pending" ||
-                                                    validationRequest > 0)
-                                            const lineQuotes =
-                                                quotesByLine.get(
+                                        ({ value, line, issues, subtotal }) => (
+                                            <InquiryFeedbackRow
+                                                key={line.line_id}
+                                                rowPrefix={rowPrefix}
+                                                readOnly={readOnly}
+                                                compact={compact}
+                                                taxVisible={taxVisible}
+                                                columnCount={columnCount}
+                                                feedbackRound={feedbackRound}
+                                                disabled={disabled}
+                                                checked={checkedIds.has(
                                                     line.line_id,
-                                                ) ?? []
-                                            const shortage = partial
-                                                ? computeShortage(
-                                                      value.available_quantity,
-                                                      line,
-                                                  )
-                                                : null
-                                            const hasReasonRow = readOnly
-                                                ? Boolean(
-                                                      value.public_note.trim(),
-                                                  )
-                                                : partial || unavailable
-
-                                            const updatePrice = (
-                                                patch: Partial<InquiryPrice>,
-                                            ) => {
-                                                const next =
-                                                    price ??
-                                                    newFeedbackPrice(
-                                                        defaultTerms,
-                                                    )
-                                                setLine({
-                                                    ...value,
-                                                    prices: [
-                                                        { ...next, ...patch },
-                                                    ],
-                                                })
-                                            }
-                                            const specLine = [
-                                                line.specification &&
-                                                line.specification !== "无规格"
-                                                    ? line.specification
-                                                    : null,
-                                                `SKU ${line.sku_code}`,
-                                            ]
-                                                .filter(Boolean)
-                                                .join(" · ")
-                                            const dueDate =
-                                                inquiryDateInput(
-                                                    line.delivery_due_at,
-                                                ) || "未设置"
-                                            const fieldIssues = readOnly
-                                                ? {}
-                                                : groupFeedbackIssuesByTarget(
-                                                      value,
-                                                      issues,
-                                                  )
-                                            const touched =
-                                                touchedFields[line.line_id] ??
-                                                []
-                                            const isFieldTouched = (
-                                                field: string,
-                                            ) =>
-                                                validationRequest > 0 ||
-                                                touched.includes(field)
-                                            const conclusionError =
-                                                validationRequest > 0 ||
-                                                (unavailable &&
-                                                    Boolean(
-                                                        fieldIssues.conclusion,
-                                                    ))
-                                                    ? fieldIssues.conclusion
-                                                    : undefined
-                                            const quantityError =
-                                                isFieldTouched(
-                                                    "available-quantity",
-                                                )
-                                                    ? fieldIssues[
-                                                          "available-quantity"
-                                                      ]
-                                                    : undefined
-                                            const noteError = isFieldTouched(
-                                                "public-note",
-                                            )
-                                                ? fieldIssues["public-note"]
-                                                : undefined
-                                            const priceError =
-                                                isFieldTouched("gross-price") ||
-                                                (price?.unit_price_gross !=
-                                                    null &&
-                                                    Boolean(
-                                                        fieldIssues[
-                                                            "gross-price"
-                                                        ],
-                                                    ))
-                                                    ? fieldIssues["gross-price"]
-                                                    : undefined
-                                            const taxError =
-                                                isFieldTouched("tax-rate") ||
-                                                (price?.tax_rate != null &&
-                                                    Boolean(
-                                                        fieldIssues["tax-rate"],
-                                                    ))
-                                                    ? fieldIssues["tax-rate"]
-                                                    : undefined
-
-                                            const rowSurfaceClass = unavailable
-                                                ? "bg-surface-sunken/35 hover:bg-surface-sunken/50"
-                                                : showAttentionTint
-                                                  ? "bg-warning-soft/20 hover:bg-warning-soft/30"
-                                                  : undefined
-
-                                            return (
-                                                <React.Fragment
-                                                    key={line.line_id}
-                                                >
-                                                    <TableRow
-                                                        id={
-                                                            workbench
-                                                                ? prefix
-                                                                : undefined
-                                                        }
-                                                        tabIndex={
-                                                            workbench
-                                                                ? -1
-                                                                : undefined
-                                                        }
-                                                        className={cn(
-                                                            "[&>td]:align-top",
-                                                            workbench
-                                                                ? "[&>td]:py-2"
-                                                                : hasReasonRow
-                                                                  ? "border-b-0 [&>td]:pt-3.5 [&>td]:pb-2"
-                                                                  : "[&>td]:py-3.5",
-                                                            workbench &&
-                                                                hasReasonRow &&
-                                                                "border-b-0",
-                                                            rowSurfaceClass,
-                                                            highlightedLine ===
-                                                                line.line_id &&
-                                                                "bg-info-soft/25 ring-1 ring-info-border ring-inset motion-safe:animate-pulse",
-                                                        )}
-                                                    >
-                                                        {editableWorkbench && (
-                                                            <TableCell data-align="center">
-                                                                <NativeCheckbox
-                                                                    id={`${prefix}-batch-select`}
-                                                                    aria-label={`勾选${line.product_name}用于批量操作`}
-                                                                    checked={checkedIds.has(
-                                                                        line.line_id,
-                                                                    )}
-                                                                    disabled={
-                                                                        disabled
-                                                                    }
-                                                                    onCheckedChange={(
-                                                                        checked,
-                                                                    ) =>
-                                                                        setCheckedIds(
-                                                                            (
-                                                                                previous,
-                                                                            ) => {
-                                                                                const next =
-                                                                                    new Set(
-                                                                                        previous,
-                                                                                    )
-                                                                                if (
-                                                                                    checked
-                                                                                )
-                                                                                    next.add(
-                                                                                        line.line_id,
-                                                                                    )
-                                                                                else
-                                                                                    next.delete(
-                                                                                        line.line_id,
-                                                                                    )
-                                                                                return next
-                                                                            },
-                                                                        )
-                                                                    }
-                                                                />
-                                                            </TableCell>
-                                                        )}
-                                                        <TableCell className="whitespace-normal">
-                                                            <div className="flex items-start gap-2.5">
-                                                                {!workbench && (
-                                                                    <InquiryProductImage
-                                                                        idPrefix={`${prefix}-image`}
-                                                                        size="sm"
-                                                                        label={
-                                                                            line.product_name
-                                                                        }
-                                                                        assetId={sku.images.get(
-                                                                            line.sku_id,
-                                                                        )}
-                                                                        pending={
-                                                                            sku.isPending
-                                                                        }
-                                                                        lookupFailed={Boolean(
-                                                                            sku.error,
-                                                                        )}
-                                                                    />
-                                                                )}
-                                                                <div className="min-w-0 flex-1 space-y-1">
-                                                                    <p
-                                                                        className={cn(
-                                                                            "line-clamp-2 font-medium wrap-anywhere",
-                                                                            unavailable
-                                                                                ? "text-muted-foreground"
-                                                                                : "text-foreground",
-                                                                        )}
-                                                                        title={
-                                                                            line.product_name
-                                                                        }
-                                                                    >
-                                                                        {
-                                                                            line.product_name
-                                                                        }
-                                                                    </p>
-                                                                    <p
-                                                                        className="num truncate text-xs text-muted-foreground"
-                                                                        title={
-                                                                            specLine
-                                                                        }
-                                                                    >
-                                                                        {
-                                                                            specLine
-                                                                        }
-                                                                    </p>
-                                                                    {!editableWorkbench && (
-                                                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5">
-                                                                            <span className="num text-xs text-muted-foreground">
-                                                                                交期{" "}
-                                                                                {
-                                                                                    dueDate
-                                                                                }
-                                                                            </span>
-                                                                            <InquiryFeedbackDemand
-                                                                                line={
-                                                                                    line
-                                                                                }
-                                                                                unit={
-                                                                                    unit
-                                                                                }
-                                                                                idPrefix={
-                                                                                    prefix
-                                                                                }
-                                                                                appearance="badge"
-                                                                            />
-                                                                        </div>
-                                                                    )}
-                                                                </div>
-                                                            </div>
-                                                        </TableCell>
-
-                                                        <TableCell
-                                                            className={cn(
-                                                                "whitespace-normal",
-                                                                !workbench &&
-                                                                    "border-l border-border/50",
-                                                            )}
-                                                        >
-                                                            <InquiryFeedbackConclusionCell
-                                                                compact={
-                                                                    workbench
-                                                                }
-                                                                readOnly={
-                                                                    readOnly
-                                                                }
-                                                                prefix={prefix}
-                                                                value={value}
-                                                                line={line}
-                                                                disabled={
-                                                                    disabled
-                                                                }
-                                                                conclusionError={
-                                                                    conclusionError
-                                                                }
-                                                                onChangeConclusion={(
-                                                                    conclusion,
-                                                                ) => {
-                                                                    clearLineTouched(
-                                                                        line.line_id,
-                                                                    )
-                                                                    setLine(
-                                                                        changeFeedbackConclusion(
-                                                                            value,
-                                                                            line,
-                                                                            conclusion,
-                                                                            defaultTerms,
-                                                                        ),
-                                                                    )
-                                                                    if (
-                                                                        conclusion ===
-                                                                        "partially_available"
-                                                                    ) {
-                                                                        requestAnimationFrame(
-                                                                            () =>
-                                                                                document
-                                                                                    .getElementById(
-                                                                                        `${prefix}-available-quantity`,
-                                                                                    )
-                                                                                    ?.focus(),
-                                                                        )
-                                                                    } else if (
-                                                                        conclusion ===
-                                                                        "unavailable"
-                                                                    ) {
-                                                                        requestAnimationFrame(
-                                                                            () =>
-                                                                                document
-                                                                                    .getElementById(
-                                                                                        `${prefix}-public-note`,
-                                                                                    )
-                                                                                    ?.focus(),
-                                                                        )
-                                                                    }
-                                                                }}
-                                                            />
-                                                        </TableCell>
-
-                                                        <TableCell
-                                                            data-align="end"
-                                                            className="whitespace-normal text-right"
-                                                        >
-                                                            {readOnly ? (
-                                                                <div className="flex min-h-control-sm items-center justify-end">
-                                                                    {value.conclusion ===
-                                                                    "available" ? (
-                                                                        <QuantityValue
-                                                                            value={
-                                                                                value.available_quantity
-                                                                            }
-                                                                            unit={
-                                                                                unit
-                                                                            }
-                                                                            className="font-medium text-foreground"
-                                                                        />
-                                                                    ) : (
-                                                                        <span className="num inline-flex items-baseline gap-1">
-                                                                            <span
-                                                                                className={cn(
-                                                                                    "font-medium",
-                                                                                    unavailable
-                                                                                        ? "text-muted-foreground"
-                                                                                        : "text-foreground",
-                                                                                )}
-                                                                            >
-                                                                                {
-                                                                                    value.available_quantity
-                                                                                }
-                                                                            </span>
-                                                                            <span className="text-muted-foreground/50">
-                                                                                /
-                                                                            </span>
-                                                                            <QuantityValue
-                                                                                value={
-                                                                                    line.quantity
-                                                                                }
-                                                                                unit={
-                                                                                    unit
-                                                                                }
-                                                                                className="text-muted-foreground"
-                                                                            />
-                                                                        </span>
-                                                                    )}
-                                                                </div>
-                                                            ) : partial ? (
-                                                                <div className="space-y-1">
-                                                                    <div className="flex items-center justify-end gap-1.5">
-                                                                        <Input
-                                                                            id={`${prefix}-available-quantity`}
-                                                                            size="sm"
-                                                                            disabled={
-                                                                                disabled
-                                                                            }
-                                                                            className={cn(
-                                                                                "num flex-1 text-right",
-                                                                                workbench
-                                                                                    ? workbenchNumberInput
-                                                                                    : "min-w-16",
-                                                                                !value.available_quantity.trim() &&
-                                                                                    !quantityError &&
-                                                                                    "ring-1 ring-warning/60",
-                                                                            )}
-                                                                            aria-label={`${line.product_name}可供数量`}
-                                                                            aria-invalid={
-                                                                                Boolean(
-                                                                                    quantityError,
-                                                                                ) ||
-                                                                                undefined
-                                                                            }
-                                                                            aria-describedby={
-                                                                                quantityError
-                                                                                    ? `${prefix}-available-quantity-error`
-                                                                                    : undefined
-                                                                            }
-                                                                            inputMode="decimal"
-                                                                            placeholder={`< ${line.quantity}`}
-                                                                            value={
-                                                                                value.available_quantity
-                                                                            }
-                                                                            onBlur={() =>
-                                                                                markTouched(
-                                                                                    line.line_id,
-                                                                                    "available-quantity",
-                                                                                )
-                                                                            }
-                                                                            onChange={(
-                                                                                event,
-                                                                            ) =>
-                                                                                setLine(
-                                                                                    {
-                                                                                        ...value,
-                                                                                        available_quantity:
-                                                                                            event
-                                                                                                .target
-                                                                                                .value,
-                                                                                    },
-                                                                                )
-                                                                            }
-                                                                        />
-                                                                        {unit ? (
-                                                                            <span className="shrink-0 text-xs text-muted-foreground">
-                                                                                {
-                                                                                    unit
-                                                                                }
-                                                                            </span>
-                                                                        ) : null}
-                                                                    </div>
-                                                                    {quantityError ? (
-                                                                        <div className="space-y-1 text-right">
-                                                                            <p
-                                                                                id={`${prefix}-available-quantity-error`}
-                                                                                className="text-xs text-destructive"
-                                                                            >
-                                                                                {
-                                                                                    quantityError
-                                                                                }
-                                                                            </p>
-                                                                            {(() => {
-                                                                                try {
-                                                                                    return (
-                                                                                        compareDecimal(
-                                                                                            value.available_quantity.trim(),
-                                                                                            line.quantity,
-                                                                                            line.quantity_scale,
-                                                                                        ) >=
-                                                                                        0
-                                                                                    )
-                                                                                } catch {
-                                                                                    return false
-                                                                                }
-                                                                            })() && (
-                                                                                <Button
-                                                                                    id={`${prefix}-switch-available`}
-                                                                                    type="button"
-                                                                                    variant="ghost"
-                                                                                    size="xs"
-                                                                                    disabled={
-                                                                                        disabled
-                                                                                    }
-                                                                                    className="h-5 px-1.5 text-xs text-primary"
-                                                                                    onClick={() => {
-                                                                                        clearLineTouched(
-                                                                                            line.line_id,
-                                                                                        )
-                                                                                        setLine(
-                                                                                            changeFeedbackConclusion(
-                                                                                                value,
-                                                                                                line,
-                                                                                                "available",
-                                                                                                defaultTerms,
-                                                                                            ),
-                                                                                        )
-                                                                                    }}
-                                                                                >
-                                                                                    改为全量可供
-                                                                                </Button>
-                                                                            )}
-                                                                        </div>
-                                                                    ) : shortage !==
-                                                                      null ? (
-                                                                        <p className="num text-right text-xs text-warning-soft-foreground">
-                                                                            需求{" "}
-                                                                            {
-                                                                                line.quantity
-                                                                            }{" "}
-                                                                            · 缺{" "}
-                                                                            {
-                                                                                shortage
-                                                                            }
-                                                                        </p>
-                                                                    ) : (
-                                                                        <p className="num text-right text-xs text-muted-foreground">
-                                                                            需求{" "}
-                                                                            {
-                                                                                line.quantity
-                                                                            }
-                                                                            {unit
-                                                                                ? ` ${unit}`
-                                                                                : ""}
-                                                                        </p>
-                                                                    )}
-                                                                </div>
-                                                            ) : unavailable ? (
-                                                                <div className="flex min-h-control-sm items-center justify-end">
-                                                                    <span className="num text-muted-foreground/75">
-                                                                        0 /{" "}
-                                                                        {
-                                                                            line.quantity
-                                                                        }
-                                                                        {unit
-                                                                            ? ` ${unit}`
-                                                                            : ""}
-                                                                    </span>
-                                                                </div>
-                                                            ) : (
-                                                                <div className="flex min-h-control-sm items-center justify-end">
-                                                                    <QuantityValue
-                                                                        value={
-                                                                            line.quantity
-                                                                        }
-                                                                        unit={
-                                                                            unit
-                                                                        }
-                                                                        className={cn(
-                                                                            "font-medium",
-                                                                            value.conclusion ===
-                                                                                "pending"
-                                                                                ? "text-muted-foreground"
-                                                                                : "text-foreground",
-                                                                        )}
-                                                                    />
-                                                                </div>
-                                                            )}
-                                                        </TableCell>
-
-                                                        <TableCell
-                                                            data-align="end"
-                                                            className="whitespace-normal text-right"
-                                                        >
-                                                            {readOnly ? (
-                                                                <div className="flex min-h-control-sm items-center justify-end">
-                                                                    {!unavailable &&
-                                                                    price?.unit_price_gross !=
-                                                                        null ? (
-                                                                        <MoneyValue
-                                                                            value={
-                                                                                price.unit_price_gross
-                                                                            }
-                                                                            display="exact"
-                                                                            showHint={
-                                                                                false
-                                                                            }
-                                                                        />
-                                                                    ) : (
-                                                                        <span className="text-muted-foreground">
-                                                                            —
-                                                                        </span>
-                                                                    )}
-                                                                </div>
-                                                            ) : unavailable ? (
-                                                                <div className="space-y-1">
-                                                                    <span className="flex h-control-sm items-center justify-end text-muted-foreground/70">
-                                                                        —
-                                                                    </span>
-                                                                    {onInternalQuote && (
-                                                                        <InquiryQuoteHint
-                                                                            id={`${prefix}-internal-quotes`}
-                                                                            quotes={
-                                                                                lineQuotes
-                                                                            }
-                                                                            line={
-                                                                                line
-                                                                            }
-                                                                            round={
-                                                                                feedbackRound
-                                                                            }
-                                                                            pending={
-                                                                                quoteQuery.isPending ||
-                                                                                offerings.isPending
-                                                                            }
-                                                                            failed={
-                                                                                quoteQuery.isError ||
-                                                                                offerings.isError
-                                                                            }
-                                                                            disabled={
-                                                                                disabled
-                                                                            }
-                                                                            unavailable
-                                                                            onOpenQuotes={() =>
-                                                                                onInternalQuote(
-                                                                                    line.line_id,
-                                                                                )
-                                                                            }
-                                                                        />
-                                                                    )}
-                                                                </div>
-                                                            ) : (
-                                                                <div className="space-y-1">
-                                                                    <div className="relative">
-                                                                        <span
-                                                                            aria-hidden="true"
-                                                                            className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-muted-foreground/70"
-                                                                        >
-                                                                            ¥
-                                                                        </span>
-                                                                        <Input
-                                                                            id={`${prefix}-gross-price`}
-                                                                            size="sm"
-                                                                            disabled={
-                                                                                disabled
-                                                                            }
-                                                                            className={cn(
-                                                                                "num pl-6 text-right",
-                                                                                workbench &&
-                                                                                    workbenchNumberInput,
-                                                                            )}
-                                                                            aria-label={`${line.product_name}含税供给单价`}
-                                                                            aria-invalid={
-                                                                                Boolean(
-                                                                                    priceError,
-                                                                                ) ||
-                                                                                undefined
-                                                                            }
-                                                                            aria-describedby={
-                                                                                priceError
-                                                                                    ? `${prefix}-gross-price-error`
-                                                                                    : undefined
-                                                                            }
-                                                                            inputMode="decimal"
-                                                                            placeholder="填写单价"
-                                                                            value={
-                                                                                price?.unit_price_gross ??
-                                                                                ""
-                                                                            }
-                                                                            onBlur={() =>
-                                                                                markTouched(
-                                                                                    line.line_id,
-                                                                                    "gross-price",
-                                                                                )
-                                                                            }
-                                                                            onChange={(
-                                                                                event,
-                                                                            ) =>
-                                                                                updatePrice(
-                                                                                    {
-                                                                                        unit_price_gross:
-                                                                                            event.target.value.replaceAll(
-                                                                                                "¥",
-                                                                                                "",
-                                                                                            ) ||
-                                                                                            null,
-                                                                                    },
-                                                                                )
-                                                                            }
-                                                                        />
-                                                                    </div>
-                                                                    {priceError ? (
-                                                                        <p
-                                                                            id={`${prefix}-gross-price-error`}
-                                                                            className="text-right text-xs text-destructive"
-                                                                        >
-                                                                            {
-                                                                                priceError
-                                                                            }
-                                                                        </p>
-                                                                    ) : null}
-                                                                    {onInternalQuote && (
-                                                                        <InquiryQuoteHint
-                                                                            id={`${prefix}-internal-quotes`}
-                                                                            quotes={
-                                                                                lineQuotes
-                                                                            }
-                                                                            line={
-                                                                                line
-                                                                            }
-                                                                            round={
-                                                                                feedbackRound
-                                                                            }
-                                                                            price={
-                                                                                price?.unit_price_gross
-                                                                            }
-                                                                            tax={
-                                                                                price?.tax_rate
-                                                                            }
-                                                                            pending={
-                                                                                quoteQuery.isPending ||
-                                                                                offerings.isPending
-                                                                            }
-                                                                            failed={
-                                                                                quoteQuery.isError ||
-                                                                                offerings.isError
-                                                                            }
-                                                                            disabled={
-                                                                                disabled
-                                                                            }
-                                                                            onOpenQuotes={() =>
-                                                                                onInternalQuote(
-                                                                                    line.line_id,
-                                                                                )
-                                                                            }
-                                                                        />
-                                                                    )}
-                                                                </div>
-                                                            )}
-                                                        </TableCell>
-
-                                                        {taxVisible && (
-                                                            <TableCell
-                                                                data-align="end"
-                                                                className="whitespace-normal text-right"
-                                                            >
-                                                                {readOnly ? (
-                                                                    <div className="flex min-h-control-sm items-center justify-end">
-                                                                        {!unavailable &&
-                                                                        price?.tax_rate !=
-                                                                            null ? (
-                                                                            <RateValue
-                                                                                value={multiplyFixed(
-                                                                                    price.tax_rate,
-                                                                                    "100",
-                                                                                    {
-                                                                                        leftMaxScale: 6,
-                                                                                        rightMaxScale: 0,
-                                                                                        outputScale: 2,
-                                                                                    },
-                                                                                )}
-                                                                                precision={
-                                                                                    2
-                                                                                }
-                                                                            />
-                                                                        ) : (
-                                                                            <span className="text-muted-foreground">
-                                                                                —
-                                                                            </span>
-                                                                        )}
-                                                                    </div>
-                                                                ) : unavailable ? (
-                                                                    <span className="flex h-control-sm items-center justify-end text-muted-foreground/70">
-                                                                        —
-                                                                    </span>
-                                                                ) : (
-                                                                    <div className="space-y-1">
-                                                                        <InquiryTaxRateInput
-                                                                            id={`${prefix}-tax-rate`}
-                                                                            className={cn(
-                                                                                "h-control-sm num text-right",
-                                                                                workbench &&
-                                                                                    workbenchNumberInput,
-                                                                            )}
-                                                                            disabled={
-                                                                                disabled
-                                                                            }
-                                                                            aria-label={`${line.product_name}税率（%）`}
-                                                                            aria-invalid={
-                                                                                Boolean(
-                                                                                    taxError,
-                                                                                ) ||
-                                                                                undefined
-                                                                            }
-                                                                            aria-describedby={
-                                                                                taxError
-                                                                                    ? `${prefix}-tax-rate-error`
-                                                                                    : undefined
-                                                                            }
-                                                                            placeholder="如 13"
-                                                                            title="输入 13 表示 13%，最多 4 位小数"
-                                                                            value={
-                                                                                price?.tax_rate ??
-                                                                                ""
-                                                                            }
-                                                                            onBlur={() =>
-                                                                                markTouched(
-                                                                                    line.line_id,
-                                                                                    "tax-rate",
-                                                                                )
-                                                                            }
-                                                                            onValueChange={(
-                                                                                rate,
-                                                                            ) =>
-                                                                                updatePrice(
-                                                                                    {
-                                                                                        tax_rate:
-                                                                                            rate ||
-                                                                                            null,
-                                                                                    },
-                                                                                )
-                                                                            }
-                                                                        />
-                                                                        {taxError ? (
-                                                                            <p
-                                                                                id={`${prefix}-tax-rate-error`}
-                                                                                className="text-right text-xs text-destructive"
-                                                                            >
-                                                                                {
-                                                                                    taxError
-                                                                                }
-                                                                            </p>
-                                                                        ) : null}
-                                                                    </div>
-                                                                )}
-                                                            </TableCell>
-                                                        )}
-
-                                                        {editableWorkbench && (
-                                                            <TableCell className="whitespace-normal">
-                                                                <div className="flex min-h-control-sm flex-wrap items-center gap-1">
-                                                                    <span className="num text-xs text-muted-foreground">
-                                                                        {
-                                                                            dueDate
-                                                                        }
-                                                                    </span>
-                                                                    <InquiryFeedbackDemand
-                                                                        line={
-                                                                            line
-                                                                        }
-                                                                        unit={
-                                                                            unit
-                                                                        }
-                                                                        idPrefix={
-                                                                            prefix
-                                                                        }
-                                                                    />
-                                                                </div>
-                                                            </TableCell>
-                                                        )}
-                                                        <TableCell
-                                                            data-align="end"
-                                                            className="whitespace-normal text-right"
-                                                        >
-                                                            <div className="flex min-h-control-sm flex-col items-end justify-center gap-1">
-                                                                {subtotal !==
-                                                                null ? (
-                                                                    <MoneyValue
-                                                                        value={
-                                                                            subtotal
-                                                                        }
-                                                                        display="exact"
-                                                                        showHint={
-                                                                            false
-                                                                        }
-                                                                    />
-                                                                ) : !hasIssues ? (
-                                                                    <span className="text-muted-foreground/60">
-                                                                        —
-                                                                    </span>
-                                                                ) : null}
-                                                                {hasIssues ? (
-                                                                    <button
-                                                                        id={`${prefix}-issue-trigger`}
-                                                                        type="button"
-                                                                        aria-label={`${line.product_name}尚有待完善项：${issues.map((issue) => issue.message).join("；")}，点击定位`}
-                                                                        title={`待完善：${issues.map((issue) => issue.message).join("；")}（点击定位）`}
-                                                                        className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning-soft-foreground transition-colors hover:bg-warning-soft/80 focus-visible:outline-2 focus-visible:outline-primary"
-                                                                        onClick={() =>
-                                                                            focusIssue(
-                                                                                value,
-                                                                                issues[0]
-                                                                                    .field,
-                                                                            )
-                                                                        }
-                                                                    >
-                                                                        <AlertCircleIcon
-                                                                            aria-hidden="true"
-                                                                            className="size-3 shrink-0"
-                                                                        />
-                                                                        <span className="truncate">
-                                                                            {missingFieldCueLabel(
-                                                                                value,
-                                                                                issues[0]
-                                                                                    .field,
-                                                                            )}
-                                                                        </span>
-                                                                    </button>
-                                                                ) : null}
-                                                            </div>
-                                                        </TableCell>
-                                                    </TableRow>
-
-                                                    {hasReasonRow ? (
-                                                        <TableRow
-                                                            className={cn(
-                                                                "hover:bg-transparent",
-                                                                rowSurfaceClass,
-                                                                highlightedLine ===
-                                                                    line.line_id &&
-                                                                    "bg-info-soft/25",
-                                                            )}
-                                                        >
-                                                            <TableCell className="h-auto pt-0 pb-3.5" />
-                                                            <TableCell
-                                                                colSpan={
-                                                                    columnCount -
-                                                                    1
-                                                                }
-                                                                className={cn(
-                                                                    "h-auto pt-0.5 pb-3.5 whitespace-normal",
-                                                                    !workbench &&
-                                                                        "border-l border-border/50",
-                                                                )}
-                                                            >
-                                                                {readOnly ? (
-                                                                    <div className="flex items-baseline gap-2 border-l-2 border-border pl-2.5 text-xs text-muted-foreground">
-                                                                        <span className="shrink-0 font-medium text-foreground/75">
-                                                                            {unavailable
-                                                                                ? "不可供原因"
-                                                                                : partial
-                                                                                  ? "缺货原因"
-                                                                                  : "采购说明"}
-                                                                        </span>
-                                                                        <span className="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere">
-                                                                            {
-                                                                                value.public_note
-                                                                            }
-                                                                        </span>
-                                                                    </div>
-                                                                ) : (
-                                                                    <div
-                                                                        className={cn(
-                                                                            "flex flex-wrap items-start gap-x-3 gap-y-1.5 border-l-2 pl-3",
-                                                                            partial
-                                                                                ? "border-warning/80"
-                                                                                : "border-muted-foreground/45",
-                                                                        )}
-                                                                    >
-                                                                        <div className="flex h-control-sm shrink-0 items-center gap-1.5">
-                                                                            <Label
-                                                                                htmlFor={`${prefix}-public-note`}
-                                                                                className="text-xs font-medium text-foreground/80"
-                                                                            >
-                                                                                {unavailable
-                                                                                    ? "不可供原因"
-                                                                                    : "缺货原因"}
-                                                                                <RequiredMark />
-                                                                            </Label>
-                                                                            <span className="rounded-sm bg-muted/85 px-1.5 py-0.5 text-tiny text-muted-foreground">
-                                                                                销售可见
-                                                                            </span>
-                                                                        </div>
-                                                                        <div className="min-w-56 flex-1 space-y-1">
-                                                                            <Textarea
-                                                                                id={`${prefix}-public-note`}
-                                                                                rows={
-                                                                                    1
-                                                                                }
-                                                                                disabled={
-                                                                                    disabled
-                                                                                }
-                                                                                value={
-                                                                                    value.public_note
-                                                                                }
-                                                                                aria-required="true"
-                                                                                aria-invalid={
-                                                                                    Boolean(
-                                                                                        noteError,
-                                                                                    ) ||
-                                                                                    undefined
-                                                                                }
-                                                                                aria-describedby={
-                                                                                    noteError
-                                                                                        ? `${prefix}-public-note-error`
-                                                                                        : undefined
-                                                                                }
-                                                                                placeholder={
-                                                                                    unavailable
-                                                                                        ? "说明无法供应的原因（如：停产、暂无货源），提交后销售可见"
-                                                                                        : "说明缺货原因与补货计划（如：厂方库存不足，预计下周补齐），提交后销售可见"
-                                                                                }
-                                                                                className={cn(
-                                                                                    "min-h-control-sm px-2.5 py-1 text-body-compact",
-                                                                                    workbench &&
-                                                                                        workbenchNumberInput,
-                                                                                )}
-                                                                                onBlur={() =>
-                                                                                    markTouched(
-                                                                                        line.line_id,
-                                                                                        "public-note",
-                                                                                    )
-                                                                                }
-                                                                                onChange={(
-                                                                                    event,
-                                                                                ) =>
-                                                                                    setLine(
-                                                                                        {
-                                                                                            ...value,
-                                                                                            public_note:
-                                                                                                event
-                                                                                                    .target
-                                                                                                    .value,
-                                                                                        },
-                                                                                    )
-                                                                                }
-                                                                            />
-                                                                            {noteError ? (
-                                                                                <p
-                                                                                    id={`${prefix}-public-note-error`}
-                                                                                    className="text-xs text-destructive"
-                                                                                >
-                                                                                    {
-                                                                                        noteError
-                                                                                    }
-                                                                                </p>
-                                                                            ) : null}
-                                                                        </div>
-                                                                    </div>
-                                                                )}
-                                                            </TableCell>
-                                                        </TableRow>
-                                                    ) : null}
-                                                </React.Fragment>
-                                            )
-                                        },
+                                                )}
+                                                highlighted={
+                                                    highlightedLine ===
+                                                    line.line_id
+                                                }
+                                                validationRequest={
+                                                    validationRequest
+                                                }
+                                                value={value}
+                                                line={line}
+                                                issues={issues}
+                                                subtotal={subtotal}
+                                                unit={
+                                                    sku.units.get(
+                                                        line.unit_code,
+                                                    ) ??
+                                                    (sku.isPending
+                                                        ? "加载中"
+                                                        : "")
+                                                }
+                                                assetId={sku.images.get(
+                                                    line.sku_id,
+                                                )}
+                                                skuPending={sku.isPending}
+                                                skuFailed={Boolean(sku.error)}
+                                                lineQuotes={
+                                                    quotesByLine.get(
+                                                        line.line_id,
+                                                    ) ?? EMPTY_QUOTES
+                                                }
+                                                quotesPending={
+                                                    quoteQuery.isPending ||
+                                                    offerings.isPending
+                                                }
+                                                quotesFailed={
+                                                    quoteQuery.isError ||
+                                                    offerings.isError
+                                                }
+                                                touched={
+                                                    touchedFields[
+                                                        line.line_id
+                                                    ] ?? EMPTY_TOUCHED
+                                                }
+                                                defaultTerms={defaultTerms}
+                                                onLineChange={handleLineChange}
+                                                onMarkTouched={markTouched}
+                                                onClearLineTouched={
+                                                    clearLineTouched
+                                                }
+                                                onToggleCheck={
+                                                    handleToggleCheck
+                                                }
+                                                onFocusIssue={focusIssue}
+                                                onOpenInternalQuote={
+                                                    onInternalQuote
+                                                }
+                                                onVerticalNavigate={
+                                                    handleVerticalNavigate
+                                                }
+                                            />
+                                        ),
                                     )}
                                 </TableBody>
                                 {allRows.length > 0 && (
                                     <TableFooter
                                         className={cn(
                                             "font-normal",
-                                            workbench
+                                            compact
                                                 ? "border-0 bg-transparent [&_td]:bg-surface-sunken [&_td:first-child]:rounded-l-md [&_td:last-child]:rounded-r-md [&_tr]:border-b-0"
                                                 : "border-t border-border/75 bg-surface-sunken/50",
                                         )}
@@ -2186,7 +1467,7 @@ export function InquiryFeedbackTable({
                                             >
                                                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                                                     <span className="font-medium text-foreground">
-                                                        {workbench
+                                                        {compact
                                                             ? "整单合计 · 共 "
                                                             : "共 "}
                                                         <span className="num">
@@ -2303,50 +1584,80 @@ export function InquiryFeedbackTable({
                             </Table>
                         </DetailInlineTable>
 
-                        {workbench && totalPages > 1 ? (
+                        {editable && allRows.length > 0 && (
                             <nav
                                 aria-label="采购商品反馈分页"
-                                className="flex flex-wrap items-center justify-end gap-2 pt-2 text-xs"
+                                className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs"
                             >
-                                <span
-                                    className="num mr-1 text-muted-foreground"
-                                    aria-live="polite"
-                                >
-                                    共 {rows.length} 项 · 第 {currentPage + 1} /{" "}
-                                    {totalPages} 页
-                                </span>
-                                <Button
-                                    id={`${idPrefix}-page-prev`}
-                                    type="button"
-                                    size="icon-xs"
-                                    variant="outline"
-                                    aria-label="上一页"
-                                    disabled={currentPage === 0}
-                                    onClick={() =>
-                                        setPage((value) =>
-                                            Math.max(0, value - 1),
-                                        )
-                                    }
-                                >
-                                    <ChevronLeftIcon aria-hidden="true" />
-                                </Button>
-                                <Button
-                                    id={`${idPrefix}-page-next`}
-                                    type="button"
-                                    size="icon-xs"
-                                    variant="outline"
-                                    aria-label="下一页"
-                                    disabled={currentPage + 1 >= totalPages}
-                                    onClick={() =>
-                                        setPage((value) =>
-                                            Math.min(totalPages - 1, value + 1),
-                                        )
-                                    }
-                                >
-                                    <ChevronRightIcon aria-hidden="true" />
-                                </Button>
+                                <div className="flex items-center gap-2 text-muted-foreground">
+                                    <span>每页</span>
+                                    <OptionCombobox
+                                        id={`${idPrefix}-page-size`}
+                                        size="sm"
+                                        allowClear={false}
+                                        aria-label="每页显示条数"
+                                        inputClassName="w-24"
+                                        value={pageSizeOption}
+                                        options={[
+                                            { value: "20", label: "20 条" },
+                                            { value: "50", label: "50 条" },
+                                            { value: "100", label: "100 条" },
+                                            { value: "all", label: "全部" },
+                                        ]}
+                                        onValueChange={(next) => {
+                                            if (!next) return
+                                            setPageSizeOption(
+                                                next as PageSizeOption,
+                                            )
+                                            setPage(0)
+                                        }}
+                                    />
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                    <span
+                                        className="num mr-1 text-muted-foreground"
+                                        aria-live="polite"
+                                    >
+                                        共 {rows.length} 项 · 第{" "}
+                                        {currentPage + 1} / {totalPages} 页
+                                    </span>
+                                    <Button
+                                        id={`${idPrefix}-page-prev`}
+                                        type="button"
+                                        size="icon-xs"
+                                        variant="outline"
+                                        aria-label="上一页"
+                                        disabled={currentPage === 0}
+                                        onClick={() =>
+                                            setPage((value) =>
+                                                Math.max(0, value - 1),
+                                            )
+                                        }
+                                    >
+                                        <ChevronLeftIcon aria-hidden="true" />
+                                    </Button>
+                                    <Button
+                                        id={`${idPrefix}-page-next`}
+                                        type="button"
+                                        size="icon-xs"
+                                        variant="outline"
+                                        aria-label="下一页"
+                                        disabled={currentPage + 1 >= totalPages}
+                                        onClick={() =>
+                                            setPage((value) =>
+                                                Math.min(
+                                                    totalPages - 1,
+                                                    value + 1,
+                                                ),
+                                            )
+                                        }
+                                    >
+                                        <ChevronRightIcon aria-hidden="true" />
+                                    </Button>
+                                </div>
                             </nav>
-                        ) : null}
+                        )}
 
                         {extraCostsFooter}
                     </div>

@@ -268,6 +268,9 @@ function FeedbackEditorContent({
     const [feeValidationRequest, setFeeValidationRequest] = React.useState(0)
     const [validationRequest, setValidationRequest] = React.useState(0)
     const [lineLocation, setLineLocation] = React.useState<{ lineId: string }>()
+    const [selectedIds, setSelectedIds] = React.useState<ReadonlySet<string>>(
+        () => new Set(),
+    )
     const [ownCommandRevision, setOwnCommandRevision] = React.useState(0)
     const baseline = React.useRef(
         initial.baseline ??
@@ -278,6 +281,97 @@ function FeedbackEditorContent({
     const [conflict, setConflict] = React.useState(false)
     const version = React.useRef(initial.version)
     const taskVersion = React.useRef(initial.task_version)
+    const pendingDraftRef = React.useRef<FeedbackDraft | null>(null)
+    const draftWriteTimerRef = React.useRef<ReturnType<
+        typeof setTimeout
+    > | null>(null)
+    const draftEventTimerRef = React.useRef<ReturnType<
+        typeof setTimeout
+    > | null>(null)
+
+    const dispatchDraftChangedDebounced = React.useCallback(() => {
+        if (draftEventTimerRef.current) clearTimeout(draftEventTimerRef.current)
+        draftEventTimerRef.current = setTimeout(() => {
+            draftEventTimerRef.current = null
+            window.dispatchEvent(
+                new CustomEvent(INQUIRY_FEEDBACK_DRAFT_CHANGED, {
+                    detail: storageKey,
+                }),
+            )
+        }, 350)
+    }, [storageKey])
+
+    const cancelLocalDraftWrite = React.useCallback(() => {
+        if (draftWriteTimerRef.current) {
+            clearTimeout(draftWriteTimerRef.current)
+            draftWriteTimerRef.current = null
+        }
+        if (draftEventTimerRef.current) {
+            clearTimeout(draftEventTimerRef.current)
+            draftEventTimerRef.current = null
+        }
+        pendingDraftRef.current = null
+    }, [])
+
+    const flushLocalDraftWrite = React.useCallback(() => {
+        if (draftWriteTimerRef.current) {
+            clearTimeout(draftWriteTimerRef.current)
+            draftWriteTimerRef.current = null
+        }
+        const pending = pendingDraftRef.current
+        if (!pending) return
+        pendingDraftRef.current = null
+        try {
+            writeInquiryLocalValue(storageKey, pending)
+            dispatchDraftChangedDebounced()
+        } catch {
+            setError("浏览器无法保留本地输入，请先保存处理进度后再离开。")
+        }
+    }, [storageKey, dispatchDraftChangedDebounced])
+
+    const scheduleLocalDraftWrite = React.useCallback(
+        (draft: FeedbackDraft) => {
+            pendingDraftRef.current = draft
+            if (draftWriteTimerRef.current) {
+                clearTimeout(draftWriteTimerRef.current)
+            }
+            draftWriteTimerRef.current = setTimeout(() => {
+                draftWriteTimerRef.current = null
+                const latest = pendingDraftRef.current
+                if (!latest) return
+                pendingDraftRef.current = null
+                try {
+                    writeInquiryLocalValue(storageKey, latest)
+                    dispatchDraftChangedDebounced()
+                } catch {
+                    setError(
+                        "浏览器无法保留本地输入，请先保存处理进度后再离开。",
+                    )
+                }
+            }, 350)
+        },
+        [storageKey, dispatchDraftChangedDebounced],
+    )
+
+    React.useEffect(() => {
+        const handleBeforeUnload = () => {
+            flushLocalDraftWrite()
+        }
+        window.addEventListener("beforeunload", handleBeforeUnload)
+        return () => {
+            window.removeEventListener("beforeunload", handleBeforeUnload)
+            flushLocalDraftWrite()
+            if (draftEventTimerRef.current) {
+                clearTimeout(draftEventTimerRef.current)
+                draftEventTimerRef.current = null
+                window.dispatchEvent(
+                    new CustomEvent(INQUIRY_FEEDBACK_DRAFT_CHANGED, {
+                        detail: storageKey,
+                    }),
+                )
+            }
+        }
+    }, [flushLocalDraftWrite, storageKey])
     const form = useAppForm({
         defaultValues: initial.data,
         validators: {
@@ -314,24 +408,19 @@ function FeedbackEditorContent({
                 setDirty(true)
                 if (feeFocus.current) setError(null)
                 onDirtyChange(true)
-                try {
-                    writeInquiryLocalValue(storageKey, {
-                        data: formApi.state.values,
-                        version: version.current,
-                        baseline: baseline.current,
-                        task_version: taskVersion.current,
-                    })
-                } catch {
-                    setError(
-                        "浏览器无法保留本地输入，请先保存处理进度后再离开。",
-                    )
-                }
+                scheduleLocalDraftWrite({
+                    data: formApi.state.values,
+                    version: version.current,
+                    baseline: baseline.current,
+                    task_version: taskVersion.current,
+                })
             },
         },
         onSubmit: async ({ value }) => {
             setError(null)
             savedVersion.current = null
             if (conflict) return
+            flushLocalDraftWrite()
             try {
                 const result = await command.run<{ version: number }>(
                     `${inquiryPath(true, inquiry.id)}/feedback`,
@@ -345,11 +434,17 @@ function FeedbackEditorContent({
                 )
                 version.current = result.version
                 savedVersion.current = result.version
+                cancelLocalDraftWrite()
                 try {
                     localStorage.removeItem(storageKey)
                 } catch {
                     // 服务端保存已成功，本地清理失败不改变提交结果。
                 }
+                window.dispatchEvent(
+                    new CustomEvent(INQUIRY_FEEDBACK_DRAFT_CHANGED, {
+                        detail: storageKey,
+                    }),
+                )
                 setSaved(true)
                 setDirty(false)
                 setFeesOpen(false)
@@ -413,17 +508,13 @@ function FeedbackEditorContent({
             taskVersion.current = task.version
             baseline.current = current
             setConflict(false)
-            if (readInquiryLocalValue(storageKey)) {
-                try {
-                    writeInquiryLocalValue(storageKey, {
-                        data: form.state.values,
-                        version: inquiry.version,
-                        task_version: task.version,
-                        baseline: current,
-                    })
-                } catch {
-                    setError("浏览器无法保留当前采购输入，请先保存处理进度。")
-                }
+            if (pendingDraftRef.current || readInquiryLocalValue(storageKey)) {
+                scheduleLocalDraftWrite({
+                    data: form.state.values,
+                    version: inquiry.version,
+                    task_version: task.version,
+                    baseline: current,
+                })
             }
         } else if (!command.isPending && !command.unresolved) {
             setConflict(true)
@@ -438,6 +529,7 @@ function FeedbackEditorContent({
         form,
         storageKey,
         ownCommandRevision,
+        scheduleLocalDraftWrite,
     ])
     React.useEffect(() => {
         const localDirty = Boolean(readInquiryLocalValue(storageKey))
@@ -501,13 +593,6 @@ function FeedbackEditorContent({
     React.useEffect(() => {
         onLinesChange?.(values.lines)
     }, [onLinesChange, values.lines])
-    React.useEffect(() => {
-        window.dispatchEvent(
-            new CustomEvent(INQUIRY_FEEDBACK_DRAFT_CHANGED, {
-                detail: storageKey,
-            }),
-        )
-    }, [storageKey, values, dirty])
     React.useImperativeHandle(ref, () => ({
         locateLine(lineId) {
             setLineLocation({ lineId })
@@ -838,6 +923,7 @@ function FeedbackEditorContent({
                             validationRequest={validationRequest}
                             onInternalQuote={onInternalQuote}
                             disabled={disabled}
+                            onSelectedIdsChange={setSelectedIds}
                             toolbarActions={
                                 onInternalQuote ? (
                                     <InquiryRatioPricing
@@ -847,6 +933,25 @@ function FeedbackEditorContent({
                                         demand={inquiry.draft.lines}
                                         lines={values.lines}
                                         disabled={disabled}
+                                        selectedIds={selectedIds}
+                                        onChange={(lines) =>
+                                            form.setFieldValue("lines", lines)
+                                        }
+                                    />
+                                ) : undefined
+                            }
+                            batchPricingAction={
+                                onInternalQuote ? (
+                                    <InquiryRatioPricing
+                                        inquiryId={inquiry.id}
+                                        taskId={task.id}
+                                        round={inquiry.feedback_round + 1}
+                                        demand={inquiry.draft.lines}
+                                        lines={values.lines}
+                                        disabled={disabled}
+                                        selectedIds={selectedIds}
+                                        triggerId="procurement-inquiry-ratio-batch-open"
+                                        triggerLabel="批量定价"
                                         onChange={(lines) =>
                                             form.setFieldValue("lines", lines)
                                         }

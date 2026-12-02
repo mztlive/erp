@@ -5,11 +5,14 @@ import {
     ChevronDownIcon,
     CrosshairIcon,
     MapPinIcon,
+    SearchIcon,
     TruckIcon,
+    XIcon,
 } from "lucide-react"
 import { InquiryIconAction } from "./inquiry-icon-action"
 import { QuantityValue, QuickPreviewSheet } from "@/components/business"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { useInquirySkuDetailsQuery } from "../hooks/queries"
 import { inquiryDateInput } from "../lib/format"
@@ -119,6 +122,17 @@ export function InquiryDemandReference({
     const sku = useInquirySkuDetailsQuery(
         requirement.lines.map((line) => line.sku_id),
     )
+    const [searchText, setSearchText] = React.useState("")
+    const normalizedQuery = searchText.trim().toLowerCase()
+    const filteredLines = React.useMemo(() => {
+        if (!normalizedQuery) return requirement.lines
+        return requirement.lines.filter((line) =>
+            [line.product_name, line.sku_code, line.specification]
+                .join(" ")
+                .toLowerCase()
+                .includes(normalizedQuery),
+        )
+    }, [requirement.lines, normalizedQuery])
 
     return (
         <div className="min-w-0 text-body-compact">
@@ -127,13 +141,67 @@ export function InquiryDemandReference({
                     {requirement.note}
                 </p>
             )}
+            {requirement.lines.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 border-b border-border/60 py-2.5">
+                    <div className="relative min-w-36 flex-1">
+                        <SearchIcon
+                            aria-hidden="true"
+                            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                        />
+                        <Input
+                            id={`${idPrefix}-search`}
+                            size="sm"
+                            type="search"
+                            value={searchText}
+                            aria-label="搜索需求商品名称、SKU 或规格"
+                            placeholder="筛品名 / SKU / 规格"
+                            className="pr-7 pl-8 [&::-webkit-search-cancel-button]:hidden"
+                            onChange={(event) =>
+                                setSearchText(event.target.value)
+                            }
+                        />
+                        {searchText && (
+                            <Button
+                                id={`${idPrefix}-search-clear`}
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                aria-label="清空需求搜索"
+                                className="absolute top-1/2 right-1 -translate-y-1/2"
+                                onClick={() => setSearchText("")}
+                            >
+                                <XIcon aria-hidden="true" />
+                            </Button>
+                        )}
+                    </div>
+                    <span className="num shrink-0 text-xs text-muted-foreground">
+                        {normalizedQuery
+                            ? `匹配 ${filteredLines.length} / ${requirement.lines.length} 项`
+                            : `共 ${requirement.lines.length} 项`}
+                    </span>
+                </div>
+            )}
             {requirement.lines.length === 0 && (
                 <p className="py-4 text-xs text-muted-foreground">
                     暂无商品需求
                 </p>
             )}
+            {requirement.lines.length > 0 && filteredLines.length === 0 && (
+                <div className="space-y-1.5 py-6 text-center text-xs text-muted-foreground">
+                    <p>未找到匹配「{searchText.trim()}」的需求商品</p>
+                    <Button
+                        id={`${idPrefix}-search-reset`}
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => setSearchText("")}
+                    >
+                        查看全部 {requirement.lines.length} 项
+                    </Button>
+                </div>
+            )}
             <ul className="divide-y divide-border/60">
-                {requirement.lines.map((line) => {
+                {filteredLines.map((line) => {
                     const prefix = `${idPrefix}-${toAutomationIdSegment(line.line_id)}`
                     const unit = sku.units.get(line.unit_code) ?? ""
                     const dueDate = inquiryDateInput(line.delivery_due_at)

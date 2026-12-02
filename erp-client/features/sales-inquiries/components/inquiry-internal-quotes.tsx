@@ -39,7 +39,9 @@ import {
     FieldError,
     FieldLabel,
 } from "@/components/ui/field"
+import { Label } from "@/components/ui/label"
 import { StatusBadge } from "@/components/ui/status-badge"
+import { Switch } from "@/components/ui/switch"
 import {
     Table,
     TableBody,
@@ -407,6 +409,7 @@ export function InquiryInternalQuotesDialog({
     const [adoptError, setAdoptError] = React.useState<string | null>(null)
     const [editorPending, setEditorPending] = React.useState(false)
     const [draftCheckTick, setDraftCheckTick] = React.useState(0)
+    const [autoNext, setAutoNext] = React.useState(false)
     const lastLineIdRef = React.useRef<string | null>(null)
 
     React.useEffect(() => {
@@ -573,7 +576,14 @@ export function InquiryInternalQuotesDialog({
         })
     }
 
-    const handleAdoptRow = (row: QuoteRowModel) => {
+    const prevLine =
+        lineIndex > 0 ? inquiry.draft.lines[lineIndex - 1] : undefined
+    const nextLine =
+        lineIndex >= 0 && lineIndex < inquiry.draft.lines.length - 1
+            ? inquiry.draft.lines[lineIndex + 1]
+            : undefined
+
+    const handleAdoptRow = (row: QuoteRowModel, advanceToNext = autoNext) => {
         if (!onAdopt) return
         if (lineUnavailableInFeedback) {
             setAdoptError(
@@ -587,13 +597,20 @@ export function InquiryInternalQuotesDialog({
             return
         }
         toast.add({
-            title: "已采用供应商报价",
+            title:
+                advanceToNext && nextLine
+                    ? "已采用供应商报价并切换下一项"
+                    : "已采用供应商报价",
             description: row.refPrice
                 ? `已将「${row.supplierName}」含运费参考单价 ¥${row.refPrice} 与税率填入当前行，请核对后保存处理进度。`
                 : `已带入「${row.supplierName}」报价，请核对后保存处理进度。`,
             type: "success",
         })
-        onOpenChange(false)
+        if (advanceToNext && nextLine) {
+            onLineIdChange(nextLine.line_id)
+        } else {
+            onOpenChange(false)
+        }
     }
 
     const discardDraft = () => {
@@ -618,13 +635,6 @@ export function InquiryInternalQuotesDialog({
               .filter(Boolean)
               .join(" · ")
         : ""
-
-    const prevLine =
-        lineIndex > 0 ? inquiry.draft.lines[lineIndex - 1] : undefined
-    const nextLine =
-        lineIndex >= 0 && lineIndex < inquiry.draft.lines.length - 1
-            ? inquiry.draft.lines[lineIndex + 1]
-            : undefined
 
     return (
         <Dialog
@@ -777,7 +787,11 @@ export function InquiryInternalQuotesDialog({
                                     void quotes.refetch()
                                     onSaved()
                                     if (adopted) {
-                                        onOpenChange(false)
+                                        if (autoNext && nextLine) {
+                                            onLineIdChange(nextLine.line_id)
+                                        } else {
+                                            onOpenChange(false)
+                                        }
                                     } else {
                                         setView({ mode: "compare" })
                                     }
@@ -990,12 +1004,31 @@ export function InquiryInternalQuotesDialog({
                                     )}
                                 </DialogBody>
 
-                                <DialogFooter className="items-center">
+                                <DialogFooter className="flex-wrap items-center gap-3">
                                     <p className="mr-auto text-xs text-muted-foreground">
                                         {lineUnavailableInFeedback
                                             ? "主表当前行已设为「不供应」，如需采用报价请先调整供给结论。"
                                             : "仅展示满足需求条件且已确认运费的可比价格「最低」标记。"}
                                     </p>
+                                    {onAdopt &&
+                                        inquiry.draft.lines.length > 1 && (
+                                            <div className="flex items-center gap-2">
+                                                <Switch
+                                                    id="procurement-inquiry-quote-auto-next"
+                                                    size="sm"
+                                                    checked={autoNext}
+                                                    onCheckedChange={
+                                                        setAutoNext
+                                                    }
+                                                />
+                                                <Label
+                                                    htmlFor="procurement-inquiry-quote-auto-next"
+                                                    className="cursor-pointer text-xs font-normal"
+                                                >
+                                                    采用后自动跳下一项
+                                                </Label>
+                                            </div>
+                                        )}
                                     <Button
                                         id="procurement-inquiry-quote-dialog-dismiss"
                                         type="button"

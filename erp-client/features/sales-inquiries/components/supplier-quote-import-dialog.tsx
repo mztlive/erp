@@ -5,6 +5,8 @@ import { useMutation } from "@tanstack/react-query"
 import { UploadIcon } from "lucide-react"
 import { detailWorkspaceStyles } from "@/components/business"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Label } from "@/components/ui/label"
 import { selectedFileKey } from "@/lib/file-selection"
 import { FileUpload } from "@/components/ui/file-upload"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -51,6 +53,7 @@ export function SupplierQuoteImportButton({
     const open = controlledOpen ?? uncontrolledOpen
     const setOpen = controlledOnOpenChange ?? setUncontrolledOpen
     const [message, setMessage] = React.useState("")
+    const [allowPartialImport, setAllowPartialImport] = React.useState(false)
     const quotes = useInternalQuotes(inquiry.id, task.id, open)
     const offerings = useSupplierOfferingsForSkusQuery(
         open ? inquiry.draft.lines.map((line) => line.sku_id) : [],
@@ -117,6 +120,7 @@ export function SupplierQuoteImportButton({
                 },
             )
             preview.reset()
+            setAllowPartialImport(false)
             setMessage("供应商报价已登记，可在商品行查看报价并采用。")
             onSaved()
         } catch (error) {
@@ -146,7 +150,7 @@ export function SupplierQuoteImportButton({
                 }}
             >
                 <DialogContent
-                    size="xl"
+                    size="2xl"
                     scroll="body"
                     closeButtonId="procurement-quote-import-close"
                     showCloseButton={!pending}
@@ -205,6 +209,7 @@ export function SupplierQuoteImportButton({
                             }
                             onFilesSelected={(files) => {
                                 setMessage("")
+                                setAllowPartialImport(false)
                                 preview.reset()
                                 preview.mutate(files)
                             }}
@@ -213,6 +218,7 @@ export function SupplierQuoteImportButton({
                                     preview.variables ?? []
                                 ).filter((item) => item !== file)
                                 setMessage("")
+                                setAllowPartialImport(false)
                                 preview.reset()
                                 if (remaining.length) preview.mutate(remaining)
                             }}
@@ -247,6 +253,28 @@ export function SupplierQuoteImportButton({
                         {preview.data && (
                             <SupplierQuotePreviewPanel preview={preview.data} />
                         )}
+                        {preview.data &&
+                            rows.length > 0 &&
+                            preview.data.issues.length > 0 && (
+                                <div className="flex items-center gap-2 rounded-lg border border-warning-border bg-warning-soft/50 px-3 py-2">
+                                    <Checkbox
+                                        id="procurement-quote-import-partial"
+                                        checked={allowPartialImport}
+                                        onCheckedChange={(checked) =>
+                                            setAllowPartialImport(
+                                                Boolean(checked),
+                                            )
+                                        }
+                                    />
+                                    <Label
+                                        htmlFor="procurement-quote-import-partial"
+                                        className="cursor-pointer text-xs font-medium text-warning-soft-foreground"
+                                    >
+                                        仅导入校验通过的 {rows.length} 条（忽略{" "}
+                                        {preview.data.issues.length} 条异常）
+                                    </Label>
+                                </div>
+                            )}
                     </DialogBody>
                     <DialogFooter>
                         {command.unresolved && (
@@ -257,6 +285,7 @@ export function SupplierQuoteImportButton({
                                     try {
                                         await command.recover()
                                         preview.reset()
+                                        setAllowPartialImport(false)
                                         setMessage("上次提交已核对成功")
                                         onSaved()
                                     } catch (error) {
@@ -280,7 +309,8 @@ export function SupplierQuoteImportButton({
                                 command.unresolved ||
                                 Boolean(changed) ||
                                 !rows.length ||
-                                Boolean(preview.data?.issues.length)
+                                (Boolean(preview.data?.issues.length) &&
+                                    !allowPartialImport)
                             }
                             onClick={() => void confirm()}
                         >
