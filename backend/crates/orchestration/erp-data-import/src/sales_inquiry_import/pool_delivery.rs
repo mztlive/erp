@@ -5,12 +5,11 @@ use std::sync::LazyLock;
 
 use erp_sales::entity::sales_inquiry_import::InquiryImportIssue;
 use erp_sales::entity::sales_inquiry_pool::{
-    POOL_DELIVERY_HEADERS as HEADERS, POOL_DELIVERY_SOURCE_HEADERS as SOURCE_FIELDS, POOL_SHEET,
-    POOL_TABLE_NAME, automatic_delivery_formula,
+    POOL_SHEET, POOL_TABLE_NAME, PoolTemplateVersion, automatic_delivery_formula,
 };
 use regex::{Regex, escape};
 
-use super::parse::{Cell, DELIVERY_SHEET, Row, data_rows, issue};
+use super::parse::{Cell, DELIVERY_SHEET, Row, data_rows_from, issue};
 use crate::{Error, Result};
 
 static LINK_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -27,22 +26,25 @@ struct SourceProduct {
 
 // 按选品中的稳定关联重算白名单自动列，再映射为已有配送校验输入。
 //
-// `products` 保留完整选品页，`rows` 为配送原始行，`errors` 收集逐行错误。
+// `products` 保留完整选品页，`rows` 为配送原始行，`version` 为模板版本，`errors` 收集逐行错误。
 //
-// 返回不含名称、SPU 等展示字段的配送行，保留原始行号。
+// 返回不含名称、SPU 等展示字段的配送行（固定 10 列），保留原始行号。
 //
 // 必要选品列缺失或关联重复时拒绝；任意其他公式交给统一公式校验拒绝。
 pub(super) fn delivery_rows(
     products: &[Row],
     mut rows: Vec<Row>,
+    version: PoolTemplateVersion,
     errors: &mut Vec<InquiryImportIssue>,
 ) -> Result<Vec<Row>> {
-    let sources = source_products(products)?;
-    for row in rows.iter_mut().filter(|row| row.number > 1) {
-        resolve_row(row, &sources, errors);
+    let sources = source_products(products, version)?;
+    let header_row = version.delivery_header_row();
+    let headers = version.delivery_headers();
+    for row in rows.iter_mut().filter(|row| row.number > header_row) {
+        resolve_row(row, &sources, version, headers, errors);
     }
 
-    Ok(data_rows(rows, DELIVERY_SHEET, &HEADERS, errors)
+    Ok(data_rows_from(rows, DELIVERY_SHEET, headers, header_row, errors)
         .into_iter()
         .map(|row| Row {
             number: row.number,
@@ -50,17 +52,24 @@ pub(super) fn delivery_rows(
                 .cells
                 .into_iter()
                 .enumerate()
-                .filter_map(|(index, cell)| matches!(index, 1 | 3..=11).then_some(cell))
+                .filter_map(|(index, cell)| match version {
+                    PoolTemplateVersion::V5 => matches!(index, 1..=10).then_some(cell),
+                    _ => matches!(index, 1 | 3..=11).then_some(cell),
+                })
                 .collect(),
         })
         .collect())
 }
 
-fn source_products(rows: &[Row]) -> Result<BTreeMap<String, SourceProduct>> {
-    let header = rows.iter().find(|row| row.number == 2).ok_or_else(missing_source)?;
-    let columns = SOURCE_FIELDS
+fn source_products(rows: &[Row], version: PoolTemplateVersion) -> Result<BTreeMap<String, SourceProduct>> {
+    let source_fields = version.delivery_source_headers();
+    let is_v5 = version == PoolTemplateVersion::V5;
+    let header = rows.iter().find(|row| row.number == 2).ok_or_else(|| missing_source(version))?;
+    let columns = source_fields
         .iter()
-        .map(|name| header.cells.iter().position(|cell| cell.value == *name).ok_or_else(missing_source))
+        .map(|name| {
+            header.cells.iter().position(|cell| cell.value == *name).ok_or_else(|| missing_source(version))
+        })
         .collect::<Result<Vec<_>>>()?;
 
     let mut sources = BTreeMap::new();
@@ -75,8 +84,8 @@ fn source_products(rows: &[Row]) -> Result<BTreeMap<String, SourceProduct>> {
         let product = SourceProduct {
             name: values[1].to_owned(),
             sku: values[2].to_owned(),
-            spu: values[3].to_owned(),
-            quantity: values[4].to_owned(),
+            spu: if is_v5 { String::new() } else { values[3].to_owned() },
+            quantity: values[if is_v5 { 3 } else { 4 }].to_owned(),
         };
         if values[0].is_empty() || sources.insert(values[0].to_owned(), product).is_some() {
             return Err(Error::ValidationError(crate::errors::formatting::sales_inquiry_import!(
@@ -89,17 +98,32 @@ fn source_products(rows: &[Row]) -> Result<BTreeMap<String, SourceProduct>> {
     Ok(sources)
 }
 
-fn missing_source() -> Error {
-    crate::errors::messages::sales_inquiry_import::spu_sku_invalid()
+fn missing_source(version: PoolTemplateVersion) -> Error {
+    match version {
+        PoolTemplateVersion::V5 => {
+            crate::errors::messages::sales_inquiry_import::selection_delivery_source_invalid()
+        },
+        _ => crate::errors::messages::sales_inquiry_import::spu_sku_invalid(),
+    }
+}
+
+fn auto_fields(version: PoolTemplateVersion) -> &'static [(usize, &'static str)] {
+    match version {
+        PoolTemplateVersion::V5 => &[(0, "商品名称"), (1, "SKU 编号"), (8, "需求数量")],
+        _ => &[(0, "商品名称"), (1, "SKU 编号"), (2, "SPU 编号"), (9, "需求数量")],
+    }
 }
 
 fn resolve_row(
     row: &mut Row,
     sources: &BTreeMap<String, SourceProduct>,
+    version: PoolTemplateVersion,
+    headers: &[&str],
     errors: &mut Vec<InquiryImportIssue>,
 ) {
+    let is_v5 = version == PoolTemplateVersion::V5;
     let mut keys = Vec::new();
-    for (column, field) in [(0, "商品名称"), (1, "SKU 编号"), (2, "SPU 编号"), (9, "需求数量")] {
+    for &(column, field) in auto_fields(version) {
         let Some(cell) = row.cells.get_mut(column).filter(|cell| cell.formula) else { continue };
         let Some(key) = formula_key(cell, field) else { continue };
         let Some(source) = sources.get(&key) else {
@@ -107,7 +131,7 @@ fn resolve_row(
                 errors,
                 DELIVERY_SHEET,
                 row.number,
-                HEADERS[column],
+                headers[column],
                 "关联商品已从选品页移除，请核对该行配送资料",
             );
             continue;
@@ -119,7 +143,7 @@ fn resolve_row(
             match column {
                 0 => &source.name,
                 1 => &source.sku,
-                2 => &source.spu,
+                2 if !is_v5 => &source.spu,
                 _ => &source.quantity,
             }
         };
@@ -150,6 +174,12 @@ fn formula_key(cell: &Cell, field: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use erp_sales::entity::sales_inquiry_pool::{
+        POOL_DELIVERY_HEADERS as HEADERS, POOL_DELIVERY_HEADERS_V5 as HEADERS_V5,
+        POOL_DELIVERY_SOURCE_HEADERS as SOURCE_FIELDS,
+        POOL_DELIVERY_SOURCE_HEADERS_V5 as SOURCE_FIELDS_V5,
+    };
+
     use super::*;
 
     fn text(value: &str) -> Cell {
@@ -182,8 +212,13 @@ mod tests {
     }
 
     fn parse_row(products: &[Row], row: Row, errors: &mut Vec<InquiryImportIssue>) -> Vec<Row> {
-        delivery_rows(products, vec![Row { number: 1, cells: HEADERS.map(text).to_vec() }, row], errors)
-            .unwrap()
+        delivery_rows(
+            products,
+            vec![Row { number: 1, cells: HEADERS.map(text).to_vec() }, row],
+            PoolTemplateVersion::V2,
+            errors,
+        )
+        .unwrap()
     }
 
     #[test]
@@ -252,8 +287,8 @@ mod tests {
     fn duplicate_source_links_and_missing_identity_columns_are_rejected() {
         let mut products = sources("2");
         products.push(source("line-1", "002", "3", 4));
-        assert!(delivery_rows(&products, vec![], &mut vec![]).is_err());
-        assert!(delivery_rows(&[], vec![], &mut vec![]).is_err());
+        assert!(delivery_rows(&products, vec![], PoolTemplateVersion::V2, &mut vec![]).is_err());
+        assert!(delivery_rows(&[], vec![], PoolTemplateVersion::V2, &mut vec![]).is_err());
     }
 
     #[test]
@@ -309,5 +344,89 @@ mod tests {
 
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].column, "配送数量");
+    }
+
+    #[test]
+    fn v5_delivery_resolves_without_spu_and_supports_banner_and_split_quantities() {
+        let products = vec![
+            Row { number: 2, cells: SOURCE_FIELDS_V5.map(text).to_vec() },
+            Row { number: 3, cells: ["line-1", "礼盒", "00123", "100"].map(text).to_vec() },
+        ];
+        let mut row_a = Row { number: 3, cells: vec![Cell::default(); 11] };
+        let mut row_b = Row { number: 4, cells: vec![Cell::default(); 11] };
+        for (index, field) in [(0, "商品名称"), (1, "SKU 编号"), (8, "需求数量")] {
+            let formula = automatic_delivery_formula("line-1", field);
+            row_a.cells[index] = Cell {
+                value: "stale".into(),
+                formula: true,
+                formula_text: Some(formula.clone()),
+                ..Default::default()
+            };
+            row_b.cells[index] = Cell {
+                value: "stale".into(),
+                formula: true,
+                formula_text: Some(formula),
+                ..Default::default()
+            };
+        }
+        row_a.cells[2] = text("张三");
+        row_a.cells[8] = text("60");
+        row_b.cells[2] = text("李四");
+        row_b.cells[8] = text("40");
+
+        let mut errors = Vec::new();
+        let rows = delivery_rows(
+            &products,
+            vec![
+                Row { number: 1, cells: vec![text("① 自动带出")] },
+                Row { number: 2, cells: HEADERS_V5.map(text).to_vec() },
+                row_a,
+                row_b,
+            ],
+            PoolTemplateVersion::V5,
+            &mut errors,
+        )
+        .unwrap();
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].cells.len(), 10);
+        assert_eq!(rows[0].cells[0].value, "00123");
+        assert_eq!(rows[0].cells[1].value, "张三");
+        assert_eq!(rows[0].cells[7].value, "60");
+        assert_eq!(rows[1].cells[1].value, "李四");
+        assert_eq!(rows[1].cells[7].value, "40");
+
+        // 篡改第 9 列（索引 8）公式以及第 1 行分组条含公式都会被拦截。
+        let mut bad_row = Row { number: 3, cells: vec![Cell::default(); 11] };
+        bad_row.cells[0] = text("礼盒");
+        bad_row.cells[1] = text("00123");
+        bad_row.cells[8] = Cell {
+            value: "10".into(),
+            formula: true,
+            formula_text: Some("5+5".into()),
+            ..Default::default()
+        };
+        let mut bad_errors = Vec::new();
+        delivery_rows(
+            &products,
+            vec![
+                Row {
+                    number: 1,
+                    cells: vec![Cell {
+                        value: "1".into(),
+                        formula: true,
+                        formula_text: Some("1".into()),
+                        ..Default::default()
+                    }],
+                },
+                Row { number: 2, cells: HEADERS_V5.map(text).to_vec() },
+                bad_row,
+            ],
+            PoolTemplateVersion::V5,
+            &mut bad_errors,
+        )
+        .unwrap();
+        assert!(bad_errors.iter().any(|e| e.row_number == 1 && e.column == "表头"));
+        assert!(bad_errors.iter().any(|e| e.row_number == 3 && e.column == "配送数量"));
     }
 }

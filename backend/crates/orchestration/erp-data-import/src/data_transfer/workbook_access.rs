@@ -7,6 +7,7 @@ use persistence_core::ReadExecutor;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::workbook::{PoolExportMode, parse_pool_export_mode};
 use super::{BusinessTransfers, TransferKind};
 use crate::Result;
 
@@ -24,6 +25,10 @@ impl BusinessTransfers {
         }
         Ok(rows)
     }
+    pub(super) async fn pool_authorization(&self, mode: PoolExportMode, rows: &[Value]) -> Result<Value> {
+        self.workbook_evidence("pool", &json!({"mode": mode.as_str(), "rows": rows}), rows).await
+    }
+
     pub(super) async fn workbook_authorization(
         &self,
         kind: TransferKind,
@@ -31,8 +36,9 @@ impl BusinessTransfers {
         actor: &AuditActor,
     ) -> Result<Value> {
         if kind == TransferKind::ProductPoolExcel {
+            let mode = parse_pool_export_mode(input)?;
             let rows = self.pool_source(input, actor).await?;
-            return self.workbook_evidence("rows", &json!(rows), &rows).await;
+            return self.pool_authorization(mode, &rows).await;
         }
         let source = self.quote_source(input, actor).await?;
         let products = source["products"]

@@ -243,6 +243,10 @@ pub(crate) mod sales_inquiry_import {
     }
 
     pub(crate) const ROWS_ITER_FLAT_MAP_INVALID: &str = "报价表不能包含公式，请先转换为值";
+    pub(crate) fn selection_delivery_source_invalid() -> Error {
+        Error::ValidationError("请保留选品页的商品名称、SKU 编号、需求数量及隐藏的配送关联列".into())
+    }
+
     pub(crate) fn selection_missing() -> Error {
         Error::ValidationError("选品页第 2 行表头缺失，请使用公司商品池导出文件".into())
     }

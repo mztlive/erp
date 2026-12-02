@@ -2,10 +2,21 @@
 
 import * as React from "react"
 import { useRouter } from "@/lib/navigation"
-import { CircleHelpIcon, DownloadIcon, PackageSearchIcon } from "lucide-react"
+import {
+    ChevronDownIcon,
+    CircleHelpIcon,
+    DownloadIcon,
+    PackageSearchIcon,
+} from "lucide-react"
 
 import { PageScaffold } from "@/components/business"
 import { Button } from "@/components/ui/button"
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { LoadingButton } from "@/components/ui/loading-button"
 import { toast } from "@/components/ui/toast"
 import {
@@ -20,7 +31,6 @@ import {
     listWorkspaceStyles as styles,
 } from "@/components/business/list-workspace"
 import { sellableItemsListStyles as poolStyles } from "./sellable-items-list-styles"
-import { SellableExportConfirmDialog } from "@/features/master-data/components/list/sellable-export-confirm-dialog"
 import {
     SellableGallerySelectionBar,
     SellableSelectAll,
@@ -32,7 +42,10 @@ import { SellablePreviewDialog } from "@/features/master-data/components/list/se
 import { SellablePreviewSheet } from "@/features/master-data/components/list/sellable-preview-sheet"
 import { useCreatePermission } from "@/features/master-data/hooks/use-create-permission"
 import { useListPageChrome } from "@/features/master-data/hooks/use-list-page-chrome"
-import { useSellableExcelExport } from "@/features/master-data/hooks/use-sellable-excel-export"
+import {
+    useSellableExcelExport,
+    type SellableExcelExportMode,
+} from "@/features/master-data/hooks/use-sellable-excel-export"
 import { useSellableGallerySelection } from "@/features/master-data/hooks/use-sellable-gallery-selection"
 import { useSellableListColumns } from "@/features/master-data/hooks/use-sellable-list-columns"
 import { useSellableListState } from "@/features/master-data/hooks/use-sellable-list-state"
@@ -82,7 +95,6 @@ export function SellableItemsListPage() {
             ? selection.selectedCount === 0
             : state.list.total === 0)
 
-    const [exportConfirmOpen, setExportConfirmOpen] = React.useState(false)
     const [selectionLaunchOpen, setSelectionLaunchOpen] = React.useState(false)
     const launchButtonRef = React.useRef<HTMLSpanElement>(null)
     const hasSelection = canSelect && selection.selectedCount > 0
@@ -102,86 +114,140 @@ export function SellableItemsListPage() {
         (next: SellableListLayout) => {
             if (next === layout) return
             state.setPreviewId(null)
-            setExportConfirmOpen(false)
             setSelectionLaunchOpen(false)
             filters.setLayout(next)
         },
         [filters, layout, state],
     )
 
-    const onSelectionExport = React.useCallback(() => {
-        if (selection.selectedCount === 0) return
-        setExportConfirmOpen(true)
-    }, [selection.selectedCount])
+    const handleExport = React.useCallback(
+        (mode: SellableExcelExportMode) => {
+            if (exportsSelection && selection.selectedCount === 0) return
+            const request = exportsSelection
+                ? {
+                      mode,
+                      query: {
+                          resource: "sellable-items" as const,
+                          q: filters.q.trim() || undefined,
+                          productKind: filters.productKind,
+                          productCategoryId: filters.productCategoryId,
+                          productBrandId: filters.productBrandId,
+                          deliveryRegion: filters.deliveryRegion,
+                          deliveryExtent: filters.deliveryExtent,
+                          includeFreightExtra: filters.includeFreightExtra,
+                          productPriceKind: filters.productPriceKind,
+                          productSalesPriceMin: filters.productSalesPriceMin,
+                          productSalesPriceMax: filters.productSalesPriceMax,
+                          // 只按勾选的商品复核，不重新取回全部结果。
+                          skuIds: [...selection.selectedIds],
+                      },
+                      selectedIds: selection.selectedIds,
+                  }
+                : { mode, query: state.exportQuery }
 
-    const onConfirmSelectionExport = React.useCallback(() => {
-        void excelExport
-            .handleExcelExport({
-                query: {
-                    resource: "sellable-items",
-                    q: filters.q.trim() || undefined,
-                    productKind: filters.productKind,
-                    productCategoryId: filters.productCategoryId,
-                    productBrandId: filters.productBrandId,
-                    deliveryRegion: filters.deliveryRegion,
-                    deliveryExtent: filters.deliveryExtent,
-                    includeFreightExtra: filters.includeFreightExtra,
-                    productPriceKind: filters.productPriceKind,
-                    productSalesPriceMin: filters.productSalesPriceMin,
-                    productSalesPriceMax: filters.productSalesPriceMax,
-                    // 只按勾选的商品复核，不重新取回全部结果。
-                    skuIds: [...selection.selectedIds],
-                },
-                selectedIds: selection.selectedIds,
-            })
-            .then((ok) => {
-                if (ok) setExportConfirmOpen(false)
-            })
-    }, [excelExport, filters, selection.selectedIds])
+            void excelExport.handleExcelExport(request)
+        },
+        [
+            excelExport,
+            exportsSelection,
+            filters,
+            selection.selectedCount,
+            selection.selectedIds,
+            state.exportQuery,
+        ],
+    )
 
     const isPrimaryExport =
         hasSelection && !canLaunchSelection && !filters.hasPendingChanges
     const exportButton = canExport ? (
-        <LoadingButton
-            id="master-data-sellable-items-list-export"
-            loading={exportPending}
-            type="button"
-            variant={
-                isPrimaryExport
-                    ? exportDisabled
-                        ? "secondary"
-                        : "default"
-                    : "ghost"
-            }
-            size="sm"
-            className={isPrimaryExport ? undefined : styles.quietButton}
-            disabled={exportDisabled}
-            title={
-                listLoadFailed
-                    ? "请重试当前查询"
-                    : state.list.isPlaceholderData
-                      ? "请等待当前查询完成"
-                      : isGallery && !hasSelection
-                        ? "请先勾选要导出的商品"
-                        : undefined
-            }
-            onClick={() => {
-                if (exportsSelection) onSelectionExport()
-                else
-                    void excelExport.handleExcelExport({
-                        query: state.exportQuery,
-                    })
-            }}
-        >
-            {!exportPending ? (
-                <DownloadIcon data-icon="inline-start" aria-hidden="true" />
-            ) : null}
-            {exportPending
-                ? "导出中…"
-                : exportsSelection
-                  ? `${masterDataCopy.sellableExportSelected}${selection.selectedCount > 0 ? ` ${selection.selectedCount}` : ""}`
-                  : "导出当前结果"}
-        </LoadingButton>
+        <DropdownMenu>
+            <DropdownMenuTrigger
+                disabled={exportDisabled}
+                render={
+                    <LoadingButton
+                        id="master-data-sellable-items-list-export"
+                        loading={exportPending}
+                        type="button"
+                        variant={
+                            isPrimaryExport
+                                ? exportDisabled
+                                    ? "secondary"
+                                    : "default"
+                                : "ghost"
+                        }
+                        size="sm"
+                        className={
+                            isPrimaryExport ? undefined : styles.quietButton
+                        }
+                        disabled={exportDisabled}
+                        title={
+                            listLoadFailed
+                                ? "请重试当前查询"
+                                : state.list.isPlaceholderData
+                                  ? "请等待当前查询完成"
+                                  : isGallery && !hasSelection
+                                    ? "请先勾选要导出的商品"
+                                    : undefined
+                        }
+                    />
+                }
+            >
+                {!exportPending ? (
+                    <DownloadIcon data-icon="inline-start" aria-hidden="true" />
+                ) : null}
+                {exportPending
+                    ? "导出中…"
+                    : exportsSelection
+                      ? `${masterDataCopy.sellableExportSelected}${selection.selectedCount > 0 ? ` ${selection.selectedCount}` : ""}`
+                      : "导出当前结果"}
+                {!exportPending ? (
+                    <ChevronDownIcon
+                        data-icon="inline-end"
+                        aria-hidden="true"
+                    />
+                ) : null}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+                align="end"
+                side={hasSelection ? "top" : "bottom"}
+                className="w-64 p-1.5"
+            >
+                <DropdownMenuItem
+                    id="master-data-sellable-items-export-external"
+                    className="items-start gap-2.5 py-2"
+                    disabled={exportDisabled}
+                    onClick={() => handleExport("external")}
+                >
+                    <DownloadIcon
+                        aria-hidden="true"
+                        className="mt-0.5 size-4 text-muted-foreground"
+                    />
+                    <div className="min-w-0">
+                        <p className="font-medium">导出对外版（给客户）</p>
+                        <p className="text-xs text-muted-foreground">
+                            隐藏内部参考价、起订量与供应商信息
+                        </p>
+                    </div>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                    id="master-data-sellable-items-export-internal"
+                    className="items-start gap-2.5 py-2"
+                    disabled={exportDisabled}
+                    onClick={() => handleExport("internal")}
+                >
+                    <DownloadIcon
+                        aria-hidden="true"
+                        className="mt-0.5 size-4 text-muted-foreground"
+                    />
+                    <div className="min-w-0">
+                        <p className="font-medium">导出对内版（内部用）</p>
+                        <p className="text-xs text-muted-foreground">
+                            保留全部内部参考价与供应商信息
+                        </p>
+                    </div>
+                </DropdownMenuItem>
+            </DropdownMenuContent>
+        </DropdownMenu>
     ) : null
     const launchButton = canLaunchSelection ? (
         <span ref={launchButtonRef} className="inline-flex max-w-full">
@@ -266,8 +332,8 @@ export function SellableItemsListPage() {
                         </p>
                         {canExport ? (
                             <p className="text-body-compact text-muted-foreground">
-                                表格和卡片均可勾选商品，导出带主图、客户选品和配送地址填写页的
-                                Excel。表格未勾选时导出当前筛选结果。
+                                表格和卡片均可勾选商品，导出对外版（已剔除内部参考价与供应商）或对内版
+                                Excel，并附精简配送需求填写页。表格未勾选时导出当前筛选结果。
                             </p>
                         ) : null}
                         {canLaunchSelection ? (
@@ -289,17 +355,6 @@ export function SellableItemsListPage() {
             >
                 {`公司商品池 · ${state.list.total} 条结果`}
             </h2>
-
-            {canExport ? (
-                <SellableExportConfirmDialog
-                    open={exportConfirmOpen}
-                    rows={selection.selectedRows}
-                    pending={excelExport.pending}
-                    onOpenChange={setExportConfirmOpen}
-                    onRemove={(id) => selection.toggle(id, false)}
-                    onConfirm={onConfirmSelectionExport}
-                />
-            ) : null}
 
             {canLaunchSelection ? (
                 <BookCreateDialog

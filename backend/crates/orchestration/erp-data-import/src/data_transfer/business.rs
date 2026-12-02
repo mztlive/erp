@@ -455,6 +455,9 @@ impl TransferHandler for BusinessTransfers {
         ) {
             normalize_workbench_input(kind, &mut input)?;
         }
+        if kind == TransferKind::ProductPoolExcel {
+            super::workbook::parse_pool_export_mode(&input)?;
+        }
         if !kind.is_export() {
             return self.prepare_import(kind, input, actor).await;
         }
@@ -854,6 +857,19 @@ mod tests {
                 transfer_permission(TransferKind::SupplyBatch, &input),
                 Err(Error::ValidationError(_))
             ));
+        }
+    }
+
+    #[test]
+    fn product_pool_export_mode_accepts_external_internal_or_omitted_and_rejects_others() {
+        use super::super::workbook::{PoolExportMode, parse_pool_export_mode};
+
+        assert_eq!(parse_pool_export_mode(&json!({})).unwrap(), PoolExportMode::Internal);
+        assert_eq!(parse_pool_export_mode(&json!({"mode": null})).unwrap(), PoolExportMode::Internal);
+        assert_eq!(parse_pool_export_mode(&json!({"mode": "internal"})).unwrap(), PoolExportMode::Internal);
+        assert_eq!(parse_pool_export_mode(&json!({"mode": "external"})).unwrap(), PoolExportMode::External);
+        for invalid in [json!({"mode": "public"}), json!({"mode": ""}), json!({"mode": 123})] {
+            assert!(matches!(parse_pool_export_mode(&invalid), Err(Error::ValidationError(_))));
         }
     }
 }

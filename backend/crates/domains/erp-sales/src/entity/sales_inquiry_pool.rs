@@ -33,12 +33,29 @@ pub const POOL_HEADERS: [&str; 20] = [
     "单位编码",
     "配送关联",
 ];
+/// 对外版导出的选品列顺序；彻底剔除内部价格、起订量、供应商编号、供应保障和 SPU 编号。
+pub const POOL_EXTERNAL_HEADERS: [&str; 14] = [
+    "主图",
+    "商品名称",
+    "规格",
+    "SKU 编号",
+    "市场价（含税）",
+    "商品类型",
+    "基础单位",
+    "条码",
+    "需求数量",
+    "销售价",
+    "需求备注",
+    "询价说明",
+    "单位编码",
+    "配送关联",
+];
 /// 允许删除展示列时仍须保留的需求列。
 pub const POOL_REQUIRED_HEADERS: [&str; 5] = ["SKU 编号", "单位编码", "需求数量", "销售价", "需求备注"];
 /// 需求解析器接收的唯一字段顺序，不包含供应商、展示价格和配送关联。
 const REQUIREMENT_HEADERS: [&str; 7] =
     ["SKU 编号", "商品名称", "规格", "单位编码", "需求数量", "销售价", "需求备注"];
-/// 自动配送页的业务列；辅助核对列另按模板版本附加。
+/// 自动配送页的业务列（v1–v4）；辅助核对列另按模板版本附加。
 pub const POOL_DELIVERY_HEADERS: [&str; 12] = [
     "商品名称",
     "SKU 编号",
@@ -53,11 +70,30 @@ pub const POOL_DELIVERY_HEADERS: [&str; 12] = [
     "要求交付日期",
     "交付条件",
 ];
-/// 从选品页重算配送自动列所需的完整来源。
+/// v5 精简后的自动配送页业务列（去掉 SPU 编号）。
+pub const POOL_DELIVERY_HEADERS_V5: [&str; 11] = [
+    "商品名称",
+    "SKU 编号",
+    "收件人",
+    "联系电话",
+    "省",
+    "市",
+    "区县",
+    "详细地址",
+    "配送数量",
+    "要求交付日期",
+    "交付条件",
+];
+/// 从选品页重算配送自动列所需的完整来源（v2–v4）。
 pub const POOL_DELIVERY_SOURCE_HEADERS: [&str; 5] =
     ["配送关联", "商品名称", "SKU 编号", "SPU 编号", "需求数量"];
-/// v4 的辅助列，只作填写提示，禁止作为需求或数量事实。
+/// 从选品页重算 v5 配送自动列所需的来源。
+pub const POOL_DELIVERY_SOURCE_HEADERS_V5: [&str; 4] =
+    ["配送关联", "商品名称", "SKU 编号", "需求数量"];
+/// v3/v4 的辅助列，只作填写提示，禁止作为需求或数量事实。
 const CHECK_HEADERS: [&str; 6] = ["需求数量", "已分配数量", "剩余数量", "分配状态", "核对数量", "核对商品"];
+/// v5 的辅助列，1 列可见「数量核对」加 4 列隐藏计算辅助列，禁止作为需求或数量事实。
+const CHECK_HEADERS_V5: [&str; 5] = ["数量核对", "核对需求", "核对已配", "核对数量", "核对商品"];
 /// 非法选品列布局的固定提示。
 pub const INVALID_POOL_HEADERS: &str = "选品页表头无效；可删除展示列，但须保留 SKU 编号、单位编码、需求数量、销售价及需求备注，且不能新增列或重复表头";
 
@@ -68,11 +104,12 @@ pub enum PoolTemplateVersion {
     V2,
     V3,
     V4,
+    V5,
 }
 
 impl PoolTemplateVersion {
     /// 当前导出版本。
-    pub const CURRENT: Self = Self::V4;
+    pub const CURRENT: Self = Self::V5;
 
     /// 读取模板版本标识。
     /// 结果：已发布版本返回其能力类型，未知版本返回空值。
@@ -80,7 +117,9 @@ impl PoolTemplateVersion {
     ///
     /// 输入约定：`marker` 为填写说明中的原始版本字符串。
     pub fn from_marker(marker: &str) -> Option<Self> {
-        [Self::V1, Self::V2, Self::V3, Self::V4].into_iter().find(|version| version.marker() == marker)
+        [Self::V1, Self::V2, Self::V3, Self::V4, Self::V5]
+            .into_iter()
+            .find(|version| version.marker() == marker)
     }
 
     /// 取得文件中的稳定版本标识。
@@ -91,6 +130,7 @@ impl PoolTemplateVersion {
             Self::V2 => "sales-inquiry-pool-v2",
             Self::V3 => "sales-inquiry-pool-v3",
             Self::V4 => "sales-inquiry-pool-v4",
+            Self::V5 => "sales-inquiry-pool-v5",
         }
     }
 
@@ -100,13 +140,40 @@ impl PoolTemplateVersion {
         !matches!(self, Self::V1)
     }
 
+    /// 取得配送页表头所在的 1-based 行号。
+    /// 结果：v5 第 1 行为分组提示区，表头在第 2 行；v1–v4 在第 1 行。
+    pub const fn delivery_header_row(self) -> u32 {
+        match self {
+            Self::V5 => 2,
+            Self::V1 | Self::V2 | Self::V3 | Self::V4 => 1,
+        }
+    }
+
+    /// 取得该版本配送页的业务表头。
+    pub fn delivery_headers(self) -> &'static [&'static str] {
+        match self {
+            Self::V5 => &POOL_DELIVERY_HEADERS_V5,
+            Self::V1 | Self::V2 | Self::V3 | Self::V4 => &POOL_DELIVERY_HEADERS,
+        }
+    }
+
+    /// 取得从选品页重算配送自动列所需的来源表头。
+    pub fn delivery_source_headers(self) -> &'static [&'static str] {
+        match self {
+            Self::V1 => &[],
+            Self::V2 | Self::V3 | Self::V4 => &POOL_DELIVERY_SOURCE_HEADERS,
+            Self::V5 => &POOL_DELIVERY_SOURCE_HEADERS_V5,
+        }
+    }
+
     /// 取得该版本要求的辅助核对表头。
-    /// 结果：v1/v2 不含辅助列，v3 含四列，v4 含六列。
+    /// 结果：v1/v2 不含辅助列，v3 含四列，v4 含六列，v5 含五列。
     pub fn check_headers(self) -> &'static [&'static str] {
         match self {
             Self::V1 | Self::V2 => &[],
             Self::V3 => &CHECK_HEADERS[..4],
             Self::V4 => &CHECK_HEADERS,
+            Self::V5 => &CHECK_HEADERS_V5,
         }
     }
 }
@@ -199,16 +266,38 @@ mod tests {
 
     #[test]
     fn published_template_versions_keep_their_original_capabilities() {
-        for (version, automatic, checks) in [
-            (PoolTemplateVersion::V1, false, 0),
-            (PoolTemplateVersion::V2, true, 0),
-            (PoolTemplateVersion::V3, true, 4),
-            (PoolTemplateVersion::V4, true, 6),
+        for (version, automatic, header_row, delivery_cols, source_cols, checks) in [
+            (PoolTemplateVersion::V1, false, 1, 12, 0, 0),
+            (PoolTemplateVersion::V2, true, 1, 12, 5, 0),
+            (PoolTemplateVersion::V3, true, 1, 12, 5, 4),
+            (PoolTemplateVersion::V4, true, 1, 12, 5, 6),
+            (PoolTemplateVersion::V5, true, 2, 11, 4, 5),
         ] {
             assert_eq!(PoolTemplateVersion::from_marker(version.marker()), Some(version));
             assert_eq!(version.automatic_delivery(), automatic);
+            assert_eq!(version.delivery_header_row(), header_row);
+            assert_eq!(version.delivery_headers().len(), delivery_cols);
+            assert_eq!(version.delivery_source_headers().len(), source_cols);
             assert_eq!(version.check_headers().len(), checks);
         }
-        assert_eq!(PoolTemplateVersion::from_marker("sales-inquiry-pool-v5"), None);
+        assert_eq!(PoolTemplateVersion::from_marker("sales-inquiry-pool-v6"), None);
+    }
+
+    #[test]
+    fn external_headers_keep_customer_fields_and_exclude_internal_fields() {
+        let layout = PoolSelectionLayout::new(&POOL_EXTERNAL_HEADERS).unwrap();
+        assert_eq!(layout.headers().len(), POOL_EXTERNAL_HEADERS.len());
+        assert!(POOL_EXTERNAL_HEADERS.contains(&"市场价（含税）"));
+        assert!(POOL_EXTERNAL_HEADERS.contains(&"销售价"));
+        for internal in [
+            "一件代发价（含税）",
+            "集采价（含税）",
+            "集采起订量",
+            "供应商编号",
+            "供应保障",
+            "SPU 编号",
+        ] {
+            assert!(!POOL_EXTERNAL_HEADERS.contains(&internal), "external headers must exclude {internal}");
+        }
     }
 }

@@ -293,6 +293,16 @@ export function TransferExportResult({
                     文件格式：{destination.format}
                 </p>
             )}
+            {context.kind === "product_pool_excel" &&
+                (context.context.mode === "external" ||
+                    context.context.mode === "internal") && (
+                    <p className="text-muted-foreground">
+                        导出模式：
+                        {context.context.mode === "external"
+                            ? "对外版（已隐藏内部信息）"
+                            : "对内版（含内部参考信息）"}
+                    </p>
+                )}
             {context.context.file_name && (
                 <p className="break-all text-muted-foreground">
                     文件名称：{context.context.file_name}

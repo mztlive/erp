@@ -5,14 +5,19 @@ import { runDataTransfer, downloadTransfer } from "@/lib/data-transfer"
 import { getErrorMessage } from "@/lib/api/errors"
 import { sellableListParams } from "../api/lists/sellable"
 import type { MasterDataListQuery } from "../types"
+
+export type SellableExcelExportMode = "external" | "internal"
+
 export function useSellableExcelExport() {
     const mutation = useMutation({
         mutationFn: async (input: {
+            mode: SellableExcelExportMode
             query: MasterDataListQuery
             selectedIds?: ReadonlySet<string>
         }) => {
             if (input.selectedIds?.size === 0) return false
             const file = await runDataTransfer("product_pool_excel", {
+                mode: input.mode,
                 query: {
                     ...sellableListParams(input.query),
                     max_supplier_count:

@@ -63,6 +63,10 @@ pub(crate) fn export_file_exceeded() -> Error {
     Error::ValidationError("导出文件超过询价可导入的 5 MiB，请减少商品".into())
 }
 
+pub(crate) fn export_mode_invalid() -> Error {
+    Error::ValidationError("导出模式无效，仅支持对外版或对内版".into())
+}
+
 pub(crate) fn export_generate_failed() -> Error {
     Error::Internal("导出摘要生成失败".into())
 }

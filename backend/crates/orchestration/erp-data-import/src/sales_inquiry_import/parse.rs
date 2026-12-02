@@ -128,8 +128,8 @@ fn parse_sheets(mut sheets: HashMap<String, Vec<Row>>) -> Result<Workbook> {
     if let Some(version) = pool_version {
         strip_checks(&mut delivery_rows, version, &mut errors);
     }
-    let mut deliveries = if automatic {
-        pool_delivery::delivery_rows(&product_rows, delivery_rows, &mut errors)?
+    let mut deliveries = if let Some(version) = pool_version.filter(|version| version.automatic_delivery()) {
+        pool_delivery::delivery_rows(&product_rows, delivery_rows, version, &mut errors)?
     } else {
         data_rows(delivery_rows, DELIVERY_SHEET, &DELIVERY_HEADERS, &mut errors)
     };
@@ -196,14 +196,28 @@ fn check_version(sheets: &HashMap<String, Vec<Row>>) -> Result<TemplateVersion> 
 }
 
 pub(super) fn data_rows(
-    mut rows: Vec<Row>,
+    rows: Vec<Row>,
     sheet: &str,
     headers: &[&str],
     errors: &mut Vec<InquiryImportIssue>,
 ) -> Vec<Row> {
-    let valid = rows.first().is_some_and(|row| {
-        row.number == 1
-            && row.cells.len() <= headers.len()
+    data_rows_from(rows, sheet, headers, 1, errors)
+}
+
+pub(super) fn data_rows_from(
+    mut rows: Vec<Row>,
+    sheet: &str,
+    headers: &[&str],
+    header_row: u32,
+    errors: &mut Vec<InquiryImportIssue>,
+) -> Vec<Row> {
+    for row in rows.iter().filter(|row| row.number < header_row) {
+        if row.cells.iter().any(|cell| cell.formula) {
+            issue(errors, sheet, row.number, "表头", "公式单元格须先转换为值");
+        }
+    }
+    let valid = rows.iter().find(|row| row.number == header_row).is_some_and(|row| {
+        row.cells.len() <= headers.len()
             && headers.iter().enumerate().all(|(index, header)| {
                 row.cells.get(index).is_some_and(|cell| {
                     let matches = cell.value == *header
@@ -213,10 +227,12 @@ pub(super) fn data_rows(
             })
     });
     if !valid {
-        issue(errors, sheet, 1, "表头", "表头必须与当前客户模板完全一致，不接受供应商或内部字段");
+        issue(errors, sheet, header_row, "表头", "表头必须与当前客户模板完全一致，不接受供应商或内部字段");
     }
 
-    rows.retain(|row| row.number > 1 && row.cells.iter().any(|cell| !cell.value.is_empty() || cell.formula));
+    rows.retain(|row| {
+        row.number > header_row && row.cells.iter().any(|cell| !cell.value.is_empty() || cell.formula)
+    });
     for row in &mut rows {
         if row.cells.len() > headers.len() {
             issue(errors, sheet, row.number, "附加列", "客户模板不得添加字段");
