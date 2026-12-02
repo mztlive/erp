@@ -9,6 +9,7 @@ use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::{internal, sales_inquiry as sales_inquiry_permissions};
 use erp_sales::dto::sales_inquiry::{InquiryProcurementView, InquirySalesView};
 use erp_sales::entity::sales_inquiry::{InquiryStatus, SalesInquiry};
+pub use erp_sales::repository::sales_inquiry::{InquiryDeadlineBucket, InquiryListSort};
 use erp_sales::repository::sales_inquiry::{InquiryListFilter, InquiryReadScope};
 use erp_sales::service::sales_inquiry::SalesInquiryService;
 use erp_supply::inquiry::{InquiryFeeBasis, InquiryQuote, InquirySupplyService};
@@ -35,6 +36,9 @@ pub struct InquiryListParams {
     pub customer_id: Option<String>,
     pub status: Option<InquiryStatus>,
     pub page: Option<u64>,
+    pub page_size: Option<u32>,
+    pub sort: Option<InquiryListSort>,
+    pub deadline_bucket: Option<InquiryDeadlineBucket>,
     pub scope_version: Option<String>,
     pub task_status: Option<InquiryTaskFilter>,
 }
@@ -646,8 +650,17 @@ fn validate_template_ids(ids: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn parse_page_size(params: &InquiryListParams) -> Result<u32> {
+    let page_size = params.page_size.unwrap_or(20);
+    if !(1..=100).contains(&page_size) {
+        return Err(Error::inquiry_pagination_invalid());
+    }
+    Ok(page_size)
+}
+
 fn validate_page(params: &InquiryListParams, version: &str) -> Result<()> {
     let page = params.page.unwrap_or(1);
+    parse_page_size(params)?;
     if page == 0 || page > 500 || params.q.as_ref().is_some_and(|q| q.chars().count() > 100) {
         return Err(Error::inquiry_pagination_invalid());
     }
@@ -664,8 +677,10 @@ fn list_filter(params: &InquiryListParams) -> InquiryListFilter {
         q: params.q.clone(),
         customer_id: params.customer_id.clone(),
         status: params.status,
+        sort: params.sort.unwrap_or_default(),
+        deadline_bucket: params.deadline_bucket,
         page: params.page.unwrap_or(1),
-        page_size: 20,
+        page_size: params.page_size.unwrap_or(20).clamp(1, 100),
         ..Default::default()
     }
 }
@@ -681,7 +696,7 @@ fn list_view<T>(
         items,
         total,
         page: params.page.unwrap_or(1),
-        page_size: 20,
+        page_size: params.page_size.unwrap_or(20).clamp(1, 100),
         scope_version,
         no_scope,
         as_of: Instant::now().unix_secs(),
@@ -840,5 +855,40 @@ mod tests {
                 Err(Error::ConflictError(message)) if message.contains("DATA_SCOPE_CHANGED")
             ));
         }
+    }
+
+    #[test]
+    fn page_size_validation_and_filter_propagation_respect_bounds() {
+        for invalid in [0, 101, u32::MAX] {
+            let params = InquiryListParams { page_size: Some(invalid), ..Default::default() };
+            assert!(matches!(
+                validate_page(&params, "v"),
+                Err(err) if err.to_string() == Error::inquiry_pagination_invalid().to_string()
+            ));
+        }
+
+        for valid in [1, 20, 50, 100] {
+            let params = InquiryListParams {
+                page: Some(1),
+                page_size: Some(valid),
+                sort: Some(InquiryListSort::DeadlineAsc),
+                deadline_bucket: Some(InquiryDeadlineBucket::Overdue),
+                ..Default::default()
+            };
+            assert!(validate_page(&params, "v").is_ok());
+
+            let filter = list_filter(&params);
+            assert_eq!(filter.page_size, valid);
+            assert_eq!(filter.sort, InquiryListSort::DeadlineAsc);
+            assert_eq!(filter.deadline_bucket, Some(InquiryDeadlineBucket::Overdue));
+
+            let view = list_view(Vec::<String>::new(), 0, &params, "v".into(), false);
+            assert_eq!(view.page_size, valid);
+        }
+
+        let default_params = InquiryListParams::default();
+        assert_eq!(list_filter(&default_params).page_size, 20);
+        assert_eq!(list_filter(&default_params).sort, InquiryListSort::CreatedDesc);
+        assert_eq!(list_view(Vec::<String>::new(), 0, &default_params, "v".into(), false).page_size, 20);
     }
 }

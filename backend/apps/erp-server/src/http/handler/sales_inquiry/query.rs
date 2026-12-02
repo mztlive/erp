@@ -124,4 +124,36 @@ mod tests {
         assert!(serde_json::from_str::<InquiryTaskParams>(r#"{"task_id":"t","supplier_id":"s"}"#).is_err());
         assert!(serde_json::from_str::<InquiryTaskParams>(r#"{"task_id":"t"}"#).is_ok());
     }
+    #[test]
+    fn inquiry_list_params_accepts_page_size_sort_and_deadline_bucket_and_rejects_unknown() {
+        use erp_read_models::sales_center::inquiry::{InquiryDeadlineBucket, InquiryListSort};
+
+        let parsed: InquiryListParams = serde_json::from_str(
+            r#"{"page":2,"page_size":50,"sort":"deadline_asc","deadline_bucket":"due_soon"}"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.page, Some(2));
+        assert_eq!(parsed.page_size, Some(50));
+        assert_eq!(parsed.sort, Some(InquiryListSort::DeadlineAsc));
+        assert_eq!(parsed.deadline_bucket, Some(InquiryDeadlineBucket::DueSoon));
+
+        for valid in [
+            r#"{"sort":"created_desc"}"#,
+            r#"{"sort":"deadline_desc"}"#,
+            r#"{"sort":"updated_desc"}"#,
+            r#"{"deadline_bucket":"overdue"}"#,
+            r#"{"deadline_bucket":"unset"}"#,
+        ] {
+            assert!(serde_json::from_str::<InquiryListParams>(valid).is_ok());
+        }
+
+        for invalid in [
+            r#"{"sort":"invalid_sort"}"#,
+            r#"{"deadline_bucket":"next_year"}"#,
+            r#"{"page_size":-1}"#,
+            r#"{"unknown_field":"x"}"#,
+        ] {
+            assert!(serde_json::from_str::<InquiryListParams>(invalid).is_err());
+        }
+    }
 }

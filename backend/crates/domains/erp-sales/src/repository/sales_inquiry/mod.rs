@@ -1,14 +1,36 @@
 //! 询价列表及来源反查，所有查询使用调用方提供的 Executor。
 mod scope;
+use erp_core::common::time::Instant;
 use mongodb::Database;
 use mongodb::bson::{Document, doc, serialize_to_vec};
 use mongodb::options::FindOptions;
 use persistence_core::{Executor, PageResult, Result, aggregate, insert_literal_regex_filter, mongo_ops};
 pub use scope::InquiryReadScope;
+use serde::{Deserialize, Serialize};
 
 use crate::Result as SalesResult;
 use crate::entity::sales_inquiry::{InquiryStatus, SalesInquiry};
 use crate::repository::SalesInquiryExt;
+
+/// 询价列表排序方式。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InquiryListSort {
+    #[default]
+    CreatedDesc,
+    DeadlineAsc,
+    DeadlineDesc,
+    UpdatedDesc,
+}
+
+/// 询价截止时间分桶筛选。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InquiryDeadlineBucket {
+    Overdue,
+    DueSoon,
+    Unset,
+}
 
 /// 询价业务筛选；授权凭证由仓储入口独立接收。
 #[derive(Debug, Clone)]
@@ -19,6 +41,9 @@ pub struct InquiryListFilter {
     pub customer_id: Option<String>,
     pub status: Option<InquiryStatus>,
     pub q: Option<String>,
+    pub sort: InquiryListSort,
+    pub deadline_bucket: Option<InquiryDeadlineBucket>,
+    pub as_of_secs: Option<i64>,
     pub page: u64,
     pub page_size: u32,
 }
@@ -32,6 +57,9 @@ impl Default for InquiryListFilter {
             customer_id: None,
             status: None,
             q: None,
+            sort: InquiryListSort::CreatedDesc,
+            deadline_bucket: None,
+            as_of_secs: None,
             page: 1,
             page_size: 20,
         }
@@ -42,6 +70,11 @@ impl InquiryListFilter {
     /// 组装授权与业务筛选的交集，禁止关键字覆盖责任范围。
     /// 返回未删除、授权及查询条件交集。
     pub fn document(&self) -> Document {
+        self.document_at(self.as_of_secs.unwrap_or_else(|| Instant::now().unix_secs()))
+    }
+
+    /// 按指定业务时间戳组装未删除、授权及查询条件交集。
+    pub fn document_at(&self, now_secs: i64) -> Document {
         let mut parts = vec![doc! { "deleted_at": 0_i64 }];
         if let Some(ids) = &self.owner_user_ids {
             parts.push(doc! { "sales_owner_user_id": { "$in": ids } });
@@ -62,6 +95,9 @@ impl InquiryListFilter {
                 parts.push(doc! { "status": status_string(status) });
             }
         }
+        if let Some(bucket) = self.deadline_bucket {
+            parts.push(deadline_bucket_filter(bucket, now_secs));
+        }
 
         if let Some(q) = self.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
             let mut no = Document::new();
@@ -72,6 +108,52 @@ impl InquiryListFilter {
         }
         doc! { "$and": parts }
     }
+}
+
+fn deadline_bucket_filter(bucket: InquiryDeadlineBucket, now_secs: i64) -> Document {
+    match bucket {
+        InquiryDeadlineBucket::Overdue => doc! {
+            "deadline_at": { "$gt": 0_i64, "$lt": now_secs },
+            "status": { "$nin": ["confirmed", "closed"] },
+        },
+        InquiryDeadlineBucket::DueSoon => doc! {
+            "deadline_at": { "$gte": now_secs, "$lte": now_secs.saturating_add(3_i64 * 86_400) },
+            "status": { "$nin": ["confirmed", "closed"] },
+        },
+        InquiryDeadlineBucket::Unset => doc! { "deadline_at": 0_i64 },
+    }
+}
+
+fn sort_document(sort: InquiryListSort) -> Document {
+    match sort {
+        InquiryListSort::CreatedDesc => doc! { "created_at": -1_i32, "id": -1_i32 },
+        InquiryListSort::UpdatedDesc => doc! { "updated_at": -1_i32, "id": -1_i32 },
+        InquiryListSort::DeadlineDesc => doc! { "deadline_at": -1_i32, "created_at": -1_i32, "id": -1_i32 },
+        InquiryListSort::DeadlineAsc => {
+            doc! { "__deadline_missing": 1_i32, "deadline_at": 1_i32, "created_at": -1_i32, "id": -1_i32 }
+        },
+    }
+}
+
+fn deadline_asc_pipeline(prefix: Vec<Document>, filter: Document, skip: u64, limit: i64) -> Vec<Document> {
+    let mut pipeline = prefix;
+    pipeline.push(doc! { "$match": filter });
+    pipeline.push(doc! {
+        "$addFields": {
+            "__deadline_missing": {
+                "$cond": [{ "$lte": ["$deadline_at", 0_i64] }, 1_i32, 0_i32]
+            }
+        }
+    });
+    pipeline.push(doc! { "$sort": sort_document(InquiryListSort::DeadlineAsc) });
+    if skip > 0 {
+        pipeline.push(doc! { "$skip": i64::try_from(skip).unwrap_or(i64::MAX) });
+    }
+    if limit > 0 {
+        pipeline.push(doc! { "$limit": limit });
+    }
+    pipeline.push(doc! { "$unset": "__deadline_missing" });
+    pipeline
 }
 
 // 生成询价仓储条件前取与领域序列化一致的 `snake_case` 状态值，避免条件使用错误的字符串。
@@ -139,19 +221,25 @@ impl<'a> SalesInquiryRepository<'a> {
         let document = filter.document();
         let size = u64::from(filter.page_size.clamp(1, 100));
         let skip = filter.page.max(1).saturating_sub(1).saturating_mul(size);
+        let limit = i64::try_from(size).unwrap_or(100);
         let collection = self.db.sales_inquiries().collection();
-        let items = aggregate::find(
-            &collection,
-            document.clone(),
-            FindOptions::builder()
-                .sort(doc! { "created_at": -1, "id": -1 })
-                .skip(skip)
-                .limit(i64::try_from(size).unwrap_or(100))
-                .build(),
-            access_scope.lookup_after(doc! {}),
-            executor,
-        )
-        .await?;
+        let items = match filter.sort {
+            InquiryListSort::DeadlineAsc => {
+                let pipeline =
+                    deadline_asc_pipeline(access_scope.lookup_after(doc! {}), document.clone(), skip, limit);
+                aggregate::rows(&collection, pipeline, executor).await?
+            },
+            sort => {
+                aggregate::find(
+                    &collection,
+                    document.clone(),
+                    FindOptions::builder().sort(sort_document(sort)).skip(skip).limit(limit).build(),
+                    access_scope.lookup_after(doc! {}),
+                    executor,
+                )
+                .await?
+            },
+        };
         let total =
             aggregate::count(&collection, document, access_scope.lookup_after(doc! {}), executor).await?;
 
@@ -243,5 +331,81 @@ mod tests {
             search[0].as_document().unwrap().get_document("inquiry_no").unwrap().get_str("$regex").unwrap(),
             r"SO\.\[1\]"
         );
+    }
+
+    #[test]
+    fn deadline_bucket_builds_expected_filter_documents() {
+        let now = 1_700_000_000_i64;
+
+        let overdue =
+            InquiryListFilter { deadline_bucket: Some(InquiryDeadlineBucket::Overdue), ..Default::default() }
+                .document_at(now);
+        let overdue_parts = overdue.get_array("$and").unwrap();
+        assert_eq!(
+            overdue_parts.last().unwrap().as_document().unwrap(),
+            &doc! {
+                "deadline_at": { "$gt": 0_i64, "$lt": now },
+                "status": { "$nin": ["confirmed", "closed"] },
+            }
+        );
+
+        let due_soon =
+            InquiryListFilter { deadline_bucket: Some(InquiryDeadlineBucket::DueSoon), ..Default::default() }
+                .document_at(now);
+        let due_soon_parts = due_soon.get_array("$and").unwrap();
+        assert_eq!(
+            due_soon_parts.last().unwrap().as_document().unwrap(),
+            &doc! {
+                "deadline_at": { "$gte": now, "$lte": now + 3 * 86_400 },
+                "status": { "$nin": ["confirmed", "closed"] },
+            }
+        );
+
+        let unset =
+            InquiryListFilter { deadline_bucket: Some(InquiryDeadlineBucket::Unset), ..Default::default() }
+                .document_at(now);
+        let unset_parts = unset.get_array("$and").unwrap();
+        assert_eq!(unset_parts.last().unwrap().as_document().unwrap(), &doc! { "deadline_at": 0_i64 });
+    }
+
+    #[test]
+    fn sort_and_deadline_asc_pipeline_preserve_authorization_prefix() {
+        assert_eq!(sort_document(InquiryListSort::CreatedDesc), doc! { "created_at": -1_i32, "id": -1_i32 });
+        assert_eq!(sort_document(InquiryListSort::UpdatedDesc), doc! { "updated_at": -1_i32, "id": -1_i32 });
+        assert_eq!(
+            sort_document(InquiryListSort::DeadlineDesc),
+            doc! { "deadline_at": -1_i32, "created_at": -1_i32, "id": -1_i32 }
+        );
+
+        let auth_stage = doc! { "$match": { "sales_owner_user_id": "u1" } };
+        let filter_doc = doc! { "$and": [{ "deleted_at": 0_i64 }] };
+        let pipeline = deadline_asc_pipeline(vec![auth_stage.clone()], filter_doc.clone(), 20, 50);
+
+        assert_eq!(pipeline[0], auth_stage);
+        assert_eq!(pipeline[1], doc! { "$match": filter_doc });
+        assert_eq!(
+            pipeline[2],
+            doc! {
+                "$addFields": {
+                    "__deadline_missing": {
+                        "$cond": [{ "$lte": ["$deadline_at", 0_i64] }, 1_i32, 0_i32]
+                    }
+                }
+            }
+        );
+        assert_eq!(
+            pipeline[3],
+            doc! {
+                "$sort": {
+                    "__deadline_missing": 1_i32,
+                    "deadline_at": 1_i32,
+                    "created_at": -1_i32,
+                    "id": -1_i32
+                }
+            }
+        );
+        assert_eq!(pipeline[4], doc! { "$skip": 20_i64 });
+        assert_eq!(pipeline[5], doc! { "$limit": 50_i64 });
+        assert_eq!(pipeline[6], doc! { "$unset": "__deadline_missing" });
     }
 }

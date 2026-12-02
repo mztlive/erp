@@ -210,10 +210,18 @@ export type ProcurementInquiry = Omit<
         subject_version: string
     }[]
 }
+export type InquiryListSort =
+    | "created_desc"
+    | "deadline_asc"
+    | "deadline_desc"
+    | "updated_desc"
+export type InquiryDeadlineBucket = "overdue" | "due_soon" | "unset"
 export type InquiryListQuery = {
     task_status?: "open" | "completed"
     q?: string
     status?: string
+    sort?: InquiryListSort
+    deadline_bucket?: InquiryDeadlineBucket
     page: number
     page_size: number
     scope_version?: string

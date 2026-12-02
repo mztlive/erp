@@ -27,7 +27,10 @@ export function fetchInquiries(query: InquiryListQuery, procurement = false) {
         q: query.q,
         status: query.status,
         task_status: procurement ? query.task_status : undefined,
+        sort: query.sort,
+        deadline_bucket: query.deadline_bucket,
         page: query.page,
+        page_size: query.page_size,
         scope_version: query.scope_version,
     })
 }

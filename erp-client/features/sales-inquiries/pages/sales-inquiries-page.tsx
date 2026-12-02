@@ -14,6 +14,7 @@ import {
     ListSearchField,
     ListWorkspaceFilterBar,
     ListWorkspacePage,
+    MoneyValue,
     OptionCombobox,
     TableEmptyCell,
     TableIdentityCell,
@@ -31,13 +32,17 @@ import { patchUrl } from "@/lib/patch-search-params"
 import { hasPermission } from "@/lib/permissions"
 import { listFilterText } from "@/lib/ui-text"
 import { useSearchHotkey } from "@/lib/use-search-hotkey"
+import { cn } from "@/lib/utils"
 import { InquiryCreateImport } from "../components/inquiry-create-import"
 import { TRANSFER_LABEL, VALIDITY_LABEL } from "../components/inquiry-progress"
 import { inquiryKeys, useInquiries } from "../hooks/queries"
-import { inquiryDate } from "../lib/format"
+import { summarizeFeedback } from "../lib/feedback-summary"
+import { inquiryDate, inquiryDeadlineMeta } from "../lib/format"
 import {
     INQUIRY_STATUS_LABEL,
+    type InquiryDeadlineBucket,
     type InquiryListQuery,
+    type InquiryListSort,
     type InquiryStatus,
     type ProcurementInquiry,
     type SalesInquiry,
@@ -45,7 +50,9 @@ import {
 
 type InquiryRow = SalesInquiry | ProcurementInquiry
 
-const PAGE_SIZE = 20
+const DEFAULT_PAGE_SIZE = 20
+const PAGE_SIZE_OPTIONS = [20, 50, 100] as const
+const DEFAULT_SORT: InquiryListSort = "created_desc"
 const STATUS_OPTIONS = Object.entries(INQUIRY_STATUS_LABEL)
     .filter(([value]) => value !== "awaiting_procurement")
     .map(([value, label]) => ({ value, label }))
@@ -53,7 +60,27 @@ const TASK_STATUS_OPTIONS = [
     { value: "open", label: "待我处理" },
     { value: "completed", label: "已处理" },
 ] as const
-const EMPTY_FILTERS = { q: "", status: "", taskStatus: "" }
+const DEADLINE_BUCKET_OPTIONS: readonly {
+    value: InquiryDeadlineBucket
+    label: string
+}[] = [
+    { value: "overdue", label: "已超期" },
+    { value: "due_soon", label: "3日内到期" },
+    { value: "unset", label: "未设置" },
+]
+const SORT_OPTIONS: readonly { value: InquiryListSort; label: string }[] = [
+    { value: "created_desc", label: "最新创建" },
+    { value: "deadline_asc", label: "截止日最近" },
+    { value: "deadline_desc", label: "截止日最晚" },
+    { value: "updated_desc", label: "最近更新" },
+]
+const EMPTY_FILTERS = {
+    q: "",
+    status: "",
+    taskStatus: "",
+    deadlineBucket: "",
+    sort: DEFAULT_SORT,
+}
 const DEFAULT_COLUMN_VISIBILITY = {
     inquiry_no: false,
     requirement_version: false,
@@ -68,6 +95,9 @@ function useInquiryListFilters(procurement: boolean) {
     const searchParams = useSearchParams()
     const rawStatus = searchParams.get("status")
     const rawTaskStatus = searchParams.get("task_status")
+    const rawDeadlineBucket = searchParams.get("deadline_bucket")
+    const rawSort = searchParams.get("sort")
+    const rawPageSize = searchParams.get("page_size")
     const q = searchParams.get("q")?.trim() ?? ""
     const status =
         rawStatus === "awaiting_procurement"
@@ -78,22 +108,43 @@ function useInquiryListFilters(procurement: boolean) {
         ? TASK_STATUS_OPTIONS.find((option) => option.value === rawTaskStatus)
               ?.value
         : undefined
+    const deadlineBucket = DEADLINE_BUCKET_OPTIONS.find(
+        (option) => option.value === rawDeadlineBucket,
+    )?.value
+    const sort = SORT_OPTIONS.find((option) => option.value === rawSort)?.value
+    const effectiveSort = sort ?? DEFAULT_SORT
+    const parsedPageSize = Number(rawPageSize)
+    const matchedPageSize = PAGE_SIZE_OPTIONS.find(
+        (option) => option === parsedPageSize,
+    )
+    const pageSize = matchedPageSize ?? DEFAULT_PAGE_SIZE
     const removeStatus = rawStatus !== null && !status
     const removeTaskStatus = rawTaskStatus !== null && !taskStatus
+    const removeDeadlineBucket = rawDeadlineBucket !== null && !deadlineBucket
+    const removeSort = rawSort !== null && !sort
+    const removePageSize = rawPageSize !== null && !matchedPageSize
     const pageParam = searchParams.get("page")
     const rawPage = Number(pageParam)
     const removePage =
         pageParam !== null && (!Number.isSafeInteger(rawPage) || rawPage < 1)
     const page =
-        !removeStatus && !removeTaskStatus && !removePage && pageParam !== null
+        !removeStatus &&
+        !removeTaskStatus &&
+        !removeDeadlineBucket &&
+        !removeSort &&
+        !removePageSize &&
+        !removePage &&
+        pageParam !== null
             ? rawPage
             : 1
     const query: InquiryListQuery = {
         q: q || undefined,
         status: status || undefined,
         task_status: taskStatus,
+        deadline_bucket: deadlineBucket,
+        sort: sort && sort !== DEFAULT_SORT ? sort : undefined,
         page,
-        page_size: PAGE_SIZE,
+        page_size: pageSize,
     }
     const updateUrl = React.useCallback(
         (patch: Parameters<typeof patchUrl>[1]) =>
@@ -104,7 +155,13 @@ function useInquiryListFilters(procurement: boolean) {
         [pathname, router, searchParams],
     )
     const form = useAppForm({
-        defaultValues: { q, status, taskStatus: taskStatus ?? "" },
+        defaultValues: {
+            q,
+            status,
+            taskStatus: taskStatus ?? "",
+            deadlineBucket: deadlineBucket ?? "",
+            sort: effectiveSort,
+        },
         onSubmit: ({ value, formApi }) => {
             const search = value.q.trim()
             formApi.reset({ ...value, q: search })
@@ -112,6 +169,11 @@ function useInquiryListFilters(procurement: boolean) {
                 q: search,
                 status: value.status,
                 task_status: procurement ? value.taskStatus : null,
+                deadline_bucket: value.deadlineBucket,
+                sort:
+                    value.sort && value.sort !== DEFAULT_SORT
+                        ? value.sort
+                        : null,
                 page: null,
             })
         },
@@ -119,25 +181,65 @@ function useInquiryListFilters(procurement: boolean) {
     const draft = useStore(form.store, (state) => state.values)
 
     React.useEffect(() => {
-        form.reset({ q, status, taskStatus: taskStatus ?? "" })
-    }, [form, q, status, taskStatus])
+        form.reset({
+            q,
+            status,
+            taskStatus: taskStatus ?? "",
+            deadlineBucket: deadlineBucket ?? "",
+            sort: effectiveSort,
+        })
+    }, [form, q, status, taskStatus, deadlineBucket, effectiveSort])
 
     React.useEffect(() => {
-        if (removeStatus || removeTaskStatus || removePage) {
+        if (
+            removeStatus ||
+            removeTaskStatus ||
+            removeDeadlineBucket ||
+            removeSort ||
+            removePageSize ||
+            removePage
+        ) {
             updateUrl({
                 ...(removeStatus ? { status: null } : {}),
                 ...(removeTaskStatus ? { task_status: null } : {}),
+                ...(removeDeadlineBucket ? { deadline_bucket: null } : {}),
+                ...(removeSort ? { sort: null } : {}),
+                ...(removePageSize ? { page_size: null } : {}),
                 page: null,
             })
         }
-    }, [removeStatus, removeTaskStatus, removePage, updateUrl])
+    }, [
+        removeStatus,
+        removeTaskStatus,
+        removeDeadlineBucket,
+        removeSort,
+        removePageSize,
+        removePage,
+        updateUrl,
+    ])
 
     const clear = () => {
         form.reset(EMPTY_FILTERS)
-        updateUrl({ q: null, status: null, task_status: null, page: null })
+        updateUrl({
+            q: null,
+            status: null,
+            task_status: null,
+            deadline_bucket: null,
+            sort: null,
+            page: null,
+        })
     }
     const changePage = React.useCallback(
         (next: number) => updateUrl({ page: next > 1 ? String(next) : null }),
+        [updateUrl],
+    )
+    const changePageSize = React.useCallback(
+        (nextSize: number) =>
+            updateUrl({
+                page_size:
+                    nextSize !== DEFAULT_PAGE_SIZE ? String(nextSize) : null,
+                page: null,
+            }),
         [updateUrl],
     )
 
@@ -147,11 +249,74 @@ function useInquiryListFilters(procurement: boolean) {
         draft,
         clear,
         changePage,
-        hasActiveFilters: Boolean(q || status || taskStatus),
+        changePageSize,
+        hasActiveFilters: Boolean(q || status || taskStatus || deadlineBucket),
         hasPendingChanges:
             draft.q.trim() !== q ||
             draft.status !== status ||
-            draft.taskStatus !== (taskStatus ?? ""),
+            draft.taskStatus !== (taskStatus ?? "") ||
+            draft.deadlineBucket !== (deadlineBucket ?? "") ||
+            draft.sort !== effectiveSort,
+    }
+}
+
+function salesSupplyTotal(inquiry: SalesInquiry): string | null {
+    const latestFeedback = inquiry.feedbacks.at(-1)
+    if (!latestFeedback) return null
+    const requirementLines =
+        inquiry.requirements.find(
+            (item) => item.version === latestFeedback.requirement_version,
+        )?.data.lines ?? inquiry.draft.lines
+    return summarizeFeedback(
+        latestFeedback.data.lines,
+        requirementLines,
+        latestFeedback.data.fees,
+    ).grandTotal
+}
+
+function procurementWorkProgress(inquiry: ProcurementInquiry): {
+    completeCount: number
+    totalCount: number
+} | null {
+    const task = inquiry.work_items[0]
+    const scopeIds = task ? new Set(task.line_ids) : null
+    const scopedLines = scopeIds
+        ? inquiry.draft.lines.filter((line) => scopeIds.has(line.line_id))
+        : inquiry.draft.lines
+    const demandLines =
+        scopedLines.length > 0 ? scopedLines : inquiry.draft.lines
+    const totalCount = task ? task.line_ids.length : demandLines.length
+    if (totalCount === 0) return null
+
+    const work =
+        task?.status === "OPEN"
+            ? (inquiry.feedback_work.find(
+                  (entry) =>
+                      !entry.frozen &&
+                      entry.requirement_version ===
+                          inquiry.requirement_version &&
+                      (!task.owner_user_id ||
+                          entry.actor_id === task.owner_user_id),
+              ) ?? inquiry.feedback_work.find((entry) => !entry.frozen))
+            : undefined
+    const feedback =
+        work?.data ??
+        inquiry.feedbacks.find(
+            (entry) =>
+                entry.requirement_version === inquiry.requirement_version,
+        )?.data ??
+        inquiry.feedbacks.at(-1)?.data
+    if (!feedback) {
+        return { completeCount: 0, totalCount }
+    }
+    const summary = summarizeFeedback(
+        feedback.lines,
+        demandLines,
+        feedback.fees,
+    )
+    return {
+        completeCount: Math.min(summary.completeCount, totalCount),
+        totalCount,
     }
 }
 
@@ -196,27 +361,70 @@ function useInquiryListColumns(
                     />
                 ),
             },
+            {
+                id: "line_count",
+                header: "商品项数",
+                meta: {
+                    label: "商品项数",
+                    width: "quantity",
+                    align: "end",
+                    numeric: true,
+                },
+                cell: ({ row: { original } }) => {
+                    const count =
+                        procurement && "work_items" in original
+                            ? (original.work_items[0]?.line_ids.length ??
+                              original.draft.lines.length)
+                            : original.draft.lines.length
+                    return <TableTextCell value={`${count} 项`} numeric />
+                },
+            },
         ]
         if (procurement) {
-            columns.push({
-                id: "task_status",
-                header: "我的处理进度",
-                meta: { label: "我的处理进度", width: "status" },
-                cell: ({ row: { original } }) => {
-                    if (!("work_items" in original)) return <TableEmptyCell />
-                    const pending = original.work_items.some(
-                        (task) => task.status === "OPEN",
-                    )
-                    return (
-                        <BusinessStatusBadge
-                            context="list"
-                            label={pending ? "待我处理" : "已处理"}
-                            tone={pending ? "info" : "success"}
-                            appearance={pending ? "badge" : "quiet"}
-                        />
-                    )
+            columns.push(
+                {
+                    id: "task_status",
+                    header: "我的处理进度",
+                    meta: { label: "我的处理进度", width: "status" },
+                    cell: ({ row: { original } }) => {
+                        if (!("work_items" in original))
+                            return <TableEmptyCell />
+                        const pending = original.work_items.some(
+                            (task) => task.status === "OPEN",
+                        )
+                        return (
+                            <BusinessStatusBadge
+                                context="list"
+                                label={pending ? "待我处理" : "已处理"}
+                                tone={pending ? "info" : "success"}
+                                appearance={pending ? "badge" : "quiet"}
+                            />
+                        )
+                    },
                 },
-            })
+                {
+                    id: "work_progress",
+                    header: "报价进度",
+                    meta: {
+                        label: "报价进度",
+                        width: "quantity",
+                        align: "end",
+                        numeric: true,
+                    },
+                    cell: ({ row: { original } }) => {
+                        if (!("work_items" in original))
+                            return <TableEmptyCell />
+                        const progress = procurementWorkProgress(original)
+                        if (!progress) return <TableEmptyCell />
+                        return (
+                            <TableTextCell
+                                value={`${progress.completeCount} / ${progress.totalCount} 项`}
+                                numeric
+                            />
+                        )
+                    },
+                },
+            )
         } else {
             columns.push(
                 {
@@ -267,21 +475,70 @@ function useInquiryListColumns(
                         )
                     },
                 },
+                {
+                    id: "supply_total",
+                    header: "含税供给合计",
+                    meta: {
+                        label: "含税供给合计",
+                        width: "amount",
+                        align: "end",
+                        numeric: true,
+                    },
+                    cell: ({ row: { original } }) => {
+                        if ("work_items" in original) return <TableEmptyCell />
+                        const total = salesSupplyTotal(original)
+                        if (total === null) return <TableEmptyCell />
+                        return (
+                            <MoneyValue
+                                value={total}
+                                size="compact"
+                                display="compact"
+                            />
+                        )
+                    },
+                },
             )
         }
         columns.push(
             {
                 accessorKey: "deadline_at",
                 header: "询价截止",
-                meta: { label: "询价截止", numeric: true },
-                cell: ({ row: { original } }) =>
-                    original.deadline_at ? (
-                        <TableTextCell
-                            value={inquiryDate(original.deadline_at)}
-                        />
-                    ) : (
-                        <TableEmptyCell variant="label" label="未设置" />
-                    ),
+                meta: { label: "询价截止", width: "default", numeric: true },
+                cell: ({ row: { original } }) => {
+                    if (!original.deadline_at) {
+                        return <TableEmptyCell variant="label" label="未设置" />
+                    }
+                    const active = !["confirmed", "closed"].includes(
+                        original.status,
+                    )
+                    const meta = inquiryDeadlineMeta(
+                        original.deadline_at,
+                        active,
+                    )
+                    const hintToneClass =
+                        meta.tone === "destructive"
+                            ? "text-destructive"
+                            : meta.tone === "warning"
+                              ? "text-warning-soft-foreground"
+                              : "text-muted-foreground"
+                    return (
+                        <div className="min-w-0">
+                            <div className="num text-foreground/90">
+                                {inquiryDate(original.deadline_at)}
+                            </div>
+                            {meta.hint && meta.tone !== "neutral" ? (
+                                <div
+                                    className={cn(
+                                        "text-xs leading-4",
+                                        hintToneClass,
+                                    )}
+                                >
+                                    {meta.hint}
+                                </div>
+                            ) : null}
+                        </div>
+                    )
+                },
             },
             {
                 accessorKey: "inquiry_no",
@@ -421,9 +678,10 @@ function InquiryListWorkspace({
     const defaultColumnOrder = [
         "customer_name",
         "status",
+        "line_count",
         ...(procurement
-            ? ["task_status"]
-            : ["transfer_status", "quote_validity"]),
+            ? ["task_status", "work_progress"]
+            : ["transfer_status", "quote_validity", "supply_total"]),
         "deadline_at",
         "inquiry_no",
         "requirement_version",
@@ -436,10 +694,13 @@ function InquiryListWorkspace({
     const resetScope = scopeChanged && filters.query.page > 1
     const total = list.data?.total ?? 0
     const pagination = React.useMemo<PaginationState>(
-        () => ({ pageIndex: filters.query.page - 1, pageSize: PAGE_SIZE }),
-        [filters.query.page],
+        () => ({
+            pageIndex: filters.query.page - 1,
+            pageSize: filters.query.page_size,
+        }),
+        [filters.query.page, filters.query.page_size],
     )
-    const { changePage } = filters
+    const { changePage, changePageSize } = filters
     const resetEmptyPage =
         filters.query.page > 1 &&
         list.isSuccess &&
@@ -450,11 +711,21 @@ function InquiryListWorkspace({
         if (resetEmptyPage) changePage(1)
     }, [changePage, resetEmptyPage])
     const handlePaginationChange = React.useCallback(
-        ({ pageIndex }: PaginationState) => {
+        ({ pageIndex, pageSize: nextSize }: PaginationState) => {
             // 上一次查询的总数不能修正当前 URL 页码。
-            if (!list.isPlaceholderData) changePage(pageIndex + 1)
+            if (list.isPlaceholderData) return
+            if (nextSize !== filters.query.page_size) {
+                changePageSize(nextSize)
+            } else {
+                changePage(pageIndex + 1)
+            }
         },
-        [changePage, list.isPlaceholderData],
+        [
+            changePage,
+            changePageSize,
+            filters.query.page_size,
+            list.isPlaceholderData,
+        ],
     )
     const openCreate = () => router.push("/sales/inquiries/new")
     const retryList = () => {
@@ -520,7 +791,7 @@ function InquiryListWorkspace({
                                         aria-label="我的处理进度"
                                         filterLabel="我的进度"
                                         placeholder="全部"
-                                        className="w-44 max-w-full min-w-0"
+                                        className="w-36 max-w-full min-w-0"
                                         value={filters.draft.taskStatus}
                                         options={TASK_STATUS_OPTIONS}
                                         onValueChange={(value) =>
@@ -536,13 +807,45 @@ function InquiryListWorkspace({
                                     aria-label="处理状态"
                                     filterLabel="处理状态"
                                     placeholder="全部"
-                                    className="w-44 max-w-full min-w-0"
+                                    className="w-40 max-w-full min-w-0"
                                     value={filters.draft.status}
                                     options={STATUS_OPTIONS}
                                     onValueChange={(value) =>
                                         filters.form.setFieldValue(
                                             "status",
                                             value ?? "",
+                                        )
+                                    }
+                                />
+                                <OptionCombobox
+                                    id={`${prefix}-deadline-bucket`}
+                                    aria-label="截止筛选"
+                                    filterLabel="截止筛选"
+                                    placeholder="全部"
+                                    className="w-36 max-w-full min-w-0"
+                                    value={filters.draft.deadlineBucket}
+                                    options={DEADLINE_BUCKET_OPTIONS}
+                                    onValueChange={(value) =>
+                                        filters.form.setFieldValue(
+                                            "deadlineBucket",
+                                            value ?? "",
+                                        )
+                                    }
+                                />
+                                <OptionCombobox
+                                    id={`${prefix}-sort`}
+                                    aria-label="排序"
+                                    filterLabel="排序"
+                                    placeholder="最新创建"
+                                    allowClear={false}
+                                    className="w-36 max-w-full min-w-0"
+                                    value={filters.draft.sort}
+                                    options={SORT_OPTIONS}
+                                    onValueChange={(value) =>
+                                        filters.form.setFieldValue(
+                                            "sort",
+                                            (value as InquiryListSort) ??
+                                                DEFAULT_SORT,
                                         )
                                     }
                                 />
@@ -583,7 +886,7 @@ function InquiryListWorkspace({
                         showPagination={!listFailed}
                         rowCount={listFailed ? 0 : total}
                         pagination={pagination}
-                        pageSizeOptions={[PAGE_SIZE]}
+                        pageSizeOptions={PAGE_SIZE_OPTIONS}
                         onPaginationChange={handlePaginationChange}
                         onRowOpen={
                             canOpenDetail
