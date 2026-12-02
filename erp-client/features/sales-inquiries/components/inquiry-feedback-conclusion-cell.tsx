@@ -1,6 +1,13 @@
 "use client"
 
 import * as React from "react"
+import { CheckIcon, ChevronDownIcon } from "lucide-react"
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { StatusBadge } from "@/components/ui/status-badge"
 import { cn } from "@/lib/utils"
 import {
@@ -10,42 +17,54 @@ import {
     type InquiryLine,
 } from "../types"
 
-type SelectableConclusion = Exclude<InquiryConclusion, "pending">
-
 const CONCLUSION_OPTIONS: readonly {
-    value: SelectableConclusion
+    value: InquiryConclusion
     shortLabel: string
     fullLabel: string
+    description: string
     idSuffix: string
     dotClass: string
-    activeClass: string
+    triggerClass: string
 }[] = [
     {
         value: "available",
         shortLabel: "可供",
-        fullLabel: "可供应（全量）",
+        fullLabel: "全量可供",
+        description: "按需求全量供应",
         idSuffix: "available",
         dotClass: "bg-success",
-        activeClass:
-            "bg-card font-medium text-success-soft-foreground shadow-2xs ring-1 ring-success-border/90",
+        triggerClass:
+            "border border-transparent bg-transparent text-foreground hover:border-border/70 hover:bg-muted/65",
     },
     {
         value: "partially_available",
         shortLabel: "部分",
-        fullLabel: "部分可供应",
+        fullLabel: "部分可供",
+        description: "填写实际可供数量与缺货原因",
         idSuffix: "partially-available",
         dotClass: "bg-warning",
-        activeClass:
-            "bg-card font-medium text-warning-soft-foreground shadow-2xs ring-1 ring-warning-border/90",
+        triggerClass:
+            "border border-warning-border/75 bg-warning-soft text-warning-soft-foreground hover:bg-warning-soft/85",
     },
     {
         value: "unavailable",
         shortLabel: "不供",
         fullLabel: "不供应",
+        description: "填写不可供原因，单价将暂存",
         idSuffix: "unavailable",
         dotClass: "bg-muted-foreground/70",
-        activeClass:
-            "bg-card font-medium text-foreground shadow-2xs ring-1 ring-border",
+        triggerClass:
+            "border border-border/75 bg-muted/80 text-muted-foreground hover:bg-muted",
+    },
+    {
+        value: "pending",
+        shortLabel: "待定",
+        fullLabel: "暂定待回复",
+        description: "稍后再确认供给结论",
+        idSuffix: "pending",
+        dotClass: "bg-muted-foreground/45",
+        triggerClass:
+            "border border-dashed border-border text-muted-foreground hover:bg-muted/65",
     },
 ]
 
@@ -64,9 +83,9 @@ function conclusionTone(conclusion: InquiryConclusion) {
 
 /**
  * 采购反馈「供给结论」单元格：
- * - 编辑态采用一键三段式分段开关（可供 / 部分 / 不供），减少弹窗点击并一眼可扫；
- * - 只读态展示统一语义 StatusBadge；
- * - 缺货 / 不可供原因由表格行下方的全宽附属原因条承载，避免窄列堆叠失衡。
+ * - 编辑态采用轻量语义下拉胶囊（可供保持安静中性，仅部分/不供/待定突出提示），避免整列色块砖墙；
+ * - 常规数量调整直接由「可供数量」输入框自动推导结论，下拉菜单服务显式切换与重置待定；
+ * - 只读态展示统一语义 StatusBadge。
  */
 export function InquiryFeedbackConclusionCell({
     readOnly,
@@ -98,112 +117,98 @@ export function InquiryFeedbackConclusionCell({
         )
     }
 
-    const activeIndex = CONCLUSION_OPTIONS.findIndex(
-        (option) => option.value === value.conclusion,
-    )
-
-    const handleKeyDown = (
-        event: React.KeyboardEvent<HTMLButtonElement>,
-        index: number,
-    ) => {
-        if (disabled) return
-        let nextIndex = -1
-        if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-            nextIndex = (index + 1) % CONCLUSION_OPTIONS.length
-        } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-            nextIndex =
-                (index - 1 + CONCLUSION_OPTIONS.length) %
-                CONCLUSION_OPTIONS.length
-        }
-        if (nextIndex < 0) return
-        event.preventDefault()
-        const target = CONCLUSION_OPTIONS[nextIndex]
-        onChangeConclusion(target.value)
-        requestAnimationFrame(() => {
-            document
-                .getElementById(`${prefix}-conclusion-${target.idSuffix}`)
-                ?.focus()
-        })
-    }
+    const currentOption =
+        CONCLUSION_OPTIONS.find(
+            (option) => option.value === value.conclusion,
+        ) ?? CONCLUSION_OPTIONS[3]
 
     return (
         <div className="space-y-1">
-            <div
-                id={`${prefix}-conclusion`}
-                role="radiogroup"
-                tabIndex={-1}
-                aria-label={`${line.product_name}供给结论`}
-                aria-invalid={Boolean(conclusionError) || undefined}
-                aria-describedby={
-                    conclusionError ? `${prefix}-conclusion-error` : undefined
-                }
-                className={cn(
-                    "grid h-control-sm w-full grid-cols-3 items-center gap-0.5 rounded-md bg-muted/60 p-0.5 transition-colors",
-                    compact && "bg-surface-sunken",
-                    conclusionError &&
-                        "bg-destructive-soft/50 ring-1 ring-destructive/65",
-                    disabled && "opacity-60",
-                )}
-            >
-                {CONCLUSION_OPTIONS.map((option, index) => {
-                    const active = value.conclusion === option.value
-                    const tabbable =
-                        activeIndex === -1 ? index === 0 : activeIndex === index
-                    return (
-                        <button
-                            key={option.value}
-                            id={`${prefix}-conclusion-${option.idSuffix}`}
-                            type="button"
-                            role="radio"
-                            aria-checked={active}
-                            aria-label={`${line.product_name}${option.fullLabel}`}
-                            title={option.fullLabel}
-                            disabled={disabled}
-                            tabIndex={tabbable ? 0 : -1}
+            <DropdownMenu>
+                <DropdownMenuTrigger
+                    id={`${prefix}-conclusion`}
+                    disabled={disabled}
+                    aria-label={`${line.product_name}供给结论：${currentOption.fullLabel}`}
+                    aria-invalid={Boolean(conclusionError) || undefined}
+                    aria-describedby={
+                        conclusionError
+                            ? `${prefix}-conclusion-error`
+                            : undefined
+                    }
+                    className={cn(
+                        "inline-flex w-full cursor-pointer items-center justify-between gap-1 rounded-md px-2 text-xs font-medium transition-colors outline-none select-none",
+                        compact ? "h-7" : "h-control-sm",
+                        currentOption.triggerClass,
+                        conclusionError &&
+                            "border-destructive/65 bg-destructive-soft/50 text-destructive",
+                        "focus-visible:ring-2 focus-visible:ring-primary/50",
+                        "disabled:pointer-events-none disabled:opacity-55",
+                    )}
+                >
+                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                        <span
+                            aria-hidden="true"
                             className={cn(
-                                "inline-flex h-full min-w-0 cursor-pointer items-center justify-center gap-1 rounded-sm px-1.5 text-xs transition-all outline-none select-none",
-                                "focus-visible:ring-2 focus-visible:ring-primary/50",
-                                compact && "gap-0.5 px-0.5 text-tiny",
-                                active
-                                    ? option.activeClass
-                                    : "font-normal text-muted-foreground hover:text-foreground",
-                                disabled && "cursor-not-allowed",
+                                "size-1.5 shrink-0 rounded-full",
+                                currentOption.dotClass,
                             )}
-                            onKeyDown={(event) => handleKeyDown(event, index)}
-                            onClick={() => {
-                                if (!active) onChangeConclusion(option.value)
-                            }}
-                        >
-                            {active ? (
-                                <span
-                                    aria-hidden="true"
-                                    className={cn(
-                                        "size-1.5 shrink-0 rounded-full",
-                                        option.dotClass,
-                                    )}
-                                />
-                            ) : null}
-                            <span className="truncate">
-                                {option.shortLabel}
-                            </span>
-                        </button>
-                    )
-                })}
-            </div>
+                        />
+                        <span className="truncate">
+                            {currentOption.shortLabel}
+                        </span>
+                    </span>
+                    <ChevronDownIcon
+                        aria-hidden="true"
+                        className="size-3 shrink-0 text-muted-foreground/75"
+                    />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-52 p-1">
+                    {CONCLUSION_OPTIONS.map((option) => {
+                        const active = value.conclusion === option.value
+                        return (
+                            <DropdownMenuItem
+                                key={option.value}
+                                id={`${prefix}-conclusion-${option.idSuffix}`}
+                                className="items-start justify-between gap-2 py-1.5"
+                                onClick={() => {
+                                    if (!active)
+                                        onChangeConclusion(option.value)
+                                }}
+                            >
+                                <div className="flex min-w-0 items-start gap-2">
+                                    <span
+                                        aria-hidden="true"
+                                        className={cn(
+                                            "mt-1.5 size-1.5 shrink-0 rounded-full",
+                                            option.dotClass,
+                                        )}
+                                    />
+                                    <div className="min-w-0">
+                                        <p className="text-body-compact font-medium">
+                                            {option.fullLabel}
+                                        </p>
+                                        <p className="text-tiny text-muted-foreground">
+                                            {option.description}
+                                        </p>
+                                    </div>
+                                </div>
+                                {active ? (
+                                    <CheckIcon
+                                        aria-hidden="true"
+                                        className="mt-0.5 size-3.5 shrink-0 text-primary"
+                                    />
+                                ) : null}
+                            </DropdownMenuItem>
+                        )
+                    })}
+                </DropdownMenuContent>
+            </DropdownMenu>
             {conclusionError ? (
                 <p
                     id={`${prefix}-conclusion-error`}
                     className="text-xs text-destructive"
                 >
                     {conclusionError}
-                </p>
-            ) : value.conclusion === "pending" ? (
-                <p className="flex items-center gap-1.5 text-xs text-warning-soft-foreground">
-                    <span
-                        aria-hidden="true"
-                        className="size-1.5 shrink-0 rounded-full bg-warning"
-                    />
-                    {compact ? "待回复" : "待确认结论"}
                 </p>
             ) : null}
         </div>

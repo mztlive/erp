@@ -3,6 +3,7 @@
 import * as React from "react"
 import {
     ChevronDownIcon,
+    ChevronRightIcon,
     CrosshairIcon,
     MapPinIcon,
     SearchIcon,
@@ -51,13 +52,20 @@ export function InquiryFeedbackDemand({
                         type="button"
                         variant="ghost"
                         size="xs"
-                        className="h-5 gap-1 rounded-md bg-muted/55 px-1.5 py-0 font-normal text-muted-foreground hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground"
+                        className="h-5 cursor-pointer gap-1 rounded-md border border-border/70 bg-muted/45 px-1.5 py-0 text-tiny font-normal text-foreground/80 transition-colors hover:border-primary/40 hover:bg-sidebar-accent/70 hover:text-primary"
                         aria-label={`${line.product_name}交付要求`}
                         aria-haspopup="dialog"
                         onClick={() => setOpen(true)}
                     >
-                        <TruckIcon className="size-3" aria-hidden="true" />
-                        交付要求
+                        <TruckIcon
+                            className="size-3 shrink-0"
+                            aria-hidden="true"
+                        />
+                        <span>交付要求</span>
+                        <ChevronRightIcon
+                            className="size-2.5 shrink-0 text-muted-foreground/70"
+                            aria-hidden="true"
+                        />
                     </Button>
                 )
             ) : (

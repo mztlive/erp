@@ -137,6 +137,42 @@ export function quoteExclusion(
     return null
 }
 
+export function findLowestComparableQuote(
+    quotes: readonly InternalQuote[],
+    line: InquiryLine,
+    round: number,
+    options?: {
+        activeOfferingIds?: ReadonlySet<string> | null
+        tax?: string | null
+    },
+): { quote: InternalQuote; refPrice: string } | null {
+    const candidates = quotes
+        .filter((item) => {
+            if (item.line_id !== line.line_id) return false
+            if (
+                options?.activeOfferingIds &&
+                !options.activeOfferingIds.has(item.supplier_offering_id)
+            )
+                return false
+            if (item.terms.unavailable) return false
+            return !quoteExclusion(item, line, round, options?.tax)
+        })
+        .map((quote) => ({
+            quote,
+            refPrice: quoteReferencePrice(quote, line.quantity),
+        }))
+        .sort((left, right) => {
+            const cmp = compareDecimal(left.refPrice, right.refPrice, 4)
+            if (cmp !== 0) return cmp
+            if (!left.quote.system_price_kind && right.quote.system_price_kind)
+                return -1
+            if (left.quote.system_price_kind && !right.quote.system_price_kind)
+                return 1
+            return right.quote.created_at - left.quote.created_at
+        })
+    return candidates[0] ?? null
+}
+
 export function quotePriceHint(
     quotes: InternalQuote[],
     price: string | null | undefined,

@@ -32,9 +32,11 @@ import { toast } from "@/components/ui/toast"
 import { useSupplierOfferingsForSkusQuery } from "@/features/supplier-offerings/hooks/queries"
 import { getErrorMessage } from "@/lib/api/errors"
 import {
+    compactFixed,
     compareDecimal,
     divideFixed,
     multiplyFixed,
+    normalizeFixed,
     parseDecimal,
     sumFixed,
 } from "@/lib/fixed-decimal"
@@ -45,6 +47,7 @@ import {
     newFeedbackPrice,
 } from "../lib/feedback-editing"
 import {
+    findLowestComparableQuote,
     latestSupplierQuotes,
     quoteExclusion,
     quoteReferencePrice,
@@ -52,16 +55,29 @@ import {
 } from "../lib/internal-quotes"
 import type { InquiryFeedbackLine, InquiryLine } from "../types"
 
-type PricingBasis = "lowest_comparable" | "supplier_quote"
+type PricingBasis =
+    | "lowest_comparable"
+    | "supplier_quote"
+    | "current_price"
+    | "fixed_price"
 type QuoteKind = "dropship" | "bulk" | "reply"
 type PricingScope = "selected" | "blank" | "non_unavailable"
+type AdjustMode = "percent" | "delta"
+type RoundingOption = "none" | "2" | "1" | "0"
 
 const PERCENT_PRESETS: readonly { value: string; label: string }[] = [
-    { value: "0", label: "0% 直接采纳" },
+    { value: "0", label: "0% 原价" },
     { value: "5", label: "+5%" },
     { value: "10", label: "+10%" },
     { value: "15", label: "+15%" },
+    { value: "-5", label: "-5%" },
 ]
+
+function applyPriceRounding(value: string, rounding: RoundingOption): string {
+    if (rounding === "none") return compactFixed(value)
+    const outputScale = rounding === "2" ? 2 : rounding === "1" ? 1 : 0
+    return compactFixed(normalizeFixed(value, { maxScale: 4, outputScale }))
+}
 
 function quoteKindLabel(quote: InternalQuote): string {
     if (quote.system_price_kind === "dropship") return "系统一件代发价"
@@ -77,9 +93,13 @@ export function InquiryRatioPricing({
     lines,
     disabled,
     selectedIds,
+    open: controlledOpen,
+    onOpenChange,
+    hideTrigger = false,
     triggerId = "procurement-inquiry-ratio-open",
     triggerLabel = "批量定价",
     onChange,
+    onApplyWithLabel,
 }: {
     inquiryId: string
     taskId: string
@@ -88,23 +108,43 @@ export function InquiryRatioPricing({
     lines: InquiryFeedbackLine[]
     disabled: boolean
     selectedIds?: ReadonlySet<string>
+    open?: boolean
+    onOpenChange?: (open: boolean) => void
+    hideTrigger?: boolean
     triggerId?: string
     triggerLabel?: string
-    onChange: (lines: InquiryFeedbackLine[]) => void
+    onChange?: (lines: InquiryFeedbackLine[]) => void
+    onApplyWithLabel?: (lines: InquiryFeedbackLine[], label: string) => void
 }) {
-    const [open, setOpen] = React.useState(false)
+    const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false)
+    const isControlled = controlledOpen !== undefined
+    const open = isControlled ? controlledOpen : uncontrolledOpen
+    const setOpen = React.useCallback(
+        (next: boolean) => {
+            if (!isControlled) setUncontrolledOpen(next)
+            onOpenChange?.(next)
+        },
+        [isControlled, onOpenChange],
+    )
+
     const [basis, setBasis] = React.useState<PricingBasis>("lowest_comparable")
     const [supplier, setSupplier] = React.useState("")
     const [kind, setKind] = React.useState<QuoteKind>("dropship")
-    const [percent, setPercent] = React.useState("15")
+    const [adjustMode, setAdjustMode] = React.useState<AdjustMode>("percent")
+    const [percent, setPercent] = React.useState("0")
+    const [delta, setDelta] = React.useState("0")
+    const [fixedPrice, setFixedPrice] = React.useState("")
+    const [rounding, setRounding] = React.useState<RoundingOption>("none")
     const [scope, setScope] = React.useState<PricingScope>("non_unavailable")
     const [markPendingAvailable, setMarkPendingAvailable] = React.useState(true)
     const [onlyUpdatable, setOnlyUpdatable] = React.useState(false)
     const basisTouchedRef = React.useRef(false)
 
-    const quotes = useInternalQuotes(inquiryId, taskId, open)
+    const needsQuotes =
+        open && (basis === "lowest_comparable" || basis === "supplier_quote")
+    const quotes = useInternalQuotes(inquiryId, taskId, needsQuotes)
     const offerings = useSupplierOfferingsForSkusQuery(
-        open ? demand.map((line) => line.sku_id) : [],
+        needsQuotes ? demand.map((line) => line.sku_id) : [],
     )
 
     const current = React.useMemo(
@@ -180,31 +220,62 @@ export function InquiryRatioPricing({
                     ? "lowest_comparable"
                     : suppliers.length > 0
                       ? "supplier_quote"
-                      : "lowest_comparable",
+                      : "current_price",
             )
         }
     }, [open, quotes.data, suppliers, supplier, hasComparableQuote])
 
     let error = ""
     let multiplier = ""
-    try {
-        parseDecimal(percent, { maxScale: 4, allowNegative: true })
-        if (compareDecimal(percent, "-100", 4) <= 0)
-            throw new Error("调整比例须大于 -100%")
-        multiplier = sumFixed(
-            [
-                "1",
-                divideFixed(percent, "100", {
-                    numeratorMaxScale: 4,
-                    denominatorMaxScale: 0,
-                    outputScale: 6,
-                    allowNegative: true,
-                }),
-            ],
-            { maxScale: 6, outputScale: 6, allowNegative: true },
-        )
-    } catch (failure) {
-        error = getErrorMessage(failure, "请输入有效比例，最多 4 位小数")
+    let validDelta = ""
+    let validFixedPrice = ""
+    if (basis === "fixed_price") {
+        const trimmed = fixedPrice.trim()
+        if (trimmed) {
+            try {
+                parseDecimal(trimmed, { maxScale: 4 })
+                if (compareDecimal(trimmed, "0", 4) < 0)
+                    throw new Error("固定单价不能为负数")
+                validFixedPrice = trimmed
+            } catch (failure) {
+                error = getErrorMessage(
+                    failure,
+                    "请输入有效单价，最多 4 位小数",
+                )
+            }
+        } else {
+            error = "请输入统一固定单价"
+        }
+    } else if (adjustMode === "percent") {
+        try {
+            parseDecimal(percent, { maxScale: 4, allowNegative: true })
+            if (compareDecimal(percent, "-100", 4) <= 0)
+                throw new Error("调整比例须大于 -100%")
+            multiplier = sumFixed(
+                [
+                    "1",
+                    divideFixed(percent, "100", {
+                        numeratorMaxScale: 4,
+                        denominatorMaxScale: 0,
+                        outputScale: 6,
+                        allowNegative: true,
+                    }),
+                ],
+                { maxScale: 6, outputScale: 6, allowNegative: true },
+            )
+        } catch (failure) {
+            error = getErrorMessage(failure, "请输入有效比例，最多 4 位小数")
+        }
+    } else {
+        try {
+            parseDecimal(delta, { maxScale: 4, allowNegative: true })
+            validDelta = delta.trim() || "0"
+        } catch (failure) {
+            error = getErrorMessage(
+                failure,
+                "请输入有效调价金额，最多 4 位小数",
+            )
+        }
     }
 
     const existingByLine = React.useMemo(
@@ -225,6 +296,9 @@ export function InquiryRatioPricing({
                       : existing?.conclusion !== "unavailable"
 
             let matchedQuote: InternalQuote | undefined
+            let basePrice: string | null = null
+            let sourceLabel = ""
+            let sourceKindLabel = ""
             let reason = ""
 
             if (scope === "selected" && (!hasSelection || !inScope)) {
@@ -233,42 +307,39 @@ export function InquiryRatioPricing({
                 reason = "本行已设为不供应"
             } else if (!inScope) {
                 reason = "已有供给单价，跳过"
+            } else if (basis === "fixed_price") {
+                if (validFixedPrice) {
+                    basePrice = validFixedPrice
+                    sourceLabel = "统一固定单价"
+                    sourceKindLabel = "保留原税率"
+                } else {
+                    reason = "请输入固定单价"
+                }
+            } else if (basis === "current_price") {
+                const currentGross =
+                    existing?.prices[0]?.unit_price_gross?.trim() ?? ""
+                if (!currentGross) {
+                    reason = "尚未填写供给单价"
+                } else {
+                    try {
+                        parseDecimal(currentGross, { maxScale: 4 })
+                        if (compareDecimal(currentGross, "0", 4) < 0) {
+                            reason = "当前单价格式无效"
+                        } else {
+                            basePrice = currentGross
+                            sourceLabel = "当前供给单价"
+                            sourceKindLabel = "保留原税率"
+                        }
+                    } catch {
+                        reason = "当前单价格式无效"
+                    }
+                }
             } else if (basis === "lowest_comparable") {
-                const candidates = current
-                    .filter((item) => {
-                        if (item.line_id !== line.line_id) return false
-                        if (
-                            activeOfferingIds &&
-                            !activeOfferingIds.has(item.supplier_offering_id)
-                        )
-                            return false
-                        if (item.terms.unavailable) return false
-                        return !quoteExclusion(item, line, round)
-                    })
-                    .map((quote) => ({
-                        quote,
-                        refPrice: quoteReferencePrice(quote, line.quantity),
-                    }))
-                    .sort((left, right) => {
-                        const cmp = compareDecimal(
-                            left.refPrice,
-                            right.refPrice,
-                            4,
-                        )
-                        if (cmp !== 0) return cmp
-                        if (
-                            !left.quote.system_price_kind &&
-                            right.quote.system_price_kind
-                        )
-                            return -1
-                        if (
-                            left.quote.system_price_kind &&
-                            !right.quote.system_price_kind
-                        )
-                            return 1
-                        return right.quote.created_at - left.quote.created_at
-                    })
-                matchedQuote = candidates[0]?.quote
+                const lowest = findLowestComparableQuote(current, line, round, {
+                    activeOfferingIds,
+                })
+                matchedQuote = lowest?.quote
+                basePrice = lowest?.refPrice ?? null
                 if (!matchedQuote) {
                     reason = "暂无满足条件的可比报价"
                 }
@@ -293,24 +364,50 @@ export function InquiryRatioPricing({
                         reason = "供给关系当前不可用"
                     } else {
                         reason = quoteExclusion(matchedQuote, line, round) ?? ""
+                        if (!reason) {
+                            basePrice = quoteReferencePrice(
+                                matchedQuote,
+                                line.quantity,
+                            )
+                        }
                     }
                 }
             }
 
             let price: string | null = null
-            if (matchedQuote && !reason && multiplier) {
-                try {
-                    price = multiplyFixed(
-                        quoteReferencePrice(matchedQuote, line.quantity),
-                        multiplier,
-                        {
+            if (basePrice !== null && !reason) {
+                if (basis === "fixed_price") {
+                    try {
+                        price = applyPriceRounding(basePrice, rounding)
+                    } catch {
+                        reason = "单价超出范围，请检查"
+                    }
+                } else if (adjustMode === "percent" && multiplier) {
+                    try {
+                        const raw = multiplyFixed(basePrice, multiplier, {
                             leftMaxScale: 4,
                             rightMaxScale: 6,
                             outputScale: 4,
-                        },
-                    )
-                } catch {
-                    reason = "计算结果超出金额范围，请检查比例"
+                        })
+                        price = applyPriceRounding(raw, rounding)
+                    } catch {
+                        reason = "计算结果超出金额范围，请检查比例"
+                    }
+                } else if (adjustMode === "delta" && validDelta) {
+                    try {
+                        const raw = sumFixed([basePrice, validDelta], {
+                            maxScale: 4,
+                            outputScale: 4,
+                            allowNegative: true,
+                        })
+                        if (compareDecimal(raw, "0", 4) < 0) {
+                            reason = "调整后单价不能为负数"
+                        } else {
+                            price = applyPriceRounding(raw, rounding)
+                        }
+                    } catch {
+                        reason = "计算结果超出金额范围，请检查金额"
+                    }
                 }
             }
 
@@ -318,13 +415,16 @@ export function InquiryRatioPricing({
                 ? (supplierNames.get(matchedQuote.supplier_id) ??
                   matchedQuote.supplier_name ??
                   "已登记供应商")
-                : ""
+                : sourceLabel
 
             return {
                 line,
                 existing,
                 quote: matchedQuote,
                 supplierName,
+                sourceKindLabel: matchedQuote
+                    ? quoteKindLabel(matchedQuote)
+                    : sourceKindLabel,
                 price,
                 reason,
             }
@@ -335,20 +435,24 @@ export function InquiryRatioPricing({
         selectedIds,
         scope,
         basis,
+        validFixedPrice,
         current,
         activeOfferingIds,
         round,
         supplier,
         kind,
+        adjustMode,
         multiplier,
+        validDelta,
+        rounding,
         supplierNames,
     ])
 
     const updatableRows = preview.filter((row) => row.price !== null)
     const count = updatableRows.length
     const visiblePreview = onlyUpdatable ? updatableRows : preview
-    const pending = quotes.isFetching || offerings.isFetching
-    const failed = quotes.isError || offerings.isError
+    const pending = needsQuotes && (quotes.isFetching || offerings.isFetching)
+    const failed = needsQuotes && (quotes.isError || offerings.isError)
     const selectedCount = selectedIds?.size ?? 0
 
     const handleApply = () => {
@@ -360,7 +464,7 @@ export function InquiryRatioPricing({
         const nextLines = lines.map((line) => {
             const row = previewByLineId.get(line.line_id)
             const demandLine = demandById.get(line.line_id)
-            if (!row?.quote || row.price === null || !demandLine) return line
+            if (!row || row.price === null || !demandLine) return line
 
             let nextLine = line
             if (markPendingAvailable && nextLine.conclusion === "pending") {
@@ -371,24 +475,31 @@ export function InquiryRatioPricing({
                     "available",
                 )
             }
+            const basePriceObj = nextLine.prices[0] ?? newFeedbackPrice()
             return {
                 ...nextLine,
                 prices: [
                     {
-                        ...(nextLine.prices[0] ?? newFeedbackPrice()),
+                        ...basePriceObj,
                         unit_price_gross: row.price,
-                        tax_rate: row.quote.terms.input_tax_rate,
+                        tax_rate: row.quote
+                            ? row.quote.terms.input_tax_rate
+                            : basePriceObj.tax_rate,
                     },
                 ],
             }
         })
-        onChange(nextLines)
+        if (onApplyWithLabel) {
+            onApplyWithLabel(nextLines, `批量定价（${count} 项）`)
+        } else {
+            onChange?.(nextLines)
+        }
         toast.add({
             title: `已批量定价 ${count} 项商品`,
             description:
                 updatedPendingCount > 0
                     ? `同时将其中 ${updatedPendingCount} 项待回复商品设为可供应，请核对后保存。`
-                    : "已更新单价与税率，请核对后保存处理进度。",
+                    : "已更新单价，请核对后保存处理进度。",
             type: "success",
         })
         setOpen(false)
@@ -396,27 +507,29 @@ export function InquiryRatioPricing({
 
     return (
         <>
-            <Button
-                id={triggerId}
-                type="button"
-                variant="ghost"
-                size="sm"
-                className={detailWorkspaceStyles.subtleButton}
-                disabled={disabled}
-                title="按最低可比报价或指定供应商报价批量设置供给单价"
-                onClick={() => setOpen(true)}
-            >
-                <SlidersHorizontalIcon
-                    aria-hidden="true"
-                    data-icon="inline-start"
-                />
-                {triggerLabel}
-                {selectedCount > 0 && (
-                    <span className="num rounded-sm bg-primary/12 px-1 text-tiny font-medium text-primary">
-                        {selectedCount}
-                    </span>
-                )}
-            </Button>
+            {!hideTrigger && (
+                <Button
+                    id={triggerId}
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className={detailWorkspaceStyles.subtleButton}
+                    disabled={disabled}
+                    title="按最低可比报价、指定供应商报价、当前单价或固定价批量设置供给单价"
+                    onClick={() => setOpen(true)}
+                >
+                    <SlidersHorizontalIcon
+                        aria-hidden="true"
+                        data-icon="inline-start"
+                    />
+                    {triggerLabel}
+                    {selectedCount > 0 && (
+                        <span className="num rounded-sm bg-primary/12 px-1 text-tiny font-medium text-primary">
+                            {selectedCount}
+                        </span>
+                    )}
+                </Button>
+            )}
             <Dialog open={open} onOpenChange={setOpen}>
                 <DialogContent
                     size="2xl"
@@ -426,7 +539,7 @@ export function InquiryRatioPricing({
                     <DialogHeader>
                         <DialogTitle>批量定价器</DialogTitle>
                         <DialogDescription>
-                            支持按「每行最低可比报价（跨供应商）」或指定供应商报价与比例一键生成含税供给单价，并同步填入来源税率。
+                            支持按最低可比报价、指定供应商报价、当前已填单价调幅或统一固定价批量生成含税供给单价，并支持取整。
                         </DialogDescription>
                     </DialogHeader>
                     <DialogBody className="space-y-4">
@@ -453,6 +566,14 @@ export function InquiryRatioPricing({
                                         {
                                             value: "supplier_quote",
                                             label: "指定供应商报价",
+                                        },
+                                        {
+                                            value: "current_price",
+                                            label: "基于当前已填单价调整",
+                                        },
+                                        {
+                                            value: "fixed_price",
+                                            label: "统一设为固定单价",
                                         },
                                     ]}
                                     onValueChange={(next) => {
@@ -567,55 +688,190 @@ export function InquiryRatioPricing({
                                 </>
                             )}
 
-                            <div
-                                className={cn(
-                                    "space-y-1.5",
-                                    basis === "lowest_comparable" &&
-                                        "md:col-span-2",
-                                )}
-                            >
-                                <Label
-                                    htmlFor="procurement-inquiry-ratio-percent"
-                                    className="text-xs font-medium text-foreground/80"
-                                >
-                                    调整比例（%）：加价填 15，降价填 -5
-                                </Label>
-                                <div className="flex flex-wrap items-center gap-1.5">
+                            {basis === "fixed_price" ? (
+                                <div className="space-y-1.5">
+                                    <Label
+                                        htmlFor="procurement-inquiry-ratio-fixed-price"
+                                        className="text-xs font-medium text-foreground/80"
+                                    >
+                                        统一含税单价（¥）
+                                    </Label>
                                     <Input
-                                        id="procurement-inquiry-ratio-percent"
+                                        id="procurement-inquiry-ratio-fixed-price"
                                         size="sm"
                                         inputMode="decimal"
-                                        className="num w-28 text-right"
-                                        value={percent}
+                                        placeholder="如 99.00"
+                                        className="num w-full text-right"
+                                        value={fixedPrice}
                                         onChange={(event) =>
-                                            setPercent(event.target.value)
+                                            setFixedPrice(
+                                                event.target.value.replaceAll(
+                                                    "¥",
+                                                    "",
+                                                ),
+                                            )
                                         }
                                     />
-                                    <div className="flex flex-wrap items-center gap-1">
-                                        {PERCENT_PRESETS.map((preset) => {
-                                            const active =
-                                                percent.trim() === preset.value
-                                            return (
-                                                <Button
-                                                    key={preset.value}
-                                                    id={`procurement-inquiry-ratio-preset-${preset.value}`}
-                                                    type="button"
-                                                    size="xs"
-                                                    variant={
-                                                        active
-                                                            ? "secondary"
-                                                            : "outline"
-                                                    }
-                                                    onClick={() =>
-                                                        setPercent(preset.value)
-                                                    }
-                                                >
-                                                    {preset.label}
-                                                </Button>
-                                            )
-                                        })}
-                                    </div>
                                 </div>
+                            ) : (
+                                <>
+                                    <div className="space-y-1.5">
+                                        <Label
+                                            htmlFor="procurement-inquiry-ratio-adjust-mode"
+                                            className="text-xs font-medium text-foreground/80"
+                                        >
+                                            调价方式
+                                        </Label>
+                                        <OptionCombobox
+                                            id="procurement-inquiry-ratio-adjust-mode"
+                                            size="sm"
+                                            allowClear={false}
+                                            aria-label="调价方式"
+                                            inputClassName="w-full"
+                                            value={adjustMode}
+                                            options={[
+                                                {
+                                                    value: "percent",
+                                                    label: "按比例调整（%）",
+                                                },
+                                                {
+                                                    value: "delta",
+                                                    label: "按固定金额加减（¥）",
+                                                },
+                                            ]}
+                                            onValueChange={(next) => {
+                                                if (next)
+                                                    setAdjustMode(
+                                                        next as AdjustMode,
+                                                    )
+                                            }}
+                                        />
+                                    </div>
+
+                                    {adjustMode === "percent" ? (
+                                        <div
+                                            className={cn(
+                                                "space-y-1.5",
+                                                basis !== "supplier_quote" &&
+                                                    "lg:col-span-2",
+                                            )}
+                                        >
+                                            <Label
+                                                htmlFor="procurement-inquiry-ratio-percent"
+                                                className="text-xs font-medium text-foreground/80"
+                                            >
+                                                调整比例（%）：加价填 5，降价填
+                                                -5
+                                            </Label>
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <Input
+                                                    id="procurement-inquiry-ratio-percent"
+                                                    size="sm"
+                                                    inputMode="decimal"
+                                                    className="num w-24 text-right"
+                                                    value={percent}
+                                                    onChange={(event) =>
+                                                        setPercent(
+                                                            event.target.value,
+                                                        )
+                                                    }
+                                                />
+                                                <div className="flex flex-wrap items-center gap-1">
+                                                    {PERCENT_PRESETS.map(
+                                                        (preset) => {
+                                                            const active =
+                                                                percent.trim() ===
+                                                                preset.value
+                                                            return (
+                                                                <Button
+                                                                    key={
+                                                                        preset.value
+                                                                    }
+                                                                    id={`procurement-inquiry-ratio-preset-${preset.value}`}
+                                                                    type="button"
+                                                                    size="xs"
+                                                                    variant={
+                                                                        active
+                                                                            ? "secondary"
+                                                                            : "outline"
+                                                                    }
+                                                                    onClick={() =>
+                                                                        setPercent(
+                                                                            preset.value,
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    {
+                                                                        preset.label
+                                                                    }
+                                                                </Button>
+                                                            )
+                                                        },
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="space-y-1.5">
+                                            <Label
+                                                htmlFor="procurement-inquiry-ratio-delta"
+                                                className="text-xs font-medium text-foreground/80"
+                                            >
+                                                加减金额（¥）：加 5 填 5，减 5
+                                                填 -5
+                                            </Label>
+                                            <Input
+                                                id="procurement-inquiry-ratio-delta"
+                                                size="sm"
+                                                inputMode="decimal"
+                                                className="num w-full text-right"
+                                                value={delta}
+                                                onChange={(event) =>
+                                                    setDelta(event.target.value)
+                                                }
+                                            />
+                                        </div>
+                                    )}
+                                </>
+                            )}
+
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor="procurement-inquiry-ratio-rounding"
+                                    className="text-xs font-medium text-foreground/80"
+                                >
+                                    尾数取整
+                                </Label>
+                                <OptionCombobox
+                                    id="procurement-inquiry-ratio-rounding"
+                                    size="sm"
+                                    allowClear={false}
+                                    aria-label="尾数取整"
+                                    inputClassName="w-full"
+                                    value={rounding}
+                                    options={[
+                                        {
+                                            value: "none",
+                                            label: "不取整（保留原精度）",
+                                        },
+                                        {
+                                            value: "2",
+                                            label: "保留 2 位小数（到分）",
+                                        },
+                                        {
+                                            value: "1",
+                                            label: "保留 1 位小数（到角）",
+                                        },
+                                        {
+                                            value: "0",
+                                            label: "四舍五入取整（到元）",
+                                        },
+                                    ]}
+                                    onValueChange={(next) => {
+                                        if (next)
+                                            setRounding(next as RoundingOption)
+                                    }}
+                                />
                             </div>
                         </div>
 
@@ -671,9 +927,9 @@ export function InquiryRatioPricing({
                             >
                                 正在读取供应商报价…
                             </p>
-                        ) : !suppliers.length ? (
+                        ) : needsQuotes && !suppliers.length ? (
                             <p className="text-xs text-muted-foreground">
-                                未找到当前可用的供给关系或供应商报价，请补齐供给关系或登记报价。
+                                暂无可用供应商报价，可切换「基于当前已填单价调整」或「统一设为固定单价」。
                             </p>
                         ) : null}
 
@@ -737,7 +993,7 @@ export function InquiryRatioPricing({
                                                     </div>
                                                 </TableCell>
                                                 <TableCell className="p-2 whitespace-normal">
-                                                    {row.quote ? (
+                                                    {row.supplierName ? (
                                                         <div className="min-w-0">
                                                             <p className="truncate">
                                                                 {
@@ -745,9 +1001,9 @@ export function InquiryRatioPricing({
                                                                 }
                                                             </p>
                                                             <p className="text-tiny text-muted-foreground">
-                                                                {quoteKindLabel(
-                                                                    row.quote,
-                                                                )}
+                                                                {
+                                                                    row.sourceKindLabel
+                                                                }
                                                             </p>
                                                         </div>
                                                     ) : (
@@ -786,7 +1042,10 @@ export function InquiryRatioPricing({
                     </DialogBody>
                     <DialogFooter className="sm:items-center">
                         <p className="mr-auto text-xs text-muted-foreground">
-                            将覆盖 {count} 项单价和税率，其他商品保留原值。
+                            {basis === "lowest_comparable" ||
+                            basis === "supplier_quote"
+                                ? `将覆盖 ${count} 项单价和税率，其他商品保留原值。`
+                                : `将更新 ${count} 项单价并保留原有税率，其他商品保留原值。`}
                         </p>
                         <Button
                             id="procurement-inquiry-ratio-cancel"

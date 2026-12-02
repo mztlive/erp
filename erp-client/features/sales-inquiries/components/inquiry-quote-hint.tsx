@@ -15,6 +15,7 @@ import {
 } from "@/lib/fixed-decimal"
 import { cn } from "@/lib/utils"
 import {
+    findLowestComparableQuote,
     latestSupplierQuotes,
     quoteExclusion,
     quotePriceHint,
@@ -70,10 +71,18 @@ function computeCompactPercent(
     }
 }
 
+function isSamePrice(left: string, right: string): boolean {
+    try {
+        return compareDecimal(left, right, 4) === 0
+    } catch {
+        return false
+    }
+}
+
 /**
- * 含税供给单价下方的统一交互式供应商报价参考条：
- * 将参考单价区间、供应商家数、运费核对状态、加价/倒挂差额与「打开供应商报价弹窗」
- * 收敛为单一可点击触发条，避免 4 行冗余文字堆叠。
+ * 独立「供应商参考」列单元格：
+ * - 紧凑双行设计（总高 ≤ 36px），彻底压低主表行高；
+ * - 价格区间点击打开多供应商比价弹窗，右侧「填」按钮支持行内一键采纳最低可比参考价。
  */
 export function InquiryQuoteHint({
     id,
@@ -86,7 +95,9 @@ export function InquiryQuoteHint({
     failed,
     disabled = false,
     unavailable = false,
+    activeOfferingIds,
     onOpenQuotes,
+    onQuickAdopt,
 }: {
     id: string
     quotes: InternalQuote[]
@@ -98,10 +109,15 @@ export function InquiryQuoteHint({
     failed: boolean
     disabled?: boolean
     unavailable?: boolean
+    activeOfferingIds?: ReadonlySet<string> | null
     onOpenQuotes: () => void
+    onQuickAdopt?: (quote: InternalQuote, refPrice: string) => void
 }) {
     const current = latestSupplierQuotes(quotes).filter(
-        (quote) => quote.line_id === line.line_id,
+        (quote) =>
+            quote.line_id === line.line_id &&
+            (!activeOfferingIds ||
+                activeOfferingIds.has(quote.supplier_offering_id)),
     )
     const uniqueSuppliers = new Set(current.map((item) => item.supplier_id))
         .size
@@ -302,74 +318,103 @@ export function InquiryQuoteHint({
     const compactDelta = price
         ? computeCompactPercent(price, hint.min, hint.max)
         : null
+    const lowest = findLowestComparableQuote(current, line, round, {
+        activeOfferingIds,
+        tax,
+    })
+    const showAdopt =
+        Boolean(onQuickAdopt) &&
+        Boolean(lowest) &&
+        !unavailable &&
+        !disabled &&
+        (!price?.trim() ||
+            (lowest ? !isSamePrice(price, lowest.refPrice) : false))
 
     return (
-        <div className="flex justify-end" aria-live="polite">
-            <Tooltip>
-                <TooltipTrigger
-                    render={
-                        <button
-                            id={id}
-                            type="button"
-                            disabled={disabled}
-                            aria-label={`${line.product_name}供应商报价 · 参考 ${priceRange}，${comparableSuppliers} 家 · 仅采购可见`}
-                            aria-haspopup="dialog"
-                            className="group -mr-1.5 inline-flex max-w-full cursor-pointer flex-col items-end gap-0.5 rounded-md px-1.5 py-1 text-right transition-colors hover:bg-sidebar-accent/70 focus-visible:outline-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-50"
-                            onClick={onOpenQuotes}
-                        />
-                    }
-                >
-                    <span className="inline-flex max-w-full items-center justify-end gap-1.5 text-xs">
-                        <span className="num truncate font-medium text-foreground/80 group-hover:text-primary">
-                            参考 {priceRange}
+        <div className="flex flex-col items-end gap-0.5" aria-live="polite">
+            <div className="flex max-w-full items-center justify-end gap-1">
+                <Tooltip>
+                    <TooltipTrigger
+                        render={
+                            <button
+                                id={id}
+                                type="button"
+                                disabled={disabled}
+                                aria-label={`${line.product_name}供应商报价 · 参考 ${priceRange}，${comparableSuppliers} 家 · 仅采购可见`}
+                                aria-haspopup="dialog"
+                                className="group inline-flex cursor-pointer items-center justify-end gap-0.5 rounded-sm px-1 py-0.5 text-right text-xs transition-colors hover:bg-sidebar-accent/70 focus-visible:outline-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-50"
+                                onClick={onOpenQuotes}
+                            />
+                        }
+                    >
+                        <span className="num whitespace-nowrap font-medium text-foreground/85 group-hover:text-primary">
+                            {priceRange}
                         </span>
-                        {compactDelta ? (
-                            <span
-                                className={cn(
-                                    "num shrink-0 rounded-sm px-1 text-tiny font-medium",
-                                    compactDelta.kind === "below"
-                                        ? "bg-warning-soft text-warning-soft-foreground"
-                                        : compactDelta.kind === "equal"
-                                          ? "bg-success-soft text-success-soft-foreground"
-                                          : "bg-muted text-muted-foreground",
-                                )}
-                            >
-                                {compactDelta.label}
-                            </span>
-                        ) : null}
                         <ChevronRightIcon
                             aria-hidden="true"
-                            className="size-3 shrink-0 text-muted-foreground/70 transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
+                            className="size-3 shrink-0 text-muted-foreground/65 transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
                         />
-                    </span>
-                    <span className="num text-tiny text-muted-foreground/80">
-                        {comparableSuppliers} 家
-                        {freightPending ? " · 运费待核" : " · 含运费"}
-                    </span>
-                </TooltipTrigger>
-                <TooltipContent side="bottom" align="end">
-                    <div className="space-y-0.5">
-                        <p className="num font-medium">
-                            参考单价 {priceRange}（{comparableSuppliers} 家
-                            {freightPending ? " · 运费待核" : " · 含运费"}）
-                        </p>
-                        {hint.message ? (
-                            <p
-                                className={cn(
-                                    "num",
-                                    hint.below &&
-                                        "text-warning-soft-foreground",
-                                )}
-                            >
-                                {hint.message}
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" align="end">
+                        <div className="space-y-0.5">
+                            <p className="num font-medium">
+                                参考单价 {priceRange}（{comparableSuppliers} 家
+                                {freightPending ? " · 运费待核" : " · 含运费"}）
                             </p>
-                        ) : null}
-                        <p className="text-muted-foreground">
-                            点击查看、登记或采纳供应商报价（仅采购可见）
-                        </p>
-                    </div>
-                </TooltipContent>
-            </Tooltip>
+                            {hint.message ? (
+                                <p
+                                    className={cn(
+                                        "num",
+                                        hint.below &&
+                                            "text-warning-soft-foreground",
+                                    )}
+                                >
+                                    {hint.message}
+                                </p>
+                            ) : null}
+                            <p className="text-muted-foreground">
+                                点击查看或比选全部供应商报价（仅采购可见）
+                            </p>
+                        </div>
+                    </TooltipContent>
+                </Tooltip>
+                {showAdopt && lowest && onQuickAdopt ? (
+                    <button
+                        id={`${id}-adopt`}
+                        type="button"
+                        disabled={disabled}
+                        title={`一键填入最低参考价 ¥${lowest.refPrice}`}
+                        aria-label={`一键填入${line.product_name}最低参考价 ¥${lowest.refPrice}`}
+                        className="inline-flex h-5 shrink-0 cursor-pointer items-center rounded-sm border border-primary/25 bg-sidebar-accent/70 px-1.5 text-tiny font-medium text-primary transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:outline-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-50"
+                        onClick={(event) => {
+                            event.stopPropagation()
+                            onQuickAdopt(lowest.quote, lowest.refPrice)
+                        }}
+                    >
+                        填
+                    </button>
+                ) : null}
+            </div>
+            <div className="flex items-center justify-end gap-1 pr-1">
+                {compactDelta ? (
+                    <span
+                        className={cn(
+                            "num shrink-0 rounded-sm px-1 text-tiny font-medium",
+                            compactDelta.kind === "below"
+                                ? "bg-warning-soft text-warning-soft-foreground"
+                                : compactDelta.kind === "equal"
+                                  ? "bg-success-soft text-success-soft-foreground"
+                                  : "bg-muted text-muted-foreground",
+                        )}
+                    >
+                        {compactDelta.label}
+                    </span>
+                ) : null}
+                <span className="num whitespace-nowrap text-tiny text-muted-foreground/80">
+                    {comparableSuppliers} 家
+                    {freightPending ? " · 运费待核" : " · 含运费"}
+                </span>
+            </div>
         </div>
     )
 }

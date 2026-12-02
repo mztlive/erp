@@ -6,18 +6,20 @@ import Link from "next/link"
 import {
     ArrowLeftIcon,
     ChevronDownIcon,
+    CopyIcon,
     DownloadIcon,
     FileTextIcon,
     FileSpreadsheetIcon,
     Maximize2Icon,
     Minimize2Icon,
+    MoreHorizontalIcon,
     PanelRightCloseIcon,
+    PlusIcon,
     TriangleAlertIcon,
     UploadIcon,
     XIcon,
 } from "lucide-react"
 import {
-    DecisionKpiBar,
     DetailWorkspaceBody,
     DetailWorkspaceChrome,
     DetailWorkspaceDirtyBadge,
@@ -49,7 +51,13 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+    Popover,
+    PopoverContent,
+    PopoverTrigger,
+} from "@/components/ui/popover"
 import { StatusBadge } from "@/components/ui/status-badge"
+import { toast } from "@/components/ui/toast"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { hasPermission } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
@@ -218,6 +226,7 @@ export function InquiryProcurementView({
     const [exportQuotesOpen, setExportQuotesOpen] = React.useState(false)
     const [importQuotesOpen, setImportQuotesOpen] = React.useState(false)
     const [referenceOpen, setReferenceOpen] = React.useState(false)
+    const [moreActionsOpen, setMoreActionsOpen] = React.useState(false)
     const [focusTable, setFocusTable] = React.useState(false)
     const [wide, setWide] = React.useState(false)
     const embeddedRoot = React.useRef<HTMLDivElement>(null)
@@ -251,6 +260,8 @@ export function InquiryProcurementView({
             disabled: false,
             completeCount: 0,
             totalCount: inquiry.draft.lines.length,
+            unpricedCount: inquiry.draft.lines.length,
+            errorCount: 0,
             availableCount: 0,
             partialCount: 0,
             unavailableCount: 0,
@@ -747,6 +758,10 @@ export function InquiryProcurementView({
         <InquiryActions
             workspace
             fillHeight={embedded}
+            assignmentButtonVariant={embedded ? "ghost" : "outline"}
+            onAssignmentActionOpen={
+                embedded ? () => setMoreActionsOpen(false) : undefined
+            }
             inquiry={inquiry}
             procurement
             task={task ?? completedTask}
@@ -825,39 +840,68 @@ export function InquiryProcurementView({
                         <DetailWorkspaceMeta items={headerMetaItems} />
                     ) : undefined
 
-                const headerSecondary = (
+                const headerSecondary = embedded ? (
+                    <Popover
+                        open={moreActionsOpen}
+                        onOpenChange={setMoreActionsOpen}
+                    >
+                        <PopoverTrigger
+                            render={
+                                <Button
+                                    id={`${referencePrefix}-more-actions`}
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    className={
+                                        detailWorkspaceStyles.quietButton
+                                    }
+                                    aria-label="更多操作"
+                                />
+                            }
+                        >
+                            <MoreHorizontalIcon aria-hidden="true" />
+                            <span>更多</span>
+                        </PopoverTrigger>
+                        <PopoverContent align="end" className="w-44 p-1">
+                            <div className="flex flex-col gap-0.5 [&_[data-slot=button]]:w-full [&_[data-slot=button]]:justify-start">
+                                <InquiryHistoryButton
+                                    inquiry={inquiry}
+                                    variant="ghost"
+                                    onOpen={() => setMoreActionsOpen(false)}
+                                />
+                                {assignmentActions}
+                            </div>
+                        </PopoverContent>
+                    </Popover>
+                ) : (
                     <>
-                        {!embedded && (
-                            <Button
-                                id="procurement-inquiry-focus-table"
-                                type="button"
-                                size="sm"
-                                variant={focusTable ? "secondary" : "outline"}
-                                aria-pressed={focusTable}
-                                onClick={() =>
-                                    setFocusTable((current) => !current)
-                                }
-                            >
-                                {focusTable ? (
-                                    <Minimize2Icon
-                                        aria-hidden="true"
-                                        data-icon="inline-start"
-                                    />
-                                ) : (
-                                    <Maximize2Icon
-                                        aria-hidden="true"
-                                        data-icon="inline-start"
-                                    />
-                                )}
-                                {focusTable ? "展开概览" : "专注表格"}
-                            </Button>
-                        )}
+                        <Button
+                            id="procurement-inquiry-focus-table"
+                            type="button"
+                            size="sm"
+                            variant={focusTable ? "secondary" : "outline"}
+                            aria-pressed={focusTable}
+                            onClick={() => setFocusTable((current) => !current)}
+                        >
+                            {focusTable ? (
+                                <Minimize2Icon
+                                    aria-hidden="true"
+                                    data-icon="inline-start"
+                                />
+                            ) : (
+                                <Maximize2Icon
+                                    aria-hidden="true"
+                                    data-icon="inline-start"
+                                />
+                            )}
+                            {focusTable ? "展开概览" : "专注表格"}
+                        </Button>
                         <InquiryHistoryButton
                             inquiry={inquiry}
-                            variant={embedded ? "ghost" : "outline"}
+                            variant="outline"
                         />
                         {assignmentActions}
-                        {!embedded && secondaryActions}
+                        {secondaryActions}
                     </>
                 )
 
@@ -987,225 +1031,193 @@ export function InquiryProcurementView({
                     feedbackStatus.totalCount - feedbackStatus.completeCount,
                 )
 
-                const embeddedAnomalyCount = Math.max(
-                    0,
-                    remainingCount - feedbackStatus.pendingCount,
-                )
-                const embeddedKpiBand = embedded ? (
-                    <DecisionKpiBar
-                        columns={4}
-                        ariaLabel="询价处理关键指标"
-                        items={[
-                            {
-                                id: "progress",
-                                label: canProcess ? "报价进度" : "商品与反馈",
-                                emphasis: "primary",
-                                formulaTooltipId: `${referencePrefix}-kpi-progress-help`,
-                                formulaTooltipLabel: "报价进度口径",
-                                formulaTooltip:
-                                    "已完善项数 = 已确定供给结论且价格、数量与原因无缺漏的商品行数。",
-                                value: canProcess
-                                    ? feedbackStatus.completeCount
-                                    : scopeLineCount,
-                                valueMeta: (
-                                    <span className="text-xs font-normal text-muted-foreground">
-                                        {canProcess ? (
-                                            <>
-                                                /{" "}
-                                                <span className="num">
-                                                    {feedbackStatus.totalCount}
-                                                </span>{" "}
-                                                项
-                                            </>
+                const embeddedSummaryStrip = embedded ? (
+                    <div
+                        aria-label="询价处理摘要"
+                        className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg border border-border/60 bg-surface-sunken/50 px-3 py-2 text-xs text-muted-foreground"
+                    >
+                        <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium text-foreground">
+                                {canProcess ? "报价进度" : "商品反馈"}
+                            </span>
+                            {canProcess ? (
+                                <>
+                                    <span className="num font-semibold text-foreground">
+                                        {feedbackStatus.completeCount} /{" "}
+                                        {feedbackStatus.totalCount}
+                                    </span>
+                                    {feedbackStatus.totalCount > 0 ? (
+                                        <span
+                                            aria-hidden="true"
+                                            className="flex h-1.5 w-24 overflow-hidden rounded-full bg-border/80"
+                                        >
+                                            {feedbackStatus.completeCount >
+                                            0 ? (
+                                                <span
+                                                    className="bg-success"
+                                                    style={{
+                                                        flexGrow:
+                                                            feedbackStatus.completeCount,
+                                                    }}
+                                                />
+                                            ) : null}
+                                            {feedbackStatus.errorCount > 0 ? (
+                                                <span
+                                                    className="bg-destructive"
+                                                    style={{
+                                                        flexGrow:
+                                                            feedbackStatus.errorCount,
+                                                    }}
+                                                />
+                                            ) : null}
+                                            {feedbackStatus.unpricedCount +
+                                                feedbackStatus.pendingCount >
+                                            0 ? (
+                                                <span
+                                                    className="bg-transparent"
+                                                    style={{
+                                                        flexGrow:
+                                                            feedbackStatus.unpricedCount +
+                                                            feedbackStatus.pendingCount,
+                                                    }}
+                                                />
+                                            ) : null}
+                                        </span>
+                                    ) : null}
+                                    {feedbackStatus.unpricedCount > 0 ? (
+                                        <span className="num">
+                                            待定价{" "}
+                                            <span className="text-foreground">
+                                                {feedbackStatus.unpricedCount}
+                                            </span>
+                                        </span>
+                                    ) : null}
+                                    {feedbackStatus.pendingCount > 0 ? (
+                                        <span className="num text-warning-soft-foreground">
+                                            待回复 {feedbackStatus.pendingCount}
+                                        </span>
+                                    ) : null}
+                                    {feedbackStatus.partialCount > 0 ? (
+                                        <span className="num text-warning-soft-foreground">
+                                            部分 {feedbackStatus.partialCount}
+                                        </span>
+                                    ) : null}
+                                    {feedbackStatus.unavailableCount > 0 ? (
+                                        <span className="num">
+                                            不供{" "}
+                                            {feedbackStatus.unavailableCount}
+                                        </span>
+                                    ) : null}
+                                    {feedbackStatus.errorCount > 0 ? (
+                                        <span className="num font-medium text-destructive">
+                                            异常 {feedbackStatus.errorCount}
+                                        </span>
+                                    ) : null}
+                                </>
+                            ) : (
+                                <span className="num">
+                                    共 {scopeLineCount} 项
+                                    {publishedSummary
+                                        ? ` · 可供 ${publishedSummary.availableCount} · 部分 ${publishedSummary.partialCount} · 不供 ${publishedSummary.unavailableCount}`
+                                        : ""}
+                                </span>
+                            )}
+                        </div>
+
+                        <div className="flex items-baseline gap-1.5 border-l border-border/60 pl-4">
+                            <span>含税供给合计</span>
+                            <span className="num font-semibold text-foreground">
+                                {displayGoodsTotal !== null ? (
+                                    <MoneyValue
+                                        value={displayGoodsTotal}
+                                        display="exact"
+                                        showHint={false}
+                                    />
+                                ) : (
+                                    "—"
+                                )}
+                            </span>
+                            {canProcess && feedbackStatus.pricedCount > 0 ? (
+                                <span className="num text-muted-foreground">
+                                    · 已定价 {feedbackStatus.pricedCount}/
+                                    {feedbackStatus.totalCount}
+                                </span>
+                            ) : null}
+                        </div>
+
+                        <div className="flex items-baseline gap-1.5 border-l border-border/60 pl-4">
+                            {displayFeeCount > 0 || displayFeeTotal !== null ? (
+                                <>
+                                    <span>额外成本</span>
+                                    <span className="num font-medium text-foreground">
+                                        {displayFeeTotal !== null ? (
+                                            <MoneyValue
+                                                value={displayFeeTotal}
+                                                display="exact"
+                                                showHint={false}
+                                            />
                                         ) : (
-                                            "项"
+                                            "—"
                                         )}
                                     </span>
-                                ),
-                                footnote:
-                                    canProcess && feedbackStatus.totalCount > 0
-                                        ? undefined
-                                        : publishedSummary
-                                          ? `可供 ${publishedSummary.availableCount} · 部分 ${publishedSummary.partialCount} · 不供应 ${publishedSummary.unavailableCount}`
-                                          : "等待报价处理",
-                                extra:
-                                    canProcess &&
-                                    feedbackStatus.totalCount > 0 ? (
-                                        <div className="space-y-1">
-                                            <div
-                                                aria-hidden="true"
-                                                className="flex h-1.5 overflow-hidden rounded-full bg-border"
-                                            >
-                                                {feedbackStatus.completeCount >
-                                                0 ? (
-                                                    <span
-                                                        className="bg-success"
-                                                        style={{
-                                                            flexGrow:
-                                                                feedbackStatus.completeCount,
-                                                        }}
-                                                    />
-                                                ) : null}
-                                                {feedbackStatus.pendingCount >
-                                                0 ? (
-                                                    <span
-                                                        className="bg-warning"
-                                                        style={{
-                                                            flexGrow:
-                                                                feedbackStatus.pendingCount,
-                                                        }}
-                                                    />
-                                                ) : null}
-                                                {embeddedAnomalyCount > 0 ? (
-                                                    <span
-                                                        className="bg-destructive"
-                                                        style={{
-                                                            flexGrow:
-                                                                embeddedAnomalyCount,
-                                                        }}
-                                                    />
-                                                ) : null}
-                                            </div>
-                                            <p className="text-tiny text-muted-foreground">
-                                                可供{" "}
-                                                <span className="num text-foreground">
-                                                    {
-                                                        feedbackStatus.availableCount
-                                                    }
-                                                </span>
-                                                {feedbackStatus.partialCount >
-                                                0 ? (
-                                                    <>
-                                                        {" · "}部分{" "}
-                                                        <span className="num text-warning-soft-foreground">
-                                                            {
-                                                                feedbackStatus.partialCount
-                                                            }
-                                                        </span>
-                                                    </>
-                                                ) : null}
-                                                {feedbackStatus.unavailableCount >
-                                                0 ? (
-                                                    <>
-                                                        {" · "}不供{" "}
-                                                        <span className="num">
-                                                            {
-                                                                feedbackStatus.unavailableCount
-                                                            }
-                                                        </span>
-                                                    </>
-                                                ) : null}
-                                            </p>
-                                        </div>
-                                    ) : undefined,
-                            },
-                            {
-                                id: "goods-total",
-                                label: "含税供给合计",
-                                emphasis: "secondary",
-                                formulaTooltipId: `${referencePrefix}-kpi-total-help`,
-                                formulaTooltipLabel: "含税供给合计计算公式",
-                                formulaTooltip:
-                                    "含税供给合计 = ∑(可供数量 × 含税供给单价)，不含整单额外成本。",
-                                value:
-                                    displayGoodsTotal !== null ? (
-                                        <MoneyValue
-                                            value={displayGoodsTotal}
-                                            display="exact"
-                                            showHint={false}
-                                        />
-                                    ) : (
-                                        <span className="text-muted-foreground">
-                                            —
-                                        </span>
-                                    ),
-                                footnote: canProcess
-                                    ? feedbackStatus.pricedCount > 0
-                                        ? `已定价 ${feedbackStatus.pricedCount} / ${feedbackStatus.totalCount} 项 · 含税`
-                                        : "填写单价后自动汇总"
-                                    : selectedFeedback
-                                      ? `第 ${selectedFeedback.round} 轮商品供给小计`
-                                      : "暂无商品报价",
-                            },
-                            {
-                                id: "fees",
-                                label: "额外成本",
-                                emphasis: "secondary",
-                                value:
-                                    displayFeeTotal !== null ? (
-                                        <MoneyValue
-                                            value={displayFeeTotal}
-                                            display="exact"
-                                            showHint={false}
-                                        />
-                                    ) : (
-                                        <span className="text-muted-foreground">
-                                            —
-                                        </span>
-                                    ),
-                                footnote: (
-                                    <>
-                                        <span>
-                                            {displayFeeCount > 0
-                                                ? `共 ${displayFeeCount} 项`
-                                                : "暂无额外成本"}
-                                        </span>
-                                        {canProcess ? (
-                                            <button
-                                                id="procurement-inquiry-metric-fees"
-                                                type="button"
-                                                className="cursor-pointer text-primary underline-offset-4 hover:underline"
-                                                onClick={() =>
-                                                    feedbackEditor.current?.openFees()
-                                                }
-                                            >
-                                                {displayFeeCount > 0
-                                                    ? "管理"
-                                                    : "去登记"}
-                                            </button>
-                                        ) : null}
-                                    </>
-                                ),
-                            },
-                            {
-                                id: "deadline",
-                                label: "询价截止与轮次",
-                                emphasis: "terms",
-                                value: deadline.label,
-                                footnote: (
-                                    <>
-                                        {deadline.hint ? (
-                                            <span
-                                                className={cn(
-                                                    deadline.tone ===
-                                                        "destructive" &&
-                                                        "font-medium text-destructive",
-                                                    deadline.tone ===
-                                                        "warning" &&
-                                                        "font-medium text-warning-soft-foreground",
-                                                )}
-                                            >
-                                                {deadline.hint}
-                                            </span>
-                                        ) : null}
-                                        {deadline.hint ? (
-                                            <span
-                                                aria-hidden="true"
-                                                className="text-muted-foreground/40"
-                                            >
-                                                ·
-                                            </span>
-                                        ) : null}
-                                        <span className="num">
-                                            {inquiry.feedback_round > 0
-                                                ? `第 ${inquiry.feedback_round} 轮反馈`
-                                                : `需求第 ${inquiry.requirement_version} 版`}
-                                        </span>
-                                    </>
-                                ),
-                            },
-                        ]}
-                    />
+                                    <span className="num">
+                                        ({displayFeeCount} 项)
+                                    </span>
+                                    {canProcess ? (
+                                        <button
+                                            id="procurement-inquiry-metric-fees"
+                                            type="button"
+                                            className="cursor-pointer text-primary underline-offset-4 hover:underline"
+                                            onClick={() =>
+                                                feedbackEditor.current?.openFees()
+                                            }
+                                        >
+                                            管理
+                                        </button>
+                                    ) : null}
+                                </>
+                            ) : canProcess ? (
+                                <button
+                                    id="procurement-inquiry-metric-fees"
+                                    type="button"
+                                    className="inline-flex cursor-pointer items-center gap-1 text-primary underline-offset-4 hover:underline"
+                                    onClick={() =>
+                                        feedbackEditor.current?.openFees()
+                                    }
+                                >
+                                    <PlusIcon
+                                        aria-hidden="true"
+                                        className="size-3"
+                                    />
+                                    登记额外成本
+                                </button>
+                            ) : (
+                                <span>暂无额外成本</span>
+                            )}
+                        </div>
+
+                        <div className="ml-auto flex items-center gap-2">
+                            {inquiry.deadline_at > 0 ? (
+                                <span
+                                    className={cn(
+                                        "num",
+                                        deadline.tone === "destructive" &&
+                                            "font-medium text-destructive",
+                                        deadline.tone === "warning" &&
+                                            "font-medium text-warning-soft-foreground",
+                                    )}
+                                >
+                                    截止 {deadline.label}
+                                    {deadline.hint ? ` (${deadline.hint})` : ""}
+                                </span>
+                            ) : null}
+                            <span className="num">
+                                {inquiry.feedback_round > 0
+                                    ? `第 ${inquiry.feedback_round} 轮反馈`
+                                    : `需求第 ${inquiry.requirement_version} 版`}
+                            </span>
+                        </div>
+                    </div>
                 ) : null
 
                 const footerMetrics = canProcess
@@ -1215,14 +1227,30 @@ export function InquiryProcurementView({
                               label: "已完善",
                               value: feedbackStatus.completeCount,
                           },
-                          {
-                              label: "待回复",
-                              value: feedbackStatus.pendingCount,
-                          },
-                          {
-                              label: "异常",
-                              value: embeddedAnomalyCount,
-                          },
+                          ...(feedbackStatus.unpricedCount > 0
+                              ? [
+                                    {
+                                        label: "待定价",
+                                        value: feedbackStatus.unpricedCount,
+                                    },
+                                ]
+                              : []),
+                          ...(feedbackStatus.pendingCount > 0
+                              ? [
+                                    {
+                                        label: "待回复",
+                                        value: feedbackStatus.pendingCount,
+                                    },
+                                ]
+                              : []),
+                          ...(feedbackStatus.errorCount > 0
+                              ? [
+                                    {
+                                        label: "异常",
+                                        value: feedbackStatus.errorCount,
+                                    },
+                                ]
+                              : []),
                       ]
                     : publishedSummary
                       ? [{ label: "商品", value: publishedSummary.totalCount }]
@@ -1295,19 +1323,29 @@ export function InquiryProcurementView({
                                     type="button"
                                     size="sm"
                                     variant="ghost"
-                                    className="text-warning-soft-foreground hover:bg-warning-soft hover:text-warning-soft-foreground"
+                                    className={
+                                        feedbackStatus.errorCount > 0
+                                            ? "text-warning-soft-foreground hover:bg-warning-soft hover:text-warning-soft-foreground"
+                                            : detailWorkspaceStyles.quietButton
+                                    }
                                     onClick={() =>
                                         inFeedbackPanel(() =>
                                             feedbackEditor.current?.focusFirstIncomplete(),
                                         )
                                     }
                                 >
-                                    <TriangleAlertIcon aria-hidden="true" />
+                                    {feedbackStatus.errorCount > 0 ? (
+                                        <TriangleAlertIcon aria-hidden="true" />
+                                    ) : null}
                                     <span>
                                         <span className="num">
-                                            {remainingCount}
+                                            {feedbackStatus.errorCount > 0
+                                                ? feedbackStatus.errorCount
+                                                : remainingCount}
                                         </span>{" "}
-                                        项待完善 · 定位
+                                        {feedbackStatus.errorCount > 0
+                                            ? "项异常 · 定位"
+                                            : "项待完善 · 定位"}
                                     </span>
                                 </Button>
                             )}
@@ -1358,12 +1396,39 @@ export function InquiryProcurementView({
                                 : null,
                             <span
                                 key="number"
-                                className="num select-all"
-                                data-workspace-document-number={
-                                    inquiry.inquiry_no
-                                }
+                                className="inline-flex items-center gap-1"
                             >
-                                {inquiry.inquiry_no}
+                                <span
+                                    className="num max-w-40 truncate select-all"
+                                    title={inquiry.inquiry_no}
+                                    data-workspace-document-number={
+                                        inquiry.inquiry_no
+                                    }
+                                >
+                                    {inquiry.inquiry_no}
+                                </span>
+                                <button
+                                    id={`${referencePrefix}-copy-no`}
+                                    type="button"
+                                    aria-label="复制询价单号"
+                                    title="复制询价单号"
+                                    className="inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground/75 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+                                    onClick={() => {
+                                        void navigator.clipboard
+                                            ?.writeText(inquiry.inquiry_no)
+                                            .then(() =>
+                                                toast.add({
+                                                    title: "已复制询价单号",
+                                                    type: "success",
+                                                }),
+                                            )
+                                    }}
+                                >
+                                    <CopyIcon
+                                        aria-hidden="true"
+                                        className="size-3"
+                                    />
+                                </button>
                             </span>,
                             inquiry.deadline_at > 0 ? (
                                 <span
@@ -1421,9 +1486,11 @@ export function InquiryProcurementView({
                                                     <div className="space-y-2 pt-2 empty:hidden">
                                                         {alerts}
                                                     </div>
-                                                    {embeddedKpiBand ? (
-                                                        <div className="pt-3">
-                                                            {embeddedKpiBand}
+                                                    {embeddedSummaryStrip ? (
+                                                        <div className="pt-2">
+                                                            {
+                                                                embeddedSummaryStrip
+                                                            }
                                                         </div>
                                                     ) : null}
                                                     <div className="min-w-0">

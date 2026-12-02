@@ -1,5 +1,5 @@
 import { toAutomationIdSegment } from "@/lib/automation-id"
-import { compareDecimal } from "@/lib/fixed-decimal"
+import { compareDecimal, parseDecimal } from "@/lib/fixed-decimal"
 import type {
     InquiryConclusion,
     InquiryFeedbackLine,
@@ -21,9 +21,15 @@ export function changeFeedbackConclusion(
     demand: InquiryLine,
     conclusion: InquiryConclusion,
     terms?: Partial<FeedbackTerms>,
+    restorePrices?: InquiryPrice[],
 ): InquiryFeedbackLine {
     if (conclusion === "unavailable")
         return { ...value, conclusion, available_quantity: "0", prices: [] }
+    const restoredPrices = value.prices.length
+        ? value.prices
+        : restorePrices?.length
+          ? restorePrices
+          : [newFeedbackPrice(terms)]
     if (conclusion === "partially_available") {
         // 切换为部分可供时清空默认 0 或全量需求，避免未输入前就误以为可供 0 并立即报错。
         const trimmed = value.available_quantity.trim()
@@ -35,19 +41,29 @@ export function changeFeedbackConclusion(
             available_quantity: hasPartialQuantity
                 ? value.available_quantity
                 : "",
+            prices: restoredPrices,
+        }
+    }
+    if (conclusion === "pending") {
+        return {
+            ...value,
+            conclusion,
+            available_quantity:
+                value.conclusion === "unavailable"
+                    ? "0"
+                    : value.available_quantity,
             prices: value.prices.length
                 ? value.prices
-                : [newFeedbackPrice(terms)],
+                : restorePrices?.length
+                  ? restorePrices
+                  : [],
         }
     }
     return {
         ...value,
         conclusion,
-        available_quantity:
-            conclusion === "available"
-                ? demand.quantity
-                : value.available_quantity,
-        prices: value.prices.length ? value.prices : [newFeedbackPrice(terms)],
+        available_quantity: demand.quantity,
+        prices: restoredPrices,
     }
 }
 
@@ -170,7 +186,9 @@ export function feedbackIssues(
             )
             if (value.conclusion === "available" && wanted !== 0)
                 add(
-                    "可供数量须等于需求；不足时请选择部分可供",
+                    wanted > 0
+                        ? `可供数量不能超过需求量 ${demand.quantity}`
+                        : "可供数量须等于需求；不足时请选择部分可供",
                     "available-quantity",
                 )
             if (
@@ -212,6 +230,157 @@ export function feedbackIssues(
         }
     }
     return issues
+}
+
+export type FeedbackLineState = "complete" | "pending" | "unpriced" | "error"
+
+/**
+ * 区分「正常待定价（空单价/空税率）」与「真正存在校验错误（超量、格式错、缺必填原因等）」，
+ * 避免未报价行被当成红/黄异常污染整页。
+ */
+export function classifyFeedbackLine(
+    value: InquiryFeedbackLine,
+    demand: InquiryLine,
+    issues: readonly FeedbackIssue[] = feedbackIssues(value, demand),
+): FeedbackLineState {
+    if (issues.length === 0) return "complete"
+    if (value.conclusion === "pending") return "pending"
+    if (value.conclusion === "unavailable") return "error"
+    const onlyBlankPriceOrTax = issues.every((issue) => {
+        const target = feedbackFieldTarget(value, issue.field)
+        if (target === "gross-price") {
+            return !(value.prices[0]?.unit_price_gross?.trim() ?? "")
+        }
+        if (target === "tax-rate") {
+            return !(value.prices[0]?.tax_rate?.trim() ?? "")
+        }
+        return false
+    })
+    return onlyBlankPriceOrTax ? "unpriced" : "error"
+}
+
+/** 根据常驻「可供数量」输入自动推导供给结论，并通知调用方是否在切为不供前暂存原报价。 */
+export function applyAvailableQuantityChange(
+    value: InquiryFeedbackLine,
+    demand: InquiryLine,
+    rawInput: string,
+    options?: {
+        terms?: Partial<FeedbackTerms>
+        restorePrices?: InquiryPrice[]
+    },
+): { next: InquiryFeedbackLine; shouldStashPrices: boolean } {
+    const cleaned = rawInput.replaceAll(",", "").trimStart()
+    const trimmed = cleaned.trim()
+    if (trimmed === "") {
+        return {
+            next: { ...value, available_quantity: "" },
+            shouldStashPrices: false,
+        }
+    }
+    if (demand.quantity_scale > 0 && trimmed.endsWith(".")) {
+        return {
+            next: { ...value, available_quantity: cleaned },
+            shouldStashPrices: false,
+        }
+    }
+    try {
+        parseDecimal(trimmed, { maxScale: demand.quantity_scale })
+    } catch {
+        return {
+            next: { ...value, available_quantity: cleaned },
+            shouldStashPrices: false,
+        }
+    }
+    const cmpZero = compareDecimal(trimmed, "0", demand.quantity_scale)
+    const cmpDemand = compareDecimal(
+        trimmed,
+        demand.quantity,
+        demand.quantity_scale,
+    )
+    if (cmpZero === 0) {
+        if (demand.quantity_scale === 0) {
+            return {
+                next: {
+                    ...value,
+                    conclusion: "unavailable",
+                    available_quantity: "0",
+                    prices: [],
+                },
+                shouldStashPrices: value.prices.length > 0,
+            }
+        }
+        return {
+            next: { ...value, available_quantity: cleaned },
+            shouldStashPrices: false,
+        }
+    }
+    const restoredPrices = value.prices.length
+        ? value.prices
+        : options?.restorePrices?.length
+          ? options.restorePrices
+          : [newFeedbackPrice(options?.terms)]
+    if (cmpZero > 0 && cmpDemand < 0) {
+        return {
+            next: {
+                ...value,
+                conclusion: "partially_available",
+                available_quantity: cleaned,
+                prices: restoredPrices,
+            },
+            shouldStashPrices: false,
+        }
+    }
+    if (cmpDemand === 0) {
+        return {
+            next: {
+                ...value,
+                conclusion: "available",
+                available_quantity: demand.quantity,
+                prices: restoredPrices,
+            },
+            shouldStashPrices: false,
+        }
+    }
+    return {
+        next: {
+            ...value,
+            conclusion:
+                value.conclusion === "unavailable" ||
+                value.conclusion === "pending"
+                    ? "available"
+                    : value.conclusion,
+            available_quantity: cleaned,
+            prices: restoredPrices,
+        },
+        shouldStashPrices: false,
+    }
+}
+
+export function finalizeAvailableQuantityBlur(
+    value: InquiryFeedbackLine,
+    demand: InquiryLine,
+): { next: InquiryFeedbackLine; shouldStashPrices: boolean } | null {
+    const trimmed = value.available_quantity.trim()
+    if (!trimmed) return null
+    try {
+        if (
+            compareDecimal(trimmed, "0", demand.quantity_scale) === 0 &&
+            value.conclusion !== "unavailable"
+        ) {
+            return {
+                next: {
+                    ...value,
+                    conclusion: "unavailable",
+                    available_quantity: "0",
+                    prices: [],
+                },
+                shouldStashPrices: value.prices.length > 0,
+            }
+        }
+    } catch {
+        return null
+    }
+    return null
 }
 
 /** 旧本地草稿的空字符串按未填写提交，非空金额仍由服务端定点数类型校验。 */

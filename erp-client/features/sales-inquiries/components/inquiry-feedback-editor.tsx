@@ -5,15 +5,18 @@ import { PlusIcon, ReceiptTextIcon } from "lucide-react"
 import { useStore } from "@tanstack/react-form"
 import { useQueryClient } from "@tanstack/react-query"
 import { InquiryExtraCostsDialog } from "./inquiry-extra-costs-dialog"
-import { InquiryRatioPricing } from "./inquiry-ratio-pricing"
 import { InquiryFeedbackTable } from "./inquiry-feedback-table"
 import {
     quoteExclusion,
     quoteReferencePrice,
     type InternalQuote,
 } from "../lib/internal-quotes"
-import { newFeedbackPrice } from "../lib/feedback-editing"
-import { feedbackIssues, feedbackRequestData } from "../lib/feedback-editing"
+import {
+    changeFeedbackConclusion,
+    feedbackIssues,
+    feedbackRequestData,
+    newFeedbackPrice,
+} from "../lib/feedback-editing"
 import {
     feedbackFeeIssues,
     validateFeedbackFees,
@@ -73,6 +76,8 @@ export type InquiryFeedbackEditorStatus = {
     unresolved?: boolean
     completeCount: number
     totalCount: number
+    unpricedCount: number
+    errorCount: number
     availableCount: number
     partialCount: number
     unavailableCount: number
@@ -268,9 +273,6 @@ function FeedbackEditorContent({
     const [feeValidationRequest, setFeeValidationRequest] = React.useState(0)
     const [validationRequest, setValidationRequest] = React.useState(0)
     const [lineLocation, setLineLocation] = React.useState<{ lineId: string }>()
-    const [selectedIds, setSelectedIds] = React.useState<ReadonlySet<string>>(
-        () => new Set(),
-    )
     const [ownCommandRevision, setOwnCommandRevision] = React.useState(0)
     const baseline = React.useRef(
         initial.baseline ??
@@ -570,6 +572,8 @@ function FeedbackEditorContent({
             unresolved: command.unresolved,
             completeCount: summary.completeCount,
             totalCount: summary.totalCount,
+            unpricedCount: summary.unpricedCount,
+            errorCount: summary.errorCount,
             availableCount: summary.availableCount,
             partialCount: summary.partialCount,
             unavailableCount: summary.unavailableCount,
@@ -676,23 +680,30 @@ function FeedbackEditorContent({
 
             form.setFieldValue(
                 "lines",
-                form.state.values.lines.map((line) =>
-                    line.line_id === quote.line_id
-                        ? {
-                              ...line,
-                              prices: [
-                                  {
-                                      ...price,
-                                      unit_price_gross: quoteReferencePrice(
-                                          quote,
-                                          demand.quantity,
-                                      ),
-                                      tax_rate: quote.terms.input_tax_rate,
-                                  },
-                              ],
-                          }
-                        : line,
-                ),
+                form.state.values.lines.map((line) => {
+                    if (line.line_id !== quote.line_id) return line
+                    const promoted =
+                        line.conclusion === "pending"
+                            ? changeFeedbackConclusion(
+                                  line,
+                                  demand,
+                                  "available",
+                              )
+                            : line
+                    return {
+                        ...promoted,
+                        prices: [
+                            {
+                                ...price,
+                                unit_price_gross: quoteReferencePrice(
+                                    quote,
+                                    demand.quantity,
+                                ),
+                                tax_rate: quote.terms.input_tax_rate,
+                            },
+                        ],
+                    }
+                }),
             )
             return true
         },
@@ -923,41 +934,6 @@ function FeedbackEditorContent({
                             validationRequest={validationRequest}
                             onInternalQuote={onInternalQuote}
                             disabled={disabled}
-                            onSelectedIdsChange={setSelectedIds}
-                            toolbarActions={
-                                onInternalQuote ? (
-                                    <InquiryRatioPricing
-                                        inquiryId={inquiry.id}
-                                        taskId={task.id}
-                                        round={inquiry.feedback_round + 1}
-                                        demand={inquiry.draft.lines}
-                                        lines={values.lines}
-                                        disabled={disabled}
-                                        selectedIds={selectedIds}
-                                        onChange={(lines) =>
-                                            form.setFieldValue("lines", lines)
-                                        }
-                                    />
-                                ) : undefined
-                            }
-                            batchPricingAction={
-                                onInternalQuote ? (
-                                    <InquiryRatioPricing
-                                        inquiryId={inquiry.id}
-                                        taskId={task.id}
-                                        round={inquiry.feedback_round + 1}
-                                        demand={inquiry.draft.lines}
-                                        lines={values.lines}
-                                        disabled={disabled}
-                                        selectedIds={selectedIds}
-                                        triggerId="procurement-inquiry-ratio-batch-open"
-                                        triggerLabel="批量定价"
-                                        onChange={(lines) =>
-                                            form.setFieldValue("lines", lines)
-                                        }
-                                    />
-                                ) : undefined
-                            }
                             quoteWorkbookActions={quoteWorkbookActions}
                             extraCostsFooter={
                                 <div className="space-y-2 border-b border-border/70 py-3">

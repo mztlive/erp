@@ -29,6 +29,7 @@ import { getErrorMessage } from "@/lib/api/errors"
 import { formatCurrencyFixed } from "@/lib/fixed-decimal"
 import { classifyFormalCommandError } from "@/lib/formal-command"
 import { hasPermission } from "@/lib/permissions"
+import { cn } from "@/lib/utils"
 import { inquiryPath } from "../api"
 import { useInquiryCommand } from "../hooks/use-inquiry-command"
 import {
@@ -83,6 +84,8 @@ export function InquiryActions({
     renderActions,
     workspace = false,
     fillHeight = false,
+    assignmentButtonVariant = "outline",
+    onAssignmentActionOpen,
     feedbackRound,
     feedbackDirty = false,
     validateBeforePublish,
@@ -106,6 +109,8 @@ export function InquiryActions({
     reinquiryRequest?: { nonce: number; lineIds: string[] }
     workspace?: boolean
     fillHeight?: boolean
+    assignmentButtonVariant?: "outline" | "ghost"
+    onAssignmentActionOpen?: () => void
     renderActions?: (slots: InquiryActionsRenderSlots) => React.ReactNode
 }) {
     const [action, setAction] = React.useState<InquiryAction | null>(null)
@@ -374,6 +379,9 @@ export function InquiryActions({
         const isPrimary = isPrimaryWorkflowAction(item)
         const submitDirectly = item === "submit" && !submitRequiresReason
         const quiet = item === "close" || item === "reinquire"
+        const isAssignment = item === "reassign" || item === "supplement"
+        const ghostAssignment =
+            isAssignment && assignmentButtonVariant === "ghost"
         const actionDisabled =
             disabled ||
             (feedbackDirty && item !== "publish") ||
@@ -390,11 +398,12 @@ export function InquiryActions({
         // 当需求存在未保存修改时，底部 SaveDock 的「保存需求」为实心主蓝，
         // 顶栏「提交采购」退让为 outline，杜绝“保存降级而蓝色主按钮灰掉不可点”的主次倒置。
         const demoteSubmitWhileDirty = item === "submit" && disabled
-        const variant = quiet
-            ? "ghost"
-            : isPrimary && !demoteSubmitWhileDirty
-              ? "default"
-              : "outline"
+        const variant =
+            quiet || ghostAssignment
+                ? "ghost"
+                : isPrimary && !demoteSubmitWhileDirty
+                  ? "default"
+                  : "outline"
 
         return (
             <PermissionGuard key={item} permission={permissionForAction(item)}>
@@ -409,11 +418,16 @@ export function InquiryActions({
                             ? item === "close"
                                 ? detailWorkspaceStyles.quietDangerButton
                                 : detailWorkspaceStyles.quietButton
-                            : isPrimary && !demoteSubmitWhileDirty
-                              ? "px-3.5"
-                              : item === "supplement" || item === "reassign"
-                                ? "cursor-pointer"
-                                : undefined
+                            : ghostAssignment
+                              ? cn(
+                                    detailWorkspaceStyles.quietButton,
+                                    "w-full cursor-pointer justify-start",
+                                )
+                              : isPrimary && !demoteSubmitWhileDirty
+                                ? "px-3.5"
+                                : isAssignment
+                                  ? "cursor-pointer"
+                                  : undefined
                     }
                     disabled={actionDisabled}
                     loading={submitDirectly && action === null && isSubmitting}
@@ -428,6 +442,7 @@ export function InquiryActions({
                     }
                     onClick={() => {
                         setError(null)
+                        if (isAssignment) onAssignmentActionOpen?.()
                         if (
                             item === "publish" &&
                             validateBeforePublish &&

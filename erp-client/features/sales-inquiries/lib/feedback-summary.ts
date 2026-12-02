@@ -1,11 +1,13 @@
 import { compareDecimal, multiplyFixed, sumFixed } from "@/lib/fixed-decimal"
-import { feedbackIssues } from "./feedback-editing"
+import { classifyFeedbackLine, feedbackIssues } from "./feedback-editing"
 import type { InquiryFeedbackLine, InquiryFee, InquiryLine } from "../types"
 
 export type FeedbackSummary = {
     totalCount: number
     completeCount: number
     incompleteCount: number
+    unpricedCount: number
+    errorCount: number
     availableCount: number
     partialCount: number
     unavailableCount: number
@@ -77,6 +79,8 @@ export function summarizeFeedback(
 ): FeedbackSummary {
     const demandById = new Map(demand.map((item) => [item.line_id, item]))
     let completeCount = 0
+    let unpricedCount = 0
+    let errorCount = 0
     let availableCount = 0
     let partialCount = 0
     let unavailableCount = 0
@@ -91,7 +95,11 @@ export function summarizeFeedback(
 
         const item = demandById.get(line.line_id)
         if (!item) continue
-        if (feedbackIssues(line, item).length === 0) completeCount++
+        const issues = feedbackIssues(line, item)
+        const state = classifyFeedbackLine(line, item, issues)
+        if (state === "complete") completeCount++
+        else if (state === "unpriced") unpricedCount++
+        else if (state === "error") errorCount++
         const subtotal = feedbackLineSubtotal(line, item)
         if (subtotal !== null) subtotals.push(subtotal)
     }
@@ -124,6 +132,8 @@ export function summarizeFeedback(
         totalCount: lines.length,
         completeCount,
         incompleteCount: lines.length - completeCount,
+        unpricedCount,
+        errorCount,
         availableCount,
         partialCount,
         unavailableCount,

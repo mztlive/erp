@@ -20,10 +20,12 @@ type InquiryTab = "demand" | "feedback" | "published" | "fees"
 export function InquiryHistoryButton({
     inquiry,
     variant = "ghost",
+    onOpen,
 }: {
     inquiry: SalesInquiry | ProcurementInquiry
     workspace?: boolean
     variant?: "ghost" | "outline"
+    onOpen?: () => void
 }) {
     const [historyOpen, setHistoryOpen] = React.useState(false)
     const historyTrigger = React.useRef<HTMLButtonElement>(null)
@@ -40,7 +42,10 @@ export function InquiryHistoryButton({
                         : detailWorkspaceStyles.quietButton
                 }
                 size="sm"
-                onClick={() => setHistoryOpen(true)}
+                onClick={() => {
+                    onOpen?.()
+                    setHistoryOpen(true)
+                }}
             >
                 <HistoryIcon aria-hidden="true" data-icon="inline-start" />
                 操作记录
