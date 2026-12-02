@@ -4,7 +4,7 @@ import type { HistoricalDirectory } from "@/lib/historical-directory"
 import * as React from "react"
 import { WELFARE_SCENARIO_OPTIONS } from "@/lib/business-options"
 
-import type { ComboboxOption } from "@/components/business/option-combobox"
+import type { ComboboxOption } from "@/components/ui/option-combobox"
 import {
     COST_TYPE_LABEL,
     COST_TYPE_OPTIONS,

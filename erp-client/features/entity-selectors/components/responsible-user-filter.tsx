@@ -1,7 +1,7 @@
 "use client"
 
 import { ListWorkspaceFilterField } from "@/components/business/list-workspace"
-import { MultiOptionCombobox } from "@/components/business/multi-option-combobox"
+import { MultiOptionCombobox } from "@/components/ui/multi-option-combobox"
 
 export type ResponsibleUserOption = { value: string; label: string }
 

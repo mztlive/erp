@@ -42,7 +42,7 @@ import { financialDocumentApprovalPhase } from "@/features/approval-workflow/fin
 import {
     downloadFileAsset,
     fetchFileAssetPreviewBlob,
-} from "@/features/file-assets/api"
+} from "@/features/file-assets/api/file-assets"
 import type {
     SalesReturnCaseRow,
     SalesReturnQualityResult,

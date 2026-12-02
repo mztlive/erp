@@ -9,7 +9,7 @@ import {
     WarehouseIcon,
     XIcon,
 } from "lucide-react"
-import { ComboboxRefresh } from "@/components/business/combobox-refresh"
+import { ComboboxRefresh } from "@/components/ui/combobox-refresh"
 import type { WarehouseComboboxItem } from "@/components/business/entity-comboboxes"
 import { SelectorQueryFeedback } from "@/components/business/selector-query-feedback"
 import { Button } from "@/components/ui/button"

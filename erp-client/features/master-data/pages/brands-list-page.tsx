@@ -16,10 +16,8 @@ import { ListPageFrame } from "@/features/master-data/components/list/list-page-
 import { BrandPreviewDialog } from "@/features/master-data/components/brand/brand-preview-dialog"
 import { BrandListIdentity } from "@/features/master-data/components/brand/brand-card-content"
 import { LifecycleMetricStrip } from "@/features/master-data/components/list/lifecycle-metric-strip"
-import {
-    BrandCreateDialog,
-    BrandReviseDialog,
-} from "@/features/master-data/components/brand/brand-form-dialogs"
+import { BrandCreateDialog } from "@/features/master-data/components/brand/brand-create-dialog"
+import { BrandReviseDialog } from "@/features/master-data/components/brand/brand-revise-dialog"
 import { BrandDisableDialog } from "@/features/master-data/components/shared/disable-action-dialog"
 import { useDictionaryListState } from "@/features/master-data/hooks/use-dictionary-list-state"
 import { useListPageChrome } from "@/features/master-data/hooks/use-list-page-chrome"

@@ -57,7 +57,7 @@ import {
 import { toast } from "@/components/ui/toast"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import { WarehouseSearchCombobox } from "@/features/entity-selectors/components/warehouse-search-combobox"
-import { uploadEvidenceFileAsset } from "@/features/file-assets/api"
+import { uploadEvidenceFileAsset } from "@/features/file-assets/api/file-assets"
 import type {
     ReshipSalesReturnCaseInput,
     SalesReturnCaseRow,

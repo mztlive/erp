@@ -24,7 +24,7 @@ import {
     ListWorkspaceViews,
     listWorkspaceFilterStatusText,
 } from "@/components/business/list-workspace"
-import type { ComboboxOption } from "@/components/business/option-combobox"
+import type { ComboboxOption } from "@/components/ui/option-combobox"
 import { Button } from "@/components/ui/button"
 import { COST_TYPE_CHIP_PREFIX } from "@/features/actual-profit-loss/hooks/profit-loss-filter-contract"
 import type { ProfitLossAppliedChip } from "@/features/actual-profit-loss/hooks/use-actual-profit-loss-page"

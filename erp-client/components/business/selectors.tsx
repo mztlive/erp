@@ -3,7 +3,7 @@
 import {
     ComboboxRefresh,
     type ComboboxRefreshProps,
-} from "@/components/business/combobox-refresh"
+} from "@/components/ui/combobox-refresh"
 
 import {
     Combobox,
@@ -17,7 +17,7 @@ import { InputGroupAddon } from "@/components/ui/input-group"
 import {
     remoteSearchFromInputChange,
     useStickySelected,
-} from "@/components/business/combobox-input-search"
+} from "@/components/ui/combobox-input-search"
 import { StatusBadge, type StatusTone } from "@/components/ui/status-badge"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { cn } from "@/lib/utils"

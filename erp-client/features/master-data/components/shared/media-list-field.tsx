@@ -17,7 +17,7 @@ import { Label } from "@/components/ui/label"
 import { toast } from "@/components/ui/toast"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import { hasPermission } from "@/lib/permissions"
-import { fetchFileAssetPreviewBlob } from "@/features/file-assets/api"
+import { fetchFileAssetPreviewBlob } from "@/features/file-assets/api/file-assets"
 import { masterDataCopy } from "@/features/master-data/lib/copy"
 import {
     joinMediaList,

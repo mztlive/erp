@@ -5,12 +5,14 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use erp_core::ids::{FileAssetId, PartyId};
+use erp_identity::AuthorizationService;
 use erp_party::repository::prelude::*;
 use erp_party::{PartyExt, SensitiveDataCodec, SensitiveFieldKind};
 use erp_supplier::{
     AddressTypeFact, EffectiveRecordStatusFact, FileAssetFact, FileAssetFactsPort, PartyAddressFact,
     PartyBankAccountFact, PartyContactFact, PartyFactsPort, PartyListFact, PartyRevisionFact,
-    PartyStatusFact, PartyTaxProfileFact, SensitiveFieldKindFact, SensitiveTokenPort,
+    PartyStatusFact, PartyTaxProfileFact, SensitiveFieldKindFact, SensitiveTokenPort, SupplierAccess,
+    SupplierService,
 };
 use erp_support::FileAssetExt;
 use mongodb::Database;
@@ -368,4 +370,35 @@ fn map_party_to_supplier(error: erp_party::Error) -> erp_supplier::Error {
         erp_party::Error::OutcomeUnknown(error) => erp_supplier::Error::OutcomeUnknown(error),
         erp_party::Error::RepositoryError(error) => erp_supplier::Error::RepositoryError(error),
     }
+}
+
+/// 构造绑定身份数据库的供应商访问器。
+/// 返回未缓存授权的供应商访问器。
+pub fn supplier_access(db: Database, authorization: Arc<AuthorizationService>) -> SupplierAccess {
+    SupplierAccess::new(db, authorization)
+}
+
+/// 构造已接入身份域公共解析器的供应商服务。
+/// 返回可解析供应商范围的服务。
+pub fn scoped_supplier_service(db: Database, authorization: Arc<AuthorizationService>) -> SupplierService {
+    SupplierService::new(
+        db.clone(),
+        MongoSupplierPartyFacts::shared(db.clone()),
+        SupplierAccess::new(db, authorization),
+    )
+}
+
+/// 构造可签发敏感字段短时揭示令牌且已接入范围的供应商服务。
+/// 返回可解析供应商范围并签发揭示令牌的服务。
+pub fn scoped_supplier_service_with_sensitive(
+    db: Database,
+    authorization: Arc<AuthorizationService>,
+    sensitive_data: Arc<SensitiveDataCodec>,
+) -> SupplierService {
+    SupplierService::with_sensitive_data(
+        db.clone(),
+        MongoSupplierPartyFacts::shared(db.clone()),
+        MongoSupplierSensitiveTokens::shared(sensitive_data),
+        SupplierAccess::new(db, authorization),
+    )
 }

@@ -6,7 +6,7 @@ import {
     PERMISSION_MATRIX,
     permissionLabel,
     type PermissionPanelTab,
-} from "./permission-catalog"
+} from "@/lib/permission-catalog"
 import { permissionArea } from "./permission-editor"
 import type { AdminAccount } from "../types"
 

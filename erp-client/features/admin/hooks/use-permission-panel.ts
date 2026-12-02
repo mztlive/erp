@@ -9,7 +9,7 @@ import {
     matrixGroupsForTab,
     PERMISSION_BY_CODE,
     type PermissionPanelTab,
-} from "@/features/admin/lib/permission-catalog"
+} from "@/lib/permission-catalog"
 import {
     filterPermissionView,
     orderPermissionGroups,

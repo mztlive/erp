@@ -8,54 +8,48 @@ mod dangaoshushu_composition_tests;
 
 mod audit_conversion;
 mod catalog;
-mod catalog_data_scope;
 mod contract;
 mod contract_template;
 mod customer;
-mod customer_data_scope;
 mod fulfillment_order_data_scope;
 mod funds_data_scope;
-mod identity_error;
 mod import;
-mod integration_data_scope;
 mod inventory;
-mod offering_data_scope;
 mod organization;
 mod party;
-mod scope_support;
-mod selection_data_scope;
-mod settlement_data_scope;
 mod supplier;
-mod supplier_data_scope;
 mod warehouse;
 use std::sync::Arc;
 
 pub(crate) use authorization::contract_access_with_db as contract_access;
-pub use catalog::{MongoCatalogAudit, MongoCatalogFileAssets};
+pub use catalog::{MongoCatalogAudit, MongoCatalogFileAssets, catalog_access, scoped_catalog_service};
 pub use contract::scoped_contract_service;
 pub use contract_template::contract_template_service;
-pub use customer::{MongoCustomerAudit, MongoCustomerPartyFacts};
-pub use customer_data_scope::customer_access;
+pub use customer::{MongoCustomerAudit, MongoCustomerPartyFacts, customer_access};
 use erp_customer::{CustomerAssignmentService, CustomerService};
-use erp_identity::AuthorizationService;
+use erp_identity::{AuthorizationService, SharedRbacService};
+use erp_integration::{IntegrationAccess, IntegrationOpsService};
 use erp_party::{
     PartyAddressService, PartyBankAccountService, PartyContactService, PartyService, PartyTaxProfileService,
     SensitiveDataCodec,
 };
+use erp_supply::SettlementAccess;
+use erp_supply::service::supplier_settlement::SupplierSettlementService;
+use erp_supply_settlement::supply_settlement::SupplierSettlementProcess;
 pub use funds_data_scope::{MongoFundsDataScope, funds_access};
 pub use import::{MongoImportBulkJobs, legacy_import_service};
-pub use integration_data_scope::scoped_integration_ops_service;
 pub use inventory::{authorize_inventory, inventory_adjustment_process, inventory_service};
 use mongodb::Database;
 pub use organization::organization_service;
 pub use party::{MongoPartyAudit, MongoSupplierRole};
 pub use purchase::purchase_access;
-pub use selection_data_scope::selection_access;
-pub use supplier::{MongoSupplierFileAssets, MongoSupplierPartyFacts, MongoSupplierSensitiveTokens};
-pub use supplier_data_scope::{
-    scoped_supplier_service, scoped_supplier_service_with_sensitive, supplier_access,
+pub use sales::selection_access;
+pub use supplier::{
+    MongoSupplierFileAssets, MongoSupplierPartyFacts, MongoSupplierSensitiveTokens, scoped_supplier_service,
+    scoped_supplier_service_with_sensitive, supplier_access,
 };
 pub use warehouse::{MongoWarehouseIdentity, warehouse_service};
+use workflow::{WorkflowAuth, work_item_service};
 
 /// 装配带审计与供应商角色 adapter 的主体服务。
 /// 返回已注入审计与供应商角色 Port 的主体服务。
@@ -172,19 +166,56 @@ pub mod identity_audit;
 pub mod support_audit;
 pub mod support_documents;
 
-pub use catalog_data_scope::{catalog_access, scoped_catalog_service};
 pub use fulfillment_order_data_scope::{
     MongoFulfillmentExceptionHandlers, fulfillment_order_access, scoped_fulfillment_service,
     supplier_fulfillment_identity,
 };
-pub use offering_data_scope::{offering_access, scoped_offering_process, scoped_offering_service};
 
 #[cfg(test)]
 mod supplier_composition_tests;
 
 mod scope_target_validation;
 pub use scope_target_validation::scope_configuration;
-pub use settlement_data_scope::{scoped_settlement_process, scoped_settlement_service, settlement_access};
+
+/// 装配复用完整统一授权服务的集成本域服务。
+/// 绑定真实授权能力的服务。
+pub fn scoped_integration_ops_service(
+    db: Database,
+    authorization: Arc<AuthorizationService>,
+) -> IntegrationOpsService {
+    IntegrationOpsService::new(db.clone(), IntegrationAccess::new(db, authorization))
+}
+
+/// 构造绑定身份数据库的结算访问器。
+/// 返回无请求状态的结算访问器。
+pub fn settlement_access(db: Database, authorization: Arc<AuthorizationService>) -> SettlementAccess {
+    SettlementAccess::new(db, authorization)
+}
+
+/// 构造已接入公共解析器的结算服务。
+/// 返回可解析结算范围的服务。
+pub fn scoped_settlement_service(
+    db: Database,
+    authorization: Arc<AuthorizationService>,
+) -> SupplierSettlementService {
+    SupplierSettlementService::new(db.clone()).with_data_scope(SettlementAccess::new(db, authorization))
+}
+
+/// 构造已接入公共解析器的结算流程。
+/// 返回可解析结算范围的跨域流程。
+pub fn scoped_settlement_process(
+    db: Database,
+    rbac: SharedRbacService,
+    authorization: Arc<AuthorizationService>,
+) -> SupplierSettlementProcess<WorkflowAuth> {
+    SupplierSettlementProcess::new(
+        db.clone(),
+        SettlementAccess::new(db.clone(), authorization.clone()),
+        rbac.clone(),
+        authorization.clone(),
+        work_item_service(db, rbac, authorization),
+    )
+}
 
 mod warehouse_directory;
 pub use warehouse_directory::warehouse_directory;
@@ -193,7 +224,9 @@ mod sales_timeline;
 pub use sales_timeline::sales_timeline_service;
 
 mod supplier_catalog;
-pub use supplier_catalog::catalog_services;
+pub use supplier_catalog::{
+    catalog_services, offering_access, scoped_offering_process, scoped_offering_service,
+};
 
 mod approval_runtime;
 pub use approval_runtime::approval_runtime;

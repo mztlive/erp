@@ -20,7 +20,7 @@ import type {
     VisibilityState,
 } from "@tanstack/react-table"
 
-import { OptionCombobox } from "@/components/business/option-combobox"
+import { OptionCombobox } from "@/components/ui/option-combobox"
 import { useHasSelectionDock } from "@/components/business/table-toolbar"
 import type { DataTableLayout } from "@/components/business/data-table-layout"
 import { Button } from "@/components/ui/button"

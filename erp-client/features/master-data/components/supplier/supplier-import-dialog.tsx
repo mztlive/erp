@@ -26,10 +26,7 @@ import {
 } from "@/components/ui/dialog"
 import { apiPost } from "@/lib/api"
 import { getErrorMessage, ApiErrorException } from "@/lib/api/errors"
-import {
-    readSupplierFile,
-    type SupplierImportRow,
-} from "@/features/master-data/lib/supplier-import"
+import { readSupplierFile, type SupplierImportRow } from "@/lib/supplier-import"
 
 /** 读取模板并提交后台任务；响应未知时保留原内容和提交身份供核对。 */
 export const SupplierImportDialog = ({

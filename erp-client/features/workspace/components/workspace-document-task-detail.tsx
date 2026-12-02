@@ -64,7 +64,7 @@ import {
 } from "@/features/approval-workflow/queries"
 import type { ApprovalCommandView } from "@/features/approval-workflow/types"
 import { timelineDocumentTypes } from "@/features/document-timeline/types"
-import { downloadFileAsset } from "@/features/file-assets/api"
+import { downloadFileAsset } from "@/features/file-assets/api/file-assets"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { displayName } from "@/lib/display-name"
 import { compareDecimal } from "@/lib/fixed-decimal"

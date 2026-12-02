@@ -91,7 +91,7 @@ import type {
     SalesOrderDraftLineInput,
 } from "../types"
 import { DeliveryCoverageHint } from "./delivery-coverage-hint"
-import { DeliveryRegionField } from "./delivery-region-field"
+import { DeliveryRegionField } from "@/features/delivery-arrangements/components/delivery-region-field"
 import { InquiryDeliveryPane } from "./inquiry-delivery-pane"
 import { SalesDeliveryImportPreview } from "./sales-delivery-import-preview"
 import { SalesDeliverySmartPaste } from "./sales-delivery-smart-paste"

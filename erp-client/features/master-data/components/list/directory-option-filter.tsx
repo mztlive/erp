@@ -3,7 +3,7 @@
 import type { ComponentProps } from "react"
 
 import { OptionCombobox } from "@/components/business"
-import type { ComboboxOption } from "@/components/business/option-combobox"
+import type { ComboboxOption } from "@/components/ui/option-combobox"
 import { ListWorkspaceFilterField } from "@/components/business/list-workspace"
 import { PermissionGuard } from "@/features/auth/components/permission-guard"
 import { DirectoryFilterControl } from "@/features/master-data/components/list/directory-filter-control"

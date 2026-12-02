@@ -2,7 +2,7 @@ import { apiGet, apiPost } from "@/lib/api"
 import {
     downloadFileAsset,
     fetchFileAssetPreviewBlob,
-} from "@/features/file-assets/api"
+} from "@/features/file-assets/api/file-assets"
 import type {
     AccountDetail,
     AccountRow,

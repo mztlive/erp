@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use erp_identity::{AuthorizationService, SharedRbacService};
 use erp_order_to_cash::services::SalesServices;
+use erp_sales::service::sales_selection::SelectionAccess;
 use erp_support::FileAssetService;
 use mongodb::Database;
 
@@ -12,8 +13,7 @@ use super::catalog_supply_query::MongoCatalogSupplyQuery;
 use super::support_audit::MongoSupportAudit;
 use super::support_documents::MongoBusinessDocument;
 use super::{
-    contract_access, customer_access, finance_responsibility, scoped_customer_service, selection_access,
-    supplier_access,
+    contract_access, customer_access, finance_responsibility, scoped_customer_service, supplier_access,
 };
 
 /// 装配复用进程统一授权服务的销售业务服务与 Port。
@@ -41,4 +41,10 @@ pub fn sales_services(
         approvals: approval_runtime(db.clone(), rbac.clone(), authorization.clone()),
         finance_responsibility: finance_responsibility(db, rbac, authorization),
     })
+}
+
+/// 装配选品对象、来源和查询检查入口。
+/// 不保存请求状态的选品访问器。
+pub fn selection_access(db: Database, authorization: Arc<AuthorizationService>) -> SelectionAccess {
+    SelectionAccess::new(db, authorization)
 }

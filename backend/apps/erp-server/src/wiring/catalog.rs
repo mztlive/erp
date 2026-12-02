@@ -6,9 +6,12 @@ use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
-use erp_catalog::{CatalogAuditPort, FileAssetFact, FileAssetFactsPort, PreparedCatalogAudit};
+use erp_catalog::{
+    CatalogAccess, CatalogAuditPort, CatalogService, FileAssetFact, FileAssetFactsPort, PreparedCatalogAudit,
+};
 use erp_core::common::time::Instant;
 use erp_core::ids::FileAssetId;
+use erp_identity::AuthorizationService;
 use erp_support::FileAssetExt;
 use erp_support::repository::prelude::*;
 use mongodb::Database;
@@ -129,6 +132,25 @@ impl FileAssetFactsPort for MongoCatalogFileAssets {
 }
 
 map_audit_error!(fn map_audit_to_catalog -> erp_catalog);
+
+/// 构造绑定身份数据库的商品访问器。
+/// 返回已注入本 adapter 的商品访问器。
+///
+/// HTTP 与业务流程必须复用进程共享统一授权服务。
+pub fn catalog_access(db: Database, authorization: Arc<AuthorizationService>) -> CatalogAccess {
+    CatalogAccess::new(db, authorization)
+}
+
+/// 装配已接线授权能力 的商品服务。
+/// 返回注入生产范围 adapter 的商品服务。
+pub fn scoped_catalog_service(db: Database, authorization: Arc<AuthorizationService>) -> CatalogService {
+    CatalogService::new(
+        db.clone(),
+        MongoCatalogAudit::shared(db.clone()),
+        MongoCatalogFileAssets::shared(db.clone()),
+        CatalogAccess::new(db, authorization),
+    )
+}
 
 #[cfg(test)]
 mod tests {

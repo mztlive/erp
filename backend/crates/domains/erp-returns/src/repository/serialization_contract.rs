@@ -1,91 +1,95 @@
 //! 原实体 BSON 兼容测试在持久化层执行，复用实体测试中的原始数据。
 
-mod customer_refund {
-    use erp_core::ids::CustomerRefundId;
-    use mongodb::bson;
+/// 校验 `created_by` 规范化及旧文档缺失该字段时默认为空字符串的向后兼容契约。
+macro_rules! assert_legacy_creator_compat {
+    ($entity:expr, $blank_attempt:expr, $ty:ty) => {{
+        let entity = $entity;
+        assert_eq!(entity.created_by, "creator-1");
+        assert!($blank_attempt.is_err());
 
-    use crate::entity::returns::customer_refund::tests::data;
-    use crate::entity::returns::{CustomerRefund, CustomerRefundUpdate};
-
-    #[test]
-    fn creator_is_normalized_and_legacy_missing_field_defaults_empty() {
-        let mut refund =
-            CustomerRefund::new(CustomerRefundId::new("creator-crf"), data(), " creator-1 ").unwrap();
-        refund.update(CustomerRefundUpdate::default()).unwrap();
-        assert_eq!(refund.created_by, "creator-1");
-        assert!(CustomerRefund::new(CustomerRefundId::new("blank-creator-crf"), data(), "   ").is_err());
-
-        let mut legacy = bson::serialize_to_document(&refund).unwrap();
+        let mut legacy = mongodb::bson::serialize_to_document(&entity).unwrap();
         legacy.remove("created_by");
-        let legacy: CustomerRefund = bson::deserialize_from_document(legacy).unwrap();
+        let legacy: $ty = mongodb::bson::deserialize_from_document(legacy).unwrap();
         assert!(legacy.created_by.is_empty());
-    }
+    }};
 }
 
-mod supplier_refund {
-    use erp_core::ids::SupplierRefundId;
-    use mongodb::bson;
+#[test]
+fn funds_documents_normalize_creator_and_default_missing_legacy_field() {
+    use erp_core::ids::{CustomerRefundId, PaymentReversalId, ReceiptReversalId, SupplierRefundId};
 
-    use crate::entity::returns::supplier_refund::tests::data;
-    use crate::entity::returns::{SupplierRefund, SupplierRefundUpdate};
+    use crate::entity::returns::{
+        CustomerRefund, CustomerRefundUpdate, PaymentReversal, PaymentReversalUpdate, ReceiptReversal,
+        ReceiptReversalUpdate, SupplierRefund, SupplierRefundUpdate,
+    };
 
-    #[test]
-    fn creator_is_normalized_and_legacy_missing_field_defaults_empty() {
-        let mut refund =
-            SupplierRefund::new(SupplierRefundId::new("creator-srf"), data(), " creator-1 ").unwrap();
-        refund.update(SupplierRefundUpdate::default()).unwrap();
-        assert_eq!(refund.created_by, "creator-1");
-        assert!(SupplierRefund::new(SupplierRefundId::new("blank-creator-srf"), data(), "   ").is_err());
+    let mut customer = CustomerRefund::new(
+        CustomerRefundId::new("creator-crf"),
+        crate::entity::returns::customer_refund::tests::data(),
+        " creator-1 ",
+    )
+    .unwrap();
+    customer.update(CustomerRefundUpdate::default()).unwrap();
+    assert_legacy_creator_compat!(
+        customer,
+        CustomerRefund::new(
+            CustomerRefundId::new("blank-creator-crf"),
+            crate::entity::returns::customer_refund::tests::data(),
+            "   "
+        ),
+        CustomerRefund
+    );
 
-        let mut legacy = bson::serialize_to_document(&refund).unwrap();
-        legacy.remove("created_by");
-        let legacy: SupplierRefund = bson::deserialize_from_document(legacy).unwrap();
-        assert!(legacy.created_by.is_empty());
-    }
-}
+    let mut supplier = SupplierRefund::new(
+        SupplierRefundId::new("creator-srf"),
+        crate::entity::returns::supplier_refund::tests::data(),
+        " creator-1 ",
+    )
+    .unwrap();
+    supplier.update(SupplierRefundUpdate::default()).unwrap();
+    assert_legacy_creator_compat!(
+        supplier,
+        SupplierRefund::new(
+            SupplierRefundId::new("blank-creator-srf"),
+            crate::entity::returns::supplier_refund::tests::data(),
+            "   "
+        ),
+        SupplierRefund
+    );
 
-mod receipt_reversal {
-    use erp_core::ids::ReceiptReversalId;
-    use mongodb::bson;
+    let mut receipt = ReceiptReversal::new(
+        ReceiptReversalId::new("creator-rr"),
+        crate::entity::returns::receipt_reversal::tests::data(),
+        " creator-1 ",
+    )
+    .unwrap();
+    receipt.update(ReceiptReversalUpdate::default()).unwrap();
+    assert_legacy_creator_compat!(
+        receipt,
+        ReceiptReversal::new(
+            ReceiptReversalId::new("blank-creator-rr"),
+            crate::entity::returns::receipt_reversal::tests::data(),
+            "   "
+        ),
+        ReceiptReversal
+    );
 
-    use crate::entity::returns::receipt_reversal::tests::data;
-    use crate::entity::returns::{ReceiptReversal, ReceiptReversalUpdate};
-
-    #[test]
-    fn creator_is_normalized_and_legacy_missing_field_defaults_empty() {
-        let mut reversal =
-            ReceiptReversal::new(ReceiptReversalId::new("creator-rr"), data(), " creator-1 ").unwrap();
-        reversal.update(ReceiptReversalUpdate::default()).unwrap();
-        assert_eq!(reversal.created_by, "creator-1");
-        assert!(ReceiptReversal::new(ReceiptReversalId::new("blank-creator-rr"), data(), "   ").is_err());
-
-        let mut legacy = bson::serialize_to_document(&reversal).unwrap();
-        legacy.remove("created_by");
-        let legacy: ReceiptReversal = bson::deserialize_from_document(legacy).unwrap();
-        assert!(legacy.created_by.is_empty());
-    }
-}
-
-mod payment_reversal {
-    use erp_core::ids::PaymentReversalId;
-    use mongodb::bson;
-
-    use crate::entity::returns::payment_reversal::tests::data;
-    use crate::entity::returns::{PaymentReversal, PaymentReversalUpdate};
-
-    #[test]
-    fn creator_is_normalized_and_legacy_missing_field_defaults_empty() {
-        let mut reversal =
-            PaymentReversal::new(PaymentReversalId::new("creator-prr"), data(), " creator-1 ").unwrap();
-        reversal.update(PaymentReversalUpdate::default()).unwrap();
-        assert_eq!(reversal.created_by, "creator-1");
-        assert!(PaymentReversal::new(PaymentReversalId::new("blank-creator-prr"), data(), "   ").is_err());
-
-        let mut legacy = bson::serialize_to_document(&reversal).unwrap();
-        legacy.remove("created_by");
-        let legacy: PaymentReversal = bson::deserialize_from_document(legacy).unwrap();
-        assert!(legacy.created_by.is_empty());
-    }
+    let mut payment = PaymentReversal::new(
+        PaymentReversalId::new("creator-prr"),
+        crate::entity::returns::payment_reversal::tests::data(),
+        " creator-1 ",
+    )
+    .unwrap();
+    payment.update(PaymentReversalUpdate::default()).unwrap();
+    assert_legacy_creator_compat!(
+        payment,
+        PaymentReversal::new(
+            PaymentReversalId::new("blank-creator-prr"),
+            crate::entity::returns::payment_reversal::tests::data(),
+            "   "
+        ),
+        PaymentReversal
+    );
 }
 
 /// 资金纠错事实同时冻结 JSON 与 MongoDB wire 形态。

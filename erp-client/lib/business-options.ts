@@ -8,7 +8,7 @@ import {
  * 业务页用 OptionCombobox 消费；组件本身不取数。
  */
 
-import type { ComboboxOption } from "@/components/business/option-combobox"
+import type { ComboboxOption } from "@/components/ui/option-combobox"
 
 const PREPAY_PAYMENT_TERM_OPTIONS: readonly ComboboxOption[] = [
     { value: "PREPAY_100", label: "先款 100%" },

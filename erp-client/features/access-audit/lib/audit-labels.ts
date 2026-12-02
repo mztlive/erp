@@ -1,6 +1,6 @@
 /** 审计动作标签来自事件注册表；未知历史原值必须明确标记。 */
 
-import { resourceLabel } from "@/features/admin/lib/permission-catalog"
+import { resourceLabel } from "@/lib/permission-catalog"
 import { AUDIT_ACTION_OPTIONS } from "@/lib/audit-actions.generated"
 export { AUDIT_ACTION_OPTIONS }
 

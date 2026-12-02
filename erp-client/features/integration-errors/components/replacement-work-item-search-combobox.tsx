@@ -3,7 +3,7 @@
 import {
     OptionCombobox,
     type OptionComboboxProps,
-} from "@/components/business/option-combobox"
+} from "@/components/ui/option-combobox"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import { useIntegrationQueueQuery } from "../hooks/queries"
 import { getErrorMessage } from "@/lib/api/errors"

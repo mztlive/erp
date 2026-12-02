@@ -3,7 +3,7 @@
 import * as React from "react"
 import { z } from "zod"
 
-import { OptionCombobox } from "@/components/business/option-combobox"
+import { OptionCombobox } from "@/components/ui/option-combobox"
 import type { ResultState } from "@/components/business/feedback"
 import { toFieldErrors, useAppForm } from "@/components/form"
 import { Button } from "@/components/ui/button"

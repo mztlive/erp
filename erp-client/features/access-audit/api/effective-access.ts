@@ -9,7 +9,7 @@ import type {
     BackendDataScope,
     BackendRole,
 } from "./backend-types"
-import { permissionLabel } from "@/features/admin/lib/permission-catalog"
+import { permissionLabel } from "@/lib/permission-catalog"
 import { governancePolicies, instantToIso, SCOPE_TYPE_LABEL } from "./mappers"
 
 function toDataScopeGrant(

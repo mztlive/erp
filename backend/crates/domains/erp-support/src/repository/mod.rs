@@ -5,9 +5,43 @@ pub mod bulk_job;
 pub mod extensions;
 pub mod file_asset;
 mod import_jobs;
-pub mod owned;
+/// 按集合别名指向 [`persistence_core::Repository`]。
+///
+/// 领域方法是通用仓储上的扩展 trait。
+pub mod owned {
+    pub type BackgroundJobRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::bulk_job::BackgroundJob>;
+    pub type BackgroundJobItemRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::bulk_job::BackgroundJobItem>;
+    pub type BulkSelectionItemRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::bulk_job::BulkSelectionItem>;
+    pub type BulkSelectionSnapshotRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::bulk_job::BulkSelectionSnapshot>;
+    pub type DocumentAttachmentRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::file_asset::DocumentAttachment>;
+    pub type ExternalIdentityMapRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::source_registry::ExternalIdentityMap>;
+    pub type ExternalIdentityTargetRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::source_registry::ExternalIdentityTarget>;
+    pub type FileAssetRepository<'a> = persistence_core::Repository<'a, crate::entity::file_asset::FileAsset>;
+    pub type SourceSystemRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::source_registry::SourceSystem>;
+}
 mod page;
-pub mod prelude;
+/// 集合仓储的扩展 trait。
+pub mod prelude {
+    pub use super::background_job_cancel::BackgroundJobRepositoryCancelExt;
+    pub use super::bulk_job::{
+        BackgroundJobItemRepositoryExt, BackgroundJobRepositoryExt, BulkSelectionItemRepositoryExt,
+        BulkSelectionSnapshotRepositoryExt,
+    };
+    pub use super::file_asset::{DocumentAttachmentRepositoryExt, FileAssetRepositoryExt};
+    pub use super::import_jobs::{BackgroundJobItemRepositoryImportExt, BackgroundJobRepositoryImportExt};
+    pub use super::source_registry::{
+        ExternalIdentityMapRepositoryExt, ExternalIdentityTargetRepositoryExt, SourceSystemRepositoryExt,
+    };
+    pub use super::supplier_connection_job::BackgroundJobRepositorySupplierConnectionExt;
+}
 pub mod source_registry;
 pub mod supplier_connection_job;
 

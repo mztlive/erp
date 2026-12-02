@@ -34,8 +34,8 @@ import {
 } from "./hydrate"
 import { enrichOperationDisplay } from "./hydrate-source"
 import {
-    decodeFulfillmentQueuePage,
     fulfillmentQueueItemToOperation,
+    type FulfillmentQueueWirePage,
 } from "./work-queue"
 
 const DEFAULT_QUEUE_PAGE_SIZE = 20
@@ -293,14 +293,15 @@ async function fetchExactOperationQueue(
             matchesFilters &&
             (!filters.taskSourceVersion || needsPaymentGate)
         ) {
-            const gatePage = decodeFulfillmentQueuePage(
-                await apiGet<unknown>("/admin/work-items/fulfillment-queue", {
+            const gatePage = await apiGet<FulfillmentQueueWirePage>(
+                "/admin/work-items/fulfillment-queue",
+                {
                     operation_id: filters.operationId,
                     operation_types: operationType,
                     page: 1,
                     page_size: 1,
                     timezone: "Asia/Shanghai",
-                }),
+                },
             )
             const responsibility = gatePage.items.find(
                 (row) =>
@@ -411,8 +412,9 @@ export async function fetchFulfillmentQueue(
         100,
         Math.max(1, Math.trunc(filters.pageSize ?? DEFAULT_QUEUE_PAGE_SIZE)),
     )
-    const response = decodeFulfillmentQueuePage(
-        await apiGet<unknown>("/admin/work-items/fulfillment-queue", {
+    const response = await apiGet<FulfillmentQueueWirePage>(
+        "/admin/work-items/fulfillment-queue",
+        {
             operation_types: requestedTypes.join(","),
             warehouse_id: filters.warehouseId,
             q: filters.q,
@@ -425,7 +427,7 @@ export async function fetchFulfillmentQueue(
             timezone: "Asia/Shanghai",
             page,
             page_size: pageSize,
-        }),
+        },
     )
     let operations = response.items.map(fulfillmentQueueItemToOperation)
     let positionInPage = 0

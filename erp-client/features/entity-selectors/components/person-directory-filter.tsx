@@ -6,8 +6,8 @@ import { hasPermission } from "@/lib/permissions"
 
 import { ListWorkspaceFilterField } from "@/components/business/list-workspace"
 import { Button } from "@/components/ui/button"
-import { MultiOptionCombobox } from "@/components/business/multi-option-combobox"
-import { OptionCombobox } from "@/components/business/option-combobox"
+import { MultiOptionCombobox } from "@/components/ui/multi-option-combobox"
+import { OptionCombobox } from "@/components/ui/option-combobox"
 import { personDirectoryLabel } from "@/features/entity-selectors/api/person-directory"
 import {
     usePersonDirectoryList,

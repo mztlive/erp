@@ -20,7 +20,7 @@ import { RegionName } from "@/features/regions"
 import type { UnifiedDeliveryAddress } from "@/features/sales-orders/lib/sales-order-create-model"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import type { DeliveryAddressGroup } from "../lib/sales-delivery-pool"
-import { DeliveryRegionField } from "./delivery-region-field"
+import { DeliveryRegionField } from "@/features/delivery-arrangements/components/delivery-region-field"
 import { SalesDeliverySmartPaste } from "./sales-delivery-smart-paste"
 
 const unifiedAddressSchema = z.object({

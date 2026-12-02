@@ -61,7 +61,7 @@ import {
     useRolesQuery,
 } from "@/features/admin/hooks/queries"
 import type { FocusedPermissionGroup } from "@/features/admin/hooks/use-permission-panel"
-import { PERMISSION_BY_CODE } from "@/features/admin/lib/permission-catalog"
+import { PERMISSION_BY_CODE } from "@/lib/permission-catalog"
 import {
     diffPermissions,
     type PermissionView,

@@ -2,11 +2,11 @@
 
 import { useOrganizationStateQuery } from "@/features/organization/hooks/queries"
 
-import { MultiOptionCombobox } from "@/components/business/multi-option-combobox"
+import { MultiOptionCombobox } from "@/components/ui/multi-option-combobox"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { Button } from "@/components/ui/button"
 import { WarehouseSearchCombobox } from "@/features/entity-selectors/components/warehouse-search-combobox"
-import { SettlementPartySearchCombobox } from "@/features/entity-selectors/components/settlement-party-search-combobox"
+import { SettlementPartySearchCombobox } from "@/features/party-selector/settlement-party-search-combobox"
 import type {
     OrganizationStateView,
     ScopeDimension,

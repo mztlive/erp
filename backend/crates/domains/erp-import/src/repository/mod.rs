@@ -4,8 +4,27 @@ mod command_receipt;
 pub mod extensions;
 pub use command_receipt::ImportCommandReceiptExt;
 pub mod legacy_import;
-pub mod owned;
-pub mod prelude;
+/// [`persistence_core::Repository`] 的集合作用域别名。
+///
+/// 领域专用方法是通用仓储上的扩展 trait。
+pub mod owned {
+    pub type LegacyImportBatchRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::legacy_import::LegacyImportBatch>;
+
+    pub type LegacyImportRowRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::legacy_import::LegacyImportRow>;
+
+    pub type LegacyImportConfirmationRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::legacy_import::LegacyImportConfirmation>;
+}
+/// 集合仓储的扩展 trait。
+pub mod prelude {
+    pub use super::legacy_import::{
+        LegacyImportBatchRepositoryExt, LegacyImportConfirmationRepositoryExt,
+        LegacyImportConfirmationSupersedeBatchExt, LegacyImportRowApplyScopeExt,
+        LegacyImportRowFailedRetryExt, LegacyImportRowRepositoryExt,
+    };
+}
 
 pub use extensions::LegacyImportExt;
 pub use legacy_import::{

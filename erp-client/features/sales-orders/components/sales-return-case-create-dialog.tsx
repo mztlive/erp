@@ -53,7 +53,7 @@ import {
     TableRow,
 } from "@/components/ui/table"
 import { toast } from "@/components/ui/toast"
-import { uploadEvidenceFileAsset } from "@/features/file-assets/api"
+import { uploadEvidenceFileAsset } from "@/features/file-assets/api/file-assets"
 import { fetchCustomerAcceptanceWorkspace } from "@/features/sales-orders/api/acceptance"
 import type { SalesOrderDetailView } from "@/features/sales-orders/api/contracts"
 import {

@@ -10,7 +10,7 @@ import {
     WandSparklesIcon,
 } from "lucide-react"
 import { detailWorkspaceStyles } from "@/components/business/detail-workspace"
-import { OptionCombobox } from "@/components/business/option-combobox"
+import { OptionCombobox } from "@/components/ui/option-combobox"
 import { withForm } from "@/components/form"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"

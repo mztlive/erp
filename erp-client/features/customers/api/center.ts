@@ -3,12 +3,13 @@ import { isApiError } from "@/lib/api/errors"
 import {
     fetchCustomerQuality,
     fetchCustomerQualityPeriodPolicy,
-} from "@/features/customer-quality/api"
+} from "@/features/customer-quality/api/customer-quality"
 import type { CustomerCenterView } from "@/features/customers/types"
 import { compareDecimal } from "@/lib/fixed-decimal"
 import {
-    decodeCustomerCenterReceivable,
-    decodeCustomerCenterRelated,
+    normalizeCustomerCenterReceivable,
+    type BackendCustomerCenterReceivable,
+    type BackendCustomerCenterRelated,
 } from "./center-read-model"
 import {
     mapAddress,
@@ -88,14 +89,14 @@ export async function fetchCustomerCenter(
         await Promise.allSettled([
             options?.profileOnly
                 ? Promise.reject(new Error("未加载业务摘要"))
-                : apiGet<unknown>(
+                : apiGet<BackendCustomerCenterRelated>(
                       `/admin/customer-profiles/${encodeURIComponent(customerId)}/related-summary`,
-                  ).then(decodeCustomerCenterRelated),
+                  ),
             options?.profileOnly
                 ? Promise.reject(new Error("未加载业务摘要"))
-                : apiGet<unknown>(
+                : apiGet<BackendCustomerCenterReceivable>(
                       `/admin/customer-profiles/${encodeURIComponent(customerId)}/receivable-summary`,
-                  ).then(decodeCustomerCenterReceivable),
+                  ).then(normalizeCustomerCenterReceivable),
             options?.profileOnly
                 ? Promise.resolve(undefined)
                 : loadCustomerQualitySummary(customerId),

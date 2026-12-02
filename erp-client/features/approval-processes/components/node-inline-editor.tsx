@@ -7,7 +7,7 @@ import {
     Trash2Icon,
     XIcon,
 } from "lucide-react"
-import { OptionCombobox } from "@/components/business/option-combobox"
+import { OptionCombobox } from "@/components/ui/option-combobox"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"

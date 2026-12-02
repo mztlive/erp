@@ -1,6 +1,6 @@
 // 后端 DTO → 客户端契约行的纯映射函数，读写路径共用。
 
-import { summarizePermissions } from "@/features/admin/lib/permission-catalog"
+import { summarizePermissions } from "@/lib/permission-catalog"
 import {
     auditActionLabel,
     auditObjectTypeLabel,

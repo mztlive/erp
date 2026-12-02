@@ -3,7 +3,7 @@
 import * as React from "react"
 import { useStore } from "@tanstack/react-form"
 import { FormValidationSummary, useAppForm } from "@/components/form"
-import { OptionCombobox } from "@/components/business/option-combobox"
+import { OptionCombobox } from "@/components/ui/option-combobox"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"

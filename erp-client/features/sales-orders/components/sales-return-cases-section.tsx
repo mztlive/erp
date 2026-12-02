@@ -59,7 +59,7 @@ import { useAccountProfileQuery } from "@/features/auth/queries"
 import {
     downloadFileAsset,
     fetchFileAssetPreviewBlob,
-} from "@/features/file-assets/api"
+} from "@/features/file-assets/api/file-assets"
 import type { SalesOrderDetailView } from "@/features/sales-orders/api/contracts"
 import type {
     SalesReturnCaseRow,

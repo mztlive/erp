@@ -1,7 +1,7 @@
 import {
     MISSING_SELECTION_CHECKING_LABEL,
     MISSING_SELECTION_UNAVAILABLE_LABEL,
-} from "@/components/business/combobox-input-search"
+} from "@/components/ui/combobox-input-search"
 import type { ProductFilterOptions } from "@/features/master-data/types"
 
 /** 与 SelectorQueryFeedback 的无范围文案一致。 */

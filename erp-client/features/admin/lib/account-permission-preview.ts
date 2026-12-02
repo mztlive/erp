@@ -1,4 +1,4 @@
-import { GROUP_NAME_BY_CODE, permissionLabel } from "./permission-catalog"
+import { GROUP_NAME_BY_CODE, permissionLabel } from "@/lib/permission-catalog"
 import type { AdminAccount, AdminRole } from "../types"
 
 export type AccountPermissionItem = {

@@ -3,7 +3,7 @@
  * 从 api/acceptance.ts 拆出；api/acceptance.ts 保持原导出名 re-export。
  */
 
-import { uploadEvidenceFileAsset } from "@/features/file-assets/api"
+import { uploadEvidenceFileAsset } from "@/features/file-assets/api/file-assets"
 import { apiGetBlob, apiPost } from "@/lib/api"
 import { getErrorMessage, type ApiError } from "@/lib/api/errors"
 import { downloadBlob } from "@/lib/download-blob"

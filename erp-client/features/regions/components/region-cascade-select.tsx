@@ -2,7 +2,7 @@
 
 import * as React from "react"
 
-import { OptionCombobox } from "@/components/business/option-combobox"
+import { OptionCombobox } from "@/components/ui/option-combobox"
 import { cn } from "@/lib/utils"
 
 import { useRegionIndex } from "../hooks/queries"

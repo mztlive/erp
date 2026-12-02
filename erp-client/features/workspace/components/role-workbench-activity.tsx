@@ -34,7 +34,7 @@ import {
 } from "@/features/actual-profit-loss/api"
 import type { AccountProfile } from "@/features/auth/api"
 import { fetchReceivableScopeList } from "@/features/customer-receivables/api/scoped-view"
-import { decodeFulfillmentQueuePage } from "@/features/fulfillment-operations/api/work-queue"
+import type { FulfillmentQueueWirePage } from "@/features/fulfillment-operations/api/work-queue"
 import {
     OPERATION_TYPE_LABEL,
     type FulfillmentOperationType,
@@ -1507,13 +1507,14 @@ function FulfillmentActivityPanel({
             lane,
         ],
         queryFn: async () =>
-            decodeFulfillmentQueuePage(
-                await apiGet<unknown>("/admin/work-items/fulfillment-queue", {
+            apiGet<FulfillmentQueueWirePage>(
+                "/admin/work-items/fulfillment-queue",
+                {
                     operation_types: lane === "all" ? undefined : lane,
                     page: 1,
                     page_size: PAGE_SIZE,
                     timezone: "Asia/Shanghai",
-                }),
+                },
             ),
         enabled: canList && allowedLanes.length > 0,
         staleTime: 30_000,

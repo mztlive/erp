@@ -1,4 +1,4 @@
-import { resourceLabel } from "./permission-catalog"
+import { resourceLabel } from "@/lib/permission-catalog"
 
 const SCOPE_TYPE_ORDER = [
     "company",

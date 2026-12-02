@@ -1,6 +1,6 @@
 "use client"
 
-import { OptionCombobox } from "@/components/business/option-combobox"
+import { OptionCombobox } from "@/components/ui/option-combobox"
 import { SelectorQueryFeedback } from "@/components/business/selector-query-feedback"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import { hasPermission } from "@/lib/permissions"

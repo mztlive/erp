@@ -1,5 +1,5 @@
 import { apiPostForm } from "@/lib/api"
-import { invoiceFileReference } from "@/features/customer-receivables/lib/invoice-files"
+import { invoiceFileReference } from "@/lib/invoice-files"
 
 /** 只发送任务、版本和附件；开票金额及绑定应收由服务端确定。 */
 export function completeInvoice(

@@ -17,7 +17,7 @@ import {
 } from "@/components/business"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { ContractUploadDialog } from "@/features/contracts/contract-upload-dialog"
+import { ContractUploadDialog } from "@/features/contracts/components/contract-upload-dialog"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import { hasPermission } from "@/lib/permissions"
 import { ContractPaperDialog } from "@/features/contracts/components/contract-paper-dialog"

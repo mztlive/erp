@@ -29,7 +29,7 @@ import {
 import { PurchaseOrderDetailSidebar } from "@/features/purchase-orders/components/purchase-order-detail-sidebar"
 import { PurchaseOrderFreightNotice } from "@/features/purchase-orders/components/purchase-order-freight-notice"
 import { PurchaseOrderSourceUpdateNotice } from "@/features/purchase-orders/components/purchase-order-source-update-notice"
-import { EditSurface } from "@/features/purchase-orders/components/purchase-order-surfaces"
+import { EditSurface } from "@/features/purchase-orders/components/purchase-order-surfaces-edit"
 import {
     purchaseOrderKeys,
     usePurchaseOrderCenterQuery,

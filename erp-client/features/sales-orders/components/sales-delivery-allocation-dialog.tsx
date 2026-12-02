@@ -28,7 +28,7 @@ import {
 } from "../lib/sales-order-create-validation"
 import type { SalesDeliveryAllocation } from "../types"
 import { DeliveryCoverageHint } from "./delivery-coverage-hint"
-import { DeliveryRegionField } from "./delivery-region-field"
+import { DeliveryRegionField } from "@/features/delivery-arrangements/components/delivery-region-field"
 
 type DeliveryLine = CreateSalesOrderFormValues["lineItems"][number]
 type Props = {

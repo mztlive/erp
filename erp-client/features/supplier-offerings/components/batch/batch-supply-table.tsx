@@ -4,7 +4,7 @@ import { RequiredMark } from "@/components/ui/required-mark"
 import * as React from "react"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
-import { OptionCombobox } from "@/components/business/option-combobox"
+import { OptionCombobox } from "@/components/ui/option-combobox"
 import {
     Table,
     TableBody,

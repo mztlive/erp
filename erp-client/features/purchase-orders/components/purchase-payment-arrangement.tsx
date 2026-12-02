@@ -24,7 +24,7 @@ import {
 import {
     OptionCombobox,
     type ComboboxOption,
-} from "@/components/business/option-combobox"
+} from "@/components/ui/option-combobox"
 import { ReasonTextareaField } from "@/components/business/reason-textarea-field"
 import { useAppForm } from "@/components/form"
 import { Button } from "@/components/ui/button"

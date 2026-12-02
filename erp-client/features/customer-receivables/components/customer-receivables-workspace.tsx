@@ -18,11 +18,9 @@ import { useAccountProfileQuery } from "@/features/auth/hooks/queries"
 import { type ResultState } from "@/components/business/feedback"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import {
-    createInvoiceColumns,
-    createReceivableColumns,
-    createReceiptColumns,
-} from "@/features/customer-receivables/components/customer-account-columns"
+import { createInvoiceColumns } from "@/features/customer-receivables/components/invoice-columns"
+import { createReceiptColumns } from "@/features/customer-receivables/components/receipt-columns"
+import { createReceivableColumns } from "@/features/customer-receivables/components/receivable-columns"
 import {
     CustomerAccountDetailPreview,
     type ReverseRequest,

@@ -3,7 +3,7 @@
 import {
     ComboboxRefresh,
     type ComboboxRefreshProps,
-} from "@/components/business/combobox-refresh"
+} from "@/components/ui/combobox-refresh"
 
 import * as React from "react"
 import { ChevronRightIcon } from "lucide-react"
@@ -12,7 +12,7 @@ import {
     MISSING_SELECTION_CHECKING_LABEL,
     MISSING_SELECTION_UNAVAILABLE_LABEL,
     remoteSearchFromInputChange,
-} from "@/components/business/combobox-input-search"
+} from "@/components/ui/combobox-input-search"
 import {
     Combobox,
     ComboboxChip,

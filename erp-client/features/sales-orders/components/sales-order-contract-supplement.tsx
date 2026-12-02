@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { useAccountProfileQuery } from "@/features/auth/queries"
-import { ContractUploadDialog } from "@/features/contracts/contract-upload-dialog"
+import { ContractUploadDialog } from "@/features/contracts/components/contract-upload-dialog"
 import { useContractCenterQuery } from "@/features/contracts/queries"
 import {
     ContractSearchCombobox,

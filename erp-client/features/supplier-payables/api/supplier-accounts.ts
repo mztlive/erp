@@ -51,7 +51,7 @@ import {
     PAYABLE_STATUS_LABEL,
     SOURCE_TYPE_LABEL,
 } from "@/features/supplier-payables/types"
-import { fetchPartyOption } from "@/features/entity-selectors/api/parties"
+import { fetchPartyOption } from "@/features/party-selector/api"
 import {
     fetchSupplierOption,
     fetchSupplierPartyId,

@@ -9,7 +9,7 @@ import {
     fetchPeriodBasisConfig,
     fetchProfitLossView,
 } from "@/features/actual-profit-loss/api"
-import { decodeFulfillmentQueuePage } from "@/features/fulfillment-operations/api/work-queue"
+import type { FulfillmentQueueWirePage } from "@/features/fulfillment-operations/api/work-queue"
 import type { OverviewData, OverviewSource } from "../lib/overview"
 
 /** 复用正式列表与汇总；金额不从分页条目求和，受限字段保持空值。 */
@@ -165,15 +165,16 @@ export async function fetchOverviewData(
         }
     }
     if (source.kind === "fulfillment") {
-        const result = decodeFulfillmentQueuePage(
-            await apiGet<unknown>("/admin/work-items/fulfillment-queue", {
+        const result = await apiGet<FulfillmentQueueWirePage>(
+            "/admin/work-items/fulfillment-queue",
+            {
                 operation_types: source.operationType,
                 due: source.due,
                 page,
                 page_size: pageSize,
                 scope_version: scopeVersion,
                 timezone: "Asia/Shanghai",
-            }),
+            },
         )
         return {
             count: result.total,

@@ -45,7 +45,7 @@ import {
     TableRow,
 } from "@/components/ui/table"
 import { WarehouseSearchCombobox } from "@/features/entity-selectors/components/warehouse-search-combobox"
-import { uploadEvidenceFileAsset } from "@/features/file-assets/api"
+import { uploadEvidenceFileAsset } from "@/features/file-assets/api/file-assets"
 import {
     SALES_RETURN_ROUTE_LABEL,
     type CancelSalesReturnCaseApprovalInput,

@@ -11,7 +11,7 @@ import {
 import {
     downloadFileAsset,
     fetchFileAssetPreviewBlob,
-} from "@/features/file-assets/api"
+} from "@/features/file-assets/api/file-assets"
 
 /** 构造售后退货异常凭证列表，供正文列表与右侧对照轨共用。 */
 export function buildReturnEvidenceFiles(

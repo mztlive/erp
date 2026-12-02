@@ -1,4 +1,4 @@
-import { fetchFileAssetPreviewBlob } from "@/features/file-assets/api"
+import { fetchFileAssetPreviewBlob } from "@/features/file-assets/api/file-assets"
 import { mapWithConcurrency } from "@/features/master-data/lib/sellable-excel-rows"
 import type { SupplierQuoteGroup } from "./supplier-quote-export"
 

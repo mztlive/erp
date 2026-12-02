@@ -28,7 +28,7 @@ import {
     permissionGroupSegment,
     permissionLabel,
     type PermissionMatrixGroup,
-} from "@/features/admin/lib/permission-catalog"
+} from "@/lib/permission-catalog"
 import {
     PERMISSION_VIEWS,
     permissionArea,
@@ -36,7 +36,7 @@ import {
 } from "@/features/admin/lib/permission-editor"
 import { selectResourceActions } from "@/features/admin/lib/role-workbench"
 
-export type { PermissionPanelTab } from "@/features/admin/lib/permission-catalog"
+export type { PermissionPanelTab } from "@/lib/permission-catalog"
 
 type PermissionOptionsPanelProps = {
     selected: readonly string[]

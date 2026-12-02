@@ -9,9 +9,64 @@ mod fulfillment_facts;
 mod funds_summary;
 mod invoice_summary_facts;
 mod invoicing;
-pub mod owned;
+/// [`persistence_core::Repository`] 的按集合类型别名。
+///
+/// 领域专用方法是泛型仓储上的扩展 trait。
+pub mod owned {
+    pub type CostAllocationRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::cost::CostAllocation>;
+    pub type CostEntryRepository<'a> = persistence_core::Repository<'a, crate::entity::cost::CostEntry>;
+    pub type CustomerReceiptRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::receivable::CustomerReceipt>;
+    pub type InvoiceRepository<'a> = persistence_core::Repository<'a, crate::entity::receivable::Invoice>;
+    pub type PayableAccountRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::payable::PayableAccount>;
+    pub type PayableEntryRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::payable::PayableEntry>;
+    pub type PayableEntryOffsetRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::payable::PayableEntryOffset>;
+    pub type PaymentAllocationRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::payable::PaymentAllocation>;
+    pub type PurchaseInvoiceAllocationRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::payable::PurchaseInvoiceAllocation>;
+    pub type ReceiptAllocationRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::receivable::ReceiptAllocation>;
+    pub type ReceivableAccountRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::receivable::ReceivableAccount>;
+    pub type ReceivableEntryRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::receivable::ReceivableEntry>;
+    pub type ReceivableEntryOffsetRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::receivable::ReceivableEntryOffset>;
+    pub type SalesInvoiceAllocationRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::receivable::SalesInvoiceAllocation>;
+    pub type SalesInvoiceRequestRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::receivable::SalesInvoiceRequest>;
+    pub type SupplierPaymentRepository<'a> =
+        persistence_core::Repository<'a, crate::entity::payable::SupplierPayment>;
+}
 pub mod payable;
-pub mod prelude;
+/// 集合仓储扩展 trait。
+pub mod prelude {
+    pub use super::cost::{
+        CostAllocationProfitLossExt, CostAllocationReadScopeExt, CostAllocationRepositoryExt,
+        CostEntryProfitLossExt, CostEntryReadScopeExt, CostEntryRepositoryExt,
+    };
+    pub use super::fulfillment_facts::PayableAccountFulfillmentFactsExt;
+    pub use super::payable::payment_request::PurchasePaymentRequestRepositoryExt;
+    pub use super::payable::{
+        PayableAccountInvoicingExt, PayableAccountRepositoryExt, PayableAccountReservationExt,
+        PayableAccountSettlementExt, PayableEntryOffsetRepositoryExt, PayableEntryRepositoryExt,
+        PaymentAllocationRepositoryExt, PurchaseInvoiceAllocationRepositoryExt, SupplierPaymentRepositoryExt,
+    };
+    pub use super::receivable::{
+        CustomerReceiptRepositoryExt, InvoiceRepositoryExt, ReceiptAllocationRepositoryExt,
+        ReceiptCapacityRepositoryExt, ReceivableAccountCustomerCenterExt, ReceivableAccountInvoicingExt,
+        ReceivableAccountMoneyProgressExt, ReceivableAccountRepositoryExt,
+        ReceivableAccountSalesOrderSummaryExt, ReceivableAccountSettlementExt, ReceivableAccountSnapshotExt,
+        ReceivableEntryOffsetRepositoryExt, ReceivableEntryRepositoryExt, ReceivableEntrySnapshotExt,
+        SalesInvoiceAllocationRepositoryExt, SalesInvoiceRequestRepositoryExt,
+    };
+}
 mod progress;
 pub mod receivable;
 

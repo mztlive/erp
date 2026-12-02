@@ -1,8 +1,9 @@
-/** W09 服务端履约责任队列 Wire 合同、运行时解码与页面领域映射。 */
+/** W09 服务端履约责任队列 Wire 合同与页面领域映射。 */
 
-import { z } from "zod"
-
-import type { FulfillmentOperation } from "@/features/fulfillment-operations/types"
+import type {
+    FulfillmentOperation,
+    FulfillmentOperationType,
+} from "@/features/fulfillment-operations/types"
 import { trackingEntriesFromDto } from "@/features/fulfillment-operations/lib/tracking-entries"
 import {
     baseOperation,
@@ -11,92 +12,59 @@ import {
     secsToIso,
 } from "@/features/fulfillment-operations/lib/projection"
 
-const operationTypeSchema = z.enum([
-    "RECEIPT",
-    "WAREHOUSE_SHIP",
-    "SUPPLIER_DIRECT",
-    "ELECTRONIC",
-    "SERVICE",
-])
+export interface FulfillmentQueueWireTrackingEntry {
+    sales_order_line_id: string
+    tracking_no: string
+    carrier?: string | null
+}
 
-const queueItemSchema = z
-    .object({
-        work_item_id: z.string().min(1),
-        task_version: z.string().min(1),
-        source_version: z.string().min(1),
-        owner_role: z.string().min(1),
-        owner_organization_id: z.string().min(1),
-        priority: z.enum(["urgent", "high", "normal", "low"]),
-        reason_code: z.string(),
-        impact_summary: z.string(),
-        operation_id: z.string().min(1),
-        operation_type: operationTypeSchema,
-        business_object_type: z.string().min(1),
-        summary: z.string(),
-        edit_version: z.number().int().positive(),
-        due_at: z.number().int(),
-        sales_order_id: z.string().optional(),
-        sales_order_no: z.string().optional(),
-        purchase_order_id: z.string().optional(),
-        purchase_order_no: z.string().optional(),
-        warehouse_id: z.string().optional(),
-        warehouse_label: z.string().optional(),
-        sales_order_line_id: z.string().optional(),
-        purchase_line_sales_allocation_id: z.string().optional(),
-        quantity: z.string().optional(),
-        result: z.string().optional(),
-        tracking_entries: z
-            .array(
-                z
-                    .object({
-                        sales_order_line_id: z.string().min(1),
-                        tracking_no: z.string().min(1),
-                        carrier: z.string().nullable().optional(),
-                    })
-                    .strict(),
-            )
-            .optional(),
-        gate_state: z.enum(["SATISFIED", "BLOCKED", "NOT_APPLICABLE"]),
-        gate_required_amount: z.string().optional(),
-        gate_effective_paid_amount: z.string().optional(),
-    })
-    .strict()
+export interface FulfillmentQueueWireItem {
+    work_item_id: string
+    task_version: string
+    source_version: string
+    owner_role: string
+    owner_organization_id: string
+    priority: "urgent" | "high" | "normal" | "low"
+    reason_code: string
+    impact_summary: string
+    operation_id: string
+    operation_type: FulfillmentOperationType
+    business_object_type: string
+    summary: string
+    edit_version: number
+    due_at: number
+    sales_order_id?: string
+    sales_order_no?: string
+    purchase_order_id?: string
+    purchase_order_no?: string
+    warehouse_id?: string
+    warehouse_label?: string
+    sales_order_line_id?: string
+    purchase_line_sales_allocation_id?: string
+    quantity?: string
+    result?: string
+    tracking_entries?: FulfillmentQueueWireTrackingEntry[]
+    gate_state: "SATISFIED" | "BLOCKED" | "NOT_APPLICABLE"
+    gate_required_amount?: string
+    gate_effective_paid_amount?: string
+}
 
-const fulfillmentQueuePageSchema = z
-    .object({
-        items: z.array(queueItemSchema),
-        total: z.number().int().nonnegative(),
-        page: z.number().int().positive(),
-        page_size: z.number().int().positive().max(100),
-        queue_context_id: z.string().min(1),
-        /** 完整授权结果及身份授权版本；后续页必须回传。 */
-        scope_version: z.string().min(1).optional(),
-        visible_types: z.array(operationTypeSchema),
-        metrics: z.array(
-            z
-                .object({
-                    operation_type: operationTypeSchema,
-                    count: z.number().int().nonnegative(),
-                })
-                .strict(),
-        ),
+export interface FulfillmentQueueWireMetric {
+    operation_type: FulfillmentOperationType
+    count: number
+}
 
-        as_of: z.number().int(),
-    })
-    .strict()
-
-export type FulfillmentQueueWirePage = z.infer<
-    typeof fulfillmentQueuePageSchema
->
-type FulfillmentQueueWireItem = z.infer<typeof queueItemSchema>
-
-/** 关键财务/履约作业面不得用泛型断言掩盖 Wire 字段漂移。 */
-export function decodeFulfillmentQueuePage(
-    input: unknown,
-): FulfillmentQueueWirePage {
-    const result = fulfillmentQueuePageSchema.safeParse(input)
-    if (result.success) return result.data
-    throw new Error("履约任务列表数据异常，请刷新重试或联系管理员。")
+export interface FulfillmentQueueWirePage {
+    items: FulfillmentQueueWireItem[]
+    total: number
+    page: number
+    page_size: number
+    queue_context_id: string
+    /** 完整授权结果及身份授权版本；后续页必须回传。 */
+    scope_version?: string
+    visible_types: FulfillmentOperationType[]
+    metrics: FulfillmentQueueWireMetric[]
+    as_of: number
 }
 
 const PRIORITY_VALUE = {

@@ -2,7 +2,7 @@
 
 import * as React from "react"
 
-import type { CustomerAccountPreviewTarget } from "@/features/customer-receivables/components/customer-account-columns"
+import type { CustomerAccountPreviewTarget } from "@/features/customer-receivables/components/column-types"
 import type { CustomerAccountsView } from "@/features/customer-receivables/types"
 import { restoreListRowFocus } from "@/lib/list-row-focus"
 import type { CustomerReceivablesPatchUrl } from "./use-customer-receivables-url-state"

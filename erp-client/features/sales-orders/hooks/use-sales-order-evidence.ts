@@ -3,7 +3,7 @@
 import { useMutation } from "@tanstack/react-query"
 
 import { toast } from "@/components/ui/toast"
-import { uploadEvidenceFileAsset } from "@/features/file-assets/api"
+import { uploadEvidenceFileAsset } from "@/features/file-assets/api/file-assets"
 import { downloadSalesOrderEvidence } from "@/features/sales-orders/api/sales-order-evidence"
 import type { SalesOrderCreateFormApi } from "@/features/sales-orders/lib/sales-order-create-form-types"
 import { getErrorMessage } from "@/lib/api/errors"

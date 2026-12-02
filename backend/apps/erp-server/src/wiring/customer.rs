@@ -8,7 +8,10 @@ use async_trait::async_trait;
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_core::ids::PartyId;
-use erp_customer::{CustomerAuditPort, PartyFactPort, PartyIdentityFact, PreparedCustomerAudit};
+use erp_customer::{
+    CustomerAccess, CustomerAuditPort, PartyFactPort, PartyIdentityFact, PreparedCustomerAudit,
+};
+use erp_identity::AuthorizationService;
 use erp_party::PartyExt;
 use mongodb::Database;
 use persistence_core::Executor;
@@ -124,6 +127,12 @@ impl PartyFactPort for MongoCustomerPartyFacts {
 }
 
 map_audit_error!(fn map_audit_to_customer -> erp_customer);
+
+/// 构造客户统一授权访问器。
+/// 使用共享统一授权服务且无跨请求授权缓存的访问器。
+pub fn customer_access(db: Database, authorization: Arc<AuthorizationService>) -> CustomerAccess {
+    CustomerAccess::new(db, authorization)
+}
 
 #[cfg(test)]
 mod tests {

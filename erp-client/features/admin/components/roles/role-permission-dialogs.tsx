@@ -22,7 +22,7 @@ import {
     permissionLabel,
     selectedItemsByGroup,
     summarizePermissions,
-} from "@/features/admin/lib/permission-catalog"
+} from "@/lib/permission-catalog"
 import { diffWorkbenches } from "@/features/admin/lib/role-detail-view"
 import { permissionChanges } from "@/features/admin/lib/role-workbench"
 import { hasPermission } from "@/lib/permissions"

@@ -16,8 +16,8 @@ import {
     type ListWorkspaceFilterChip,
 } from "@/components/business/list-workspace"
 import { Button } from "@/components/ui/button"
-import { MultiOptionCombobox } from "@/components/business/multi-option-combobox"
-import { OptionCombobox } from "@/components/business/option-combobox"
+import { MultiOptionCombobox } from "@/components/ui/multi-option-combobox"
+import { OptionCombobox } from "@/components/ui/option-combobox"
 import { PersonDirectoryFilter } from "@/features/entity-selectors/components/person-directory-filter"
 import { DatePicker } from "@/components/ui/date-picker"
 import { NativeCheckbox } from "@/components/ui/checkbox"

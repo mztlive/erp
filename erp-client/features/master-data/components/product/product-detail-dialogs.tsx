@@ -10,7 +10,7 @@ import {
     ProductInventoryPreviewSheet,
     type ProductInventoryPreviewSku,
 } from "@/features/master-data/components/product/product-inventory-preview-sheet"
-import { RegisterSupplyForSkuDialog } from "@/features/supplier-offerings/offering-dialogs"
+import { RegisterSupplyForSkuDialog } from "@/features/supplier-offerings/components/dialogs/register-supply-for-sku-dialog"
 import type {
     MasterDataCenterView,
     ProductKind,

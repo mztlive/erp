@@ -1,7 +1,7 @@
 import {
     PERMISSION_BY_CODE,
     type PermissionMatrixGroup,
-} from "./permission-catalog"
+} from "@/lib/permission-catalog"
 
 export type PermissionView = "all" | "selected" | "changed" | "dangerous"
 

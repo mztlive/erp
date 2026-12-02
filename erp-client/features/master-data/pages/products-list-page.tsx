@@ -26,7 +26,7 @@ import {
     masterDataCreateAction,
     masterDataExportAction,
 } from "@/features/master-data/lib/list-page-actions"
-import { RegisterSupplyForSkuDialog } from "@/features/supplier-offerings/offering-dialogs"
+import { RegisterSupplyForSkuDialog } from "@/features/supplier-offerings/components/dialogs/register-supply-for-sku-dialog"
 import { ProductImportDialog } from "@/features/master-data/components/product/product-import-dialog"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { launchNavDelivery } from "@/lib/nav-delivery"

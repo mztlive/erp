@@ -17,7 +17,7 @@ import {
     masterDataCreateAction,
     masterDataExportAction,
 } from "@/features/master-data/lib/list-page-actions"
-import { downloadSupplierTemplate } from "@/features/master-data/lib/supplier-import"
+import { downloadSupplierTemplate } from "@/lib/supplier-import"
 import type { BackgroundJobView } from "@/lib/background-jobs"
 import { launchNavDelivery } from "@/lib/nav-delivery"
 import { useRouter } from "@/lib/navigation"

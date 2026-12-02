@@ -1,4 +1,4 @@
-import { summarizePermissions } from "@/features/admin/lib/permission-catalog"
+import { summarizePermissions } from "@/lib/permission-catalog"
 import type {
     EffectiveAccessView,
     RoleRow,

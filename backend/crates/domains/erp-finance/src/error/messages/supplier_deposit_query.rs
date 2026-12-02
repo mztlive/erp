@@ -1,9 +1,0 @@
-pub(crate) const ACCOUNT_BLOCKED: &str = "账户自动授权过多，请先核查授权配置";
-pub(crate) const ACCOUNT_LIMIT_LIMIT_EXCEEDED: &str = "可选预存款账户超过上限，请先核查账号配置";
-pub(crate) const ACCOUNT_PAGINATION_INVALID: &str = "账户分页上限为一百条";
-pub(crate) const BATCH_QUANTITY_BLOCKED: &str = "待分配充值批次数量过多，请先整理资金来源";
-pub(crate) const COMMAND_INVALID: &str = "余额执行命令前缀无效";
-pub(crate) const LEDGER_BALANCE_AT_BLOCKED: &str = "资金流水余额重建溢出";
-pub(crate) const LIMIT_LIMIT_EXCEEDED: &str = "原余额执行组超过上限，请核查原命令";
-pub(crate) const PAGINATION_SCOPE_INVALID: &str = "分页范围过大";
-pub(crate) const QUERY_MISMATCH: &str = "预存款查询授权模型不匹配";

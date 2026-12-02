@@ -5,11 +5,9 @@ edition = "2024"
 autotests = false
 
 [dependencies]
-erp-notification = { workspace = true }
 entity-core = { workspace = true }
 async-trait = { workspace = true }
 erp-supplier-orders = { workspace = true }
-erp-demo-data = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 clap = { workspace = true }
@@ -24,40 +22,6 @@ thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
-
-erp-workflow = { workspace = true }
-
-erp-support = { workspace = true }
-
-erp-catalog = { workspace = true }
-
 erp-contract = { workspace = true }
-
-erp-finance = { workspace = true }
-
-erp-customer = { workspace = true }
-
-erp-fulfillment = { workspace = true }
-
-erp-integration = { workspace = true }
-
-erp-inventory = { workspace = true }
-
-erp-import = { workspace = true }
-
-erp-party = { workspace = true }
-
-erp-procurement = { workspace = true }
-
-erp-returns = { workspace = true }
-
-erp-sales = { workspace = true }
-
-erp-supplier = { workspace = true }
-
 erp-supply = { workspace = true }
-
-erp-warehouse = { workspace = true }
-
-
 mongodb = { workspace = true }

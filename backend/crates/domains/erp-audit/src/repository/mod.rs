@@ -3,8 +3,16 @@
 mod attempt;
 mod audit_log;
 pub mod extensions;
-pub mod owned;
-pub mod prelude;
+/// [`persistence_core::Repository`] 的集合范围别名。
+///
+/// 领域方法是通用仓储上的扩展 trait。
+pub mod owned {
+    pub type AuditLogRepository<'a> = persistence_core::Repository<'a, crate::entity::AuditLog>;
+}
+/// 集合仓储的扩展 trait。
+pub mod prelude {
+    pub use super::audit_log::AuditLogRepositoryExt;
+}
 mod timeline;
 
 pub use attempt::AuditAttemptExt;

@@ -2,7 +2,7 @@
 export * from "./types"
 export * from "./suppliers"
 export * from "./customers"
-export * from "./parties"
+export { fetchPartyOption, searchParties } from "@/features/party-selector/api"
 export * from "./warehouses"
 export * from "./products"
 export * from "./company-skus"
