@@ -384,6 +384,15 @@ fn pool_rows(sheet: &mut Worksheet, rows: &[Value], images: &HashMap<String, Vec
 }
 
 pub(super) fn insert_product_image(sheet: &mut Worksheet, row: u32, bytes: &[u8]) -> Result<()> {
+    insert_product_image_in_row(sheet, row, PRODUCT_ROW_HEIGHT, bytes)
+}
+
+pub(super) fn insert_product_image_in_row(
+    sheet: &mut Worksheet,
+    row: u32,
+    row_height: u32,
+    bytes: &[u8],
+) -> Result<()> {
     let (width, height) = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|_| image_error())?
@@ -395,8 +404,8 @@ pub(super) fn insert_product_image(sheet: &mut Worksheet, row: u32, bytes: &[u8]
     }
 
     // 图片已由 thumbnail 限制为 152px；按等比缩放后的尺寸计算留白。
-    let x = (IMAGE_CELL_WIDTH - width * IMAGE_SIZE / longest) / 2;
-    let y = (PRODUCT_ROW_HEIGHT - height * IMAGE_SIZE / longest) / 2;
+    let x = IMAGE_CELL_WIDTH.saturating_sub(width * IMAGE_SIZE / longest) / 2;
+    let y = row_height.saturating_sub(height * IMAGE_SIZE / longest) / 2;
     let image = Image::new_from_buffer(bytes).map_err(xlsx)?;
     sheet
         .insert_image_with_offset(
