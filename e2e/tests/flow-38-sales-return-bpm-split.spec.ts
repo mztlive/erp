@@ -877,13 +877,14 @@ test("[flow-38 / T16] 售后接入原采购负责人动态审批与按原采购�
             await expect(taskRegionA).toContainText(poA.purchaseNo)
             await expect(taskRegionA).toContainText("同批拆分单")
 
-            await workPage(procA.page).getByRole("button", { name: /^驳回$/ }).click()
-            const rejectDialog = workPage(procA.page).getByRole("dialog", { name: "确认驳回" })
-            await expect(rejectDialog).toBeVisible(VISIBLE)
-            await rejectDialog.getByLabel("驳回原因").fill("供应商A拒收直退，驳回该分单")
-            await uiWrite(procA.page, "POST", "/admin/approval-decisions", () =>
-                rejectDialog.getByRole("button", { name: "确认驳回" }).click(),
-            )
+            const rejectBtn = workPage(procA.page).locator('[id$="-reject"]').first()
+            await expect(rejectBtn).toBeVisible(VISIBLE)
+            await rejectBtn.click()
+            const rejectReason = workPage(procA.page).locator('[id$="-inline-reason-textarea"]')
+            await expect(rejectReason).toBeVisible(VISIBLE)
+            await rejectReason.fill("供应商A拒收直退，驳回该分单")
+            await expect(rejectBtn).toHaveText("确认驳回", VISIBLE)
+            await uiWrite(procA.page, "POST", "/admin/approval-decisions", () => rejectBtn.click())
 
             await expect
                 .poll(
