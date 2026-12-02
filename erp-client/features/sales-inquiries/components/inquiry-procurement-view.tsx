@@ -17,7 +17,6 @@ import {
     PlusIcon,
     TriangleAlertIcon,
     UploadIcon,
-    XIcon,
 } from "lucide-react"
 import {
     DetailWorkspaceBody,
@@ -1504,72 +1503,6 @@ export function InquiryProcurementView({
                                             idPrefix={referencePrefix}
                                             archetype="action"
                                             className="@container/inquiry-workbench bg-card"
-                                            contextRail={
-                                                wide
-                                                    ? {
-                                                          label: "对照询价需求",
-                                                          allowOnFullWidth: true,
-                                                          collapsible: true,
-                                                          resizable: true,
-                                                          defaultWidthPercent: 38,
-                                                          minWidthPercent: 26,
-                                                          maxWidthPercent: 52,
-                                                          storageKey:
-                                                              "erp.workspace.salesInquiryRefRailWidth",
-                                                          collapsed:
-                                                              !referenceOpen,
-                                                          onCollapsedChange: (
-                                                              collapsed,
-                                                          ) =>
-                                                              setReferenceOpen(
-                                                                  !collapsed,
-                                                              ),
-                                                          content:
-                                                              referenceOpen ? (
-                                                                  <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-card">
-                                                                      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 py-2.5 pr-1">
-                                                                          <div className="min-w-0">
-                                                                              <h2 className="truncate text-body-compact font-semibold text-foreground">
-                                                                                  询价需求对照
-                                                                              </h2>
-                                                                              <p className="num truncate text-xs text-muted-foreground select-all">
-                                                                                  {
-                                                                                      inquiry.inquiry_no
-                                                                                  }{" "}
-                                                                                  ·
-                                                                                  第{" "}
-                                                                                  {
-                                                                                      inquiry.requirement_version
-                                                                                  }{" "}
-                                                                                  版
-                                                                              </p>
-                                                                          </div>
-                                                                          <Button
-                                                                              id={`${referencePrefix}-rail-close`}
-                                                                              type="button"
-                                                                              variant="ghost"
-                                                                              size="icon-sm"
-                                                                              aria-label="收起询价需求对照栏"
-                                                                              onClick={() => {
-                                                                                  setReferenceOpen(
-                                                                                      false,
-                                                                                  )
-                                                                                  referenceTrigger.current?.focus()
-                                                                              }}
-                                                                          >
-                                                                              <XIcon aria-hidden="true" />
-                                                                          </Button>
-                                                                      </div>
-                                                                      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
-                                                                          <InquiryDemandReference
-                                                                              {...referenceProps}
-                                                                          />
-                                                                      </div>
-                                                                  </div>
-                                                              ) : null,
-                                                      }
-                                                    : undefined
-                                            }
                                             header={
                                                 <InquiryTaskHeader
                                                     title="询价采购处理"
@@ -1632,10 +1565,6 @@ export function InquiryProcurementView({
                                                                         data-icon="inline-start"
                                                                     />
                                                                 )}
-                                                                {referenceOpen &&
-                                                                wide
-                                                                    ? "收起询价需求"
-                                                                    : "对照询价需求"}
                                                             </Button>
                                                             {headerSecondary}
                                                             <div className="[&_[data-testid=workspace-workbench-rail-toggle]]:hidden">
