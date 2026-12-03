@@ -576,6 +576,78 @@ impl BulkJobService {
             .await
     }
 
+    /// 认证账号取消本人创建的后台任务（无需 `background_job:cancel` 全局管理权限）。
+    /// 先核对任务归属 `job.requested_by == actor.id()`，再核对版本、执行领域取消、更新数据库并记录审计。
+    pub async fn own_background_job_cancel(
+        &self,
+        id: &str,
+        req: CancelBackgroundJobRequest,
+        actor: &AuditActor,
+    ) -> Result<BackgroundJobView> {
+        req.validate()?;
+        let service = self.clone();
+        let id = id.to_owned();
+        let actor = actor.clone();
+        self.db
+            .client()
+            .with_transaction(move |executor| {
+                Box::pin(async move {
+                    let loaded = service.db.background_jobs().find_by_id(&id, executor).await?;
+                    let mut job = ensure_owned_job(loaded, &actor)?;
+                    check_expected_version(job.base.version, req.version)?;
+                    job.cancel(Instant::now())?;
+
+                    let audit =
+                        service.audit.resource_log(actor, "background_job.cancel", "background_job", id)?;
+                    service.db.background_jobs().update(&mut job, executor).await?;
+                    service.audit.persist(&audit, executor).await?;
+                    Ok(job.into())
+                })
+            })
+            .await
+    }
+
+    /// 认证账号分页查询本人后台任务逐项结果（无需 `background_job_item:list` 全局管理权限）。
+    pub async fn own_background_job_item_list(
+        &self,
+        job_id: &str,
+        status: Option<crate::entity::bulk_job::ItemStatusFilter>,
+        page: u64,
+        page_size: u32,
+        actor: &AuditActor,
+    ) -> Result<PageView<BackgroundJobItemView>> {
+        validate_own_item_page(page, page_size)?;
+
+        let db = self.db.clone();
+        let job_id = job_id.to_owned();
+        let actor = actor.clone();
+        db.client()
+            .clone()
+            .with_transaction(move |executor| {
+                Box::pin(async move {
+                    let loaded = db.background_jobs().find_by_id(&job_id, executor).await?;
+                    let _job = ensure_owned_job(loaded, &actor)?;
+                    let result = db
+                        .background_job_items()
+                        .search_job_items(
+                            &BackgroundJobId::new(job_id.clone()),
+                            status,
+                            page,
+                            page_size,
+                            executor,
+                        )
+                        .await?;
+                    Ok(PageView {
+                        items: result.items.into_iter().map(Into::into).collect(),
+                        total: result.total,
+                        page,
+                        page_size,
+                    })
+                })
+            })
+            .await
+    }
+
     /// 翻页查看任务执行结果时，在同一快照按任务 ID 检查本人或管理员的逐项读取资格，再按逐项状态分页及计数。
     /// 分页非法、任务缺失、无权或查询失败时不返回结果。
     pub async fn background_job_item_list(
@@ -690,6 +762,23 @@ impl BulkJobService {
         self.audit.persist(&audit, executor).await?;
         Ok(snapshot.into())
     }
+}
+
+fn ensure_owned_job(job: Option<BackgroundJob>, actor: &AuditActor) -> Result<BackgroundJob> {
+    match job {
+        Some(job) if job.requested_by == actor.id() => Ok(job),
+        _ => Err(Error::NotFound(crate::error::messages::bulk_job::TASK_NOT_FOUND.into())),
+    }
+}
+
+fn validate_own_item_page(page: u64, page_size: u32) -> Result<()> {
+    if page == 0 {
+        return Err(Error::ValidationError(crate::error::messages::bulk_job::PAGE_INVALID.into()));
+    }
+    if !(1..=100).contains(&page_size) {
+        return Err(Error::ValidationError("分页大小必须在1-100之间".into()));
+    }
+    Ok(())
 }
 
 // 由创建请求组装后台任务聚合并拆分为父实体与逐项行。
@@ -964,5 +1053,45 @@ mod tests {
             assert!(matches!(error, Error::Internal(message) if message == "单据查询失败"));
             assert_eq!(*documents.queries.lock().unwrap(), vec![Vec::<String>::new()]);
         }
+    }
+
+    #[test]
+    fn ensure_owned_job_denies_missing_or_foreign_owner_without_existence_leak() {
+        use application_core::AuditActor;
+        use erp_core::AccountKind;
+
+        use crate::entity::bulk_job::{BackgroundJob, BackgroundJobData, BackgroundJobId, JobType};
+
+        let owner = AuditActor::new("user-1".into(), "u1".into(), AccountKind::Admin);
+        let other = AuditActor::new("user-2".into(), "u2".into(), AccountKind::Admin);
+        let job = BackgroundJob::new(
+            BackgroundJobId::new("job-1"),
+            BackgroundJobData {
+                job_no: "JOB-1".into(),
+                job_type: JobType::Export,
+                domain_job_type: None,
+                domain_job_id: None,
+                selection_snapshot_id: None,
+                requested_by: "user-1".into(),
+                request_id: "req-1".into(),
+                input_file_asset_id: None,
+                result_file_asset_id: None,
+                total_count: 1,
+            },
+        )
+        .unwrap();
+
+        assert!(super::ensure_owned_job(Some(job.clone()), &owner).is_ok());
+        assert!(matches!(super::ensure_owned_job(Some(job), &other), Err(Error::NotFound(_))));
+        assert!(matches!(super::ensure_owned_job(None, &owner), Err(Error::NotFound(_))));
+    }
+
+    #[test]
+    fn validate_own_item_page_rejects_out_of_bounds_page_and_size() {
+        assert!(super::validate_own_item_page(1, 20).is_ok());
+        assert!(super::validate_own_item_page(1, 100).is_ok());
+        assert!(matches!(super::validate_own_item_page(0, 20), Err(Error::ValidationError(_))));
+        assert!(matches!(super::validate_own_item_page(1, 0), Err(Error::ValidationError(_))));
+        assert!(matches!(super::validate_own_item_page(1, 101), Err(Error::ValidationError(_))));
     }
 }

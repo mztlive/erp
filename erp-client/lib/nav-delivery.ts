@@ -17,9 +17,9 @@ export type NavDeliveryKind =
 
 /** 侧栏入口的 `data-workspace-nav` 标识（与入口 href 的自动化 id 段一致）。 */
 export const NAV_DELIVERY_TARGETS: Record<NavDeliveryKind, string> = {
-    "selection-booklet": "sales-selection",
-    "background-task": "governance-background-jobs",
-    "file-task": "account-data-transfers",
+    "selection-booklet": "topnav-background-tasks",
+    "background-task": "topnav-background-tasks",
+    "file-task": "topnav-background-tasks",
     "portal-task": "supplier-portal-tasks",
 }
 
@@ -85,10 +85,32 @@ export function launchControlPoint(
     origin: NavDeliveryPoint,
     target: NavDeliveryPoint,
 ): NavDeliveryPoint {
-    return {
-        x: origin.x + (target.x - origin.x) * 0.35,
+    const dx = target.x - origin.x
+    const dy = target.y - origin.y
+    const base: NavDeliveryPoint = {
+        x: origin.x + dx * 0.35,
         y: Math.min(origin.y, target.y) - 120,
     }
+    const chord = Math.hypot(dx, dy)
+    if (chord < 1) {
+        return { x: origin.x - 72, y: origin.y - 120 }
+    }
+    const perp =
+        Math.abs(
+            dy * base.x -
+                dx * base.y +
+                target.x * origin.y -
+                target.y * origin.x,
+        ) / chord
+    if (perp < 48) {
+        const offset = origin.x >= target.x ? -72 : 72
+        const shiftedX = base.x + offset
+        return {
+            x: shiftedX < 16 ? base.x + 72 : shiftedX,
+            y: base.y,
+        }
+    }
+    return base
 }
 
 /**

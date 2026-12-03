@@ -1,7 +1,8 @@
 "use client"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import type { TransferJob } from "@/lib/data-transfer"
 import { fetchSupplierOfferingsForSkus } from "../api/offerings"
-import { submitSupplyBatch } from "../api/batch"
+import { recoverSupplyBatch, submitSupplyBatch } from "../api/batch"
 import type { BatchInput, BatchMode } from "../lib/batch-supply"
 export function useSupplyBatchMutation(mode: BatchMode) {
     const client = useQueryClient()
@@ -10,7 +11,22 @@ export function useSupplyBatchMutation(mode: BatchMode) {
             rows: { row_id: string; input: BatchInput }[]
             validateOnly: boolean
             recoveryOnly?: boolean
-        }) => submitSupplyBatch(mode, input.rows, input.validateOnly),
+            transferId?: string | null
+            onTransferCreated?: (job: TransferJob) => void
+        }) =>
+            input.recoveryOnly
+                ? recoverSupplyBatch(
+                      mode,
+                      input.rows,
+                      input.transferId,
+                      input.onTransferCreated,
+                  )
+                : submitSupplyBatch(
+                      mode,
+                      input.rows,
+                      input.validateOnly,
+                      input.onTransferCreated,
+                  ),
         retry: false,
         meta: { affectsDataScope: true },
         onSuccess: async (result) => {

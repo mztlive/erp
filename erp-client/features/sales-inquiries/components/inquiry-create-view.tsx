@@ -24,6 +24,7 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
+import { isCancelledTransferError } from "@/lib/data-transfer"
 import { useRouter } from "@/lib/navigation"
 import { hasPermission } from "@/lib/permissions"
 import { inquiryPath, previewInquiryCreation } from "../api"
@@ -261,7 +262,10 @@ export function InquiryCreateView({
                                 size="sm"
                                 className={detailWorkspaceStyles.quietButton}
                                 disabled={editorStatus.saving}
-                                onClick={() => setImportOpen(true)}
+                                onClick={() => {
+                                    importPreview.reset()
+                                    setImportOpen(true)
+                                }}
                             >
                                 <UploadIcon
                                     aria-hidden="true"
@@ -328,7 +332,14 @@ export function InquiryCreateView({
                     externalSaveChrome
                     basicInfoCollapsed={focusTable}
                     onBasicInfoCollapsedChange={setFocusTable}
-                    onImport={canImport ? () => setImportOpen(true) : undefined}
+                    onImport={
+                        canImport
+                            ? () => {
+                                  importPreview.reset()
+                                  setImportOpen(true)
+                              }
+                            : undefined
+                    }
                     onStatusChange={setEditorStatus}
                     onSaved={() => undefined}
                 />
@@ -356,15 +367,40 @@ export function InquiryCreateView({
                 <InquiryImportDialog
                     creation
                     open={importOpen}
-                    onOpenChange={setImportOpen}
+                    onOpenChange={(next) => {
+                        setImportOpen(next)
+                        importPreview.reset()
+                        if (
+                            !next &&
+                            !importCommand.isPending &&
+                            !importCommand.unresolved
+                        ) {
+                            importCommand.reset()
+                        }
+                    }}
                     initialCustomerId={editorStatus.customerId}
                     finalFocusId="sales-inquiry-create-import-open"
                     busy={importPreview.isPending || importCommand.isPending}
                     disabled={!importCommand.ready || importCommand.unresolved}
-                    error={importCommand.error ?? importPreview.error}
-                    onPreview={(file, customerId) =>
-                        importPreview.mutateAsync({ file, customerId })
+                    error={
+                        importCommand.error ??
+                        (isCancelledTransferError(importPreview.error)
+                            ? undefined
+                            : importPreview.error)
                     }
+                    onPreview={async (file, customerId) => {
+                        try {
+                            return await importPreview.mutateAsync({
+                                file,
+                                customerId,
+                            })
+                        } catch (error) {
+                            if (isCancelledTransferError(error)) {
+                                importPreview.reset()
+                            }
+                            throw error
+                        }
+                    }}
                     onConfirm={async (result, confirmMerge, customerId) => {
                         const created =
                             await importCommand.run<InquiryImportConfirmResult>(

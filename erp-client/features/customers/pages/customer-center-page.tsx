@@ -28,9 +28,11 @@ import type {
 import { isDataScopeChanged } from "@/features/data-scope/cache"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { formatClock } from "@/lib/datetime"
+import { launchNavDelivery } from "@/lib/nav-delivery"
 import { hasPermission } from "@/lib/permissions"
 import { useRouter } from "@/lib/navigation"
 import { useSearchHotkey } from "@/lib/use-search-hotkey"
+import { openWorkspaceBackgroundTasks } from "@/lib/workspace-tabs"
 
 export function CustomerCenterPage() {
     const router = useRouter()
@@ -152,22 +154,32 @@ export function CustomerCenterPage() {
                     )}
                     onClose={() => setImportOpen(false)}
                     onSubmitted={(job, fileName) => {
+                        launchNavDelivery(
+                            "background-task",
+                            document.getElementById(
+                                "customers-directory-import",
+                            ),
+                        )
+                        const canViewBackgroundJobs = hasPermission(
+                            accountProfile.data?.permissions,
+                            "background_job:list",
+                        )
                         toast.add({
                             title: "客户导入任务已提交",
                             description: `「${fileName}」共 ${job.total_count} 行`,
                             type: "success",
-                            actionProps: hasPermission(
-                                accountProfile.data?.permissions,
-                                "background_job:list",
-                            )
-                                ? {
-                                      children: "查看任务",
-                                      onClick: () =>
-                                          router.push(
-                                              "/governance/background-jobs",
-                                          ),
-                                  }
-                                : undefined,
+                            actionProps: {
+                                children: "查看任务",
+                                onClick: () => {
+                                    if (canViewBackgroundJobs) {
+                                        router.push(
+                                            "/governance/background-jobs",
+                                        )
+                                        return
+                                    }
+                                    openWorkspaceBackgroundTasks()
+                                },
+                            },
                         })
                     }}
                 />

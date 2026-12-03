@@ -11,6 +11,7 @@ pub mod product_import;
 mod repository;
 pub mod sales_inquiry_import;
 pub mod supplier_import;
+pub mod task_center;
 mod xlsx;
 pub use contract_import::{ContractImportProcess, ContractImportServices};
 pub use errors::{Error, Result};

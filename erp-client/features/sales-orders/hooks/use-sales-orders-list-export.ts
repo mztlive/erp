@@ -1,7 +1,12 @@
 import { useMutation } from "@tanstack/react-query"
 import type { SalesOrdersListQuery } from "../api/contracts"
 import { salesOrderExportQuery } from "../api/sales-orders-list"
-import { runDataTransfer, downloadTransfer } from "@/lib/data-transfer"
+import {
+    runDataTransfer,
+    downloadTransfer,
+    isCancelledTransferError,
+    isDuplicateActiveTransferError,
+} from "@/lib/data-transfer"
 import { toast } from "@/components/ui/toast"
 import { getErrorMessage } from "@/lib/api/errors"
 export const useSalesOrdersListExport = (
@@ -16,12 +21,18 @@ export const useSalesOrdersListExport = (
             )
             downloadTransfer(result)
         },
-        onError: (error) =>
+        onError: (error) => {
+            if (
+                isDuplicateActiveTransferError(error) ||
+                isCancelledTransferError(error)
+            )
+                return
             toast.add({
                 title: "导出失败",
                 description: getErrorMessage(error, "请重新查询后重试"),
                 type: "error",
-            }),
+            })
+        },
     })
     return {
         exportCsv: () => {

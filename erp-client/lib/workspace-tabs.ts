@@ -21,6 +21,8 @@ export type WorkspaceOpenTabSnapshot = Readonly<
 >
 
 export const WORKSPACE_OPEN_TABS_EVENT = "erp-workspace-open-tabs-change"
+export const WORKSPACE_OPEN_BACKGROUND_TASKS_EVENT =
+    "erp-workspace-open-background-tasks"
 
 export function resolveWorkspaceViewportDensity(
     height: number,
@@ -51,6 +53,7 @@ export type WorkspaceHost = {
     refreshed: (source: Window, revision: number) => void
     deliver: (source: Window, request: NavDeliveryRequest) => void
     openQuickSearch?: () => void
+    openBackgroundTasks?: () => void
     getOpenTabs?: () => readonly WorkspaceOpenTabSnapshot[]
     getViewportDensity?: () => WorkspaceViewportDensity
 }
@@ -142,6 +145,28 @@ export function workspaceHost(): WorkspaceHost | undefined {
     } catch {
         return undefined
     }
+}
+
+export function dispatchWorkspaceBackgroundTasks(): void {
+    if (typeof window === "undefined") return
+    window.dispatchEvent(new CustomEvent(WORKSPACE_OPEN_BACKGROUND_TASKS_EVENT))
+}
+
+/** 打开顶部导航栏「后台任务」消息盒子，跨 iframe 页签统一通过宿主触发。 */
+export function openWorkspaceBackgroundTasks(): boolean {
+    if (typeof window === "undefined") return false
+    const host = workspaceHost()
+    if (host?.openBackgroundTasks) {
+        host.openBackgroundTasks()
+        return true
+    }
+    const trigger = document.getElementById("workspace-topbar-tasks-trigger")
+    if (trigger instanceof HTMLElement) {
+        trigger.click()
+        return true
+    }
+    dispatchWorkspaceBackgroundTasks()
+    return false
 }
 
 export function isWorkspaceFrame(): boolean {

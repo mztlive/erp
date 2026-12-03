@@ -12,6 +12,10 @@ import {
 } from "@/lib/system-feedback"
 import { fieldErrorMessages } from "@/lib/api/field-errors"
 import { getErrorPresentation } from "@/lib/api/errors"
+import {
+    isCancelledTransferError,
+    isDuplicateActiveTransferError,
+} from "@/lib/data-transfer"
 import { trackNavDeliveryOrigin } from "@/lib/nav-delivery"
 import { makeQueryClient } from "@/lib/query-client"
 import { isWorkspaceFrame, workspaceHost } from "@/lib/workspace-tabs"
@@ -25,6 +29,11 @@ const notifyMutationSuccess = () => {
 
 /** 将 Mutation 接口失败统一展示为短时提示。 */
 const notifyMutationError = (error: unknown) => {
+    if (
+        isDuplicateActiveTransferError(error) ||
+        isCancelledTransferError(error)
+    )
+        return
     // 验证失败继续交给字段定位；网络异常不能诱导重复提交。
     const failure = getErrorPresentation(error)
     if (!isWorkspaceFrame() && !window.erpWorkspaceHost) {

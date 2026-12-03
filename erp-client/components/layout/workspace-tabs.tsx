@@ -18,6 +18,7 @@ import { dispatchNavDelivery } from "@/lib/nav-delivery"
 import { ADMIN_TOKEN_STORAGE_KEY } from "@/lib/shell-constants"
 import {
     applyWorkspaceViewportDensity,
+    dispatchWorkspaceBackgroundTasks,
     handleWorkspaceCloseShortcut,
     interceptWorkspaceLink,
     resolveWorkspaceViewportDensity,
@@ -81,6 +82,7 @@ const HOST_OVERLAY_SELECTOR = [
     '[role="menu"]:not([data-closed])',
     '[role="listbox"]:not([data-closed])',
     '[data-slot="popover-content"][data-open]',
+    '[data-slot="workspace-tasks-popover"][data-open]',
     '[data-slot="dropdown-menu-content"][data-open]',
     '[data-slot="select-content"][data-open]',
     '[data-slot="command-dialog"]:not([data-closed])',
@@ -354,21 +356,60 @@ export function WorkspaceTabs({
             snapshot.current.tabs = next
             setTabs(next)
             if (origin && origin.id !== current.active) return
-            if (fromHistory && existing && existing.href !== tabHref(url)) {
-                frames.current
-                    .get(existing.id)
-                    ?.contentWindow?.erpWorkspaceGo?.(tabHref(url))
-                select({ ...existing, href: tabHref(url) }, true)
-            } else if (
-                source &&
+            const resolvedUrl = (() => {
+                if (existing && !source && !fromHistory && url.search) {
+                    const mergedUrl = new URL(
+                        existing.href,
+                        window.location.origin,
+                    )
+                    const mergedParams = new URLSearchParams(mergedUrl.search)
+                    for (const key of new Set(url.searchParams.keys())) {
+                        mergedParams.delete(key)
+                        for (const value of url.searchParams.getAll(key)) {
+                            mergedParams.append(key, value)
+                        }
+                    }
+                    mergedUrl.pathname = url.pathname
+                    mergedUrl.search = mergedParams.toString()
+                    if (url.hash) {
+                        mergedUrl.hash = url.hash
+                    }
+                    return mergedUrl
+                }
+                return url
+            })()
+            const nextHref = tabHref(resolvedUrl)
+            if (
                 existing &&
-                url.search &&
-                existing.href !== tabHref(url)
+                existing.href !== nextHref &&
+                (fromHistory || Boolean(url.search))
             ) {
-                frames.current
-                    .get(existing.id)
-                    ?.contentWindow?.erpWorkspaceGo?.(tabHref(url))
-                select({ ...existing, href: tabHref(url) }, replace)
+                const frameWindow = frames.current.get(
+                    existing.id,
+                )?.contentWindow
+                frameWindow?.erpWorkspaceGo?.(nextHref)
+                const updatedTarget = {
+                    ...existing,
+                    href: nextHref,
+                    ...(frameWindow?.erpWorkspaceGo || existing.ready
+                        ? {}
+                        : {
+                              src: (() => {
+                                  const frameUrl = new URL(resolvedUrl)
+                                  frameUrl.searchParams.set(
+                                      "_workspace_frame",
+                                      "1",
+                                  )
+                                  return `${frameUrl.pathname}${frameUrl.search}${frameUrl.hash}`
+                              })(),
+                          }),
+                }
+                const updatedTabs = next.map((tab) =>
+                    tab.id === existing.id ? updatedTarget : tab,
+                )
+                snapshot.current.tabs = updatedTabs
+                setTabs(updatedTabs)
+                select(updatedTarget, replace || fromHistory)
             } else select(target, replace || fromHistory)
         }
         window.erpWorkspaceHost = {
@@ -392,15 +433,28 @@ export function WorkspaceTabs({
                 const tab = sourceTab(source)
                 if (!tab) return
                 const active = tab.id === snapshot.current.active
-                if (!active && !request.task) return
-                const rect = frames.current.get(tab.id)?.getBoundingClientRect()
+                if (!active && !request.task) {
+                    dispatchNavDelivery({
+                        ...request,
+                        animate: false,
+                    })
+                    return
+                }
+                const iframe = frames.current.get(tab.id)
+                const rect = iframe?.getBoundingClientRect()
                 if (rect)
                     dispatchNavDelivery({
                         ...request,
                         animate: active && request.animate !== false,
                         origin: {
-                            x: rect.left + request.origin.x,
-                            y: rect.top + request.origin.y,
+                            x:
+                                rect.left +
+                                (iframe?.clientLeft ?? 0) +
+                                request.origin.x,
+                            y:
+                                rect.top +
+                                (iframe?.clientTop ?? 0) +
+                                request.origin.y,
                         },
                     })
             },
@@ -471,6 +525,9 @@ export function WorkspaceTabs({
             },
             openQuickSearch: () => {
                 dispatchWorkspaceQuickSearch()
+            },
+            openBackgroundTasks: () => {
+                dispatchWorkspaceBackgroundTasks()
             },
             getOpenTabs: () =>
                 snapshot.current.tabs.map((tab) =>

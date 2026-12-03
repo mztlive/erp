@@ -15,6 +15,10 @@ import { Sheet } from "@/components/ui/sheet"
 import { useSearchParams } from "@/lib/navigation"
 import { getErrorMessage } from "@/lib/api/errors"
 import {
+    captureNavDeliveryOrigin,
+    dispatchNavDelivery,
+} from "@/lib/nav-delivery"
+import {
     useCatalogQuery,
     useConnectionCenterQuery,
     useStartCatalogSyncMutation,
@@ -169,12 +173,16 @@ function SupplierCatalogContent({
                 )?.message
             }
             onSync={async () => {
+                const origin = captureNavDeliveryOrigin()
                 setResult(null)
                 const outcome = await sync.mutateAsync({
                     connectionId: conn.connectionId,
                     expectedVersion: conn.version,
                     idempotencyKey: newIdempotencyKey("catalog"),
                 })
+                if (outcome.status === "processing") {
+                    dispatchNavDelivery({ kind: "background-task", origin })
+                }
                 setResult(outcomeToResult(outcome))
             }}
         />

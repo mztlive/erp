@@ -1,5 +1,6 @@
 "use client"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import type { TransferJob } from "@/lib/data-transfer"
 import * as api from "../api"
 import type {
     PortalBatchMode,
@@ -100,6 +101,7 @@ export const usePortalBatch = (mode: PortalBatchMode) =>
             validateOnly: boolean
             recoveryOnly?: boolean
             phase?: PortalBatchPhase
+            onJobCreated?: (job: TransferJob) => void
         }) =>
             api.portalBatch(
                 mode,
@@ -107,6 +109,7 @@ export const usePortalBatch = (mode: PortalBatchMode) =>
                 input.validateOnly,
                 input.recoveryOnly,
                 input.phase,
+                input.onJobCreated,
             ),
     )
 

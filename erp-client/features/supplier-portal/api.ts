@@ -1,4 +1,4 @@
-import { transferJson } from "@/lib/data-transfer"
+import { transferJson, type TransferJob } from "@/lib/data-transfer"
 import {
     apiGet,
     apiGetBlob,
@@ -219,6 +219,7 @@ export const portalBatch = (
     validateOnly: boolean,
     recoveryOnly = false,
     phase?: PortalBatchPhase,
+    onJobCreated?: (job: TransferJob) => void,
 ) => {
     const input = {
         mode,
@@ -234,6 +235,8 @@ export const portalBatch = (
               input,
               undefined,
               true,
+              undefined,
+              onJobCreated,
           )
 }
 

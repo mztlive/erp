@@ -2,7 +2,7 @@
 
 import { PermissionGuard } from "@/features/auth/components/permission-guard"
 import { useState } from "react"
-import { backgroundJobKeys } from "@/lib/background-jobs"
+import { backgroundJobKeys, taskCenterKeys } from "@/lib/background-jobs"
 import type { BackgroundJobView } from "@/lib/background-jobs"
 import Link from "next/link"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
@@ -78,6 +78,7 @@ export const SupplierImportDialog = ({
         try {
             const job = await mutation.mutateAsync(rows)
             void client.invalidateQueries({ queryKey: backgroundJobKeys.all })
+            void client.invalidateQueries({ queryKey: taskCenterKeys.all })
             onSubmitted(job, fileName)
             onClose()
         } catch (err) {

@@ -106,6 +106,10 @@ fn task_indexes() -> Vec<IndexModel> {
             doc! { "status": 1, "deadline_at": 1 },
         ),
         named_index("idx_sales_selection_prepare_tasks_booklet", doc! { "booklet_id": 1, "created_at": -1 }),
+        named_index(
+            "idx_sales_selection_prepare_tasks_actor_created",
+            doc! { "actor_id": 1, "created_at": -1, "id": -1 },
+        ),
     ]
 }
 
@@ -197,6 +201,16 @@ mod tests {
                     && index.options.as_ref().and_then(|options| options.unique) == Some(true)
             }));
         }
+    }
+
+    #[test]
+    fn task_indexes_include_actor_created_desc() {
+        let tasks = super::task_indexes();
+        assert!(tasks.iter().any(|index| {
+            index.keys == mongodb::bson::doc! { "actor_id": 1, "created_at": -1, "id": -1 }
+                && index.options.as_ref().and_then(|options| options.name.as_deref())
+                    == Some("idx_sales_selection_prepare_tasks_actor_created")
+        }));
     }
 
     use super::*;

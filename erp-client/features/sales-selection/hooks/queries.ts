@@ -7,6 +7,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@/components/ui/toast"
+import { taskCenterKeys } from "@/lib/background-jobs"
 import {
     closeBook,
     copyBookLink,
@@ -57,6 +58,7 @@ const invalidateBookCaches = async (
 ) => {
     await Promise.all([
         queryClient.invalidateQueries({ queryKey: salesSelectionKeys.all }),
+        queryClient.invalidateQueries({ queryKey: taskCenterKeys.all }),
         bookId
             ? queryClient.invalidateQueries({
                   queryKey: salesSelectionKeys.detail(bookId),
@@ -165,9 +167,14 @@ export const useBookOperations = () => {
                 salesSelectionKeys.actionableCount(),
                 (previous: number | undefined) => (previous ?? 0) + 1,
             )
-            await queryClient.invalidateQueries({
-                queryKey: salesSelectionKeys.all,
-            })
+            await Promise.all([
+                queryClient.invalidateQueries({
+                    queryKey: salesSelectionKeys.all,
+                }),
+                queryClient.invalidateQueries({
+                    queryKey: taskCenterKeys.all,
+                }),
+            ])
             if (variables.silent) return
             toast.add({
                 title: "选品册已创建",

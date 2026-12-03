@@ -51,6 +51,12 @@ flow-27 分别在个人提交触达后端前中断请求，以及使用当前 sh
 | 销售售后动态 BPM 审批与按原采购拆单 | flow-38 | `sales_return_case` 动态节点发布与全节点 `AUTO_SKIP` 防空流拦截、按原采购单自动拆单与独立调额提交、分单独立驳回/审批与 `PURCHASE_DIRECT_RETURN` 派发 |
 | 负责人筛选的客户端合同 | s1-owner-query-mock | 模拟响应下的筛选、URL 和请求参数；仅计浏览器模拟覆盖 |
 | 组织与人员 DataScope | s2-org-data-scope-browser | 真实组织、人员范围、仓库隔离、权限撤销及恢复 |
+| 顶部导航栏任务盒子、SSE 实时跟踪与非管理员任务中心 | bg-task-topnav-box-sse | 模拟响应与本地 SSE Hub 下的消息盒子弹出、筛选、角标计数、实时状态流转、断线回退轮询、自有取消与权限隔离；仅计浏览器模拟覆盖 |
+| 任务创建贝塞尔曲线星星投递动效（全触发点与跨 iframe） | bg-task-bezier-delivery | 模拟响应下的二次贝塞尔坐标采样、非共线曲率、跨 iframe 视口映射、reduced-motion 降级及并发不串位；仅计浏览器模拟覆盖 |
+| 分任务类型进行中/结果展示与防错引导（导出/预览/批量/逐行/业务任务） | bg-task-display-guidance | 模拟响应下的只读导出、预览未生效提示、批量待核对防重提、逐行取消不回滚、业务阶段及非发起人下载限制；仅计浏览器模拟覆盖 |
+| 独立任务页兼容、供应商门户批量、正交矩阵与端到端模拟场景 | bg-task-standalone-and-matrix | 模拟响应下的 `/governance/background-jobs`、`/account/data-transfers`、`/supplier-portal/tasks`、390px 移动端及 5 组复杂组合场景；仅计浏览器模拟覆盖 |
+| 后台任务 Tier 5 对抗回归（预览确认同步、>100 分页筛选、取消防错提示、403/防重、跨页签失效、逐行分页、列表去重、移动端门户投递、批量取消重开同步防重提、非管理员逐行导入任务盒子直达与预览故障隔离） | bg-task-adversarial | 模拟响应与本地 SSE Hub 下的预览确认即时刷新、`active_only` / `attention_only` 超百条分页、导出与建单预览取消静默、403 不回退、`DuplicateActiveTransferError`、非激活页签静默失效、嵌套行弹窗关闭、>100 失败行导出、Load More 偏移去重、390px 门户目标回落、`supply_batch` 取消恢复及重开同步与恢复防重提、非管理员逐行导入 toast 打开任务盒子、后台失败预览关闭重开无残留告警、已取消/失败预览不误导确认及取消 409 去重提示；仅计浏览器模拟覆盖 |
+| 后台任务交互与展示全链路实跑验收（Phase 1） | bg-task-live-flows | 真实隔离后端 + Worker + Mongo change-stream SSE 下的商品/客户导入、盈亏导出、供给中断恢复、选品准备、合同识别确认、期初任务与非管理员 `/account/task-center` 隔离（真实服务覆盖） |
 
 发票和销售／采购资料下载已经由 `helpers/invoices.ts`、`helpers/payments.ts`、`helpers/purchase-sales-context.ts` 与对应流程验收。扩展时必须保留文件字节、附件所属对象及跨对象拒绝断言。
 

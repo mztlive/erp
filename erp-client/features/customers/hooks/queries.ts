@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { submitCustomerImport } from "@/features/customers/api/import"
-import { backgroundJobKeys } from "@/lib/background-jobs"
+import { backgroundJobKeys, taskCenterKeys } from "@/lib/background-jobs"
 
 import {
     applyCustomerAssignment,
@@ -126,6 +126,9 @@ export function useCustomerImportMutation() {
         onSuccess: () => {
             void queryClient.invalidateQueries({
                 queryKey: backgroundJobKeys.all,
+            })
+            void queryClient.invalidateQueries({
+                queryKey: taskCenterKeys.all,
             })
         },
     })

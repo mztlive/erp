@@ -18,6 +18,10 @@ import { toast } from "@/components/ui/toast"
 import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import {
+    captureNavDeliveryOrigin,
+    dispatchNavDelivery,
+} from "@/lib/nav-delivery"
+import {
     useDisableConnectionMutation,
     useEnableConnectionMutation,
     useRunHealthCheckMutation,
@@ -144,6 +148,7 @@ export function ConnectionSettingsPanel({
     }
 
     const handleRunTest = async () => {
+        const origin = captureNavDeliveryOrigin()
         setTestFeedback(null)
         try {
             const result = await test.mutateAsync({
@@ -152,6 +157,9 @@ export function ConnectionSettingsPanel({
                 checkType: "AUTHENTICATION",
                 idempotencyKey: newIdempotencyKey("health"),
             })
+            if (result.status === "processing") {
+                dispatchNavDelivery({ kind: "background-task", origin })
+            }
             const nextFeedback = outcomeFeedback("连接测试", result)
             setTestFeedback(nextFeedback)
             if (

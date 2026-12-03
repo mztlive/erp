@@ -14,9 +14,11 @@ import { TransferPreviewResult } from "./transfer-preview-result"
 export function DataTransferTaskResult({
     job,
     portal = false,
+    onNavigate,
 }: {
     job: BackgroundJobView
     portal?: boolean
+    onNavigate?: (href: string) => void
 }) {
     const context = useDataTransferContextQuery(job.id, portal)
     if (context.isError) {
@@ -52,7 +54,7 @@ export function DataTransferTaskResult({
     if (!context.data) {
         return <p className="text-muted-foreground">正在读取任务业务信息…</p>
     }
-    const props = { job, portal, context: context.data }
+    const props = { job, portal, context: context.data, onNavigate }
     switch (context.data.kind) {
         case "inquiry_preview":
         case "inquiry_creation_preview":

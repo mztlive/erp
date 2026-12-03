@@ -2,6 +2,7 @@
 
 import { useEffect } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { backgroundJobKeys, taskCenterKeys } from "@/lib/background-jobs"
 
 import {
     createConnection,
@@ -87,6 +88,7 @@ export function useCreateConnectionMutation() {
 }
 
 export function useRunHealthCheckMutation() {
+    const queryClient = useQueryClient()
     const invalidate = useInvalidateAll()
     return useMutation({
         mutationFn: runHealthCheck,
@@ -97,12 +99,21 @@ export function useRunHealthCheckMutation() {
                 result.status === "unknown"
             ) {
                 await invalidate()
+                await Promise.all([
+                    queryClient.invalidateQueries({
+                        queryKey: taskCenterKeys.all,
+                    }),
+                    queryClient.invalidateQueries({
+                        queryKey: backgroundJobKeys.all,
+                    }),
+                ])
             }
         },
     })
 }
 
 export function useStartCatalogSyncMutation() {
+    const queryClient = useQueryClient()
     const invalidate = useInvalidateAll()
     return useMutation({
         mutationFn: startCatalogSync,
@@ -112,6 +123,14 @@ export function useStartCatalogSyncMutation() {
                 result.status === "succeeded"
             ) {
                 await invalidate()
+                await Promise.all([
+                    queryClient.invalidateQueries({
+                        queryKey: taskCenterKeys.all,
+                    }),
+                    queryClient.invalidateQueries({
+                        queryKey: backgroundJobKeys.all,
+                    }),
+                ])
             }
         },
     })

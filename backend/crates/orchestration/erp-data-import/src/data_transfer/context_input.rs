@@ -13,11 +13,11 @@ use super::types::Envelope;
 use super::{DataTransferProcess, TransferContext, TransferKind};
 use crate::Result;
 
-pub(super) const CONTEXT_FORMAT: &str = "data_transfer_context_v1";
+pub(crate) const CONTEXT_FORMAT: &str = "data_transfer_context_v1";
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct ContextInput {
+pub(crate) struct ContextInput {
     pub kind: TransferKind,
     pub input: Value,
     pub expires_at: i64,
@@ -109,7 +109,7 @@ impl DataTransferProcess {
     }
 }
 
-fn decode_context(bytes: &[u8]) -> Result<ContextInput> {
+pub(crate) fn decode_context(bytes: &[u8]) -> Result<ContextInput> {
     let input: ContextInput = serde_json::from_slice(bytes)
         .map_err(|_| crate::errors::messages::data_transfer::task_context_corrupt())?;
     if !input.input.is_object() || input.expires_at <= 0 {

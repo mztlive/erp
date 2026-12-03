@@ -29,8 +29,9 @@ pub use batch::*;
 pub use batch_anchor::{BatchAnchorTarget, BatchMatchAnchor};
 pub use batch_history::{BatchHistoryEntry, BatchHistoryStatus, batch_history};
 pub use batch_repository::{
-    BatchAdoptionExt, batch_item_by_source, batch_items, due_batch_items, ensure_batch_indexes,
-    has_inflight_batch_items, recent_batches, runnable_batches, uncertain_batch_items,
+    BatchAdoptionExt, batch_counts_by_batches, batch_item_by_source, batch_items, due_batch_items,
+    ensure_batch_indexes, find_batch_by_actor, has_inflight_batch_items, list_batches_by_actor,
+    recent_batches, runnable_batches, uncertain_batch_items,
 };
 pub use batch_values::{BatchPriceWarning, BatchSalesEdit, BatchSalesValues, BatchValue, BatchValuePatch};
 pub use model::*;

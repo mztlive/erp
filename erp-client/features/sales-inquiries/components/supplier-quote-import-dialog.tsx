@@ -1,5 +1,10 @@
 "use client"
-import { transferJson, transferFileInput } from "@/lib/data-transfer"
+import {
+    isCancelledTransferError,
+    transferJson,
+    transferFileInput,
+} from "@/lib/data-transfer"
+import { captureNavDeliveryOrigin, rectCenter } from "@/lib/nav-delivery"
 import * as React from "react"
 import { useMutation } from "@tanstack/react-query"
 import { UploadIcon } from "lucide-react"
@@ -64,6 +69,14 @@ export function SupplierQuoteImportButton({
     const command = useInquiryCommand(userId, inquiry.id)
     const preview = useMutation({
         mutationFn: async (files: File[]) => {
+            const selectButton = document.getElementById(
+                "procurement-quote-import-select",
+            )
+            const selectRect = selectButton?.getBoundingClientRect()
+            const origin =
+                selectRect && selectRect.width > 0 && selectRect.height > 0
+                    ? rectCenter(selectRect)
+                    : captureNavDeliveryOrigin()
             const [freshQuotes, freshOfferings] = await Promise.all([
                 quotes.refetch(),
                 offerings.refetch(),
@@ -80,6 +93,9 @@ export function SupplierQuoteImportButton({
                     task_version: task.version,
                     files: await Promise.all(files.map(transferFileInput)),
                 },
+                undefined,
+                false,
+                origin,
             )
             return {
                 ...result,
@@ -91,13 +107,25 @@ export function SupplierQuoteImportButton({
         },
         meta: { suppressErrorToast: true },
     })
+    const resetPreviewRef = React.useRef(preview.reset)
+    resetPreviewRef.current = preview.reset
+    const wasOpenRef = React.useRef(open)
+    React.useEffect(() => {
+        if (wasOpenRef.current !== open) {
+            resetPreviewRef.current()
+            setMessage("")
+            setAllowPartialImport(false)
+        }
+        wasOpenRef.current = open
+    }, [open])
     const changed =
         preview.data &&
         (preview.data.requirement !== inquiry.requirement_version ||
             preview.data.round !== inquiry.feedback_round + 1 ||
             preview.data.taskVersion !== task.version ||
             preview.data.version !== inquiry.version)
-    const pending = command.isPending || preview.isPending
+    const confirming = command.isPending
+    const pending = confirming || preview.isPending
     const rows =
         preview.data?.rows.filter((row) => row.status !== "已导入") ?? []
     async function confirm() {
@@ -145,7 +173,7 @@ export function SupplierQuoteImportButton({
             <Dialog
                 open={open}
                 onOpenChange={(next) => {
-                    if (!next && pending) return
+                    if (!next && confirming) return
                     setOpen(next)
                 }}
             >
@@ -153,7 +181,7 @@ export function SupplierQuoteImportButton({
                     size="2xl"
                     scroll="body"
                     closeButtonId="procurement-quote-import-close"
-                    showCloseButton={!pending}
+                    showCloseButton={!confirming}
                 >
                     <DialogHeader>
                         <DialogTitle>导入供应商报价</DialogTitle>
@@ -228,10 +256,13 @@ export function SupplierQuoteImportButton({
                             MiB。空白行保留为未报价；可供数量为 0
                             时须填写原因。日期格式 YYYY-MM-DD。
                         </p>
-                        {(preview.error || message) && (
+                        {((preview.error &&
+                            !isCancelledTransferError(preview.error)) ||
+                            message) && (
                             <Alert>
                                 <AlertDescription>
-                                    {preview.error
+                                    {preview.error &&
+                                    !isCancelledTransferError(preview.error)
                                         ? getErrorMessage(
                                               preview.error,
                                               "文件读取失败",
@@ -241,7 +272,9 @@ export function SupplierQuoteImportButton({
                             </Alert>
                         )}
                         {preview.isPending && (
-                            <p role="status">正在读取并核对报价…</p>
+                            <p role="status">
+                                正在后台读取并核对报价，可关闭窗口稍后在顶部任务盒子查看进度。
+                            </p>
                         )}
                         {changed && (
                             <Alert variant="warning">

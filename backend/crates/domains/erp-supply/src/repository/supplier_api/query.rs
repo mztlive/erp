@@ -1,6 +1,9 @@
 //! 供应商 API 连接与能力的筛选、投影行与集合查询。
 
+use std::collections::HashMap;
+
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
+use mongodb::Database;
 use mongodb::bson::{Document, doc};
 use mongodb::options::FindOptions;
 use persistence_core::{
@@ -146,6 +149,13 @@ pub trait SupplierApiConnectionRepositoryExt {
         filter: &SupplierApiConnectionFilter,
         executor: &mut dyn Executor,
     ) -> SupplyResult<PageResult<SupplierApiConnectionRow>>;
+
+    /// 批量读取指定连接 ID 对应的连接代码映射（`id -> connection_code`）。
+    async fn find_connection_codes_by_ids(
+        &self,
+        ids: &[&str],
+        executor: &mut dyn Executor,
+    ) -> SupplyResult<HashMap<String, String>>;
 }
 
 impl SupplierApiConnectionRepositoryExt for SupplierApiConnectionRepository<'_> {
@@ -168,6 +178,41 @@ impl SupplierApiConnectionRepositoryExt for SupplierApiConnectionRepository<'_> 
             i64::try_from(total).map_err(|_| crate::error::messages::supplier_api::connection_invalid())?;
         Ok(PageResult { items, total })
     }
+
+    async fn find_connection_codes_by_ids(
+        &self,
+        ids: &[&str],
+        executor: &mut dyn Executor,
+    ) -> SupplyResult<HashMap<String, String>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let options = FindOptions::builder().projection(doc! { "id": 1, "connection_code": 1 }).build();
+        let collection = self.collection().clone_with_type::<ConnectionCodeRow>();
+        let rows = mongo_ops::find_many(&collection, connection_codes_filter(ids), options, executor).await?;
+        Ok(rows.into_iter().map(|row| (row.id, row.connection_code)).collect())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ConnectionCodeRow {
+    id: String,
+    connection_code: String,
+}
+
+fn connection_codes_filter(ids: &[&str]) -> Document {
+    doc! { "id": { "$in": ids }, "deleted_at": NOT_DELETED_TIMESTAMP_BSON }
+}
+
+/// 批量按连接 ID 读取连接代码映射（`id -> connection_code`）。
+pub async fn find_connection_codes_by_ids(
+    db: &Database,
+    ids: &[&str],
+    executor: &mut dyn Executor,
+) -> SupplyResult<HashMap<String, String>> {
+    use crate::repository::SupplierApiExt;
+
+    db.supplier_api_connections().find_connection_codes_by_ids(ids, executor).await
 }
 
 /// 连接能力列表投影行。
@@ -630,5 +675,15 @@ mod keyword_regression_tests {
         assert!(query.contains_key("connection_code"));
         assert!(format!("{query:?}").contains("hit"));
         assert!(query.contains_key("$and"));
+    }
+
+    #[test]
+    fn connection_codes_filter_matches_non_deleted_ids() {
+        let filter = super::connection_codes_filter(&["conn-1", "conn-2"]);
+        assert_eq!(filter.get_i64("deleted_at").unwrap(), 0);
+        assert_eq!(
+            filter.get_document("id").unwrap().get_array("$in").unwrap(),
+            &vec![mongodb::bson::Bson::from("conn-1"), mongodb::bson::Bson::from("conn-2")]
+        );
     }
 }

@@ -36,6 +36,10 @@ import {
     FormalCommandKeyLedger,
     classifyFormalCommandError,
 } from "@/lib/formal-command"
+import {
+    captureNavDeliveryOrigin,
+    dispatchNavDelivery,
+} from "@/lib/nav-delivery"
 import { useRouter } from "@/lib/navigation"
 import { hasPermission } from "@/lib/permissions"
 import { AccessPasswordDialog } from "@/features/sales-selection/components/access-password-dialog"
@@ -272,6 +276,7 @@ export const BookDetailPage = ({ bookId }: { bookId: string }) => {
               : undefined
 
     const executePrepare = () => {
+        const origin = captureNavDeliveryOrigin()
         const slot = `prepare:${activeBookId}:${detail.version}`
         void runWithLedger(
             slot,
@@ -284,7 +289,11 @@ export const BookDetailPage = ({ bookId }: { bookId: string }) => {
                     expected_version: detail.version,
                     idempotency_key: idempotencyKey,
                 }),
-        ).catch(() => undefined)
+        )
+            .then(() => {
+                dispatchNavDelivery({ kind: "selection-booklet", origin })
+            })
+            .catch(() => undefined)
     }
 
     const executePublish = () => {
@@ -328,6 +337,7 @@ export const BookDetailPage = ({ bookId }: { bookId: string }) => {
 
     const handleConfirmAction = async () => {
         if (!confirmAction) return
+        const origin = captureNavDeliveryOrigin()
         const action = confirmAction
         setConfirmAction(null)
         try {
@@ -399,6 +409,7 @@ export const BookDetailPage = ({ bookId }: { bookId: string }) => {
                                 idempotency_key: idempotencyKey,
                             }),
                     )
+                    dispatchNavDelivery({ kind: "selection-booklet", origin })
                     break
                 case "regenerateTier":
                     await runWithLedger(
@@ -417,6 +428,7 @@ export const BookDetailPage = ({ bookId }: { bookId: string }) => {
                                 idempotency_key: idempotencyKey,
                             }),
                     )
+                    dispatchNavDelivery({ kind: "selection-booklet", origin })
                     break
                 case "deleteItem":
                     await operations.deleteItem.mutateAsync({

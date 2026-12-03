@@ -2,6 +2,10 @@
 
 import { PRICE_FILTER_LABELS, parsePriceFilterKind } from "@/lib/price-filter"
 import { deliveryExtentLabel } from "@/lib/delivery-coverage"
+import {
+    captureNavDeliveryOrigin,
+    dispatchNavDelivery,
+} from "@/lib/nav-delivery"
 import { regionFullName, useRegionIndex } from "@/features/regions"
 
 import { useState } from "react"
@@ -65,6 +69,7 @@ export const ReprepareDialog = ({
                 return
             }
             try {
+                const origin = captureNavDeliveryOrigin()
                 await operations.prepare.mutateAsync({
                     bookId: detail.id,
                     kind:
@@ -84,6 +89,7 @@ export const ReprepareDialog = ({
                     expected_version: detail.version,
                     idempotency_key: createIdempotencyKey(),
                 })
+                dispatchNavDelivery({ kind: "selection-booklet", origin })
                 onClose()
             } catch {
                 setError("准备任务未确认启动，请关闭弹窗刷新选品册状态后重试。")

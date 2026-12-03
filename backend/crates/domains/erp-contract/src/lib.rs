@@ -27,6 +27,7 @@ pub use ports::{
     FailClosedContractParticipantPort, FailClosedCustomerFactsPort, FailClosedFileAssetFacts, FileAssetFact,
     FileAssetFactsPort, PreparedContractAudit,
 };
+pub use repository::recognition::{ContractImportSummaryRow, find_summary_owned, list_summaries_by_owner};
 pub use repository::{
     ContractDomainRepository, ContractExt, ContractFilter, ContractRepository, ContractRevisionRepository,
     ContractRow,

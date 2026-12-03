@@ -1,7 +1,12 @@
 "use client"
 import { useMutation } from "@tanstack/react-query"
 import { toast } from "@/components/ui/toast"
-import { runDataTransfer, downloadTransfer } from "@/lib/data-transfer"
+import {
+    runDataTransfer,
+    downloadTransfer,
+    isCancelledTransferError,
+    isDuplicateActiveTransferError,
+} from "@/lib/data-transfer"
 import { getErrorMessage } from "@/lib/api/errors"
 import { sellableListParams } from "../api/lists/sellable"
 import type { MasterDataListQuery } from "../types"
@@ -41,6 +46,11 @@ export function useSellableExcelExport() {
             try {
                 return await mutation.mutateAsync(input)
             } catch (error) {
+                if (
+                    isDuplicateActiveTransferError(error) ||
+                    isCancelledTransferError(error)
+                )
+                    return false
                 toast.add({
                     title: "导出失败",
                     description: getErrorMessage(error, "请查看原任务后重试"),

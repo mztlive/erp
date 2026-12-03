@@ -5,7 +5,7 @@ use axum::routing::{get, post};
 use axum::{Extension, Router, middleware};
 
 use crate::http::handler::approval_instance::copies;
-use crate::http::handler::{auth, data_transfer as transfers, notification, region};
+use crate::http::handler::{auth, bulk_job, data_transfer as transfers, notification, region, task_center};
 use crate::http::middleware::authenticate;
 use crate::http::rate_limit::RateLimiter;
 use crate::http::state::HttpState;
@@ -26,6 +26,12 @@ fn password_change_limiter() -> RateLimiter {
 
 /// 挂载已登录账号的个人资料、审批进展与收件接口；个人业务范围仍由各用例校验。
 pub fn routes(state: HttpState) -> Router<HttpState> {
+    authenticated_routes()
+        .route_layer(middleware::from_fn_with_state(state.clone(), authenticate))
+        .with_state(state)
+}
+
+fn authenticated_routes() -> Router<HttpState> {
     let password = Router::new()
         .route("/password", post(auth::password::change_password))
         .layer(Extension(password_change_limiter()))
@@ -42,6 +48,10 @@ pub fn routes(state: HttpState) -> Router<HttpState> {
         .route("/regions", get(region::list_regions))
         .merge(copy_routes())
         .merge(password)
+        .route("/task-center", get(task_center::list))
+        .route("/task-center/{source}/{id}", get(task_center::detail))
+        .route("/background-jobs/{id}/cancel", post(bulk_job::own_background_job_cancel))
+        .route("/background-jobs/{id}/items", get(bulk_job::own_background_job_item_list))
         .route(
             "/data-transfers",
             get(transfers::list).post(transfers::submit).layer(DefaultBodyLimit::max(76 * 1024 * 1024)),
@@ -50,8 +60,6 @@ pub fn routes(state: HttpState) -> Router<HttpState> {
         .route("/data-transfers/{id}/context", get(transfers::context))
         .route("/data-transfers/{id}/recover", post(transfers::recover))
         .route("/data-transfers/{id}/result", get(transfers::result))
-        .route_layer(middleware::from_fn_with_state(state.clone(), authenticate))
-        .with_state(state)
 }
 
 // 在个人账号路由下挂载审批收件接口，只要求后台登录；收件归属和冻结资料访问由领域服务逐条校验。
@@ -98,5 +106,113 @@ mod tests {
 
         let response = router.call(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    fn test_state() -> crate::http::state::HttpState {
+        use config::{Config, SafeConfig};
+        use mongodb::Client;
+        use mongodb::options::ClientOptions;
+        use storage::{S3Storage, S3StorageConfig};
+
+        let config = Config::from_toml_str(
+            r#"
+            [xxl_job]
+            admin_url = "http://admin.invalid/xxl-job-admin"
+            executor_url = "http://worker.invalid:10002"
+            app_name = "erp-test"
+            access_token = "test-token-123456"
+            [app]
+            port = 10001
+            secret = "test-secret-that-is-at-least-32-bytes"
+            [database]
+            uri = "mongodb://127.0.0.1:1"
+            db_name = "account_routes_unit"
+            [s3]
+            bucket = "erp-assets"
+            region = "cn-south-1"
+            endpoint = "https://s3.example.com"
+            access_key_id = "test-access-key"
+            secret_access_key = "test-secret-key"
+            key_prefix = "erp/uploads"
+            public_base_url = "https://cdn.example.com"
+            "#,
+        )
+        .unwrap();
+        let db = Client::with_options(ClientOptions::default()).unwrap().database("account_routes_unit");
+        let storage = S3Storage::new(S3StorageConfig::new(
+            "unit-test",
+            "unit-test",
+            "unit-test",
+            "unit-test",
+            "http://127.0.0.1:1",
+        ))
+        .unwrap();
+        crate::http::state::HttpState::new(db, SafeConfig::new(config), storage)
+    }
+
+    #[tokio::test]
+    async fn task_center_and_own_job_routes_require_jwt_authentication() {
+        use tower::ServiceExt;
+
+        let state = test_state();
+        let app = super::routes(state.clone()).with_state(state);
+        for (method, path) in [
+            ("GET", "/task-center"),
+            ("GET", "/task-center/background_job/job-1"),
+            ("POST", "/background-jobs/job-1/cancel"),
+            ("GET", "/background-jobs/job-1/items?page=1&page_size=20"),
+        ] {
+            let request = Request::builder().method(method).uri(path).body(Body::empty()).unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{method} {path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn task_center_and_own_job_routes_reach_validation_without_rbac_permissions() {
+        use application_core::AuditActor;
+        use axum::Extension;
+        use axum::http::header::CONTENT_TYPE;
+        use erp_core::AccountKind;
+        use tower::ServiceExt;
+
+        let state = test_state();
+        let app = super::authenticated_routes()
+            .layer(Extension(AuditActor::new("user-1".into(), "user-1".into(), AccountKind::Admin)))
+            .with_state(state);
+
+        let response = app
+            .clone()
+            .oneshot(Request::get("/task-center?page=0").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+        let response = app
+            .clone()
+            .oneshot(Request::get("/task-center/unknown_source/job-1").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post("/background-jobs/job-1/cancel")
+                    .header(CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{"version":0}"#))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+        for uri in [
+            "/background-jobs/job-1/items?page=0&page_size=20",
+            "/background-jobs/job-1/items?page=1&page_size=101",
+        ] {
+            let response = app.clone().oneshot(Request::get(uri).body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{uri}");
+        }
     }
 }

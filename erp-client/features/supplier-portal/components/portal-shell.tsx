@@ -240,6 +240,7 @@ export function PortalShell({
                 <header className="flex h-topbar shrink-0 items-center gap-3 border-b border-border/90 bg-card px-workspace-inline md:px-page-inline min-[75rem]:px-page-inline-lg">
                     <SidebarTrigger
                         id="supplier-portal-sidebar-trigger"
+                        data-workspace-nav-fallback="portal-task"
                         className="md:hidden"
                     />
                     <div className="flex h-control-sm min-w-0 items-center gap-1.5 rounded-md bg-sidebar-accent px-2.5 text-body-compact font-medium text-sidebar-accent-foreground">

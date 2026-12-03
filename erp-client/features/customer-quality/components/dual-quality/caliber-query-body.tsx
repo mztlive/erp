@@ -7,6 +7,10 @@ import { BusinessEmptyState, BusinessFailureState } from "@/components/business"
 import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
 import { getErrorMessage } from "@/lib/api/errors"
+import {
+    isCancelledTransferError,
+    isDuplicateActiveTransferError,
+} from "@/lib/data-transfer"
 import { isDataScopeChanged } from "@/features/data-scope/cache"
 import { downloadQualityCsv } from "../../api/dual-caliber"
 import type {
@@ -85,6 +89,11 @@ export function CaliberQueryBody({
             const file = await exportMutation.mutateAsync(exportInput)
             downloadQualityCsv(file.csvContent, file.fileName)
         } catch (error) {
+            if (
+                isDuplicateActiveTransferError(error) ||
+                isCancelledTransferError(error)
+            )
+                return
             setExportError(getErrorMessage(error, "导出失败，请重试。"))
         }
     }

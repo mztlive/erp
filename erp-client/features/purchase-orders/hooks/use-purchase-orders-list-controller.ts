@@ -10,7 +10,11 @@ import {
 } from "@/features/purchase-orders/hooks/queries"
 import { usePurchaseOrdersListFilters } from "@/features/purchase-orders/hooks/use-purchase-orders-list-filters"
 import { useSearchHotkey } from "@/lib/use-search-hotkey"
-import { downloadTransfer } from "@/lib/data-transfer"
+import {
+    downloadTransfer,
+    isCancelledTransferError,
+    isDuplicateActiveTransferError,
+} from "@/lib/data-transfer"
 import { reportOperationProblem } from "@/lib/system-feedback"
 
 /**
@@ -80,6 +84,11 @@ export function usePurchaseOrdersListController() {
             const result = await exportQuery.mutateAsync()
             downloadTransfer(result)
         } catch (error) {
+            if (
+                isDuplicateActiveTransferError(error) ||
+                isCancelledTransferError(error)
+            )
+                return
             reportOperationProblem(error, { title: "导出失败" })
         }
     }, [exportQuery])

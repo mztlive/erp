@@ -1,6 +1,7 @@
 "use client"
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { backgroundJobKeys, taskCenterKeys } from "@/lib/background-jobs"
 
 import {
     completeImportConfirmation,
@@ -88,6 +89,12 @@ export function useImportExecutionOperations() {
                 }),
                 queryClient.invalidateQueries({
                     queryKey: [...importOpeningKeys.all, "issues"],
+                }),
+                queryClient.invalidateQueries({
+                    queryKey: taskCenterKeys.all,
+                }),
+                queryClient.invalidateQueries({
+                    queryKey: backgroundJobKeys.all,
                 }),
             ])
         },

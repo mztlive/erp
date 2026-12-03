@@ -1,12 +1,35 @@
 //! 导入任务仓储，所有读写均限定创建人。
+use entity_core::{BaseModel, NOT_DELETED_TIMESTAMP_BSON};
 use mongodb::Database;
 use mongodb::bson::{Document, doc};
-use persistence_core::{Executor, Repository};
+use mongodb::options::FindOptions;
+use persistence_core::{Executor, Repository, mongo_ops};
+use serde::{Deserialize, Serialize};
 
 use super::templates::page;
-use crate::entity::recognition::ContractImport;
-use crate::{PageView, Result};
+use crate::entity::recognition::{
+    ContractImport, ImportCommand, ImportFailure, ImportSource, ImportStage, ImportStatus,
+};
+use crate::{PageView, Result, UploadContractView};
 pub const IMPORTS: &str = "contract_imports";
+
+/// 合同导入任务摘要投影行（排除大体积 `ocr`、`extraction` 与 `confirmation` 载荷）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContractImportSummaryRow {
+    #[serde(flatten)]
+    pub base: BaseModel,
+    pub owner_id: String,
+    pub command: ImportCommand,
+    pub source: ImportSource,
+    pub status: ImportStatus,
+    #[serde(default)]
+    pub stage: Option<ImportStage>,
+    pub started_at: Option<u64>,
+    pub failure: Option<ImportFailure>,
+    pub result: Option<UploadContractView>,
+    #[serde(default)]
+    pub customer_id: Option<String>,
+}
 
 /// 合同领域拥有导入任务集合。
 pub trait ContractImportExt {
@@ -70,6 +93,51 @@ fn import_filter(owner: &str, revision_contract_id: Option<&str>) -> Document {
     filter
 }
 
+fn summary_projection() -> Document {
+    doc! {
+        "ocr": 0,
+        "extraction": 0,
+        "confirmation": 0,
+    }
+}
+
+/// 按创建人列出合同识别摘要行（排除 `ocr`/`extraction`/`confirmation` 大载荷，按创建时间倒序）。
+pub async fn list_summaries_by_owner(
+    db: &Database,
+    owner: &str,
+    executor: &mut dyn Executor,
+) -> Result<Vec<ContractImportSummaryRow>> {
+    let options = FindOptions::builder()
+        .sort(doc! { "created_at": -1, "id": -1 })
+        .projection(summary_projection())
+        .build();
+    Ok(mongo_ops::find_many(
+        &db.collection::<ContractImportSummaryRow>(IMPORTS),
+        doc! { "owner_id": owner, "deleted_at": NOT_DELETED_TIMESTAMP_BSON },
+        options,
+        executor,
+    )
+    .await?)
+}
+
+/// 按创建人与任务 ID 读取单条合同识别摘要行（排除 `ocr`/`extraction` 大载荷）。
+pub async fn find_summary_owned(
+    db: &Database,
+    owner: &str,
+    id: &str,
+    executor: &mut dyn Executor,
+) -> Result<Option<ContractImportSummaryRow>> {
+    let options = FindOptions::builder().limit(1).projection(summary_projection()).build();
+    let mut rows = mongo_ops::find_many(
+        &db.collection::<ContractImportSummaryRow>(IMPORTS),
+        doc! { "id": id, "owner_id": owner, "deleted_at": NOT_DELETED_TIMESTAMP_BSON },
+        options,
+        executor,
+    )
+    .await?;
+    Ok(rows.drain(..).next())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,5 +184,43 @@ mod tests {
         let restored: ContractImport = mongodb::bson::deserialize_from_document(encoded).unwrap();
         assert_eq!(restored.extraction, task.extraction);
         assert_eq!(restored.source.sha256, "digest");
+    }
+
+    #[test]
+    fn summary_row_deserializes_without_large_ocr_or_extraction_payloads() {
+        let mut task = ContractImport {
+            base: entity_core::BaseModel::fake(),
+            owner_id: "owner-1".into(),
+            command: ImportCommand {
+                request_key: "request-123".into(),
+                expected_customer_id: None,
+                revision_target: None,
+            },
+            source: ImportSource {
+                file_asset_id: "file1".into(),
+                file_name: "contract.pdf".into(),
+                sha256: "digest".into(),
+                page_count: 3,
+            },
+            status: ImportStatus::Review,
+            stage: Some(crate::entity::recognition::ImportStage::PreparingReview),
+            started_at: Some(100),
+            ocr: None,
+            extraction: None,
+            failure: None,
+            result: None,
+            confirmation: None,
+            customer_id: Some("cust-1".into()),
+        };
+        task.base.id = "ci-1".into();
+        let mut encoded = mongodb::bson::serialize_to_document(&task).unwrap();
+        encoded.remove("ocr");
+        encoded.remove("extraction");
+        encoded.remove("confirmation");
+        let summary: ContractImportSummaryRow = mongodb::bson::deserialize_from_document(encoded).unwrap();
+        assert_eq!(summary.base.id, "ci-1");
+        assert_eq!(summary.source.file_name, "contract.pdf");
+        assert_eq!(summary.status, ImportStatus::Review);
+        assert_eq!(summary_projection(), doc! { "ocr": 0, "extraction": 0, "confirmation": 0 });
     }
 }

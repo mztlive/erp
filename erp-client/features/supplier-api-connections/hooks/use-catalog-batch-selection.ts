@@ -12,6 +12,10 @@ import {
     useBatchPreparationQuery,
 } from "./batch"
 
+import {
+    captureNavDeliveryOrigin,
+    dispatchNavDelivery,
+} from "@/lib/nav-delivery"
 import { newIdempotencyKey } from "../lib/operations"
 
 export function catalogFilterKey(filters: CatalogFilters) {
@@ -76,6 +80,7 @@ export function useCatalogBatchSelection(connectionId: string) {
     const createSelection = async (
         request: Omit<CreateBatchRequest, "idempotency_key">,
     ) => {
+        const origin = captureNavDeliveryOrigin()
         const payload = JSON.stringify(request)
         const storageKey = `supplier-catalog-selection:${connectionId}`
         let pending = pendingCreate.current
@@ -100,6 +105,7 @@ export function useCatalogBatchSelection(connectionId: string) {
             connectionId,
             request: { ...request, idempotency_key: pending.key },
         })
+        dispatchNavDelivery({ kind: "background-task", origin })
         pendingCreate.current = null
         try {
             window.sessionStorage.removeItem(storageKey)

@@ -42,6 +42,13 @@ function BatchSupplyEditor({
     onClose,
     userId,
 }: Props & { userId: string }) {
+    const mountedRef = React.useRef(true)
+    React.useEffect(() => {
+        mountedRef.current = true
+        return () => {
+            mountedRef.current = false
+        }
+    }, [])
     const closeWithResults = (rows: readonly BatchRow[]) => {
         const selectedIds = new Set(offerings.map((offering) => offering.id))
         const hasSavedSelection = rows.some(
@@ -62,15 +69,32 @@ function BatchSupplyEditor({
         mode,
         offerings,
         userId,
-        onCompleted: closeWithResults,
+        onCompleted: (rows) => {
+            if (mountedRef.current) closeWithResults(rows)
+        },
     })
     const [reloadConfirm, setReloadConfirm] = React.useState(false)
     const [discard, setDiscard] = React.useState(false)
+    const backgroundSubmitting =
+        editor.mutation.isPending &&
+        !editor.mutation.variables?.validateOnly &&
+        !editor.mutation.variables?.recoveryOnly
+    const canClose = !editor.busy || backgroundSubmitting
     const requestClose = () => {
-        if (editor.busy) return
+        if (!canClose) return
         const values = editor.form.state.values
-        if (values.rows.some((row) => row.status === "UNKNOWN")) {
-            sessionStorage.setItem(editor.storageKey, JSON.stringify(values))
+        if (
+            backgroundSubmitting ||
+            values.rows.some((row) => row.status === "UNKNOWN")
+        ) {
+            try {
+                sessionStorage.setItem(
+                    editor.storageKey,
+                    JSON.stringify(values),
+                )
+            } catch {
+                /* 后台任务已登记，可在顶部任务盒子或个人文件任务核对。 */
+            }
             closeWithResults(values.rows)
             return
         }
@@ -93,7 +117,7 @@ function BatchSupplyEditor({
                     size="2xl"
                     scroll="body"
                     closeButtonId="batch-supply-close-icon"
-                    showCloseButton={!editor.busy}
+                    showCloseButton={canClose}
                 >
                     <DialogHeader>
                         <DialogTitle>{MODE_LABELS[mode]}</DialogTitle>
@@ -292,12 +316,14 @@ function BatchSupplyEditor({
                                             id="batch-supply-cancel"
                                             type="button"
                                             variant="outline"
-                                            disabled={editor.busy}
+                                            disabled={!canClose}
                                             onClick={requestClose}
                                         >
-                                            {unknown.length
-                                                ? "关闭并保留记录"
-                                                : "取消"}
+                                            {backgroundSubmitting
+                                                ? "后台继续并关闭"
+                                                : unknown.length
+                                                  ? "关闭并保留记录"
+                                                  : "取消"}
                                         </Button>
                                         <LoadingButton
                                             id="batch-supply-validate"

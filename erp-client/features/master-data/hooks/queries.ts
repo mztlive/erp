@@ -13,7 +13,7 @@ import {
     type BrandImportRow,
 } from "@/features/master-data/api/brand-import"
 
-import { backgroundJobKeys } from "@/lib/background-jobs"
+import { backgroundJobKeys, taskCenterKeys } from "@/lib/background-jobs"
 
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import {
@@ -444,6 +444,9 @@ export function useBrandImportMutation() {
         onSuccess: () => {
             void queryClient.invalidateQueries({
                 queryKey: backgroundJobKeys.all,
+            })
+            void queryClient.invalidateQueries({
+                queryKey: taskCenterKeys.all,
             })
         },
     })

@@ -19,7 +19,12 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { apiPost } from "@/lib/api"
-import { transferFileInput, transferJson } from "@/lib/data-transfer"
+import {
+    isCancelledTransferError,
+    transferFileInput,
+    transferJson,
+} from "@/lib/data-transfer"
+import { captureNavDeliveryOrigin } from "@/lib/nav-delivery"
 import { hasPermission } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
 import { useWorkspaceDirtyState } from "@/lib/workspace-form-guard"
@@ -197,12 +202,20 @@ export function InquirySalesView({
         },
     })
     const preview = useMutation({
-        mutationFn: async (file: File) =>
-            transferJson<InquiryImportPreview>("inquiry_preview", {
-                ...(await transferFileInput(file)),
-                inquiry_id: inquiry.id,
-                expected_version: inquiry.version,
-            }),
+        mutationFn: async (file: File) => {
+            const origin = captureNavDeliveryOrigin()
+            return transferJson<InquiryImportPreview>(
+                "inquiry_preview",
+                {
+                    ...(await transferFileInput(file)),
+                    inquiry_id: inquiry.id,
+                    expected_version: inquiry.version,
+                },
+                undefined,
+                false,
+                origin,
+            )
+        },
         meta: { suppressErrorToast: true },
     })
 
@@ -245,7 +258,10 @@ export function InquirySalesView({
                     size="sm"
                     className={detailWorkspaceStyles.subtleButton}
                     type="button"
-                    onClick={() => setImportOpen(true)}
+                    onClick={() => {
+                        preview.reset()
+                        setImportOpen(true)
+                    }}
                 >
                     <UploadIcon aria-hidden="true" data-icon="inline-start" />
                     导入客户选品
@@ -819,8 +835,20 @@ export function InquirySalesView({
                             <InquiryImportDialog
                                 key={inquiry.id}
                                 open={importOpen}
-                                onOpenChange={setImportOpen}
-                                onPreview={(file) => preview.mutateAsync(file)}
+                                onOpenChange={(next) => {
+                                    setImportOpen(next)
+                                    preview.reset()
+                                }}
+                                onPreview={async (file) => {
+                                    try {
+                                        return await preview.mutateAsync(file)
+                                    } catch (error) {
+                                        if (isCancelledTransferError(error)) {
+                                            preview.reset()
+                                        }
+                                        throw error
+                                    }
+                                }}
                                 busy={preview.isPending || command.isPending}
                                 disabled={command.unresolved}
                                 onDownloadTemplate={async () => {

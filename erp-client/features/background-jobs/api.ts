@@ -4,15 +4,26 @@ import { apiGet, apiPost } from "@/lib/api"
 import type { Page } from "@/lib/api/paging"
 
 import type {
+    BackgroundJobItemView,
     BackgroundJobListParams,
     BackgroundJobView,
-    BackgroundJobItemView,
+    TaskCenterItemView,
+    TaskCenterListParams,
+    TaskCenterPageView,
+    TaskCenterSource,
 } from "@/lib/background-jobs"
 export type {
-    JobStatus,
-    BackgroundJobView,
     BackgroundJobItemView,
     BackgroundJobListParams,
+    BackgroundJobView,
+    BusinessEffectStatus,
+    JobStatus,
+    TaskCenterFamily,
+    TaskCenterItemView,
+    TaskCenterListParams,
+    TaskCenterPageView,
+    TaskCenterSource,
+    TaskCenterStatus,
 } from "@/lib/background-jobs"
 
 export type BackgroundJobItemStatus =
@@ -103,5 +114,54 @@ export async function cancelAllBackgroundJobs(
     return apiPost<CancelAllBackgroundJobsResult>(
         "/admin/background-jobs/cancel-all",
         jobType ? { job_type: jobType } : {},
+    )
+}
+
+export async function fetchTaskCenter(
+    params: TaskCenterListParams = {},
+): Promise<TaskCenterPageView> {
+    return apiGet<TaskCenterPageView>("/account/task-center", {
+        page: params.page ?? 1,
+        page_size: params.page_size ?? 50,
+        active_only: params.active_only ?? false,
+        attention_only: params.attention_only ?? false,
+        family: params.family,
+    })
+}
+
+export async function fetchTaskCenterItem(
+    source: TaskCenterSource,
+    id: string,
+): Promise<TaskCenterItemView> {
+    return apiGet<TaskCenterItemView>(
+        `/account/task-center/${encodeURIComponent(source)}/${encodeURIComponent(id)}`,
+    )
+}
+
+export async function cancelOwnBackgroundJob(input: {
+    id: string
+    version: number
+}): Promise<BackgroundJobView> {
+    return apiPost<BackgroundJobView>(
+        `/account/background-jobs/${encodeURIComponent(input.id)}/cancel`,
+        {
+            version: input.version,
+        },
+    )
+}
+
+export async function fetchOwnBackgroundJobItems(
+    id: string,
+    page = 1,
+    status?: BackgroundJobItemStatus,
+    pageSize = 20,
+): Promise<Page<BackgroundJobItemView>> {
+    return apiGet<Page<BackgroundJobItemView>>(
+        `/account/background-jobs/${encodeURIComponent(id)}/items`,
+        {
+            page,
+            page_size: pageSize,
+            status,
+        },
     )
 }

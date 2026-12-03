@@ -12,6 +12,10 @@ import {
 } from "lucide-react"
 import { useRouter } from "@/lib/navigation"
 import {
+    captureNavDeliveryOrigin,
+    dispatchNavDelivery,
+} from "@/lib/nav-delivery"
+import {
     DetailWorkspaceBody,
     DetailWorkspaceChrome,
     DetailWorkspaceDirtyBadge,
@@ -502,6 +506,7 @@ export function BatchWorkspace({
             !selectedReady.length
         )
             return
+        const origin = captureNavDeliveryOrigin()
         const request = {
             ...identity,
             request: {
@@ -517,6 +522,12 @@ export function BatchWorkspace({
         setUncertainSubmission(true)
         try {
             const result = await submit.mutateAsync(request)
+            if (
+                result.batch.work?.status === "RUNNING" ||
+                result.batch.execution_pending
+            ) {
+                dispatchNavDelivery({ kind: "background-task", origin })
+            }
             workspace.acceptSaved(result)
             requestIdentity.current = null
             window.sessionStorage.removeItem(storageKey)

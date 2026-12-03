@@ -13,7 +13,7 @@ import {
 import type { ReactNode } from "react"
 import { CustomerSearchCombobox } from "@/features/entity-selectors/components/customer-search-combobox"
 
-import { useAppForm, toFieldErrors } from "@/components/form"
+import { clearApiFormError, useAppForm, toFieldErrors } from "@/components/form"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -30,6 +30,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { FileUpload } from "@/components/ui/file-upload"
 import { StatusBadge } from "@/components/ui/status-badge"
 import { getErrorMessage } from "@/lib/api/errors"
+import { isCancelledTransferError } from "@/lib/data-transfer"
 import { fileSelectionError, formatFileSize } from "@/lib/file-selection"
 import { cn } from "@/lib/utils"
 import {
@@ -84,10 +85,15 @@ export function InquiryImportDialog({
     recovery,
 }: InquiryImportDialogProps) {
     const replaceInputRef = React.useRef<HTMLInputElement>(null)
+    const openRef = React.useRef(open)
+    const sessionSeqRef = React.useRef(0)
+    openRef.current = open
     const [replaceError, setReplaceError] = React.useState<string | null>(null)
     const downloadTemplate = useMutation({
         mutationFn: async () => onDownloadTemplate?.(),
     })
+    const resetTemplateRef = React.useRef(downloadTemplate.reset)
+    resetTemplateRef.current = downloadTemplate.reset
     const form = useAppForm({
         defaultValues: {
             customer_id: initialCustomerId,
@@ -126,7 +132,17 @@ export function InquiryImportDialog({
         onSubmit: async ({ value }) => {
             if (busy || disabled || !value.file) return
             if (!value.preview) {
-                const preview = await onPreview(value.file, value.customer_id)
+                const seq = sessionSeqRef.current
+                let preview: InquiryImportPreview
+                try {
+                    preview = await onPreview(value.file, value.customer_id)
+                } catch (error) {
+                    if (isCancelledTransferError(error)) return
+                    if (!openRef.current || seq !== sessionSeqRef.current)
+                        return
+                    throw error
+                }
+                if (!openRef.current || seq !== sessionSeqRef.current) return
                 form.setFieldValue("preview", preview)
                 form.setFieldValue("confirm_merge_duplicates", false)
                 setReplaceError(null)
@@ -153,10 +169,25 @@ export function InquiryImportDialog({
     })
     const values = useStore(form.store, (state) => state.values)
     const submitting = useStore(form.store, (state) => state.isSubmitting)
-    const locked = busy || submitting || disabled
     const preview = values.preview
+    const confirming = Boolean(preview) && (busy || submitting)
+    const previewing = !preview && (busy || submitting)
+    const locked = busy || submitting || disabled
     const hasErrors = Boolean(preview?.errors.length)
     const hasMerges = Boolean(preview?.merges.length)
+
+    const wasOpenRef = React.useRef(open)
+    React.useEffect(() => {
+        if (wasOpenRef.current !== open) {
+            openRef.current = open
+            sessionSeqRef.current += 1
+            form.reset()
+            clearApiFormError(form)
+            setReplaceError(null)
+            resetTemplateRef.current()
+        }
+        wasOpenRef.current = open
+    }, [form, open])
 
     React.useEffect(() => {
         if (!open || !creation || !initialCustomerId) return
@@ -190,19 +221,34 @@ export function InquiryImportDialog({
         form.setFieldValue("confirm_merge_duplicates", false)
     }
 
+    const handleOpenChange = (next: boolean) => {
+        if (confirming) return
+        if (!next) {
+            openRef.current = false
+            sessionSeqRef.current += 1
+            form.reset()
+            setReplaceError(null)
+            downloadTemplate.reset()
+        }
+        onOpenChange(next)
+    }
+
+    const visibleError =
+        error && !isCancelledTransferError(error) ? error : null
+    const visibleTemplateError =
+        downloadTemplate.isError &&
+        !isCancelledTransferError(downloadTemplate.error)
+            ? downloadTemplate.error
+            : null
+
     return (
-        <Dialog
-            open={open}
-            onOpenChange={(next) => {
-                if (!busy && !submitting) onOpenChange(next)
-            }}
-        >
+        <Dialog open={open} onOpenChange={handleOpenChange}>
             <DialogContent
                 id="sales-inquiry-import-dialog"
                 size={preview ? "2xl" : "lg"}
                 scroll="body"
                 closeButtonId="sales-inquiry-import-dismiss"
-                showCloseButton={!busy && !submitting}
+                showCloseButton={!confirming}
                 finalFocus={
                     creation
                         ? () => document.getElementById(finalFocusId)
@@ -399,6 +445,21 @@ export function InquiryImportDialog({
                     ) : null}
 
                     <DialogBody className="flex flex-col gap-4">
+                        {previewing ? (
+                            <Alert
+                                variant="info"
+                                role="status"
+                                className="shrink-0"
+                            >
+                                <RotateCwIcon
+                                    className="animate-spin"
+                                    aria-hidden="true"
+                                />
+                                <AlertDescription>
+                                    正在后台解析校验工作簿，可关闭窗口并在顶部任务盒子查看进度与继续确认。
+                                </AlertDescription>
+                            </Alert>
+                        ) : null}
                         {!preview ? (
                             <>
                                 {creation ? (
@@ -489,11 +550,11 @@ export function InquiryImportDialog({
                             <InquiryImportPreviewPanel preview={preview} />
                         )}
 
-                        {error || downloadTemplate.isError ? (
+                        {visibleError || visibleTemplateError ? (
                             <Alert variant="destructive" className="shrink-0">
                                 <AlertDescription>
                                     {getErrorMessage(
-                                        error ?? downloadTemplate.error,
+                                        visibleError ?? visibleTemplateError,
                                         "处理失败，请保留文件后重试",
                                     )}
                                 </AlertDescription>
@@ -579,10 +640,10 @@ export function InquiryImportDialog({
                                 id="sales-inquiry-import-cancel"
                                 type="button"
                                 variant="outline"
-                                disabled={busy || submitting}
-                                onClick={() => onOpenChange(false)}
+                                disabled={confirming}
+                                onClick={() => handleOpenChange(false)}
                             >
-                                关闭
+                                {previewing ? "后台继续并关闭" : "关闭"}
                             </Button>
                             <form.AppForm>
                                 <form.SubmitButton

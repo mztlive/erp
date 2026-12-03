@@ -2,6 +2,11 @@
 
 import * as React from "react"
 import { useAccountProfileQuery } from "@/features/auth/queries"
+import {
+    captureNavDeliveryOrigin,
+    rectCenter,
+    type NavDeliveryPoint,
+} from "@/lib/nav-delivery"
 import { hasPermission } from "@/lib/permissions"
 import { DownloadIcon, FileUpIcon, HistoryIcon } from "lucide-react"
 
@@ -33,9 +38,36 @@ export function ContractsListPage() {
     const lastFocusedRowId = React.useRef<string | null>(null)
     const [previewId, setPreviewId] = React.useState<string | null>(null)
     const [paperId, setPaperId] = React.useState<string | null>(null)
-    const [uploadOpen, setUploadOpen] = React.useState(list.upload === "1")
+    const { clearUploadParam, upload } = list
+    const [uploadOpen, setUploadOpen] = React.useState(upload === "1")
+    React.useEffect(() => {
+        if (upload === "1") {
+            setUploadOpen(true)
+        }
+    }, [upload])
+    const handleUploadOpenChange = React.useCallback(
+        (open: boolean) => {
+            setUploadOpen(open)
+            if (!open && upload === "1") {
+                clearUploadParam()
+            }
+        },
+        [clearUploadParam, upload],
+    )
     const [uploadFile, setUploadFile] = React.useState<File | null>(null)
+    const [uploadOrigin, setUploadOrigin] = React.useState<
+        NavDeliveryPoint | undefined
+    >(undefined)
     const picker = useContractFilePicker((file) => {
+        const uploadButton = document.getElementById(
+            "page-actions-action-upload",
+        )
+        const rect = uploadButton?.getBoundingClientRect()
+        setUploadOrigin(
+            rect && rect.width > 0 && rect.height > 0
+                ? rectCenter(rect)
+                : captureNavDeliveryOrigin(),
+        )
         setUploadFile(file)
         setUploadOpen(true)
     })
@@ -99,7 +131,10 @@ export function ContractsListPage() {
                         label: "导入记录",
                         icon: HistoryIcon,
                         tier: "quiet",
-                        onClick: () => setUploadOpen(true),
+                        onClick: () => {
+                            setUploadOrigin(captureNavDeliveryOrigin())
+                            setUploadOpen(true)
+                        },
                     },
                     {
                         hidden: !canImport,
@@ -170,7 +205,8 @@ export function ContractsListPage() {
                 <ContractUploadDialog
                     open={uploadOpen}
                     initialFile={uploadFile}
-                    onOpenChange={setUploadOpen}
+                    initialOrigin={uploadOrigin}
+                    onOpenChange={handleUploadOpenChange}
                     initialCustomerId={customerId ?? ""}
                     onSuccess={actions.handleUploadSuccess}
                 />

@@ -30,6 +30,9 @@ import { RegisterSupplyForSkuDialog } from "@/features/supplier-offerings/compon
 import { ProductImportDialog } from "@/features/master-data/components/product/product-import-dialog"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { launchNavDelivery } from "@/lib/nav-delivery"
+import { hasPermission } from "@/lib/permissions"
+import { openWorkspaceBackgroundTasks } from "@/lib/workspace-tabs"
+import { useAccountProfileQuery } from "@/features/auth/queries"
 import type {
     MasterDataListItem,
     ProductListSkuSummary,
@@ -57,6 +60,11 @@ function toSupplySkus(
 
 export function ProductsListPage() {
     const router = useRouter()
+    const accountProfile = useAccountProfileQuery()
+    const canViewBackgroundJobs = hasPermission(
+        accountProfile.data?.permissions,
+        "background_job:list",
+    )
     const [supplyDialogFixedSku, setSupplyDialogFixedSku] =
         React.useState<FixedSku>()
     const [supplyDialogProduct, setSupplyDialogProduct] =
@@ -154,7 +162,13 @@ export function ProductsListPage() {
             timeout: 6000,
             actionProps: {
                 children: "查看任务",
-                onClick: () => router.push(BACKGROUND_TASKS_HREF),
+                onClick: () => {
+                    if (canViewBackgroundJobs) {
+                        router.push(BACKGROUND_TASKS_HREF)
+                        return
+                    }
+                    openWorkspaceBackgroundTasks()
+                },
             },
         })
     }

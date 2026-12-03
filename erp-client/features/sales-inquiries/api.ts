@@ -1,4 +1,5 @@
 import { transferJson, transferFileInput } from "@/lib/data-transfer"
+import { captureNavDeliveryOrigin } from "@/lib/nav-delivery"
 import { apiGet } from "@/lib/api"
 import type { InquiryImportPreview } from "./components/inquiry-import-dialog"
 import type {
@@ -16,10 +17,17 @@ export function inquiryPath(procurement = false, inquiryId?: string): string {
 }
 
 export async function previewInquiryCreation(file: File, customerId: string) {
-    return transferJson<InquiryImportPreview>("inquiry_creation_preview", {
-        ...(await transferFileInput(file)),
-        customer_id: customerId,
-    })
+    const origin = captureNavDeliveryOrigin()
+    return transferJson<InquiryImportPreview>(
+        "inquiry_creation_preview",
+        {
+            ...(await transferFileInput(file)),
+            customer_id: customerId,
+        },
+        undefined,
+        false,
+        origin,
+    )
 }
 
 export function fetchInquiries(query: InquiryListQuery, procurement = false) {

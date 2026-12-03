@@ -7,7 +7,9 @@ use erp_identity::entity::authorization::QueryOutput;
 use mongodb::Database;
 use mongodb::bson::{Bson, Document, doc};
 use mongodb::options::FindOptions;
-use persistence_core::{Executor, PageResult, Pagination, QueryFilter, Result, insert_literal_regex_filter};
+use persistence_core::{
+    Executor, PageResult, Pagination, QueryFilter, Result, insert_literal_regex_filter, mongo_ops,
+};
 use serde::{Deserialize, Serialize};
 
 use super::super::page::search_projected_page;
@@ -267,6 +269,14 @@ pub trait BackgroundJobRepositoryExt {
         request_id: &str,
         executor: &mut dyn Executor,
     ) -> Result<Option<BackgroundJob>>;
+
+    /// 按发起人列出未删除后台任务投影行（按创建时间倒序、主键倒序）。
+    async fn list_by_requester(
+        &self,
+        requester: &str,
+        limit: Option<i64>,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<BackgroundJobRow>>;
 }
 
 impl BackgroundJobRepositoryExt for persistence_core::Repository<'_, BackgroundJob> {
@@ -316,6 +326,25 @@ impl BackgroundJobRepositoryExt for persistence_core::Repository<'_, BackgroundJ
     ) -> Result<Option<BackgroundJob>> {
         self.find_one_by_field("request_id", request_id, executor).await
     }
+
+    async fn list_by_requester(
+        &self,
+        requester: &str,
+        limit: Option<i64>,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<BackgroundJobRow>> {
+        let options = FindOptions::builder()
+            .sort(doc! { "created_at": -1, "id": -1 })
+            .projection(background_job_projection())
+            .limit(limit.filter(|&limit| limit > 0))
+            .build();
+        let collection = self.collection().clone_with_type::<BackgroundJobRow>();
+        mongo_ops::find_many(&collection, requester_filter(requester), options, executor).await
+    }
+}
+
+fn requester_filter(requester: &str) -> Document {
+    doc! { "requested_by": requester, "deleted_at": NOT_DELETED_TIMESTAMP_BSON }
 }
 
 // 后台任务列表投影字段。
@@ -405,5 +434,12 @@ mod tests {
         let document = filter.to_doc();
         assert_eq!(document.get_str("requested_by").unwrap(), "authenticated");
         assert_eq!(document.get_str("domain_job_type").unwrap(), "DATA_TRANSFER");
+    }
+
+    #[test]
+    fn requester_filter_scopes_owner_and_non_deleted() {
+        let doc = super::requester_filter("user-42");
+        assert_eq!(doc.get_str("requested_by").unwrap(), "user-42");
+        assert_eq!(doc.get_i64("deleted_at").unwrap(), entity_core::NOT_DELETED_TIMESTAMP_BSON);
     }
 }

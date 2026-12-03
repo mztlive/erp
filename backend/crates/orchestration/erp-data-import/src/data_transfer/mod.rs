@@ -19,6 +19,7 @@ mod recovery;
 mod workbook;
 mod workbook_access;
 pub use business::{BusinessTransferServices, BusinessTransfers, TransferReader};
+pub(crate) use context_input::{CONTEXT_FORMAT, ContextInput, decode_context};
 mod files;
 mod submission_access;
 mod submit;

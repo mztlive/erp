@@ -29,6 +29,16 @@ impl<T> ChangeSource<T> {
     pub fn personal(collection: &str, topic: T, recipient_field: &'static str) -> Self {
         Self { collection: collection.to_owned(), topic, recipient_field: Some(recipient_field) }
     }
+
+    /// 返回监听集合名，仅供组合测试核验覆盖范围。
+    pub fn collection_name(&self) -> &str {
+        &self.collection
+    }
+
+    /// 返回关联刷新主题，仅供组合测试核验路由信号。
+    pub fn topic(&self) -> &T {
+        &self.topic
+    }
 }
 
 /// 服务端内部刷新信号，不携带业务正文或对象 ID。

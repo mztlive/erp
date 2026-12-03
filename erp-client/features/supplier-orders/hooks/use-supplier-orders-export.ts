@@ -2,6 +2,10 @@
 
 import * as React from "react"
 
+import {
+    isCancelledTransferError,
+    isDuplicateActiveTransferError,
+} from "@/lib/data-transfer"
 import { useSupplierOrderExportMutation } from "@/features/supplier-orders/hooks/queries"
 import type {
     ExportCommand,
@@ -22,9 +26,22 @@ export function useSupplierOrdersExport() {
 
     const runExport = React.useCallback(
         async (command: ExportCommand) => {
-            await exportMutation.mutateAsync(command)
-            setPendingExport(null)
-            setExportPreviewOpen(false)
+            try {
+                await exportMutation.mutateAsync(command)
+                setPendingExport(null)
+                setExportPreviewOpen(false)
+            } catch (error) {
+                if (
+                    isDuplicateActiveTransferError(error) ||
+                    isCancelledTransferError(error)
+                ) {
+                    exportMutation.reset()
+                    setPendingExport(null)
+                    setExportPreviewOpen(false)
+                    return
+                }
+                throw error
+            }
         },
         [exportMutation],
     )

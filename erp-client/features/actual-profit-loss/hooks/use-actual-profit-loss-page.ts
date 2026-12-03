@@ -8,6 +8,10 @@ import { useQueryClient } from "@tanstack/react-query"
 import { ApiErrorException } from "@/lib/api/errors"
 
 import { getErrorMessage } from "@/lib/api/errors"
+import {
+    isCancelledTransferError,
+    isDuplicateActiveTransferError,
+} from "@/lib/data-transfer"
 import { downloadBlob } from "@/lib/download-blob"
 import { buildProfitLossColumns } from "@/features/actual-profit-loss/hooks/columns"
 import {
@@ -248,6 +252,11 @@ export function useActualProfitLossPage() {
                 job.fileName,
             )
         } catch (error) {
+            if (
+                isDuplicateActiveTransferError(error) ||
+                isCancelledTransferError(error)
+            )
+                return
             reportOperationProblem(error, { title: "导出未完成" })
         }
     }

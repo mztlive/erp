@@ -6,6 +6,9 @@ import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "@/components/ui/toast"
 import { launchNavDelivery } from "@/lib/nav-delivery"
+import { hasPermission } from "@/lib/permissions"
+import { openWorkspaceBackgroundTasks } from "@/lib/workspace-tabs"
+import { useAccountProfileQuery } from "@/features/auth/queries"
 import type { BackgroundJobView } from "@/lib/background-jobs"
 import { BrandImportDialog } from "@/features/master-data/components/brand/brand-import-dialog"
 import { UploadIcon } from "lucide-react"
@@ -32,6 +35,11 @@ const IMPORT_ACTION_ID = `${LIST_ID}-import`
 
 export function BrandsListPage() {
     const router = useRouter()
+    const accountProfile = useAccountProfileQuery()
+    const canViewBackgroundJobs = hasPermission(
+        accountProfile.data?.permissions,
+        "background_job:list",
+    )
     const onImportSubmitted = (job: BackgroundJobView, fileName: string) => {
         launchNavDelivery(
             "background-task",
@@ -44,7 +52,13 @@ export function BrandsListPage() {
             timeout: 6000,
             actionProps: {
                 children: "查看任务",
-                onClick: () => router.push("/governance/background-jobs"),
+                onClick: () => {
+                    if (canViewBackgroundJobs) {
+                        router.push("/governance/background-jobs")
+                        return
+                    }
+                    openWorkspaceBackgroundTasks()
+                },
             },
         })
     }

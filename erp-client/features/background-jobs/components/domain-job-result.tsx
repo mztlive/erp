@@ -2,6 +2,7 @@
 
 import { ArrowUpRightIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { StatusBadge, type StatusTone } from "@/components/ui/status-badge"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { PermissionGuard } from "@/features/auth/components/permission-guard"
 import { useRouter } from "@/lib/navigation"
@@ -9,11 +10,14 @@ import type { BackgroundJobView } from "../api"
 
 type DomainJobPresentation = {
     title: string
+    effectTone?: StatusTone
+    effectLabel?: string
     description: string
     href?: string
     actionLabel?: string
     permission?: string
     showRowCounts?: boolean
+    syncCounts?: boolean
 }
 
 const historicExportRoutes: Record<
@@ -61,14 +65,29 @@ function connectionPresentation(
               : failed
                 ? `${operation}未完成`
                 : `${operation}进度`,
+        effectTone: catalog
+            ? completed
+                ? "success"
+                : job.success_count > 0
+                  ? "warning"
+                  : "neutral"
+            : "neutral",
+        effectLabel: catalog
+            ? completed
+                ? "目录已更新"
+                : job.success_count > 0
+                  ? "部分已同步"
+                  : "正在同步目录"
+            : "只读检测 · 不改业务数据",
         description: catalog
-            ? "请在连接资料中核对同步记录、目录更新时间和当前商品可用情况。此处的任务计数按一次同步操作统计。"
-            : "请在连接资料中查看本次检测记录和失败原因；是否可启用连接，以当前配置和检测结果为准。此处的任务计数按一次检测操作统计。",
+            ? "请在连接资料中核对同步记录、目录更新时间和当前商品可用情况。同步进行中请勿重复触发。"
+            : "只读检测外部连接器状态，不会修改业务数据；请在连接资料中查看本次检测记录和失败原因。",
         href,
         permission: job.domain_job_id
             ? "supplier_api_connection:detail"
             : "supplier_api_connection:list",
         actionLabel: catalog ? "查看目录同步记录" : "查看连接检测记录",
+        syncCounts: catalog,
     }
 }
 
@@ -78,11 +97,19 @@ function domainJobPresentation(job: BackgroundJobView): DomainJobPresentation {
             return connectionPresentation(job, false)
         case "SUPPLIER_CATALOG_SYNC":
             return connectionPresentation(job, true)
-        case "LEGACY_IMPORT":
+        case "LEGACY_IMPORT": {
+            const notYetApplied =
+                job.processed_count === 0 &&
+                job.success_count === 0 &&
+                job.failed_count === 0 &&
+                job.status !== "succeeded"
             return {
                 title: "历史期初导入结果",
-                description:
-                    "请前往期初导入批次详情页，查看预检结果、部门核对进度及导入明细。",
+                effectTone: notYetApplied ? "warning" : "info",
+                effectLabel: notYetApplied ? "尚未写入台账" : "期初批次处理",
+                description: notYetApplied
+                    ? "当前尚未写入台账，请前往期初导入批次详情页完成预检、部门核对后再行处理。"
+                    : "请前往期初导入批次详情页，查看预检结果、部门核对进度及导入明细。",
                 href: job.domain_job_id
                     ? `/governance/imports/${encodeURIComponent(job.domain_job_id)}?section=result`
                     : "/governance/imports",
@@ -90,8 +117,9 @@ function domainJobPresentation(job: BackgroundJobView): DomainJobPresentation {
                     ? "查看导入批次结果"
                     : "打开历史期初导入",
                 permission: "legacy_import_batch:list",
-                showRowCounts: true,
+                showRowCounts: !notYetApplied,
             }
+        }
         default: {
             const historic = job.domain_job_type
                 ? historicExportRoutes[job.domain_job_type]
@@ -120,8 +148,36 @@ export function DomainJobResult({ job }: { job: BackgroundJobView }) {
     const href = presentation.href
     return (
         <section className="space-y-3" aria-label="业务执行结果">
-            <h3 className="font-medium">{presentation.title}</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-medium">{presentation.title}</h3>
+                {presentation.effectLabel && (
+                    <StatusBadge
+                        tone={presentation.effectTone ?? "neutral"}
+                        label={presentation.effectLabel}
+                        appearance="text"
+                    />
+                )}
+            </div>
             <p className="text-muted-foreground">{presentation.description}</p>
+            {presentation.syncCounts && (
+                <dl className="grid grid-cols-3 gap-3">
+                    {[
+                        ["已同步", job.success_count],
+                        ["跳过", job.skipped_count],
+                        ["失败", job.failed_count],
+                    ].map(([label, count]) => (
+                        <div
+                            key={label}
+                            className="rounded-lg border px-3 py-2"
+                        >
+                            <dt className="text-xs text-muted-foreground">
+                                {label}
+                            </dt>
+                            <dd className="num mt-1 font-medium">{count}</dd>
+                        </div>
+                    ))}
+                </dl>
+            )}
             {presentation.showRowCounts && (
                 <dl className="grid grid-cols-2 gap-3">
                     {[

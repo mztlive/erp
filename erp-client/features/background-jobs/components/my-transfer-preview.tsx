@@ -4,8 +4,11 @@ import { useQuery } from "@tanstack/react-query"
 import { BusinessFailureState, QuickPreviewSheet } from "@/components/business"
 import { Button } from "@/components/ui/button"
 import { StatusBadge } from "@/components/ui/status-badge"
+import { useAccountProfileQuery } from "@/features/auth/queries"
+import { useNotificationFeed } from "@/features/notifications/hooks/queries"
 import { apiGet } from "@/lib/api"
 import type { BackgroundJobView } from "../api"
+import { useCrossFrameRefreshSync } from "../hooks/queries"
 import {
     backgroundJobIdentity,
     isJobActive,
@@ -23,6 +26,10 @@ export function MyTransferPreview({
     portal: boolean
     onClose: () => void
 }) {
+    const profile = useAccountProfileQuery()
+    const feed = useNotificationFeed(profile.data)
+    const hasLocalLiveSse = !portal && !feed.isError && Boolean(feed.data)
+    useCrossFrameRefreshSync(["jobs", "inquiries"], !portal && Boolean(jobId))
     const query = useQuery({
         queryKey: [
             portal ? "supplier-portal" : "account",
@@ -38,9 +45,9 @@ export function MyTransferPreview({
         enabled: Boolean(jobId),
         refetchInterval: (current) => {
             const job = current.state.data
-            return job && isJobActive(job.status, job.finished_at)
-                ? 2000
-                : false
+            if (!job || !isJobActive(job.status, job.finished_at)) return false
+            if (portal) return 2000
+            return feed.isError ? 2000 : hasLocalLiveSse ? 4000 : 2500
         },
     })
     const job = query.data

@@ -3,8 +3,9 @@
 import { useState } from "react"
 import Link from "next/link"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowUpRightIcon } from "lucide-react"
+import { AlertTriangleIcon, ArrowUpRightIcon } from "lucide-react"
 import { z } from "zod"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
     Dialog,
@@ -27,8 +28,9 @@ import {
     type DataTransferContext,
     type TransferFile,
 } from "@/lib/data-transfer"
+import { useRouter } from "@/lib/navigation"
 import type { BackgroundJobView } from "../api"
-import { backgroundJobKeys } from "../queries"
+import { backgroundJobKeys, taskCenterKeys } from "../queries"
 import { TransferResult } from "./transfer-result"
 
 const batchResultSchema = z.object({
@@ -139,11 +141,14 @@ export function TransferBatchResult({
     job,
     context,
     portal = false,
+    onNavigate,
 }: {
     job: BackgroundJobView
     context: DataTransferContext
     portal?: boolean
+    onNavigate?: (href: string) => void
 }) {
+    const router = useRouter()
     const client = useQueryClient()
     const profile = useAccountProfileQuery()
     const permissions = profile.data?.permissions
@@ -170,6 +175,7 @@ export function TransferBatchResult({
         onSuccess: async (data) => {
             client.setQueryData(resultKey, data)
             await Promise.all([
+                client.invalidateQueries({ queryKey: taskCenterKeys.all }),
                 client.invalidateQueries({ queryKey: backgroundJobKeys.all }),
                 client.invalidateQueries({
                     queryKey: ["data-transfer-context", portal, job.id],
@@ -210,17 +216,43 @@ export function TransferBatchResult({
 
     return (
         <section className="space-y-3">
-            <h3 className="font-medium">批量处理结果</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-medium">批量处理结果</h3>
+                <StatusBadge
+                    tone={
+                        counts.unknown > 0 || counts.failed > 0
+                            ? "warning"
+                            : hasResult && !result.isError
+                              ? "success"
+                              : "info"
+                    }
+                    label={
+                        counts.unknown > 0
+                            ? "结果待核对 · 请勿重复提交"
+                            : counts.failed > 0
+                              ? "部分已生效"
+                              : hasResult && !result.isError
+                                ? "已写入生效"
+                                : "处理中"
+                    }
+                    appearance="text"
+                />
+            </div>
             {!hasResult ? (
-                <p className="text-muted-foreground">
-                    {job.finished_at
-                        ? "暂无可读取的逐行结果，请先核对任务提示。"
-                        : "正在后台处理，完成后可查看每行结果。"}
-                </p>
+                <div className="space-y-2">
+                    <p className="text-muted-foreground">
+                        {job.finished_at
+                            ? "暂无可读取的逐行结果，请先核对任务提示。"
+                            : "正在后台处理，完成后可查看每行结果，请勿重复提交。"}
+                    </p>
+                </div>
             ) : expired ? (
-                <p className="text-muted-foreground">
-                    结果文件已过期。已完成的业务操作仍然有效，请回业务页面核对，避免重复提交。
-                </p>
+                <Alert variant="warning">
+                    <AlertTriangleIcon className="size-4" aria-hidden="true" />
+                    <AlertDescription>
+                        结果文件已过期。已完成的业务操作仍然有效，请回业务页面核对，避免重复提交。
+                    </AlertDescription>
+                </Alert>
             ) : result.isPending ? (
                 <p className="text-muted-foreground">正在读取逐行结果…</p>
             ) : result.isError ? (
@@ -251,9 +283,16 @@ export function TransferBatchResult({
                     )}
                     {counts.unknown > 0 && (
                         <div className="space-y-2">
-                            <p className="text-muted-foreground">
-                                请先核对原操作结果。此操作只查询原记录，不会重新提交本批业务。
-                            </p>
+                            <Alert variant="warning">
+                                <AlertTriangleIcon
+                                    className="size-4"
+                                    aria-hidden="true"
+                                />
+                                <AlertDescription>
+                                    存在 {counts.unknown}{" "}
+                                    行结果待确认，切勿重复提交整批任务！下方核对操作仅查询原记录，不会重复提交本批业务。
+                                </AlertDescription>
+                            </Alert>
                             {context.can_recover ? (
                                 <Button
                                     id={`${id}-recover`}
@@ -295,16 +334,33 @@ export function TransferBatchResult({
                     </Button>
                 </>
             )}
-            {canOpenList && (
-                <Button
-                    id={`${id}-open-source`}
-                    variant="outline"
-                    render={<Link href={batchDestination(context, portal)} />}
-                >
-                    {portal ? "打开供应商业务页面" : "打开供应商供给"}
-                    <ArrowUpRightIcon data-icon="inline-end" />
-                </Button>
-            )}
+            {canOpenList &&
+                (onNavigate ? (
+                    <Button
+                        id={`${id}-open-source`}
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                            const href = batchDestination(context, portal)
+                            onNavigate(href)
+                            router.push(href)
+                        }}
+                    >
+                        {portal ? "打开供应商业务页面" : "打开供应商供给"}
+                        <ArrowUpRightIcon data-icon="inline-end" />
+                    </Button>
+                ) : (
+                    <Button
+                        id={`${id}-open-source`}
+                        variant="outline"
+                        render={
+                            <Link href={batchDestination(context, portal)} />
+                        }
+                    >
+                        {portal ? "打开供应商业务页面" : "打开供应商供给"}
+                        <ArrowUpRightIcon data-icon="inline-end" />
+                    </Button>
+                ))}
             {hasResult && !expired && !resultDenied && (
                 <TransferResult
                     jobId={job.id}
@@ -387,19 +443,39 @@ export function TransferBatchResult({
                                         <p className="text-body-compact">
                                             {rowMessage(row, state)}
                                         </p>
-                                        {href && (
-                                            <Button
-                                                id={`${rowId}-open`}
-                                                size="sm"
-                                                variant="outline"
-                                                render={<Link href={href} />}
-                                            >
-                                                {state === "prepared"
-                                                    ? "打开新品申请"
-                                                    : "查看业务结果"}
-                                                <ArrowUpRightIcon data-icon="inline-end" />
-                                            </Button>
-                                        )}
+                                        {href &&
+                                            (onNavigate ? (
+                                                <Button
+                                                    id={`${rowId}-open`}
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    onClick={() => {
+                                                        setOpen(false)
+                                                        onNavigate(href)
+                                                        router.push(href)
+                                                    }}
+                                                >
+                                                    {state === "prepared"
+                                                        ? "打开新品申请"
+                                                        : "查看业务结果"}
+                                                    <ArrowUpRightIcon data-icon="inline-end" />
+                                                </Button>
+                                            ) : (
+                                                <Button
+                                                    id={`${rowId}-open`}
+                                                    size="sm"
+                                                    variant="outline"
+                                                    render={
+                                                        <Link href={href} />
+                                                    }
+                                                >
+                                                    {state === "prepared"
+                                                        ? "打开新品申请"
+                                                        : "查看业务结果"}
+                                                    <ArrowUpRightIcon data-icon="inline-end" />
+                                                </Button>
+                                            ))}
                                     </li>
                                 )
                             })}

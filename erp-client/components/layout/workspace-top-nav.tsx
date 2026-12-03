@@ -18,7 +18,10 @@ export function WorkspaceTopNav({
     inbox?: ReactNode
 }) {
     const { state, isMobile } = useSidebar()
-    const { inboxComponent: InboxSlot } = useWorkspaceShellBridge()
+    const {
+        inboxComponent: InboxSlot,
+        backgroundTasksComponent: BackgroundTasksSlot,
+    } = useWorkspaceShellBridge()
     const showSidebarTrigger = isMobile || state === "collapsed"
 
     return (
@@ -40,6 +43,7 @@ export function WorkspaceTopNav({
             >
                 {actions ? <div className="mr-1 min-w-0">{actions}</div> : null}
                 <SystemFeedbackPanel />
+                {BackgroundTasksSlot ? <BackgroundTasksSlot /> : null}
                 {inbox ?? (InboxSlot ? <InboxSlot /> : null)}
                 <WorkspaceAccountMenu />
             </nav>

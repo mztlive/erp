@@ -1,8 +1,12 @@
 "use client"
 
 import { useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
+import { AlertTriangleIcon } from "lucide-react"
 import { BusinessFailureState } from "@/components/business"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { StatusBadge } from "@/components/ui/status-badge"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import {
     TransferPreviewResumeDialog,
@@ -18,9 +22,11 @@ import { useTransferPreviewQuery } from "@/features/sales-inquiries/hooks/use-tr
 import { isPermissionDeniedError } from "@/lib/api/errors"
 import { hasPermission } from "@/lib/permissions"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { backgroundJobKeys, taskCenterKeys } from "@/lib/background-jobs"
 import { formatDateTime, unixSecondsToIsoOrEmpty } from "@/lib/datetime"
 import type { DataTransferContext, TransferJob } from "@/lib/data-transfer"
 import { useRouter } from "@/lib/navigation"
+import { queryKeyRoots } from "@/lib/query-key-roots"
 
 const stateLabels: Record<DataTransferContext["resume_state"], string> = {
     not_applicable: "无需确认",
@@ -39,14 +45,17 @@ export function TransferPreviewResult({
     context,
     portal = false,
     onChanged,
+    onNavigate,
 }: {
     job: TransferJob
     context: DataTransferContext
     portal?: boolean
     onChanged?: () => void
+    onNavigate?: (href: string) => void
 }) {
     const [open, setOpen] = useState(false)
     const [confirmedInquiryId, setConfirmedInquiryId] = useState<string>()
+    const queryClient = useQueryClient()
     const profile = useAccountProfileQuery()
     const router = useRouter()
     const quote = context.kind === "supplier_quote_preview"
@@ -74,21 +83,99 @@ export function TransferPreviewResult({
     const confirmed = (value?: InquiryImportConfirmResult) => {
         if (value?.inquiry_id) setConfirmedInquiryId(value.inquiry_id)
         setOpen(false)
+        void queryClient.invalidateQueries({ queryKey: taskCenterKeys.all })
+        void queryClient.invalidateQueries({ queryKey: backgroundJobKeys.all })
+        void queryClient.invalidateQueries({
+            queryKey: queryKeyRoots.dataTransfers,
+        })
+        void queryClient.invalidateQueries({
+            queryKey: queryKeyRoots.accountDataTransfers,
+        })
         onChanged?.()
     }
     const businessPath = inquiryId
         ? `${quote ? "/procurement" : "/sales"}/inquiries/${encodeURIComponent(inquiryId)}${quote && context.context.task_id ? `?task_id=${encodeURIComponent(context.context.task_id)}` : ""}`
         : "/sales/inquiries"
+    const isConfirmed =
+        context.resume_state === "confirmed" || Boolean(confirmedInquiryId)
+    const isPreviewReadyOrInvalid =
+        !isConfirmed &&
+        (context.resume_state === "ready" || context.resume_state === "invalid")
+    const isExpiredOrStale =
+        !isConfirmed &&
+        (context.resume_state === "expired" || context.resume_state === "stale")
+    const isCancelledOrFailed =
+        !isConfirmed &&
+        !isPreviewReadyOrInvalid &&
+        !isExpiredOrStale &&
+        (context.resume_state === "unavailable" ||
+            context.resume_state === "not_applicable" ||
+            job.status === "cancelled" ||
+            job.status === "failed")
+    const isPending =
+        !isConfirmed &&
+        !isPreviewReadyOrInvalid &&
+        !isExpiredOrStale &&
+        !isCancelledOrFailed &&
+        context.resume_state === "pending"
+
     return (
         <section className="space-y-3">
-            <h3 className="font-medium">预览结果与下一步</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-medium">预览结果与下一步</h3>
+                <StatusBadge
+                    tone={isConfirmed ? "success" : "warning"}
+                    label={isConfirmed ? "已写入生效" : "业务尚未生效"}
+                    appearance="text"
+                />
+            </div>
             <p className="font-medium">
-                {context.resume_state === "confirmed"
+                {isConfirmed
                     ? quote
                         ? "供应商报价已登记"
                         : "询价草稿已写入"
                     : stateLabels[context.resume_state]}
             </p>
+            {isPreviewReadyOrInvalid && (
+                <Alert variant="warning">
+                    <AlertTriangleIcon className="size-4" aria-hidden="true" />
+                    <AlertDescription>
+                        仅完成解析预览，业务数据尚未生效；请勿重复上传，核对确认后才会写入。
+                    </AlertDescription>
+                </Alert>
+            )}
+            {isExpiredOrStale && (
+                <Alert variant="destructive">
+                    <AlertTriangleIcon className="size-4" aria-hidden="true" />
+                    <AlertDescription>
+                        {context.resume_state === "stale"
+                            ? "原业务单据已变更，当前预览已失效，业务尚未生效；请返回业务页面重新上传。"
+                            : "预览已过期，业务尚未生效，不可继续确认；请返回业务页面重新上传。"}
+                    </AlertDescription>
+                </Alert>
+            )}
+            {isCancelledOrFailed && (
+                <Alert
+                    variant={
+                        job.status === "cancelled" ? "warning" : "destructive"
+                    }
+                >
+                    <AlertTriangleIcon className="size-4" aria-hidden="true" />
+                    <AlertDescription>
+                        {job.status === "cancelled"
+                            ? "已取消解析，未写入任何业务数据，请返回原业务页面重新上传。"
+                            : "解析未完成，未写入任何业务数据，请返回原业务页面重新上传。"}
+                    </AlertDescription>
+                </Alert>
+            )}
+            {isPending && (
+                <Alert variant="info">
+                    <AlertTriangleIcon className="size-4" aria-hidden="true" />
+                    <AlertDescription>
+                        正在后台解析工作簿，业务数据尚未生效，请等待解析完成后再核对确认。
+                    </AlertDescription>
+                </Alert>
+            )}
             {context.context.inquiry_no && (
                 <p>关联询价：{context.context.inquiry_no}</p>
             )}
@@ -171,7 +258,10 @@ export function TransferPreviewResult({
                     <Button
                         id={`${idPrefix}-open-business`}
                         variant="outline"
-                        onClick={() => router.push(businessPath)}
+                        onClick={() => {
+                            onNavigate?.(businessPath)
+                            router.push(businessPath)
+                        }}
                     >
                         {context.resume_state === "confirmed" ||
                         confirmedInquiryId

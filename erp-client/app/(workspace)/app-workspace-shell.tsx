@@ -6,7 +6,10 @@ import { WorkspaceShell } from "@/components/layout/workspace-shell"
 import { useCopies } from "@/features/approval-copies/queries"
 import { ChangePasswordDialog } from "@/features/auth/components/change-password-dialog"
 import { useAccountProfileQuery } from "@/features/auth/queries"
-import { useBackgroundJobActiveCountQuery } from "@/features/background-jobs/queries"
+import {
+    BackgroundTasksPopover,
+    useTaskCenterActiveCountQuery,
+} from "@/features/background-jobs"
 import { InboxPopover } from "@/features/notifications/components/inbox-popover"
 import {
     useInquiryFeedbackCountQuery,
@@ -98,8 +101,8 @@ function WorkspaceHostBridgeProvider({
     const procurementInquiryCountQuery = useProcurementInquiryCountQuery(
         hasPermission(permissions, "procurement_inquiry:list"),
     )
-    const backgroundJobCountQuery = useBackgroundJobActiveCountQuery(
-        hasPermission(permissions, "background_job:list"),
+    const taskCenterCountQuery = useTaskCenterActiveCountQuery(
+        Boolean(profileQuery.data),
     )
 
     const profile = React.useMemo<WorkspaceProfileSnapshot>(
@@ -122,9 +125,9 @@ function WorkspaceHostBridgeProvider({
     const navBadges = React.useMemo<WorkspaceNavBadgeData>(
         () => ({
             counts: {
-                backgroundJobs: backgroundJobCountQuery.isError
+                backgroundJobs: taskCenterCountQuery.isError
                     ? undefined
-                    : backgroundJobCountQuery.data,
+                    : taskCenterCountQuery.data?.activeCount,
                 todo: navigationCounts.inbox.isError
                     ? undefined
                     : navigationCounts.inbox.data,
@@ -164,15 +167,15 @@ function WorkspaceHostBridgeProvider({
                     error: procurementInquiryCountQuery.error,
                 },
                 "background-job-active-count": {
-                    isError: backgroundJobCountQuery.isError,
-                    error: backgroundJobCountQuery.error,
+                    isError: taskCenterCountQuery.isError,
+                    error: taskCenterCountQuery.error,
                 },
             },
         }),
         [
-            backgroundJobCountQuery.data,
-            backgroundJobCountQuery.error,
-            backgroundJobCountQuery.isError,
+            taskCenterCountQuery.data?.activeCount,
+            taskCenterCountQuery.error,
+            taskCenterCountQuery.isError,
             copyCountQuery.data?.unread_count,
             copyCountQuery.error,
             copyCountQuery.isError,
@@ -198,6 +201,7 @@ function WorkspaceHostBridgeProvider({
             navBadges,
             searchQuickTasks: searchWorkspaceQuickTasks,
             inboxComponent: InboxPopover,
+            backgroundTasksComponent: BackgroundTasksPopover,
             openChangePassword,
         }),
         [navBadges, openChangePassword, profile],

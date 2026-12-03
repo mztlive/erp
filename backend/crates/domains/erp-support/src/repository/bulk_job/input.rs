@@ -1,9 +1,12 @@
 //! 后台任务私有输入记录；按任务物理主键读取，使用 MongoDB 隐式唯一 `_id` 索引。
 
+use std::collections::HashMap;
+
 use erp_core::ids::BackgroundJobId;
 use mongodb::Database;
 use mongodb::bson::spec::BinarySubtype;
 use mongodb::bson::{Binary, Bson, Document, doc};
+use mongodb::options::FindOptions;
 use persistence_core::{Executor, Result as RepositoryResult, mongo_ops};
 
 use super::BulkJobRepository;
@@ -84,6 +87,33 @@ impl BulkJobRepository<'_> {
         .await?;
         Ok(record.and_then(|record| input_bytes(record, format)))
     }
+
+    /// 批量读取指定任务集合中符合预期格式的私有输入载荷；缺失或损坏记录会被忽略。
+    pub async fn find_job_inputs(
+        &self,
+        job_ids: &[BackgroundJobId],
+        format: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<HashMap<String, Vec<u8>>> {
+        if job_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let ids = job_ids.iter().map(BackgroundJobId::as_ref).collect::<Vec<_>>();
+        let records = mongo_ops::find_many(
+            &self.db.collection::<Document>(<Database as BulkJobExt>::BACKGROUND_JOB_INPUTS),
+            doc! { "_id": { "$in": ids }, "format": format },
+            FindOptions::default(),
+            executor,
+        )
+        .await?;
+        Ok(records.into_iter().filter_map(|record| decode_job_input_entry(record, format)).collect())
+    }
+}
+
+fn decode_job_input_entry(record: Document, format: &str) -> Option<(String, Vec<u8>)> {
+    let id = record.get_str("_id").ok()?.to_owned();
+    let bytes = input_bytes(record, format)?;
+    Some((id, bytes))
 }
 
 // 登记私有输入时用任务 ID 作物理主键、用 Generic BSON Binary 保存有效载荷，避免把字节编码成普通数组。
@@ -149,5 +179,19 @@ mod tests {
             subtype: BinarySubtype::Uuid, bytes: vec![0; 16],
         }) };
         assert!(input_bytes(wrong_binary, "format-v1").is_none());
+    }
+
+    #[test]
+    fn decode_job_input_entry_extracts_id_and_valid_payload() {
+        let input = BackgroundJobInput::new("data_transfer_context_v1", vec![1, 2, 3]).unwrap();
+        let doc = input_document(&BackgroundJobId::new("job-123"), &input);
+        assert_eq!(
+            decode_job_input_entry(doc, "data_transfer_context_v1"),
+            Some(("job-123".to_string(), vec![1, 2, 3]))
+        );
+        assert!(
+            decode_job_input_entry(doc! { "format": "data_transfer_context_v1" }, "data_transfer_context_v1")
+                .is_none()
+        );
     }
 }

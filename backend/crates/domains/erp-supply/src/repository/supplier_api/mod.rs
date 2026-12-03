@@ -37,6 +37,7 @@ pub use query::{
     SupplierApiCapabilityRepositoryExt, SupplierApiCapabilityRow, SupplierApiConnectionFilter,
     SupplierApiConnectionRepositoryExt, SupplierApiConnectionRow,
     SupplierConnectionCommandReceiptRepositoryExt, SupplierHealthCheckRunRepositoryExt,
+    find_connection_codes_by_ids,
 };
 
 /// `supplier_api_connection` 集合名（单一来源：`SupplierApiExt` 关联常量）。

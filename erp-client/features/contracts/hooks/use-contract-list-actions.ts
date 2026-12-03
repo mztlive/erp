@@ -2,6 +2,10 @@
 
 import * as React from "react"
 import type { ContractsUrlState } from "../lib/contracts-url-state"
+import {
+    isCancelledTransferError,
+    isDuplicateActiveTransferError,
+} from "@/lib/data-transfer"
 import { downloadListCsv } from "@/lib/list-export"
 import { reportOperationProblem } from "@/lib/system-feedback"
 
@@ -41,6 +45,11 @@ export function useContractListActions({
             const file = await exportMutation.mutateAsync(query)
             downloadListCsv(file.content, file.fileName)
         } catch (error) {
+            if (
+                isDuplicateActiveTransferError(error) ||
+                isCancelledTransferError(error)
+            )
+                return
             reportOperationProblem(error, { title: "导出失败" })
         }
     }, [exportMutation, filteredCount, query])

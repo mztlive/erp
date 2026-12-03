@@ -6,6 +6,9 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
+use axum::http::HeaderValue;
+use axum::http::header::CACHE_CONTROL;
+use axum::response::{IntoResponse, Response};
 use erp_support::{
     BackgroundJobItemView, BackgroundJobListParams, BackgroundJobView, BulkSelectionItemView,
     BulkSelectionSnapshotListParams, BulkSelectionSnapshotView, CancelAllBackgroundJobsRequest,
@@ -184,6 +187,37 @@ pub async fn background_job_item_list(
     Ok(ApiResponse::ok_with_data(page))
 }
 
+/// 本人取消后台任务（`/account/background-jobs/{id}/cancel`），不要求全局 `background_job:cancel` 权限。
+pub async fn own_background_job_cancel(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Json(req): Json<CancelBackgroundJobRequest>,
+) -> std::result::Result<Response, crate::http::errors::Error> {
+    let view = state.application().bulk_job_service().own_background_job_cancel(&id, req, &actor).await?;
+    Ok(private(ApiResponse::ok_with_data(view).into_response()))
+}
+
+/// 本人分页查询后台任务逐项结果（`/account/background-jobs/{id}/items`），不要求全局 `background_job_item:list` 权限。
+pub async fn own_background_job_item_list(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Query(query): Query<BackgroundJobItemListQuery>,
+) -> std::result::Result<Response, crate::http::errors::Error> {
+    let page = state
+        .application()
+        .bulk_job_service()
+        .own_background_job_item_list(&id, query.status, query.page, query.page_size, &actor)
+        .await?;
+    Ok(private(ApiResponse::ok_with_data(page).into_response()))
+}
+
+fn private(mut response: Response) -> Response {
+    response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    response
+}
+
 /// 选择快照逐项列表查询参数。
 ///
 /// HTTP 形态差异说明：Service 方法接收拆开的 `(result_status, page, page_size)`，
@@ -248,5 +282,16 @@ mod tests {
         assert!(!Query::<BackgroundJobListParams>::try_from_uri(&uri).unwrap().active_only);
         let uri = Uri::from_static("/admin/background-jobs?active_only=invalid");
         assert!(Query::<BackgroundJobListParams>::try_from_uri(&uri).is_err());
+    }
+
+    #[test]
+    fn own_job_responses_forbid_shared_or_browser_caching() {
+        use axum::http::StatusCode;
+        use axum::http::header::CACHE_CONTROL;
+        use axum::response::IntoResponse;
+
+        let response = super::private(crate::http::response::ApiResponse::<()>::ok().into_response());
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[CACHE_CONTROL], "private, no-store");
     }
 }

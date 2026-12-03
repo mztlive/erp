@@ -1,11 +1,14 @@
 "use client"
 
 import Link from "next/link"
-import { ArrowUpRightIcon } from "lucide-react"
+import { AlertTriangleIcon, ArrowUpRightIcon } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { StatusBadge } from "@/components/ui/status-badge"
 import { PermissionGuard } from "@/features/auth/components/permission-guard"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import type { DataTransferContext, TransferKind } from "@/lib/data-transfer"
+import { useRouter } from "@/lib/navigation"
 import type { BackgroundJobView } from "../api"
 import { formatJobDateTime } from "../labels"
 import { TransferResult } from "./transfer-result"
@@ -110,14 +113,14 @@ const destinations: Partial<Record<TransferKind, ExportDestination>> = {
     },
     workbench_invoice_execution_excel: {
         permission: "work_item:list",
-        href: "/workspace/tasks",
-        label: "打开工作台任务",
+        href: "/account/workbench",
+        label: "打开工作台",
         format: "Excel 工作簿",
     },
     workbench_payment_execution_excel: {
         permission: "work_item:list",
-        href: "/workspace/tasks",
-        label: "打开工作台任务",
+        href: "/account/workbench",
+        label: "打开工作台",
         format: "Excel 工作簿",
     },
     profit_loss: {
@@ -260,11 +263,14 @@ export function TransferExportResult({
     job,
     context,
     portal = false,
+    onNavigate,
 }: {
     job: BackgroundJobView
     context: DataTransferContext
     portal?: boolean
+    onNavigate?: (href: string) => void
 }) {
+    const router = useRouter()
     const destination = exportDestination(context)
     const expired =
         job.result_expires_at !== null &&
@@ -276,18 +282,47 @@ export function TransferExportResult({
 
     return (
         <section className="space-y-3">
-            <h3 className="font-medium">导出文件</h3>
-            <p>
-                {expired
-                    ? "文件已过期，请返回业务页面重新导出。"
-                    : downloadable
-                      ? "文件已生成，可以下载。"
-                      : active
-                        ? "正在生成文件，可离开当前页面，稍后回来下载。"
-                        : job.status === "cancelled"
-                          ? "导出已取消。需要文件时，请返回业务页面重新导出。"
-                          : "未生成可下载文件，请核对任务提示后返回业务页面重新导出。"}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-medium">导出文件</h3>
+                <StatusBadge
+                    tone="neutral"
+                    label="只读导出 · 不影响业务数据"
+                    appearance="text"
+                />
+            </div>
+            {active ? (
+                <div className="space-y-2">
+                    <p className="text-muted-foreground">
+                        正在生成导出文件，可离开当前页面，稍后在顶部任务盒子或此处下载。
+                    </p>
+                    <div
+                        aria-hidden="true"
+                        className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+                    >
+                        <div className="h-full w-2/5 animate-pulse rounded-full bg-primary/70" />
+                    </div>
+                </div>
+            ) : expired ? (
+                <Alert variant="warning">
+                    <AlertTriangleIcon className="size-4" aria-hidden="true" />
+                    <AlertDescription>
+                        导出文件已过期不可用，请返回原业务列表重新导出。
+                    </AlertDescription>
+                </Alert>
+            ) : downloadable ? (
+                <p>文件已就绪，可以下载。</p>
+            ) : job.status === "cancelled" ? (
+                <p className="text-muted-foreground">
+                    导出已取消，未修改任何业务数据。需要文件时，请返回业务页面重新导出。
+                </p>
+            ) : (
+                <Alert variant="destructive">
+                    <AlertTriangleIcon className="size-4" aria-hidden="true" />
+                    <AlertDescription>
+                        未生成可下载文件，请核对失败原因后返回业务页面缩小范围并重试。
+                    </AlertDescription>
+                </Alert>
+            )}
             {destination && (
                 <p className="text-muted-foreground">
                     文件格式：{destination.format}
@@ -326,14 +361,29 @@ export function TransferExportResult({
             </p>
             {destination && !portal && (
                 <PermissionGuard permission={destination.permission}>
-                    <Button
-                        id={`${id}-open-source`}
-                        variant="outline"
-                        render={<Link href={destination.href} />}
-                    >
-                        {destination.label}
-                        <ArrowUpRightIcon data-icon="inline-end" />
-                    </Button>
+                    {onNavigate ? (
+                        <Button
+                            id={`${id}-open-source`}
+                            type="button"
+                            variant="outline"
+                            onClick={() => {
+                                onNavigate(destination.href)
+                                router.push(destination.href)
+                            }}
+                        >
+                            {destination.label}
+                            <ArrowUpRightIcon data-icon="inline-end" />
+                        </Button>
+                    ) : (
+                        <Button
+                            id={`${id}-open-source`}
+                            variant="outline"
+                            render={<Link href={destination.href} />}
+                        >
+                            {destination.label}
+                            <ArrowUpRightIcon data-icon="inline-end" />
+                        </Button>
+                    )}
                 </PermissionGuard>
             )}
         </section>

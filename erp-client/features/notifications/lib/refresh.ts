@@ -1,6 +1,9 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query"
 import { z } from "zod"
-import { queryKeyRoots as roots } from "@/lib/query-key-roots"
+import {
+    SSE_REFRESH_CHANNEL,
+    queryKeyRoots as roots,
+} from "@/lib/query-key-roots"
 
 export const refreshTopicSchema = z.enum([
     "inbox",
@@ -32,9 +35,22 @@ const queries: Record<RefreshTopic, readonly QueryKey[]> = {
         roots.paymentRequests,
     ],
     copies: [roots.approvalCopies],
-    inquiries: [roots.salesInquiries, roots.workspaceHome],
-    selection: [roots.salesSelection],
-    jobs: [roots.backgroundJobs, roots.dataTransfers],
+    inquiries: [
+        roots.salesInquiries,
+        roots.workspaceHome,
+        roots.taskCenter,
+        roots.backgroundJobs,
+        roots.dataTransfers,
+        roots.accountDataTransfers,
+    ],
+    selection: [roots.salesSelection, roots.taskCenter],
+    jobs: [
+        roots.taskCenter,
+        roots.backgroundJobs,
+        roots.dataTransfers,
+        roots.accountDataTransfers,
+        roots.supplierPortalDataTransfers,
+    ],
     sales: [roots.salesOrders, roots.paymentRequests, roots.workspaceHome],
     purchase: [
         roots.purchaseOrders,
@@ -67,6 +83,10 @@ export function createRefreshQueue(
     signal: AbortSignal,
 ) {
     const pending = new Set<RefreshTopic>()
+    const channel =
+        typeof BroadcastChannel !== "undefined"
+            ? new BroadcastChannel(SSE_REFRESH_CHANNEL)
+            : null
     let running = false
     let closed = false
     async function refresh(queryKey: QueryKey) {
@@ -95,6 +115,11 @@ export function createRefreshQueue(
                     for (const key of queries[topic])
                         keys.set(JSON.stringify(key), key)
                 }
+                try {
+                    channel?.postMessage({ topics: [...topics] })
+                } catch {
+                    // 忽略通道已关闭或跨上下文广播异常。
+                }
                 await Promise.allSettled([...keys.values()].map(refresh))
             }
         } finally {
@@ -110,6 +135,7 @@ export function createRefreshQueue(
         close() {
             closed = true
             pending.clear()
+            channel?.close()
         },
     }
 }

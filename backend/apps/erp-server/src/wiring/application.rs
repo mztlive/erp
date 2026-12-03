@@ -290,6 +290,14 @@ impl Application {
         )
     }
 
+    /// 装配跨 Tier A 与 Tier B 的个人统一任务中心服务。
+    pub fn task_center_service(&self) -> erp_data_import::task_center::TaskCenterService {
+        erp_data_import::task_center::TaskCenterService::new(
+            self.db(),
+            crate::wiring::data_transfer::process(self),
+        )
+    }
+
     /// 为登记和读取业务来源装配支持域服务，注入进程共享授权及审计端口。
     pub fn source_registry_service(&self) -> SourceRegistryService {
         SourceRegistryService::new(

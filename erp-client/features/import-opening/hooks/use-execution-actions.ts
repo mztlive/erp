@@ -10,6 +10,10 @@ import type {
     ImportBatchView,
     ImportExecutionAction,
 } from "@/features/import-opening/types"
+import {
+    captureNavDeliveryOrigin,
+    dispatchNavDelivery,
+} from "@/lib/nav-delivery"
 import { hasPermission } from "@/lib/permissions"
 
 /** 导入执行卡片的权限判定、本地交互状态与执行命令提交。 */
@@ -41,6 +45,7 @@ export function useExecutionActions(
             comment?: string,
         ) => {
             operations.resetError()
+            const origin = captureNavDeliveryOrigin()
             const identity = [
                 batch.batchId,
                 action,
@@ -62,6 +67,9 @@ export function useExecutionActions(
                     identity,
                 ),
             })
+            if (result.backgroundJobId) {
+                dispatchNavDelivery({ kind: "background-task", origin })
+            }
             setConfirming(undefined)
             setCancelling(false)
             if (result.nextStep === "MONITOR_PROGRESS") {

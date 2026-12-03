@@ -144,6 +144,15 @@ export function useContractsList() {
         [allowedFilters, pathname, router, url],
     )
 
+    const clearUploadParam = React.useCallback(() => {
+        const params = new URLSearchParams(appliedQuery)
+        if (!params.has("upload")) return
+        params.delete("upload")
+        params.delete("_workspace_frame")
+        const qs = params.toString()
+        router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
+    }, [appliedQuery, pathname, router])
+
     /** 唯一提交路径：收起态 Enter 与主行「查询」共用。 */
     const applyFilters = React.useCallback(() => {
         pushUrl({
@@ -309,6 +318,7 @@ export function useContractsList() {
         descendantsDraft,
         setDescendantsDraft,
         upload,
+        clearUploadParam,
         searchDraft,
         setSearchDraft,
         searchInputRef,

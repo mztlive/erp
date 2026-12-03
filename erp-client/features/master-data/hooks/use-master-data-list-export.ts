@@ -1,7 +1,12 @@
 "use client"
 
 import { useMutation } from "@tanstack/react-query"
-import { runDataTransfer, downloadTransfer } from "@/lib/data-transfer"
+import {
+    runDataTransfer,
+    downloadTransfer,
+    isCancelledTransferError,
+    isDuplicateActiveTransferError,
+} from "@/lib/data-transfer"
 import { masterTransferQuery } from "../api/transfer-query"
 import * as React from "react"
 
@@ -29,8 +34,17 @@ export function useMasterDataListExport() {
         ) => {
             const task = masterTransferQuery(query)
             if (task) {
-                const result = await background.mutateAsync(task)
-                downloadTransfer(result)
+                try {
+                    const result = await background.mutateAsync(task)
+                    downloadTransfer(result)
+                } catch (error) {
+                    if (
+                        isDuplicateActiveTransferError(error) ||
+                        isCancelledTransferError(error)
+                    )
+                        return
+                    throw error
+                }
                 return
             }
             const refreshed = await exportMutation.mutateAsync(query)

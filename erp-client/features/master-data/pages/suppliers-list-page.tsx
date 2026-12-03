@@ -20,6 +20,9 @@ import {
 import { downloadSupplierTemplate } from "@/lib/supplier-import"
 import type { BackgroundJobView } from "@/lib/background-jobs"
 import { launchNavDelivery } from "@/lib/nav-delivery"
+import { hasPermission } from "@/lib/permissions"
+import { openWorkspaceBackgroundTasks } from "@/lib/workspace-tabs"
+import { useAccountProfileQuery } from "@/features/auth/queries"
 import { useRouter } from "@/lib/navigation"
 
 import { suppliersListStyles } from "./suppliers-list-styles"
@@ -30,6 +33,11 @@ const BACKGROUND_TASKS_HREF = "/governance/background-jobs"
 
 export function SuppliersListPage() {
     const router = useRouter()
+    const accountProfile = useAccountProfileQuery()
+    const canViewBackgroundJobs = hasPermission(
+        accountProfile.data?.permissions,
+        "background_job:list",
+    )
     const [importOpen, setImportOpen] = useState(false)
     const [templatePending, setTemplatePending] = useState(false)
     const onDownloadTemplate = async () => {
@@ -70,7 +78,13 @@ export function SuppliersListPage() {
             timeout: 6000,
             actionProps: {
                 children: "查看任务",
-                onClick: () => router.push(BACKGROUND_TASKS_HREF),
+                onClick: () => {
+                    if (canViewBackgroundJobs) {
+                        router.push(BACKGROUND_TASKS_HREF)
+                        return
+                    }
+                    openWorkspaceBackgroundTasks()
+                },
             },
         })
     }

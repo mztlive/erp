@@ -3,6 +3,10 @@
 import * as React from "react"
 import { DownloadIcon } from "lucide-react"
 import {
+    isCancelledTransferError,
+    isDuplicateActiveTransferError,
+} from "@/lib/data-transfer"
+import {
     BusinessFailureState,
     detailWorkspaceStyles,
 } from "@/components/business"
@@ -257,15 +261,17 @@ function SupplierQuoteExportContent({
                         )}
                     </>
                 )}
-                {download.isError && (
-                    <BusinessFailureState
-                        id="supplier-quote-download-retry"
-                        title="报价表生成失败，本次未下载"
-                        error={download.error}
-                        onRetry={refresh}
-                        retryLabel="刷新预览"
-                    />
-                )}
+                {download.isError &&
+                    !isDuplicateActiveTransferError(download.error) &&
+                    !isCancelledTransferError(download.error) && (
+                        <BusinessFailureState
+                            id="supplier-quote-download-retry"
+                            title="报价表生成失败，本次未下载"
+                            error={download.error}
+                            onRetry={refresh}
+                            retryLabel="刷新预览"
+                        />
+                    )}
             </DialogBody>
             <DialogFooter className="sm:items-center">
                 <Button

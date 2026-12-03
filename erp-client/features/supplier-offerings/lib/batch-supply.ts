@@ -31,6 +31,7 @@ export type BatchRow = SupplyFields & {
     capabilities: readonly string[]
     selected: boolean
     status: RowStatus
+    preSubmitStatus?: RowStatus
     message: string
     key: string
     frozen: BatchInput | null
@@ -42,6 +43,7 @@ export type BatchValues = {
     common: SupplyFields
     rows: BatchRow[]
     message: string
+    pendingTransferId?: string | null
 }
 export type BatchResult = {
     rows: {
@@ -114,6 +116,7 @@ export function batchDefaults(
         message: offerings.some((item) => item.source_type === "API")
             ? "已略过平台直连来源供给，请逐项维护供给价；可供情况仍随供应商平台同步更新。"
             : "",
+        pendingTransferId: null,
     }
 }
 export const lockedRow = (row: BatchRow) =>

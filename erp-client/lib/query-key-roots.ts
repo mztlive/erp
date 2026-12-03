@@ -9,8 +9,11 @@ export const queryKeyRoots = {
     approvalCopies: ["approval-copies"] as const,
     salesInquiries: ["sales-inquiries"] as const,
     salesSelection: ["sales-selection"] as const,
+    taskCenter: ["task-center"] as const,
     backgroundJobs: ["background-jobs"] as const,
     dataTransfers: ["data-transfer-context"] as const,
+    accountDataTransfers: ["account", "data-transfers"] as const,
+    supplierPortalDataTransfers: ["supplier-portal", "data-transfers"] as const,
     paymentRequests: ["purchase-payment-requests"] as const,
     invoiceRequests: ["invoice-requests"] as const,
     purchaseOrders: ["purchase-orders"] as const,
@@ -23,3 +26,24 @@ export const queryKeyRoots = {
     salesReturnCases: ["sales-return-cases"] as const,
     purchaseReturnOrders: ["purchase-return-orders"] as const,
 }
+
+export const SSE_REFRESH_CHANNEL = "erp-sse-refresh"
+
+export const sseRefreshTopicRoots = {
+    jobs: [
+        queryKeyRoots.taskCenter,
+        queryKeyRoots.backgroundJobs,
+        queryKeyRoots.dataTransfers,
+        queryKeyRoots.accountDataTransfers,
+        queryKeyRoots.supplierPortalDataTransfers,
+    ],
+    selection: [queryKeyRoots.salesSelection, queryKeyRoots.taskCenter],
+    inquiries: [
+        queryKeyRoots.taskCenter,
+        queryKeyRoots.backgroundJobs,
+        queryKeyRoots.dataTransfers,
+        queryKeyRoots.accountDataTransfers,
+    ],
+} as const
+
+export type CrossFrameRefreshTopic = keyof typeof sseRefreshTopicRoots

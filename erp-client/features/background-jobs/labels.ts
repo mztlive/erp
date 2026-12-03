@@ -1,7 +1,10 @@
 import type {
-    BackgroundJobView,
     BackgroundJobItemStatus,
+    BackgroundJobView,
+    BusinessEffectStatus,
     JobStatus,
+    TaskCenterFamily,
+    TaskCenterStatus,
 } from "@/features/background-jobs/api"
 import { formatDateTime, unixSecondsToIsoOrEmpty } from "@/lib/datetime"
 
@@ -25,6 +28,32 @@ export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
     cancelled: "已取消",
 }
 
+export const TASK_CENTER_STATUS_LABELS: Record<TaskCenterStatus, string> = {
+    pending: "等待执行",
+    running: "执行中",
+    partially_succeeded: "部分成功",
+    succeeded: "已结束",
+    failed: "执行失败",
+    cancelled: "已取消",
+    review_pending: "待核对确认",
+}
+
+export const BUSINESS_EFFECT_LABELS: Record<BusinessEffectStatus, string> = {
+    none_readonly: "只读 · 不影响业务数据",
+    not_yet_applied: "业务尚未生效",
+    partially_applied: "部分已生效",
+    fully_applied: "已写入生效",
+    unknown_needs_reconcile: "部分结果待核对",
+}
+
+export const TASK_FAMILY_LABELS: Record<TaskCenterFamily, string> = {
+    export: "文件导出",
+    preview_import: "解析预览导入",
+    batch_write: "批量处理",
+    row_import: "逐行导入",
+    business_task: "业务后台任务",
+}
+
 /** 任务类型（后端 `job_type`）中文映射。 */
 export const JOB_TYPE_LABELS: Record<string, string> = {
     import: "导入",
@@ -45,6 +74,9 @@ export const JOB_DOMAIN_LABELS: Record<string, string> = {
     SUPPLIER_HEALTH_CHECK: "供应商平台连接检测",
     SUPPLIER_CATALOG_SYNC: "供应商商品同步",
     LEGACY_IMPORT: "历史期初导入",
+    CONTRACT_IMPORT: "合同识别导入",
+    CATALOG_ADOPTION_BATCH: "供应商目录采纳",
+    SALES_SELECTION_PREPARE: "客户选品册准备",
     SALES_ORDER_EXPORT: "销售单导出",
     INVENTORY_LEDGER_EXPORT: "库存台账导出",
     supplier_fulfillment_order_export: "供应商订单导出",

@@ -2,9 +2,11 @@
 
 import Link from "next/link"
 import { useQueryClient } from "@tanstack/react-query"
-import { ArrowUpRightIcon } from "lucide-react"
+import { AlertTriangleIcon, ArrowUpRightIcon } from "lucide-react"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Progress, ProgressLabel } from "@/components/ui/progress"
+import { StatusBadge } from "@/components/ui/status-badge"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { hasPermission } from "@/lib/permissions"
@@ -43,9 +45,30 @@ export function DirectImportResult({
     return (
         <section className="space-y-4" aria-label="导入结果与后续处理">
             <div className="space-y-2">
-                <h3 className="font-medium">
-                    {finished ? "导入结果" : "导入进度"}
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-medium">
+                        {finished ? "导入结果" : "导入进度"}
+                    </h3>
+                    <StatusBadge
+                        tone={
+                            !finished ||
+                            job.status === "cancelled" ||
+                            needsAttention
+                                ? "warning"
+                                : "success"
+                        }
+                        label={
+                            !finished
+                                ? "逐行即时生效"
+                                : job.status === "cancelled"
+                                  ? "已写入行保持生效"
+                                  : needsAttention
+                                    ? "部分已生效"
+                                    : "已写入生效"
+                        }
+                        appearance="text"
+                    />
+                </div>
                 <Progress
                     value={job.processed_count}
                     max={job.total_count || 1}
@@ -55,6 +78,24 @@ export function DirectImportResult({
                         已处理 {job.processed_count} / {job.total_count} 行
                     </ProgressLabel>
                 </Progress>
+                {!finished && (
+                    <p className="text-xs text-muted-foreground">
+                        每处理成功一行即立即写入生效；中途取消仅停止未处理行，不会回滚已写入行。
+                    </p>
+                )}
+                {job.status === "cancelled" && (
+                    <Alert variant="warning">
+                        <AlertTriangleIcon
+                            className="size-4"
+                            aria-hidden="true"
+                        />
+                        <AlertDescription>
+                            任务已取消，已成功写入的{" "}
+                            <span className="num">{job.success_count}</span>{" "}
+                            行仍保持生效，不会回滚；未处理行不再执行。
+                        </AlertDescription>
+                    </Alert>
+                )}
             </div>
             <dl className="grid grid-cols-2 gap-3">
                 {counts.map(({ label, count }) => (

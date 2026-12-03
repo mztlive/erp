@@ -1,6 +1,8 @@
 //! 选品集合仓储的域查询扩展。
 
-use persistence_core::Repository;
+use entity_core::NOT_DELETED_TIMESTAMP_BSON;
+use mongodb::options::FindOptions;
+use persistence_core::{Repository, mongo_ops};
 
 use crate::entity::sales_selection::{
     SalesSelectionBooklet, SalesSelectionDisplayItem, SalesSelectionIdempotency, SalesSelectionPoolMember,
@@ -38,6 +40,13 @@ pub trait SalesSelectionBookletRepositoryExt {
         status: Option<&str>,
         executor: &mut dyn persistence_core::Executor,
     ) -> persistence_core::Result<Vec<SalesSelectionBooklet>>;
+
+    /// 批量按选品册 ID 读取未删除选品册。
+    async fn find_by_ids(
+        &self,
+        ids: &[&str],
+        executor: &mut dyn persistence_core::Executor,
+    ) -> persistence_core::Result<Vec<SalesSelectionBooklet>>;
 }
 
 impl SalesSelectionBookletRepositoryExt for Repository<'_, SalesSelectionBooklet> {
@@ -67,6 +76,17 @@ impl SalesSelectionBookletRepositoryExt for Repository<'_, SalesSelectionBooklet
             filter.insert("status", status);
         }
         self.find_many(filter, executor).await
+    }
+
+    async fn find_by_ids(
+        &self,
+        ids: &[&str],
+        executor: &mut dyn persistence_core::Executor,
+    ) -> persistence_core::Result<Vec<SalesSelectionBooklet>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.find_many(mongodb::bson::doc! { "id": { "$in": ids } }, executor).await
     }
 }
 
@@ -181,6 +201,21 @@ pub trait SalesSelectionPrepareTaskRepositoryExt {
         &self,
         executor: &mut dyn persistence_core::Executor,
     ) -> persistence_core::Result<Vec<SalesSelectionPrepareTask>>;
+
+    /// 按发起人列出未删除的选品准备任务（按创建时间倒序、主键倒序）。
+    async fn list_by_actor(
+        &self,
+        actor_id: &str,
+        executor: &mut dyn persistence_core::Executor,
+    ) -> persistence_core::Result<Vec<SalesSelectionPrepareTask>>;
+
+    /// 按发起人与任务 ID 读取单条选品准备任务。
+    async fn find_by_actor(
+        &self,
+        actor_id: &str,
+        id: &str,
+        executor: &mut dyn persistence_core::Executor,
+    ) -> persistence_core::Result<Option<SalesSelectionPrepareTask>>;
 }
 
 impl SalesSelectionPrepareTaskRepositoryExt for Repository<'_, SalesSelectionPrepareTask> {
@@ -211,6 +246,28 @@ impl SalesSelectionPrepareTaskRepositoryExt for Repository<'_, SalesSelectionPre
     ) -> persistence_core::Result<Vec<SalesSelectionPrepareTask>> {
         self.find_many(mongodb::bson::doc! { "status": { "$in": ["QUEUED", "RUNNING"] } }, executor).await
     }
+
+    async fn list_by_actor(
+        &self,
+        actor_id: &str,
+        executor: &mut dyn persistence_core::Executor,
+    ) -> persistence_core::Result<Vec<SalesSelectionPrepareTask>> {
+        let options = FindOptions::builder().sort(mongodb::bson::doc! { "created_at": -1, "id": -1 }).build();
+        mongo_ops::find_many(&self.collection(), actor_prepare_task_filter(actor_id), options, executor).await
+    }
+
+    async fn find_by_actor(
+        &self,
+        actor_id: &str,
+        id: &str,
+        executor: &mut dyn persistence_core::Executor,
+    ) -> persistence_core::Result<Option<SalesSelectionPrepareTask>> {
+        self.find_one(mongodb::bson::doc! { "id": id, "actor_id": actor_id }, executor).await
+    }
+}
+
+fn actor_prepare_task_filter(actor_id: &str) -> mongodb::bson::Document {
+    mongodb::bson::doc! { "actor_id": actor_id, "deleted_at": NOT_DELETED_TIMESTAMP_BSON }
 }
 
 /// 选品会话集合的域查询扩展。
@@ -412,5 +469,20 @@ impl SalesSelectionIdempotencyRepositoryExt for Repository<'_, SalesSelectionIde
             executor,
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mongodb::bson::doc;
+
+    use super::actor_prepare_task_filter;
+
+    #[test]
+    fn actor_prepare_task_filter_scopes_actor_and_non_deleted() {
+        assert_eq!(
+            actor_prepare_task_filter("sales-1"),
+            doc! { "actor_id": "sales-1", "deleted_at": entity_core::NOT_DELETED_TIMESTAMP_BSON }
+        );
     }
 }

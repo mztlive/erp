@@ -27,8 +27,19 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table"
-import { getErrorMessage } from "@/lib/api/errors"
+import { getErrorMessage, isApiError } from "@/lib/api/errors"
 import { commandFailureDisposition } from "@/lib/api/command-recovery"
+import {
+    CancelledTransferError,
+    decodeTransferJson,
+    isCancelledTransferError,
+    readTransferContext,
+    readTransferResult,
+    readTransferStatus,
+    recoverDataTransfer,
+    waitForTransfer,
+    type TransferJob,
+} from "@/lib/data-transfer"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { portalApplication, portalCatalog, portalOfferings } from "../api"
 import { portalKeys, usePortalBatch } from "../hooks/queries"
@@ -36,8 +47,9 @@ import { commandKey, offeringTerms } from "../lib/presentation"
 import type {
     PortalBatchMode,
     PortalBatchPhase,
-    PortalApplication,
+    PortalBatchResult,
     PortalBatchRow,
+    PortalApplication,
     PortalCatalogSku,
     PortalOffering,
     PortalPage,
@@ -75,13 +87,39 @@ import {
 import { usePortalProfile } from "./portal-session"
 import { PortalBatchDraftEditor } from "./batch-draft-editor"
 
-type StoredBatch = { version: 1; mode: PortalBatchMode; rows: BatchEditorRow[] }
-function restoreRows(
+type StoredBatch = {
+    version: 1
+    mode: PortalBatchMode
+    rows: BatchEditorRow[]
+    transferId?: string | null
+}
+type PortalBatchSyncPayload = {
+    sourceId: symbol
+    rows?: BatchEditorRow[]
+    notice?: string
+    transferId?: string | null
+}
+const portalBatchSyncListeners = new Map<
+    string,
+    Set<(payload: PortalBatchSyncPayload) => void>
+>()
+const activePortalTransferIds = new Map<string, string>()
+
+function emitPortalBatchSync(
+    storageKey: string,
+    payload: PortalBatchSyncPayload,
+) {
+    const listeners = portalBatchSyncListeners.get(storageKey)
+    if (!listeners) return
+    for (const listener of listeners) listener(payload)
+}
+
+function restoreBatchSnapshot(
     storageKey: string,
     mode: PortalBatchMode,
-): BatchEditorRow[] {
+): { rows: BatchEditorRow[]; transferId: string | null } {
     const raw = sessionStorage.getItem(storageKey)
-    if (!raw) return []
+    if (!raw) return { rows: [], transferId: null }
     const saved = JSON.parse(raw) as StoredBatch
     if (
         saved.version !== 1 ||
@@ -123,15 +161,19 @@ function restoreRows(
         throw new Error(
             "上次提交记录无法读取，请先联系采购核对原申请或可供结果",
         )
-    return saved.rows.map((row) =>
-        row.status === "UNKNOWN" && hasLegacyBatchReport(row.command, mode)
-            ? {
-                  ...row,
-                  message:
-                      "原报送时间需要重新核对，请联系采购确认原操作结果；保留原内容及记录，勿重复提交",
-              }
-            : row,
-    )
+    return {
+        transferId:
+            saved.transferId ?? activePortalTransferIds.get(storageKey) ?? null,
+        rows: saved.rows.map((row) =>
+            row.status === "UNKNOWN" && hasLegacyBatchReport(row.command, mode)
+                ? {
+                      ...row,
+                      message:
+                          "原报送时间需要重新核对，请联系采购确认原操作结果；保留原内容及记录，勿重复提交",
+                  }
+                : row,
+        ),
+    }
 }
 const uniqueCommands = (rows: BatchEditorRow[]) => [
     ...new Map(
@@ -154,7 +196,11 @@ export function PortalBatchDialog({
     const storageKey = `supplier-portal-batch-v1:${profile?.account_id ?? "signed-out"}:${profile?.supplier_id ?? "unbound"}:${mode}`
     const prefix = `supplier-portal-batch-${mode.replaceAll("_", "-")}`
     const initialized = useRef<string | null>(null)
+    const instanceIdRef = useRef<symbol | null>(null)
+    if (!instanceIdRef.current)
+        instanceIdRef.current = Symbol("portal-batch-dialog")
     const running = useRef(false)
+    const transferIdRef = useRef<string | null>(null)
     const command = usePortalBatch(mode)
     const [editingDraft, setEditingDraft] = useState<string | null>(null)
     const [reviewedTargets, setReviewedTargets] = useState<
@@ -185,12 +231,39 @@ export function PortalBatchDialog({
         },
     })
     useEffect(() => {
+        let listeners = portalBatchSyncListeners.get(storageKey)
+        if (!listeners) {
+            listeners = new Set()
+            portalBatchSyncListeners.set(storageKey, listeners)
+        }
+        const listener = (payload: PortalBatchSyncPayload) => {
+            if (payload.sourceId === instanceIdRef.current) return
+            if (payload.rows !== undefined) {
+                form.setFieldValue("rows", payload.rows)
+            }
+            if (payload.notice !== undefined) {
+                form.setFieldValue("notice", payload.notice)
+            }
+            if (payload.transferId !== undefined) {
+                transferIdRef.current = payload.transferId
+            }
+        }
+        listeners.add(listener)
+        return () => {
+            listeners?.delete(listener)
+            if (listeners && listeners.size === 0) {
+                portalBatchSyncListeners.delete(storageKey)
+            }
+        }
+    }, [form, storageKey])
+    useEffect(() => {
         if (initialized.current === storageKey) return
         initialized.current = storageKey
         try {
-            const rows = restoreRows(storageKey, mode)
-            form.setFieldValue("rows", rows)
-            if (rows.length)
+            const restored = restoreBatchSnapshot(storageKey, mode)
+            form.setFieldValue("rows", restored.rows)
+            transferIdRef.current = restored.transferId
+            if (restored.rows.length)
                 form.setFieldValue(
                     "notice",
                     "已恢复本账号上次记录。已完成资料保持锁定；待确认资料须先确认原结果。",
@@ -279,16 +352,28 @@ export function PortalBatchDialog({
         prepared.isPending ||
         reloaded.isPending
     const readOnly = profile?.role !== "maintainer"
-    function persist(rows: BatchEditorRow[]) {
+    function persist(
+        rows: BatchEditorRow[],
+        transferId: string | null = transferIdRef.current,
+    ) {
         sessionStorage.setItem(
             storageKey,
-            JSON.stringify({ version: 1, mode, rows } satisfies StoredBatch),
+            JSON.stringify({
+                version: 1,
+                mode,
+                rows,
+                transferId,
+            } satisfies StoredBatch),
         )
     }
-    function changeRows(rows: BatchEditorRow[]) {
+    function changeRows(
+        rows: BatchEditorRow[],
+        transferId: string | null = transferIdRef.current,
+    ) {
         form.setFieldValue("rows", rows)
+        transferIdRef.current = transferId
         try {
-            persist(rows)
+            persist(rows, transferId)
         } catch {
             form.setFieldValue(
                 "notice",
@@ -405,6 +490,7 @@ export function PortalBatchDialog({
         running.current = true
         let writeStarted = false
         let commands: PortalBatchRow[] = []
+        let preSubmitRows: BatchEditorRow[] = []
         try {
             const current = form.state.values.rows
             form.setFieldValue("notice", "")
@@ -413,8 +499,82 @@ export function PortalBatchDialog({
                     current.filter((row) => row.status === "UNKNOWN"),
                 )
                 if (!commands.length) throw new Error("没有可确认的待定结果")
-                persist(current)
+                const knownTransferId =
+                    transferIdRef.current ??
+                    activePortalTransferIds.get(storageKey) ??
+                    null
+                persist(current, knownTransferId)
                 let rows = current
+                if (knownTransferId) {
+                    let existing: TransferJob | null = null
+                    try {
+                        existing = await readTransferStatus(
+                            knownTransferId,
+                            true,
+                        )
+                    } catch (error) {
+                        if (!isApiError(error) || error.status !== 404)
+                            throw error
+                    }
+                    if (existing) {
+                        const status = existing.status.toLowerCase()
+                        if (status === "cancelled") {
+                            throw new CancelledTransferError(existing)
+                        }
+                        if (status === "pending" || status === "running") {
+                            existing = await waitForTransfer(existing, true)
+                        }
+                        if (existing.status.toLowerCase() === "cancelled") {
+                            throw new CancelledTransferError(existing)
+                        }
+                        const ctx = await readTransferContext(
+                            existing.id,
+                            true,
+                        ).catch(() => null)
+                        const recoveredFile = ctx?.can_recover
+                            ? await recoverDataTransfer(existing.id, true)
+                            : existing.result_file_asset_id
+                              ? await readTransferResult(existing.id, true)
+                              : null
+                        if (recoveredFile) {
+                            const recoveredResult = decodeTransferJson<{
+                                rows: PortalBatchResult["rows"]
+                            }>(recoveredFile)
+                            const commandPhase: PortalBatchPhase =
+                                current.find((row) => row.status === "UNKNOWN")
+                                    ?.commandPhase ?? "prepare"
+                            rows = applyBatchResult(
+                                rows,
+                                recoveredResult,
+                                mode,
+                                true,
+                                commandPhase,
+                            )
+                            const nextTransferId = rows.some(
+                                (row) => row.status === "UNKNOWN",
+                            )
+                                ? knownTransferId
+                                : null
+                            if (!nextTransferId) {
+                                activePortalTransferIds.delete(storageKey)
+                            }
+                            changeRows(rows, nextTransferId)
+                            const nextNotice = rows.some(
+                                (row) => row.status === "UNKNOWN",
+                            )
+                                ? "部分结果仍待确认。请稍后按原内容恢复；原操作记录会防止重复处理。"
+                                : "原处理结果已核对；已完成资料不会重复处理。"
+                            form.setFieldValue("notice", nextNotice)
+                            emitPortalBatchSync(storageKey, {
+                                sourceId: instanceIdRef.current!,
+                                rows,
+                                notice: nextNotice,
+                                transferId: nextTransferId,
+                            })
+                            return
+                        }
+                    }
+                }
                 for (const commandPhase of ["prepare", "submit"] as const) {
                     const selected = uniqueCommands(
                         current.filter(
@@ -438,14 +598,30 @@ export function PortalBatchDialog({
                         true,
                         commandPhase,
                     )
-                    changeRows(rows)
+                    const nextTransferId = rows.some(
+                        (row) => row.status === "UNKNOWN",
+                    )
+                        ? knownTransferId
+                        : null
+                    if (!nextTransferId) {
+                        activePortalTransferIds.delete(storageKey)
+                    }
+                    changeRows(rows, nextTransferId)
                 }
-                form.setFieldValue(
-                    "notice",
-                    rows.some((row) => row.status === "UNKNOWN")
-                        ? "部分结果仍待确认。请稍后按原内容恢复；原操作记录会防止重复处理。"
-                        : "原处理结果已核对；已完成资料不会重复处理。",
+                const recoveredNotice = rows.some(
+                    (row) => row.status === "UNKNOWN",
                 )
+                    ? "部分结果仍待确认。请稍后按原内容恢复；原操作记录会防止重复处理。"
+                    : "原处理结果已核对；已完成资料不会重复处理。"
+                form.setFieldValue("notice", recoveredNotice)
+                emitPortalBatchSync(storageKey, {
+                    sourceId: instanceIdRef.current!,
+                    rows,
+                    notice: recoveredNotice,
+                    transferId: rows.some((row) => row.status === "UNKNOWN")
+                        ? knownTransferId
+                        : null,
+                })
                 return
             }
             if (current.some((row) => row.status === "UNKNOWN"))
@@ -564,87 +740,171 @@ export function PortalBatchDialog({
                 return
             }
             // 先保存完整原命令并锁定，再发写请求；保存失败则禁止写入。
-            const pending = markBatchUnknown(
-                checked.map((row) =>
-                    row.command &&
-                    commands.some((item) => item.row_id === row.command!.row_id)
-                        ? { ...row, commandPhase: phase }
-                        : row,
-                ),
-                commands,
+            preSubmitRows = checked.map((row) =>
+                row.command &&
+                commands.some((item) => item.row_id === row.command!.row_id)
+                    ? { ...row, commandPhase: phase }
+                    : row,
             )
-            persist(pending)
+            const pending = markBatchUnknown(preSubmitRows, commands)
+            persist(pending, null)
             form.setFieldValue("rows", pending)
+            transferIdRef.current = null
             writeStarted = true
+            let latestTransferId: string | null = null
             const result = await command.mutateAsync({
                 rows: commands,
                 validateOnly: false,
                 phase,
+                onJobCreated: (job) => {
+                    latestTransferId = job.id
+                    activePortalTransferIds.set(storageKey, job.id)
+                    transferIdRef.current = job.id
+                    try {
+                        persist(pending, job.id)
+                    } catch {
+                        /* ignore storage errors */
+                    }
+                    emitPortalBatchSync(storageKey, {
+                        sourceId: instanceIdRef.current!,
+                        transferId: job.id,
+                    })
+                },
             })
             const rows = applyBatchResult(pending, result, mode, false, phase)
-            changeRows(rows)
-            form.setFieldValue(
-                "notice",
-                rows.every((row) => row.status === "SUCCEEDED")
-                    ? mode === "availability"
-                        ? "本批可供情况已全部更新。"
-                        : mode === "new_product"
-                          ? "本批原新品申请已提交，待采购确认。"
-                          : "本批申请已创建，待采购确认。当前价格和条款在确认前继续有效。"
-                    : mode === "new_product" && phase === "prepare"
-                      ? "新品草稿已准备。请在本批次补齐图片和资料后，核对并批量提交。"
-                      : "已保留逐行结果，请处理未完成资料；待确认资料须先确认原结果。",
-            )
+            const stillHasUnknown = rows.some((row) => row.status === "UNKNOWN")
+            const nextTransferId = stillHasUnknown ? latestTransferId : null
+            if (!stillHasUnknown) {
+                activePortalTransferIds.delete(storageKey)
+            }
+            changeRows(rows, nextTransferId)
+            const doneNotice = rows.every((row) => row.status === "SUCCEEDED")
+                ? mode === "availability"
+                    ? "本批可供情况已全部更新。"
+                    : mode === "new_product"
+                      ? "本批原新品申请已提交，待采购确认。"
+                      : "本批申请已创建，待采购确认。当前价格和条款在确认前继续有效。"
+                : mode === "new_product" && phase === "prepare"
+                  ? "新品草稿已准备。请在本批次补齐图片和资料后，核对并批量提交。"
+                  : "已保留逐行结果，请处理未完成资料；待确认资料须先确认原结果。"
+            form.setFieldValue("notice", doneNotice)
+            emitPortalBatchSync(storageKey, {
+                sourceId: instanceIdRef.current!,
+                rows,
+                notice: doneNotice,
+                transferId: nextTransferId,
+            })
         } catch (cause) {
-            if (recoveryOnly) {
-                // 整批恢复请求被拒绝不能证明上次各行没有提交；仅逐行终态结果可解锁。
-                form.setFieldValue(
-                    "notice",
-                    `原结果尚未全部确认，原内容及操作记录继续保留。请按提示处理后恢复原操作。\n${getErrorMessage(cause, "暂时无法读取原结果，请稍后重试")}`,
-                )
+            if (isCancelledTransferError(cause)) {
+                const transferWasCancelled = Boolean(cause.job.id)
+                if (recoveryOnly && !transferWasCancelled) {
+                    const recoveryCancelNotice =
+                        "已取消本次待定结果核对，原待定记录继续保留，可稍后重新点击「确认并恢复原操作」。"
+                    form.setFieldValue("notice", recoveryCancelNotice)
+                    emitPortalBatchSync(storageKey, {
+                        sourceId: instanceIdRef.current!,
+                        notice: recoveryCancelNotice,
+                    })
+                    return
+                }
+                let nextRows = form.state.values.rows
+                if (writeStarted) {
+                    const preSubmitById = new Map(
+                        preSubmitRows.map((row) => [row.rowId, row]),
+                    )
+                    nextRows = nextRows.map((row) => {
+                        const original = preSubmitById.get(row.rowId)
+                        return row.status === "UNKNOWN" &&
+                            original &&
+                            original.status !== "UNKNOWN"
+                            ? original
+                            : row
+                    })
+                } else if (recoveryOnly && transferWasCancelled) {
+                    nextRows = nextRows.map((row) =>
+                        row.status === "UNKNOWN"
+                            ? {
+                                  ...row,
+                                  status: "EDITING",
+                                  message: "",
+                              }
+                            : row,
+                    )
+                }
+                activePortalTransferIds.delete(storageKey)
+                changeRows(nextRows, null)
+                const cancelNotice =
+                    "已取消本次后台批量提交，原填写内容已保留，可继续修改或重新提交。"
+                form.setFieldValue("notice", cancelNotice)
+                emitPortalBatchSync(storageKey, {
+                    sourceId: instanceIdRef.current!,
+                    rows: nextRows,
+                    notice: cancelNotice,
+                    transferId: null,
+                })
                 return
             }
+            if (recoveryOnly) {
+                // 整批恢复请求被拒绝不能证明上次各行没有提交；仅逐行终态结果可解锁。
+                const recoverErrNotice = `原结果尚未全部确认，原内容及操作记录继续保留。请按提示处理后恢复原操作。\n${getErrorMessage(cause, "暂时无法读取原结果，请稍后重试")}`
+                form.setFieldValue("notice", recoverErrNotice)
+                emitPortalBatchSync(storageKey, {
+                    sourceId: instanceIdRef.current!,
+                    notice: recoverErrNotice,
+                })
+                return
+            }
+            let errorRows = form.state.values.rows
             if (writeStarted) {
                 if (commandFailureDisposition(cause) === "unknown")
-                    changeRows(
-                        markBatchUnknown(form.state.values.rows, commands),
+                    errorRows = markBatchUnknown(
+                        form.state.values.rows,
+                        commands,
                     )
                 else {
                     const ids = new Set(commands.map((item) => item.row_id))
-                    changeRows(
-                        form.state.values.rows.map((row) =>
-                            row.status === "UNKNOWN" &&
-                            row.command &&
-                            ids.has(row.command.row_id)
-                                ? {
-                                      ...row,
-                                      status: "FAILED",
-                                      message: getErrorMessage(cause),
-                                      command:
-                                          commandFailureDisposition(cause) ===
-                                          "rejected"
-                                              ? undefined
-                                              : row.command,
-                                  }
-                                : row,
-                        ),
+                    errorRows = form.state.values.rows.map((row) =>
+                        row.status === "UNKNOWN" &&
+                        row.command &&
+                        ids.has(row.command.row_id)
+                            ? {
+                                  ...row,
+                                  status: "FAILED" as const,
+                                  message: getErrorMessage(cause),
+                                  command:
+                                      commandFailureDisposition(cause) ===
+                                      "rejected"
+                                          ? undefined
+                                          : row.command,
+                              }
+                            : row,
                     )
                 }
+                changeRows(errorRows)
             }
-            form.setFieldValue(
-                "notice",
+            const errNotice =
                 writeStarted && commandFailureDisposition(cause) === "unknown"
                     ? mode === "new_product" && phase === "prepare"
                         ? "暂时无法确认保存草稿结果。原内容已保留，请确认并恢复原操作。"
                         : "暂时无法确认提交结果。原内容已保留，请确认并恢复原操作。"
-                    : getErrorMessage(cause, "操作未完成，请核对后重试"),
-            )
+                    : getErrorMessage(cause, "操作未完成，请核对后重试")
+            form.setFieldValue("notice", errNotice)
+            emitPortalBatchSync(storageKey, {
+                sourceId: instanceIdRef.current!,
+                rows: errorRows,
+                notice: errNotice,
+            })
         } finally {
             running.current = false
         }
     }
+    const backgroundSubmitting =
+        command.isPending &&
+        !command.variables?.validateOnly &&
+        !command.variables?.recoveryOnly
+    const canClose = (!busy && !running.current) || backgroundSubmitting
     function requestClose() {
-        if (busy || running.current) return
+        if (!canClose) return
         const rows = form.state.values.rows
         try {
             if (rows.length && !rows.every((row) => row.status === "SUCCEEDED"))
@@ -1109,7 +1369,7 @@ export function PortalBatchDialog({
                                 type="button"
                                 variant="ghost"
                                 size="sm"
-                                disabled={busy}
+                                disabled={!canClose}
                                 onClick={requestClose}
                             >
                                 关闭
@@ -1426,12 +1686,14 @@ export function PortalBatchDialog({
                                             id={`${prefix}-cancel`}
                                             type="button"
                                             variant="outline"
-                                            disabled={busy}
+                                            disabled={!canClose}
                                             onClick={requestClose}
                                         >
-                                            {unknown
-                                                ? "关闭并保留记录"
-                                                : "关闭"}
+                                            {backgroundSubmitting
+                                                ? "后台继续并关闭"
+                                                : unknown
+                                                  ? "关闭并保留记录"
+                                                  : "关闭"}
                                         </Button>
                                         {unknown && (
                                             <LoadingButton

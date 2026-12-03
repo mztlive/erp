@@ -7,6 +7,7 @@ import { UploadIcon } from "lucide-react"
 import { listWorkspaceStyles } from "@/components/business/list-workspace"
 import { Button } from "@/components/ui/button"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { isCancelledTransferError } from "@/lib/data-transfer"
 import { inquiryPath, previewInquiryCreation } from "../api"
 import { useInquiryCommand } from "../hooks/use-inquiry-command"
 import {
@@ -37,6 +38,13 @@ export function InquiryCreateImport({ userId }: { userId: string }) {
                 `/sales/inquiries/${encodeURIComponent(result.inquiry_id)}`,
             )
     }, [command.resolution, router])
+    const handleOpenChange = (next: boolean) => {
+        setOpen(next)
+        preview.reset()
+        if (!next && !command.isPending && !command.unresolved) {
+            command.reset()
+        }
+    }
     return (
         <>
             <Button
@@ -45,7 +53,10 @@ export function InquiryCreateImport({ userId }: { userId: string }) {
                 variant="ghost"
                 size="sm"
                 className={listWorkspaceStyles.quietButton}
-                onClick={() => setOpen(true)}
+                onClick={() => {
+                    preview.reset()
+                    setOpen(true)
+                }}
             >
                 <UploadIcon aria-hidden="true" data-icon="inline-start" />
                 导入客户选品
@@ -53,13 +64,25 @@ export function InquiryCreateImport({ userId }: { userId: string }) {
             <InquiryImportDialog
                 creation
                 open={open}
-                onOpenChange={setOpen}
+                onOpenChange={handleOpenChange}
                 busy={preview.isPending || command.isPending}
                 disabled={!command.ready || command.unresolved}
-                error={command.error ?? preview.error}
-                onPreview={(file, customerId) =>
-                    preview.mutateAsync({ file, customerId })
+                error={
+                    command.error ??
+                    (isCancelledTransferError(preview.error)
+                        ? undefined
+                        : preview.error)
                 }
+                onPreview={async (file, customerId) => {
+                    try {
+                        return await preview.mutateAsync({ file, customerId })
+                    } catch (error) {
+                        if (isCancelledTransferError(error)) {
+                            preview.reset()
+                        }
+                        throw error
+                    }
+                }}
                 onConfirm={async (result, confirmMerge, customerId) => {
                     const created =
                         await command.run<InquiryImportConfirmResult>(

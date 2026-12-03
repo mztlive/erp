@@ -1,6 +1,7 @@
 "use client"
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { taskCenterKeys } from "@/lib/background-jobs"
 import {
     createAdoptionBatch,
     fetchBatchPreparation,
@@ -99,6 +100,7 @@ function useBatchResult() {
         })
         void queryClient.invalidateQueries({ queryKey: ["master-data"] })
         void queryClient.invalidateQueries({ queryKey: ["supplier-offerings"] })
+        void queryClient.invalidateQueries({ queryKey: taskCenterKeys.all })
     }
 }
 export function useCreateAdoptionBatchMutation() {
@@ -124,6 +126,7 @@ export function useCreateAdoptionBatchMutation() {
                     "list",
                 ],
             })
+            void queryClient.invalidateQueries({ queryKey: taskCenterKeys.all })
         },
     })
 }
@@ -164,6 +167,7 @@ export function useControlBatchPreparationMutation() {
                     "list",
                 ],
             })
+            void queryClient.invalidateQueries({ queryKey: taskCenterKeys.all })
         },
     })
 }

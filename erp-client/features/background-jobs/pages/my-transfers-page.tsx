@@ -17,15 +17,19 @@ import {
 } from "@/components/business"
 import { Button } from "@/components/ui/button"
 import type { StatusTone } from "@/components/ui/status-badge"
+import { useAccountProfileQuery } from "@/features/auth/queries"
+import { useNotificationFeed } from "@/features/notifications/hooks/queries"
 import { apiGet } from "@/lib/api"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { restoreListRowFocus } from "@/lib/list-row-focus"
 import type { BackgroundJobView } from "../api"
 import { MyTransferPreview } from "../components/my-transfer-preview"
+import { useCrossFrameRefreshSync } from "../hooks/queries"
 import {
     JOB_STATUS_LABELS,
     backgroundJobIdentity,
     formatJobDateTime,
+    isJobActive,
 } from "../labels"
 
 const TITLE = "我的文件任务"
@@ -180,6 +184,10 @@ function TransferPagination({
 export function MyTransfersPage({ portal = false }: { portal?: boolean }) {
     const [page, setPage] = useState(1)
     const [previewId, setPreviewId] = useState<string | null>(null)
+    const profile = useAccountProfileQuery()
+    const feed = useNotificationFeed(profile.data)
+    const hasLocalLiveSse = !portal && !feed.isError && Boolean(feed.data)
+    useCrossFrameRefreshSync(["jobs", "inquiries"], !portal)
     const openPreview = useCallback((job: BackgroundJobView) => {
         // The controlled sheet returns focus to the element focused before opening.
         restoreListRowFocus(job.id)
@@ -205,7 +213,14 @@ export function MyTransfersPage({ portal = false }: { portal?: boolean }) {
                 },
                 portal ? { session: "supplier-portal" } : undefined,
             ),
-        refetchInterval: 5000,
+        refetchInterval: (current) => {
+            const hasActive = current.state.data?.items.some((item) =>
+                isJobActive(item.status, item.finished_at),
+            )
+            if (portal) return hasActive ? 3000 : 5000
+            if (!hasActive) return false
+            return hasLocalLiveSse ? false : 2500
+        },
     })
     const total = query.data?.total ?? 0
 

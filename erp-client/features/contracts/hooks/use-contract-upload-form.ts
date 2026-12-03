@@ -15,6 +15,12 @@ import {
 } from "@/features/contracts/api/upload"
 import { contractImportContextError } from "@/features/contracts/lib/import-context"
 import type { UploadContractPdfResult } from "@/features/contracts/types"
+import { taskCenterKeys } from "@/lib/background-jobs"
+import {
+    captureNavDeliveryOrigin,
+    dispatchNavDelivery,
+    type NavDeliveryPoint,
+} from "@/lib/nav-delivery"
 
 export type UseContractUploadFormOptions = {
     open: boolean
@@ -22,6 +28,7 @@ export type UseContractUploadFormOptions = {
     initialCustomerId?: string
     /** 页面入口选中的文件，打开窗口后沿用同一上传、识别与核对流程。 */
     initialFile?: File | null
+    initialOrigin?: NavDeliveryPoint
     revisionTarget?: { contractId: string; version: number }
     onSuccess?: (result: UploadContractPdfResult) => void
     autoAccept?: boolean
@@ -55,6 +62,9 @@ export function useContractUploadForm(options: UseContractUploadFormOptions) {
         client.setQueryData(["contract-imports", "detail", task.id], task)
         await client.invalidateQueries({
             queryKey: ["contract-imports", "list"],
+        })
+        await client.invalidateQueries({
+            queryKey: taskCenterKeys.all,
         })
         if (task.status === "succeeded") {
             await invalidateArchived()
@@ -132,7 +142,12 @@ export function useContractUploadForm(options: UseContractUploadFormOptions) {
         !contextError
     const retry = () => {
         if (!detail.data || contextError) return
-        runMutation.mutate(detail.data.id)
+        const origin = captureNavDeliveryOrigin()
+        runMutation.mutate(detail.data.id, {
+            onSuccess: () => {
+                dispatchNavDelivery({ kind: "background-task", origin })
+            },
+        })
     }
     const previewMutation = useMutation({
         mutationFn: previewContractImport,
@@ -159,6 +174,8 @@ export function useContractUploadForm(options: UseContractUploadFormOptions) {
         },
         onSubmit: async ({ value }) => {
             if (!value.pdfFile) return
+            const origin = autoOriginRef.current ?? captureNavDeliveryOrigin()
+            autoOriginRef.current = undefined
             const target = JSON.stringify(options.revisionTarget)
             if (
                 request.current?.file !== value.pdfFile ||
@@ -181,7 +198,10 @@ export function useContractUploadForm(options: UseContractUploadFormOptions) {
             setSelectedId(task.id)
             setPreview({ id: "", url: "" })
             await refresh(task)
-            if (task.status === "ready") await runMutation.mutateAsync(task.id)
+            if (task.status === "ready") {
+                await runMutation.mutateAsync(task.id)
+            }
+            dispatchNavDelivery({ kind: "background-task", origin })
         },
     })
     const select = (id: string) => {
@@ -199,6 +219,7 @@ export function useContractUploadForm(options: UseContractUploadFormOptions) {
         request.current = null
     }
     const consumedFile = React.useRef<File | null>(null)
+    const autoOriginRef = React.useRef<NavDeliveryPoint | undefined>(undefined)
     React.useEffect(() => {
         const file = options.initialFile
         if (
@@ -212,6 +233,7 @@ export function useContractUploadForm(options: UseContractUploadFormOptions) {
         )
             return
         consumedFile.current = file
+        autoOriginRef.current = options.initialOrigin
         setSelectedId("")
         setPreview({ id: "", url: "" })
         uploadMutation.reset()
@@ -226,6 +248,7 @@ export function useContractUploadForm(options: UseContractUploadFormOptions) {
     }, [
         options.open,
         options.initialFile,
+        options.initialOrigin,
         form,
         uploadMutation,
         runMutation,

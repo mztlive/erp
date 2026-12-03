@@ -5,7 +5,12 @@ import { useMutation } from "@tanstack/react-query"
 
 import { toast } from "@/components/ui/toast"
 import { getErrorMessage } from "@/lib/api/errors"
-import { downloadTransfer, type TransferFile } from "@/lib/data-transfer"
+import {
+    downloadTransfer,
+    isCancelledTransferError,
+    isDuplicateActiveTransferError,
+    type TransferFile,
+} from "@/lib/data-transfer"
 import { downloadListCsv } from "@/lib/list-export"
 import { excelExportText } from "@/lib/ui-text"
 
@@ -21,9 +26,11 @@ type ScopeCsvExport = {
  */
 export function useScopeListExport(exportRows: () => Promise<ScopeCsvExport>) {
     const [exporting, setExporting] = React.useState(false)
+    const exportingRef = React.useRef(false)
 
     async function handleExport() {
-        if (exporting) return
+        if (exportingRef.current || exporting) return
+        exportingRef.current = true
         setExporting(true)
         try {
             const result = await exportRows()
@@ -34,12 +41,18 @@ export function useScopeListExport(exportRows: () => Promise<ScopeCsvExport>) {
                 type: "success",
             })
         } catch (error) {
+            if (
+                isDuplicateActiveTransferError(error) ||
+                isCancelledTransferError(error)
+            )
+                return
             toast.add({
                 title: "导出失败",
                 description: getErrorMessage(error, "请重新查询后重试"),
                 type: "error",
             })
         } finally {
+            exportingRef.current = false
             setExporting(false)
         }
     }
@@ -72,11 +85,17 @@ export function useScopeExcelExport<T>(
                         : `${fileName}（共 ${rowCount} 条）`,
                 type: "success",
             }),
-        onError: (error) =>
+        onError: (error) => {
+            if (
+                isDuplicateActiveTransferError(error) ||
+                isCancelledTransferError(error)
+            )
+                return
             toast.add({
                 title: excelExportText.failure,
                 description: getErrorMessage(error, "请重新查询后重试"),
                 type: "error",
-            }),
+            })
+        },
     })
 }

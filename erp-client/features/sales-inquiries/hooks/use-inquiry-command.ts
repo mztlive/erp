@@ -140,6 +140,18 @@ export function useInquiryCommand(userId: string, scope: string) {
                 client.invalidateQueries({
                     queryKey: queryKeyRoots.purchaseOrders,
                 }),
+                client.invalidateQueries({
+                    queryKey: queryKeyRoots.taskCenter,
+                }),
+                client.invalidateQueries({
+                    queryKey: queryKeyRoots.backgroundJobs,
+                }),
+                client.invalidateQueries({
+                    queryKey: queryKeyRoots.dataTransfers,
+                }),
+                client.invalidateQueries({
+                    queryKey: queryKeyRoots.accountDataTransfers,
+                }),
             ])
         },
         onError: async (error, command) => {
