@@ -347,6 +347,8 @@ const REGISTERED_ACTIONS: &[AuditAction] = &[
     action("sales_return_case.submit", "sales_return_case", "提交审批销售退货单"),
     action("sales_return_case.update", "sales_return_case", "修改销售退货单草稿"),
     action("sales_return_case.void", "sales_return_case", "作废销售退货或异常处理单"),
+    action("test_data.isolate", "test_data_batch", "隔离测试单据"),
+    action("test_data.restore", "test_data_batch", "恢复测试单据"),
     action("sales_selection_booklet.set_access_password", "sales_selection_booklet", "维护选品册访问密码"),
     action("sales_selection_booklet.update_prices", "sales_selection_booklet", "调整选品册客户售价"),
     action("service_fulfillment.confirm", "service_fulfillment", "确认服务履约"),

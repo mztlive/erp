@@ -31,7 +31,7 @@ impl<T: DeserializeOwned + Send + Sync> RowCursor<T> {
         executor: &mut dyn Executor,
     ) -> Result<Self> {
         let operation = collection
-            .aggregate(pipeline)
+            .aggregate(crate::isolation::pipeline(collection.name(), pipeline))
             .with_type::<T>()
             .with_options(AggregateOptions::builder().batch_size(batch_size.get()).build());
 

@@ -10,7 +10,7 @@ use crate::http::routes::{
     inventory, legacy_import, party, payable, permission_route, purchase_order, purchase_payment_request,
     receivable, returns, sales_inquiry, sales_order, sales_review, sales_selection, source_registry,
     supplier, supplier_api, supplier_deposit, supplier_fulfillment, supplier_offering, supplier_portal,
-    supplier_settlement, warehouse, work_item,
+    supplier_settlement, test_data, warehouse, work_item,
 };
 use crate::http::state::HttpState;
 
@@ -57,6 +57,7 @@ pub fn routes(state: HttpState) -> Router<HttpState> {
         .merge(warehouse::routes())
         .merge(work_item::routes())
         .merge(demo_master_data::routes())
+        .merge(test_data::routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), authenticate))
         .with_state(state)
 }

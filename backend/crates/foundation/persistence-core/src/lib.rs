@@ -8,6 +8,7 @@ mod error_macros;
 mod errors;
 mod executor;
 pub mod indexes;
+pub mod isolation;
 pub mod mongo_ops;
 pub mod repository;
 mod reset;

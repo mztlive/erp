@@ -7434,6 +7434,52 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
         ],
     },
     {
+        name: "测试数据管理",
+        description: "按批次隔离与恢复已核实的测试单据",
+        permissions: [
+            {
+                module: "admin",
+                method: "GET",
+                path: "/admin/test-data/batches",
+                description: "查看隔离记录",
+                permission: {
+                    resource: "test_data",
+                    action: "read",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
+                path: "/admin/test-data/preview",
+                description: "预览测试单据及影响范围",
+                permission: {
+                    resource: "test_data",
+                    action: "read",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
+                path: "/admin/test-data/batches",
+                description: "隔离测试单据",
+                permission: {
+                    resource: "test_data",
+                    action: "manage",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
+                path: "/admin/test-data/batches/{id}/restore",
+                description: "恢复测试单据",
+                permission: {
+                    resource: "test_data",
+                    action: "manage",
+                },
+            },
+        ],
+    },
+    {
         name: "财务整账",
         description:
             "完整财务台账及无来源记录的读取资格；仍检查业务读取动作和来源边界",

@@ -61,6 +61,7 @@ catalog_modules!(
     supplier_offering,
     supplier_portal,
     supplier_settlement,
+    test_data,
     warehouse,
     work_item,
 );

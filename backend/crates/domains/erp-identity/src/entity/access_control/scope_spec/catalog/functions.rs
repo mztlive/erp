@@ -3,8 +3,8 @@ use erp_permissions::{
     access_control, admin, approval_process, bulk_job, catalog, contract, customer, demo_master_data,
     document_registry, file_asset, fulfillment, integration_ops, internal, inventory, legacy_import, party,
     payable, policy_permission, purchase_order, receivable, returns, sales_review, source_registry, supplier,
-    supplier_api, supplier_fulfillment, supplier_offering, supplier_portal, supplier_settlement, warehouse,
-    work_item,
+    supplier_api, supplier_fulfillment, supplier_offering, supplier_portal, supplier_settlement, test_data,
+    warehouse, work_item,
 };
 
 use crate::Permission;
@@ -141,6 +141,8 @@ pub(in crate::entity::access_control::scope_spec) const PERMISSIONS: &[Permissio
     demo_master_data::STATUS,
     demo_master_data::APPLY,
     demo_master_data::REMOVE,
+    test_data::READ,
+    test_data::MANAGE,
     document_registry::BUSINESS_DOCUMENT_LIST,
     document_registry::BUSINESS_DOCUMENT_REGISTER,
     document_registry::BUSINESS_DOCUMENT_DETAIL,

@@ -241,7 +241,11 @@ impl Application {
         self.config.snapshot()
     }
 
-    /// 返回数据库实例。
+    /// 装配测试单据隔离用例。
+    pub fn test_data_process(&self) -> erp_order_to_cash::test_data::TestDataProcess {
+        erp_order_to_cash::test_data::TestDataProcess::new(self.db.clone(), self.authorization())
+    }
+
     /// 返回数据库实例的克隆。
     pub fn db(&self) -> Database {
         self.db.clone()

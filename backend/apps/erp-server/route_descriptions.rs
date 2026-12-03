@@ -2,6 +2,10 @@
 
 /// 按 HTTP 方法和已展开的管理端相对路径匹配；不包含 /admin 前缀。
 pub(crate) const DESCRIPTIONS: &[(&str, &str, &str)] = &[
+    ("GET", "/test-data/batches", "查看隔离记录"),
+    ("POST", "/test-data/preview", "预览测试单据及影响范围"),
+    ("POST", "/test-data/batches", "隔离测试单据"),
+    ("POST", "/test-data/batches/{id}/restore", "恢复测试单据"),
     ("GET", "/procurement-responsibility-rules", "查询采购责任规则"),
     ("PUT", "/procurement-responsibility-rules/{id}", "更新采购责任规则"),
     ("GET", "/work-items/fulfillment-queue", "查询本人授权范围内的履约责任队列"),

@@ -391,6 +391,8 @@
   "supplier_settlement_statement:submit",
   "supplier_settlement_statement:update",
   "supplier_settlement_statement:void",
+  "test_data:manage",
+  "test_data:read",
   "unit_of_measure:create",
   "unit_of_measure:delete",
   "unit_of_measure:list",

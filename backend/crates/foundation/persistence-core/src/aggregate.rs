@@ -18,7 +18,8 @@ pub async fn rows<T: DeserializeOwned + Send + Sync>(
     pipeline: Vec<Document>,
     executor: &mut dyn Executor,
 ) -> Result<Vec<T>> {
-    let operation = collection.aggregate(pipeline).with_type::<T>();
+    let operation =
+        collection.aggregate(crate::isolation::pipeline(collection.name(), pipeline)).with_type::<T>();
     Ok(match session(executor) {
         Some(session) => operation.session(&mut *session).await?.stream(session).try_collect().await?,
         None => operation.await?.try_collect().await?,
