@@ -21,7 +21,6 @@ use erp_party::repository::prelude::PartyBankAccountRepositoryExt;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_supplier::SupplierExt;
 use mongodb::Database;
-use mongodb::bson::doc;
 use persistence_core::Executor;
 use serde::Serialize;
 
@@ -166,8 +165,7 @@ async fn hydrate_reservations(
     );
     let mut request_nos = HashMap::new();
     if !request_ids.is_empty() {
-        let requests =
-            db.purchase_payment_requests().find_many(doc! {"id": {"$in": &request_ids}}, executor).await?;
+        let requests = db.purchase_payment_requests().list_active_by_ids(&request_ids, executor).await?;
         for request in requests {
             let no = request.request_no.trim();
             if !no.is_empty() {

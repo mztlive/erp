@@ -7,7 +7,8 @@ use erp_core::ids::{
     SupplierAccountId,
 };
 use erp_core::money::{Quantity, Rate, UnitPrice, line_amounts};
-use erp_finance::repository::{CostExt, prelude::CostEntryRepositoryExt};
+use erp_finance::repository::CostExt;
+use erp_finance::repository::prelude::CostEntryRepositoryExt;
 use erp_fulfillment::entity::fulfillment::FulfillmentFactType;
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_procurement::entity::purchase_order::{PurchaseOrder, PurchaseOrderRevisionLine};
@@ -20,9 +21,8 @@ use erp_returns::repository::prelude::*;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::Result;
-
 use super::super::sales_return::parse_fact_type;
+use crate::Result;
 
 pub(in crate::reverse_flow) const SALES_NO_PHYSICAL_COST: &str = "sales_return_no_physical";
 

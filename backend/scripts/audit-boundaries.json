@@ -72,19 +72,6 @@
       "removal_condition": "保留为授权身份治理展示，继续执行独立身份域目录合同。"
     },
     {
-      "path": "crates/domains/erp-identity/src/service/access_control/mod.rs",
-      "function": "with_audited_write",
-      "operation": "audit_events.create",
-      "max_occurrences": 1,
-      "policy": "Audited",
-      "contract_items": [
-        "E02",
-        "V04",
-        "V14"
-      ],
-      "removal_condition": "保留身份治理独立审计与原策略事务、提交后刷新和未知结果失败关闭生命周期。"
-    },
-    {
       "path": "crates/domains/erp-identity/src/service/access_control/person_scope.rs",
       "function": "save_person_scope",
       "operation": "audit_events.create",

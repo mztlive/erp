@@ -281,10 +281,7 @@ mod tests {
                     term: DeliveryTerm::NotDeliverable,
                 }],
             },
-            DeliveryRuleSet {
-                default_term: DeliveryTerm::FreightExtra,
-                rules: vec![],
-            },
+            DeliveryRuleSet { default_term: DeliveryTerm::FreightExtra, rules: vec![] },
         )
         .unwrap();
         let region = RegionCode::parse("650102").unwrap();
@@ -387,10 +384,7 @@ mod tests {
             price_basis: SupplyPriceBasis::Dropship,
         };
         let facts = CreationBasisFacts::default();
-        let warehouses = vec![WarehouseRegionFact {
-            warehouse_id: "wh-1".into(),
-            region_code: region,
-        }];
+        let warehouses = vec![WarehouseRegionFact { warehouse_id: "wh-1".into(), region_code: region }];
 
         let inquiry_group = BasisGroup {
             revision: revision.clone(),

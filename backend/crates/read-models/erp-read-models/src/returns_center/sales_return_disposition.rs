@@ -375,7 +375,8 @@ mod tests {
             sample_no_physical_case(None, SalesReturnCaseStatus::PendingProcurement),
             sample_no_physical_case(Some("po-1"), SalesReturnCaseStatus::PendingFinance),
             {
-                let mut waived = sample_no_physical_case(Some("po-1"), SalesReturnCaseStatus::PendingProcurement);
+                let mut waived =
+                    sample_no_physical_case(Some("po-1"), SalesReturnCaseStatus::PendingProcurement);
                 waived.supplier_recovery_waived_at = Some(Instant::from_unix_secs(1_700_000_100));
                 waived
             },

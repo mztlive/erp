@@ -328,21 +328,39 @@ mod tests {
             case
         };
 
-        let mut unconfirmed =
-            make_case(ReturnRoute::NoPhysicalReturn, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::PendingProcurement);
+        let mut unconfirmed = make_case(
+            ReturnRoute::NoPhysicalReturn,
+            ResolutionMode::ReturnRefund,
+            SalesReturnCaseStatus::PendingProcurement,
+        );
         assert!(!unconfirmed.can_waive_supplier_recovery());
         assert!(unconfirmed.confirm_waive_supplier_recovery(now, "buyer", None).is_err());
 
-        let mut own_stock =
-            make_case(ReturnRoute::NoPhysicalReturn, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::PendingProcurement);
+        let mut own_stock = make_case(
+            ReturnRoute::NoPhysicalReturn,
+            ResolutionMode::ReturnRefund,
+            SalesReturnCaseStatus::PendingProcurement,
+        );
         own_stock.set_source_purchase_order(None);
         assert!(!own_stock.can_waive_supplier_recovery());
         assert!(own_stock.confirm_waive_supplier_recovery(now, "buyer", None).is_err());
 
         for (route, mode, status) in [
-            (ReturnRoute::CompanyWarehouse, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::PendingProcurement),
-            (ReturnRoute::NoPhysicalReturn, ResolutionMode::Reship, SalesReturnCaseStatus::PendingProcurement),
-            (ReturnRoute::NoPhysicalReturn, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::PendingFinance),
+            (
+                ReturnRoute::CompanyWarehouse,
+                ResolutionMode::ReturnRefund,
+                SalesReturnCaseStatus::PendingProcurement,
+            ),
+            (
+                ReturnRoute::NoPhysicalReturn,
+                ResolutionMode::Reship,
+                SalesReturnCaseStatus::PendingProcurement,
+            ),
+            (
+                ReturnRoute::NoPhysicalReturn,
+                ResolutionMode::ReturnRefund,
+                SalesReturnCaseStatus::PendingFinance,
+            ),
         ] {
             let mut bad = make_case(route, mode, status);
             bad.set_source_purchase_order(Some(po.clone()));
@@ -350,15 +368,16 @@ mod tests {
             assert!(bad.confirm_waive_supplier_recovery(now, "buyer", None).is_err());
         }
 
-        let mut valid =
-            make_case(ReturnRoute::NoPhysicalReturn, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::PendingProcurement);
+        let mut valid = make_case(
+            ReturnRoute::NoPhysicalReturn,
+            ResolutionMode::ReturnRefund,
+            SalesReturnCaseStatus::PendingProcurement,
+        );
         valid.set_source_purchase_order(Some(po));
         assert!(valid.can_waive_supplier_recovery());
         assert!(valid.confirm_waive_supplier_recovery(now, "buyer", Some("x".repeat(513))).is_err());
         assert!(valid.can_waive_supplier_recovery());
-        valid
-            .confirm_waive_supplier_recovery(now, "buyer", Some(" 内部承担 ".into()))
-            .unwrap();
+        valid.confirm_waive_supplier_recovery(now, "buyer", Some(" 内部承担 ".into())).unwrap();
         assert!(!valid.can_waive_supplier_recovery());
         assert_eq!(valid.supplier_recovery_waived_at, Some(now));
         assert_eq!(valid.supplier_recovery_waived_by.as_deref(), Some("buyer"));
@@ -403,8 +422,16 @@ mod tests {
         }
 
         for (route, mode, status) in [
-            (ReturnRoute::CompanyWarehouse, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::PendingProcurement),
-            (ReturnRoute::NoPhysicalReturn, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::PendingProcurement),
+            (
+                ReturnRoute::CompanyWarehouse,
+                ResolutionMode::ReturnRefund,
+                SalesReturnCaseStatus::PendingProcurement,
+            ),
+            (
+                ReturnRoute::NoPhysicalReturn,
+                ResolutionMode::ReturnRefund,
+                SalesReturnCaseStatus::PendingProcurement,
+            ),
             (ReturnRoute::DirectToSupplier, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::Processing),
             (ReturnRoute::NoPhysicalReturn, ResolutionMode::Reship, SalesReturnCaseStatus::Draft),
         ] {

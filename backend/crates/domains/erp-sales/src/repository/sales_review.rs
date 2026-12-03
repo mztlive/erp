@@ -175,6 +175,14 @@ pub trait SalesChangeOrderRepositoryExt {
         since_ts: u64,
         executor: &mut dyn Executor,
     ) -> Result<bool>;
+
+    /// 读取指定销售单在给定时间点（含）之后已生效（`Effective`）的销售变更单，按 `(updated_at, id)` 升序返回。
+    async fn list_effective_updated_since(
+        &self,
+        sales_order_id: &SalesOrderId,
+        since_ts: u64,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<SalesChangeOrder>>;
 }
 
 impl SalesChangeOrderRepositoryExt for Repository<'_, SalesChangeOrder> {
@@ -306,6 +314,29 @@ impl SalesChangeOrderRepositoryExt for Repository<'_, SalesChangeOrder> {
             )
             .await?;
         Ok(rows.into_iter().any(|change| change.base.updated_at >= since_ts))
+    }
+
+    async fn list_effective_updated_since(
+        &self,
+        sales_order_id: &SalesOrderId,
+        since_ts: u64,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<SalesChangeOrder>> {
+        let mut rows: Vec<SalesChangeOrder> = self
+            .find_many(
+                doc! {
+                    "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                    "sales_order_id": sales_order_id.to_string(),
+                    "status": SalesChangeOrderStatus::Effective.as_str(),
+                },
+                executor,
+            )
+            .await?
+            .into_iter()
+            .filter(|change| change.base.updated_at >= since_ts)
+            .collect();
+        rows.sort_by(|a, b| (a.base.updated_at, &a.base.id).cmp(&(b.base.updated_at, &b.base.id)));
+        Ok(rows)
     }
 }
 

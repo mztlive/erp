@@ -2,7 +2,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_core::ids::{
     CustomerAccountId, PurchaseOrderRevisionId, PurchaseReturnOrderId, SalesOrderRevisionId,
     SalesReturnCaseId, SupplierAccountId,
@@ -19,9 +18,7 @@ use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use erp_supplier::SupplierExt;
 use erp_supplier::repository::prelude::*;
-use mongodb::bson::doc;
-use persistence_core::{Executor, Repository, aggregate};
-use serde::Deserialize;
+use persistence_core::{Executor, Repository};
 
 use super::authority::returns::{purchase_return_order_fact, sales_return_case_fact};
 use super::brief::{
@@ -307,25 +304,12 @@ impl WorkbenchFactsReader<'_> {
     }
 }
 
-#[derive(Deserialize)]
-struct BatchCountRow {
-    #[serde(rename = "_id")]
-    key: BatchCountKey,
-    total: u64,
-}
-
-#[derive(Deserialize)]
-struct BatchCountKey {
-    application_batch_id: String,
-    sales_order_id: String,
-}
-
 async fn load_sales_return_batch_counts(
     db: &mongodb::Database,
     cases: &[SalesReturnCase],
     executor: &mut dyn Executor,
 ) -> Result<HashMap<(String, String), u64>> {
-    let groups: HashSet<(String, String)> = cases
+    let groups: Vec<(String, String)> = cases
         .iter()
         .filter_map(|case| {
             case.application_batch_id
@@ -337,30 +321,7 @@ async fn load_sales_return_batch_counts(
     if groups.is_empty() {
         return Ok(HashMap::new());
     }
-    let or_filters: Vec<_> = groups
-        .into_iter()
-        .map(|(batch_id, sales_order_id)| {
-            doc! { "application_batch_id": batch_id, "sales_order_id": sales_order_id }
-        })
-        .collect();
-    let rows = aggregate::rows::<BatchCountRow>(
-        &db.collection::<BatchCountRow>(<mongodb::Database as ReturnsExt>::SALES_RETURN_CASES),
-        vec![
-            doc! { "$match": { "deleted_at": NOT_DELETED_TIMESTAMP_BSON, "$or": or_filters } },
-            doc! {
-                "$group": {
-                    "_id": {
-                        "application_batch_id": "$application_batch_id",
-                        "sales_order_id": "$sales_order_id",
-                    },
-                    "total": { "$sum": 1_i64 },
-                }
-            },
-        ],
-        executor,
-    )
-    .await?;
-    Ok(rows.into_iter().map(|row| ((row.key.application_batch_id, row.key.sales_order_id), row.total)).collect())
+    Ok(db.sales_return_cases().count_by_application_batches(&groups, executor).await?)
 }
 
 fn append_sales_return_procurement_sections(

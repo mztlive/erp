@@ -12,15 +12,14 @@ use erp_fulfillment::entity::fulfillment::{DeliveryType, FulfillmentFactType};
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_procurement::entity::purchase_order::PurchaseOrder;
 use erp_procurement::repository::PurchaseOrderExt;
-use erp_read_models::returns_center::resolve_warehouse_handler;
 use erp_read_models::returns_center::sales_return_disposition::purchase_return_arrange_targets;
+use erp_read_models::returns_center::{evaluate_customer_settlement_coverage, resolve_warehouse_handler};
 use erp_returns::entity::returns::{
     PurchaseReturnLine, PurchaseReturnOrder, PurchaseReturnStatus, ResolutionMode, ReturnMode, ReturnRoute,
     SalesReturnCase, SalesReturnLine,
 };
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::prelude::*;
-use erp_returns::service::direct_return_completion::evaluate_customer_settlement_coverage;
 use erp_sales::entity::sales_order::SalesOrder;
 use erp_workflow::entity::work_item::{
     AssignmentSource, WorkItem, WorkItemCloseData, WorkItemData, WorkItemPriority, WorkItemType,

@@ -41,24 +41,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_gift_mode_is_rejected_in_stored_lines_and_requests() {
-        use crate::entity::sales_order::{
-            SalesOrderWorkingCopyId, SalesOrderWorkingCopyLine, SalesOrderWorkingCopyLineId,
-        };
-
-        let mut data = line_data(1);
-        let zero = "0".parse().unwrap();
-        data.goods.as_mut().unwrap().unit_price_gross = zero;
-        let line = SalesOrderWorkingCopyLine::new(
-            SalesOrderWorkingCopyLineId::new("line"),
-            SalesOrderWorkingCopyId::new("draft"),
-            data,
-        )
-        .unwrap();
-        let mut stored = bson::serialize_to_document(&line).unwrap();
-        stored.insert("pricing_mode", "GIFT");
-
-        assert!(bson::deserialize_from_document::<SalesOrderWorkingCopyLine>(stored).is_err());
+    fn legacy_gift_mode_is_rejected_in_requests() {
         assert!(serde_json::from_value::<SalesPricingMode>(serde_json::json!("GIFT")).is_err());
     }
 }

@@ -21,8 +21,8 @@ use erp_read_models::fulfillment_center::purchase_source::{
     FulfillmentPurchaseSource, resolve_lines_purchase_sources,
 };
 use erp_read_models::fulfillment_center::repository::load_sales_return_quantity_by_fact;
-use erp_read_models::returns_center::ReturnsReadService;
 use erp_read_models::returns_center::dto::SalesReturnCaseApprovalView;
+use erp_read_models::returns_center::{ReturnsReadService, evaluate_sales_return_gross_valuation};
 use erp_read_models::sales_money_progress::SalesMoneyProgressReader;
 use erp_returns::dto::{
     CancelSalesReturnCaseApprovalRequest, CreateSalesReturnCaseRequest, SubmitSalesReturnCaseRequest,
@@ -36,7 +36,6 @@ use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::prelude::*;
 use erp_returns::service::approval::{ensure_approval_subject_version, start_sales_return_case_approval};
 use erp_returns::service::command_receipt::ReturnsCommandReceiptService;
-use erp_returns::service::direct_return_completion::evaluate_sales_return_gross_valuation;
 use erp_returns::service::sales_return::{
     build_sales_return_case_and_lines, persist_sales_return_case_with_lines,
 };
@@ -57,6 +56,7 @@ use erp_workflow::service::document_registry::{find_approval_binding, new_regist
 use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
+use sources::{SourceLine, SourceRecords, load_net_accepted_quantities};
 use validator::Validate;
 
 use super::ReturnsProcess;
@@ -79,7 +79,6 @@ use super::start_approval::{
     load_sales_return_start_receipt, persist_sales_return_start,
 };
 use crate::{Error, Result, ReverseFlowPorts};
-use sources::{SourceLine, SourceRecords, load_net_accepted_quantities};
 
 impl ReturnsProcess {
     /// 建立销售异常/退货处理单与全部明细行（跨集合事务写入），绑定 BPM 审批定义；

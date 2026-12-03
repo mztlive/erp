@@ -33,8 +33,10 @@ use erp_procurement::repository::purchase_source_update::find_open_for_purchase;
 use erp_read_models::fulfillment_center::repository::{
     AcceptanceFulfillmentProgress, load_customer_acceptance_progress,
 };
-use erp_read_models::returns_center::enrich_sales_return_case_views;
 use erp_read_models::returns_center::sales_return_disposition::purchase_return_arrange_targets;
+use erp_read_models::returns_center::{
+    enrich_sales_return_case_views, evaluate_customer_settlement_coverage,
+};
 use erp_read_models::sales_money_progress::SalesMoneyProgressReader;
 use erp_returns::dto::{
     CompleteSalesReturnCaseRequest, ReshipSalesReturnCaseRequest, SalesReturnCaseView,
@@ -48,7 +50,6 @@ use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::prelude::*;
 use erp_returns::service::ReturnsService;
 use erp_returns::service::command_receipt::ReturnsCommandReceiptService;
-use erp_returns::service::direct_return_completion::evaluate_customer_settlement_coverage;
 use erp_sales::entity::sales_order::{BusinessType, FulfillmentProgress};
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;

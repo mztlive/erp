@@ -167,6 +167,13 @@ pub trait PurchaseReturnOrderRepositoryExt {
         purchase_order_id: &PurchaseOrderId,
         executor: &mut dyn Executor,
     ) -> Result<Vec<PurchaseReturnOrder>>;
+
+    /// 查询来源采购单下所有未结案、未作废的未删除采购退货单。
+    async fn find_open_by_purchase_order(
+        &self,
+        purchase_order_id: &PurchaseOrderId,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<PurchaseReturnOrder>>;
 }
 
 impl PurchaseReturnOrderRepositoryExt for Repository<'_, PurchaseReturnOrder> {
@@ -246,6 +253,22 @@ impl PurchaseReturnOrderRepositoryExt for Repository<'_, PurchaseReturnOrder> {
             doc! {
                 "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
                 "purchase_order_id": purchase_order_id.as_ref(),
+            },
+            executor,
+        )
+        .await
+    }
+
+    async fn find_open_by_purchase_order(
+        &self,
+        purchase_order_id: &PurchaseOrderId,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<PurchaseReturnOrder>> {
+        self.find_many(
+            doc! {
+                "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                "purchase_order_id": purchase_order_id.as_ref(),
+                "status": { "$nin": [PurchaseReturnStatus::Voided.as_str(), PurchaseReturnStatus::Completed.as_str()] },
             },
             executor,
         )

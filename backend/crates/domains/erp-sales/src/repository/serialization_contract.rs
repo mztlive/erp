@@ -67,6 +67,22 @@ mod sales_order_working_copy_line {
         let historical: SalesOrderWorkingCopyLine = bson::deserialize_from_document(document).unwrap();
         assert!(historical.delivery_allocations.is_empty(), "历史文档缺字段仍读为未指定");
     }
+
+    #[test]
+    fn legacy_gift_mode_is_rejected_in_stored_lines() {
+        let mut data = line_data(1);
+        data.goods.as_mut().unwrap().unit_price_gross = "0".parse().unwrap();
+        let line = SalesOrderWorkingCopyLine::new(
+            SalesOrderWorkingCopyLineId::new("line"),
+            SalesOrderWorkingCopyId::new("draft"),
+            data,
+        )
+        .unwrap();
+        let mut stored = bson::serialize_to_document(&line).unwrap();
+        stored.insert("pricing_mode", "GIFT");
+
+        assert!(bson::deserialize_from_document::<SalesOrderWorkingCopyLine>(stored).is_err());
+    }
 }
 
 mod procurement_price_basis {

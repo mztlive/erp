@@ -88,8 +88,7 @@ pub const POOL_DELIVERY_HEADERS_V5: [&str; 11] = [
 pub const POOL_DELIVERY_SOURCE_HEADERS: [&str; 5] =
     ["配送关联", "商品名称", "SKU 编号", "SPU 编号", "需求数量"];
 /// 从选品页重算 v5 配送自动列所需的来源。
-pub const POOL_DELIVERY_SOURCE_HEADERS_V5: [&str; 4] =
-    ["配送关联", "商品名称", "SKU 编号", "需求数量"];
+pub const POOL_DELIVERY_SOURCE_HEADERS_V5: [&str; 4] = ["配送关联", "商品名称", "SKU 编号", "需求数量"];
 /// v3/v4 的辅助列，只作填写提示，禁止作为需求或数量事实。
 const CHECK_HEADERS: [&str; 6] = ["需求数量", "已分配数量", "剩余数量", "分配状态", "核对数量", "核对商品"];
 /// v5 的辅助列，1 列可见「数量核对」加 4 列隐藏计算辅助列，禁止作为需求或数量事实。
@@ -289,14 +288,9 @@ mod tests {
         assert_eq!(layout.headers().len(), POOL_EXTERNAL_HEADERS.len());
         assert!(POOL_EXTERNAL_HEADERS.contains(&"市场价（含税）"));
         assert!(POOL_EXTERNAL_HEADERS.contains(&"销售价"));
-        for internal in [
-            "一件代发价（含税）",
-            "集采价（含税）",
-            "集采起订量",
-            "供应商编号",
-            "供应保障",
-            "SPU 编号",
-        ] {
+        for internal in
+            ["一件代发价（含税）", "集采价（含税）", "集采起订量", "供应商编号", "供应保障", "SPU 编号"]
+        {
             assert!(!POOL_EXTERNAL_HEADERS.contains(&internal), "external headers must exclude {internal}");
         }
     }

@@ -4,7 +4,6 @@ use std::collections::{HashMap, HashSet};
 use application_core::{
     AuditActor, PageView, SortDir, normalize_sort, normalized_text, page_or_default, page_size_or_default,
 };
-use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_core::ids::{CustomerAccountId, SalesOrderId, SalesOrderRevisionId, SalesReturnCaseId};
 use erp_customer::CustomerExt;
 use erp_customer::repository::prelude::*;
@@ -23,26 +22,22 @@ use erp_returns::entity::returns::{SalesReturnCase, SalesReturnLine};
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::prelude::*;
 use erp_returns::repository::returns::{SalesReturnCaseFilter, SalesReturnCaseRow};
-use erp_returns::service::direct_return_completion::evaluate_sales_return_gross_valuation;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use erp_warehouse::repository::prelude::*;
 use erp_warehouse::{WarehouseExt, WarehouseFulfillmentOperation};
+use erp_workflow::DocumentRegistryExt;
 use erp_workflow::entity::document_registry::DocumentType;
-use erp_workflow::entity::work_item::WorkItemType;
 use erp_workflow::repository::prelude::*;
-use erp_workflow::{DocumentRegistryExt, WorkItemExt};
 use mongodb::Database;
-use mongodb::bson::doc;
-use mongodb::options::FindOptions;
-use persistence_core::{Executor, Transactional, aggregate, mongo_ops};
-use serde::Deserialize;
+use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::ReturnsReadService;
 use super::approval::{load_runtime, optional_approval_binding, sales_return_case_approval_view};
 use super::dto::{BatchCreateSalesReturnCasesView, SalesReturnCaseApprovalView};
 use super::repository::sales_return as repo;
+use super::sales_return_valuation::evaluate_sales_return_gross_valuation;
 use crate::fulfillment_center::purchase_source::load_purchase_source_summaries;
 use crate::sales_center::access::SalesAccess;
 use crate::{Error, Result};
@@ -610,102 +605,14 @@ impl ReturnsReadService {
                 .authorization
                 .query(actor, &internal::INVENTORY_BALANCE_DETAIL_WAREHOUSES, executor)
                 .await?;
-            let mut pipeline = vec![doc! { "$match": { "deleted_at": NOT_DELETED_TIMESTAMP_BSON } }];
-            pipeline.extend_from_slice(compiled.stages());
-            pipeline.push(doc! { "$project": { "_id": 0, "id": 1 } });
-            let rows = aggregate::rows::<IdOnlyRow>(
-                &self.db.collection::<IdOnlyRow>(<Database as WarehouseExt>::WAREHOUSES),
-                pipeline,
-                executor,
-            )
-            .await?;
+            authorized_warehouse_ids = repo::authorized_warehouse_ids(&self.db, &compiled, executor).await?;
             self.authorization.validate(&compiled, executor).await?;
-            authorized_warehouse_ids = rows.into_iter().map(|row| row.id).collect();
         }
 
-        let assigned_rows: Vec<WorkItemLinksRow> = mongo_ops::find_many(
-            &self.db.collection::<WorkItemLinksRow>(<Database as WorkItemExt>::WORK_ITEMS),
-            doc! {
-                "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
-                "owner_user_id": actor.id(),
-                "$or": [
-                    {
-                        "work_item_type": {
-                            "$in": [
-                                WorkItemType::SalesReturnWarehouseInspection.as_str(),
-                                WorkItemType::SalesReturnReshipExecution.as_str(),
-                                WorkItemType::PurchaseDirectReturn.as_str(),
-                                WorkItemType::PurchaseReturnArrange.as_str(),
-                                WorkItemType::SalesReturnCustomerRefund.as_str(),
-                                WorkItemType::SalesReturnRedInvoice.as_str(),
-                            ]
-                        }
-                    },
-                    {
-                        "work_item_type": WorkItemType::DocumentApproval.as_str(),
-                        "business_object_type": "sales_return_case",
-                    }
-                ]
-            },
-            FindOptions::builder()
-                .projection(doc! {
-                    "_id": 0,
-                    "links": 1,
-                    "work_item_type": 1,
-                    "business_object_type": 1,
-                    "business_object_id": 1,
-                })
-                .build(),
-            executor,
-        )
-        .await?;
-        let assigned_case_ids = collect_assigned_case_ids(assigned_rows);
+        let assigned_case_ids = repo::assigned_sales_return_case_ids(&self.db, actor.id(), executor).await?;
 
         Ok(repo::ReturnDutyScope { authorized_warehouse_ids, assigned_case_ids })
     }
-}
-
-#[derive(Deserialize)]
-struct IdOnlyRow {
-    id: String,
-}
-
-#[derive(Deserialize)]
-struct WorkItemLinksRow {
-    #[serde(default)]
-    links: Vec<WorkItemLinkItem>,
-    #[serde(default)]
-    work_item_type: String,
-    #[serde(default)]
-    business_object_type: String,
-    #[serde(default)]
-    business_object_id: String,
-}
-
-#[derive(Deserialize)]
-struct WorkItemLinkItem {
-    object_type: String,
-    object_id: String,
-}
-
-fn collect_assigned_case_ids(rows: Vec<WorkItemLinksRow>) -> Vec<String> {
-    let mut assigned_case_ids: Vec<String> = Vec::new();
-    let mut seen_cases: HashSet<String> = HashSet::new();
-    for row in rows {
-        if row.work_item_type == WorkItemType::DocumentApproval.as_str()
-            && row.business_object_type == "sales_return_case"
-            && !row.business_object_id.trim().is_empty()
-            && seen_cases.insert(row.business_object_id.clone())
-        {
-            assigned_case_ids.push(row.business_object_id);
-        }
-        for link in row.links {
-            if link.object_type == "sales_return_case" && seen_cases.insert(link.object_id.clone()) {
-                assigned_case_ids.push(link.object_id);
-            }
-        }
-    }
-    assigned_case_ids
 }
 
 fn assign_batch_siblings(
@@ -1040,7 +947,12 @@ mod tests {
 
     use super::*;
 
-    fn sample_view(id: &str, sales_order_id: &str, batch_id: Option<&str>, can_view: bool) -> SalesReturnCaseView {
+    fn sample_view(
+        id: &str,
+        sales_order_id: &str,
+        batch_id: Option<&str>,
+        can_view: bool,
+    ) -> SalesReturnCaseView {
         let mut case = SalesReturnCase::new(
             SalesReturnCaseId::new(id),
             SalesReturnCaseData {
@@ -1063,12 +975,7 @@ mod tests {
         view
     }
 
-    fn batch_member(
-        id: &str,
-        sales_order_id: &str,
-        batch_id: &str,
-        po: Option<&str>,
-    ) -> repo::BatchMember {
+    fn batch_member(id: &str, sales_order_id: &str, batch_id: &str, po: Option<&str>) -> repo::BatchMember {
         repo::BatchMember {
             sales_order_id: sales_order_id.into(),
             application_batch_id: batch_id.into(),
@@ -1105,45 +1012,5 @@ mod tests {
         let restricted_ids: Vec<_> =
             restricted_views[0].sibling_cases.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(restricted_ids, vec!["d"]);
-    }
-
-    #[test]
-    fn collect_assigned_case_ids_extracts_document_approval_and_dedupes_with_links() {
-        let rows = vec![
-            WorkItemLinksRow {
-                links: Vec::new(),
-                work_item_type: WorkItemType::DocumentApproval.as_str().into(),
-                business_object_type: "sales_return_case".into(),
-                business_object_id: "case-approval-1".into(),
-            },
-            WorkItemLinksRow {
-                links: Vec::new(),
-                work_item_type: WorkItemType::DocumentApproval.as_str().into(),
-                business_object_type: "purchase_order".into(),
-                business_object_id: "po-other".into(),
-            },
-            WorkItemLinksRow {
-                links: vec![
-                    WorkItemLinkItem {
-                        object_type: "sales_return_case".into(),
-                        object_id: "case-approval-1".into(),
-                    },
-                    WorkItemLinkItem {
-                        object_type: "sales_return_case".into(),
-                        object_id: "case-link-2".into(),
-                    },
-                    WorkItemLinkItem {
-                        object_type: "sales_order".into(),
-                        object_id: "so-ignored".into(),
-                    },
-                ],
-                work_item_type: WorkItemType::PurchaseReturnArrange.as_str().into(),
-                business_object_type: "purchase_order".into(),
-                business_object_id: "po-1".into(),
-            },
-        ];
-
-        let ids = collect_assigned_case_ids(rows);
-        assert_eq!(ids, vec!["case-approval-1", "case-link-2"]);
     }
 }

@@ -223,6 +223,22 @@
       "reason": "元数据工厂/准备步骤 resource_log 通过 .resource_log 构造或验证审计上下文；本登记只证明该元数据调用被登记，不把构造上下文视为已执行正式业务或已持久化事件。实际记录由所属用例事务/审计 Port 委托。"
     },
     {
+      "path": "apps/erp-server/src/wiring/data_transfer/reads/invoice.rs",
+      "function": "load_buyer_party_profile",
+      "policy": "Audited",
+      "stage": "Command",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 3,
+        "persist_log": 3
+      },
+      "location_count": 1,
+      "reason": "在开票资料富化事务内先校验客户对象范围及敏感揭示权限，按实际解密字段通过 .resource_log 和 persist_log 同事务留痕 customer_sensitive.reveal，不记录明文。"
+    },
+    {
       "path": "apps/erp-server/src/wiring/inventory.rs",
       "function": "persist",
       "policy": "Audited",
@@ -1149,22 +1165,6 @@
       "reason": "合同命令在原事务内检查当前授权、对象版本与业务状态，写入、审计和完整回包共用同一 Executor；审计失败时终止事务。"
     },
     {
-      "path": "crates/domains/erp-contract/src/service/contract/mod.rs",
-      "function": "create_contract",
-      "policy": "Audited",
-      "stage": "Transaction",
-      "boundaries": [
-        ".resource_log",
-        "audit.persist"
-      ],
-      "call_counts": {
-        ".resource_log": 1,
-        "audit.persist": 1
-      },
-      "location_count": 1,
-      "reason": "事务前以新合同 ID 准备 contract.create；事务内沿同一 Executor 检查客户来源和创建资格，写入合同及首个修订后由原审计 Port 保存成功事件，审计失败时不提交。"
-    },
-    {
       "path": "crates/domains/erp-contract/src/service/contract/commands.rs",
       "function": "terminate_stage",
       "policy": "Audited",
@@ -1179,6 +1179,22 @@
       },
       "location_count": 1,
       "reason": "合同命令在原事务内检查当前授权、对象版本与业务状态，写入、审计和完整回包共用同一 Executor；审计失败时终止事务。"
+    },
+    {
+      "path": "crates/domains/erp-contract/src/service/contract/mod.rs",
+      "function": "create_contract",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        ".resource_log",
+        "audit.persist"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "audit.persist": 1
+      },
+      "location_count": 1,
+      "reason": "事务前以新合同 ID 准备 contract.create；事务内沿同一 Executor 检查客户来源和创建资格，写入合同及首个修订后由原审计 Port 保存成功事件，审计失败时不提交。"
     },
     {
       "path": "crates/domains/erp-contract/src/service/contract/sales_access.rs",
@@ -1358,22 +1374,6 @@
     },
     {
       "path": "crates/domains/erp-identity/src/service/access_control/mod.rs",
-      "function": "assign_user_role",
-      "policy": "Audited",
-      "stage": "SpecialLifecycle",
-      "boundaries": [
-        ".build_audit_event",
-        ".with_audited_write"
-      ],
-      "call_counts": {
-        ".build_audit_event": 1,
-        ".with_audited_write": 1
-      },
-      "location_count": 1,
-      "reason": "身份域通过独立 audit_events 目录及 .build_audit_event、.with_audited_write 记录权限或人员范围变更；保留其现有业务写入、范围版本和同 Executor 顺序，不将身份事件并入普通业务成功事件生命周期。"
-    },
-    {
-      "path": "crates/domains/erp-identity/src/service/access_control/mod.rs",
       "function": "build_audit_event",
       "policy": "Audited",
       "stage": "MetadataFactory",
@@ -1385,84 +1385,6 @@
       },
       "location_count": 1,
       "reason": "元数据工厂/准备步骤 build_audit_event 通过 AuditEvent::new 构造或验证审计上下文；本登记只证明该元数据调用被登记，不把构造上下文视为已执行正式业务或已持久化事件。实际记录由所属用例事务/审计 Port 委托。"
-    },
-    {
-      "path": "crates/domains/erp-identity/src/service/access_control/mod.rs",
-      "function": "create_permission",
-      "policy": "Audited",
-      "stage": "SpecialLifecycle",
-      "boundaries": [
-        ".build_audit_event",
-        ".with_audited_write"
-      ],
-      "call_counts": {
-        ".build_audit_event": 1,
-        ".with_audited_write": 1
-      },
-      "location_count": 1,
-      "reason": "身份域通过独立 audit_events 目录及 .build_audit_event、.with_audited_write 记录权限或人员范围变更；保留其现有业务写入、范围版本和同 Executor 顺序，不将身份事件并入普通业务成功事件生命周期。"
-    },
-    {
-      "path": "crates/domains/erp-identity/src/service/access_control/mod.rs",
-      "function": "delete_permission",
-      "policy": "Audited",
-      "stage": "SpecialLifecycle",
-      "boundaries": [
-        ".build_audit_event",
-        ".with_audited_write"
-      ],
-      "call_counts": {
-        ".build_audit_event": 1,
-        ".with_audited_write": 1
-      },
-      "location_count": 1,
-      "reason": "身份域通过独立 audit_events 目录及 .build_audit_event、.with_audited_write 记录权限或人员范围变更；保留其现有业务写入、范围版本和同 Executor 顺序，不将身份事件并入普通业务成功事件生命周期。"
-    },
-    {
-      "path": "crates/domains/erp-identity/src/service/access_control/mod.rs",
-      "function": "revoke_user_role",
-      "policy": "Audited",
-      "stage": "SpecialLifecycle",
-      "boundaries": [
-        ".build_audit_event",
-        ".with_audited_write"
-      ],
-      "call_counts": {
-        ".build_audit_event": 1,
-        ".with_audited_write": 1
-      },
-      "location_count": 1,
-      "reason": "身份域通过独立 audit_events 目录及 .build_audit_event、.with_audited_write 记录权限或人员范围变更；保留其现有业务写入、范围版本和同 Executor 顺序，不将身份事件并入普通业务成功事件生命周期。"
-    },
-    {
-      "path": "crates/domains/erp-identity/src/service/access_control/mod.rs",
-      "function": "update_permission",
-      "policy": "Audited",
-      "stage": "SpecialLifecycle",
-      "boundaries": [
-        ".build_audit_event",
-        ".with_audited_write"
-      ],
-      "call_counts": {
-        ".build_audit_event": 1,
-        ".with_audited_write": 1
-      },
-      "location_count": 1,
-      "reason": "身份域通过独立 audit_events 目录及 .build_audit_event、.with_audited_write 记录权限或人员范围变更；保留其现有业务写入、范围版本和同 Executor 顺序，不将身份事件并入普通业务成功事件生命周期。"
-    },
-    {
-      "path": "crates/domains/erp-identity/src/service/access_control/mod.rs",
-      "function": "with_audited_write",
-      "policy": "Audited",
-      "stage": "SpecialLifecycle",
-      "boundaries": [
-        ".audit_events().create"
-      ],
-      "call_counts": {
-        ".audit_events().create": 1
-      },
-      "location_count": 1,
-      "reason": "身份域通过独立 audit_events 目录及 .audit_events().create 记录权限或人员范围变更；保留其现有业务写入、范围版本和同 Executor 顺序，不将身份事件并入普通业务成功事件生命周期。"
     },
     {
       "path": "crates/domains/erp-identity/src/service/access_control/person_scope.rs",
@@ -1660,20 +1582,6 @@
     },
     {
       "path": "crates/domains/erp-identity/src/service/iam/rbac/command.rs",
-      "function": "audit_role_update",
-      "policy": "Audited",
-      "stage": "SpecialLifecycle",
-      "boundaries": [
-        ".run_authorized_audited_policy_transaction"
-      ],
-      "call_counts": {
-        ".run_authorized_audited_policy_transaction": 1
-      },
-      "location_count": 1,
-      "reason": "身份 policy 生命周期通过 .run_authorized_audited_policy_transaction 委托；业务及已有审计使用原 policy 事务 Executor，policy revision 和所有权任务由既有 runner 执行。提交成功后刷新本地策略，未知提交保持失败关闭，不以普通 run_audited 替换此边界。"
-    },
-    {
-      "path": "crates/domains/erp-identity/src/service/iam/rbac/command.rs",
       "function": "create_managed_role",
       "policy": "Audited",
       "stage": "SpecialLifecycle",
@@ -1706,15 +1614,13 @@
       "policy": "Audited",
       "stage": "SpecialLifecycle",
       "boundaries": [
-        ".run_policy_transaction_at_revision",
-        "audit_port.persist"
+        ".run_policy_transaction_at_revision"
       ],
       "call_counts": {
-        ".run_policy_transaction_at_revision": 1,
-        "audit_port.persist": 1
+        ".run_policy_transaction_at_revision": 1
       },
       "location_count": 1,
-      "reason": "身份 policy 生命周期通过 .run_policy_transaction_at_revision、audit_port.persist 委托；业务及已有审计使用原 policy 事务 Executor，policy revision 和所有权任务由既有 runner 执行。提交成功后刷新本地策略，未知提交保持失败关闭，不以普通 run_audited 替换此边界。"
+      "reason": "身份 policy 生命周期通过 .run_policy_transaction_at_revision 委托；内建角色初始化按固定 ID 写入角色与直接权限并使用原 policy 事务 Executor，提交成功后刷新本地策略，未知提交保持失败关闭。"
     },
     {
       "path": "crates/domains/erp-identity/src/service/iam/rbac/command.rs",
@@ -1760,22 +1666,6 @@
     },
     {
       "path": "crates/domains/erp-identity/src/service/iam/rbac/command.rs",
-      "function": "replace_role_permissions",
-      "policy": "Audited",
-      "stage": "SpecialLifecycle",
-      "boundaries": [
-        ".run_policy_transaction_at_revision",
-        "audit_port.persist"
-      ],
-      "call_counts": {
-        ".run_policy_transaction_at_revision": 1,
-        "audit_port.persist": 1
-      },
-      "location_count": 1,
-      "reason": "身份 policy 生命周期通过 .run_policy_transaction_at_revision、audit_port.persist 委托；业务及已有审计使用原 policy 事务 Executor，policy revision 和所有权任务由既有 runner 执行。提交成功后刷新本地策略，未知提交保持失败关闭，不以普通 run_audited 替换此边界。"
-    },
-    {
-      "path": "crates/domains/erp-identity/src/service/iam/rbac/command.rs",
       "function": "update_role",
       "policy": "Audited",
       "stage": "MetadataFactory",
@@ -1790,7 +1680,7 @@
     },
     {
       "path": "crates/domains/erp-identity/src/service/iam/rbac/command.rs",
-      "function": "update_role_attributes",
+      "function": "update_role_with_policy",
       "policy": "Audited",
       "stage": "SpecialLifecycle",
       "boundaries": [
@@ -1800,21 +1690,7 @@
         ".run_authorized_audited_policy_transaction": 1
       },
       "location_count": 1,
-      "reason": "身份 policy 生命周期通过 .run_authorized_audited_policy_transaction 委托；业务及已有审计使用原 policy 事务 Executor，policy revision 和所有权任务由既有 runner 执行。提交成功后刷新本地策略，未知提交保持失败关闭，不以普通 run_audited 替换此边界。"
-    },
-    {
-      "path": "crates/domains/erp-identity/src/service/iam/rbac/command.rs",
-      "function": "update_role_with_permissions",
-      "policy": "Audited",
-      "stage": "SpecialLifecycle",
-      "boundaries": [
-        ".run_authorized_audited_policy_transaction"
-      ],
-      "call_counts": {
-        ".run_authorized_audited_policy_transaction": 1
-      },
-      "location_count": 1,
-      "reason": "身份 policy 生命周期通过 .run_authorized_audited_policy_transaction 委托；业务及已有审计使用原 policy 事务 Executor，policy revision 和所有权任务由既有 runner 执行。提交成功后刷新本地策略，未知提交保持失败关闭，不以普通 run_audited 替换此边界。"
+      "reason": "身份 policy 生命周期通过 .run_authorized_audited_policy_transaction 委托；在策略事务内复核管理入口并原子更新角色版本/属性、直接权限及预备审计，提交成功后刷新本地策略。"
     },
     {
       "path": "crates/domains/erp-identity/src/service/iam/rbac/mod.rs",
@@ -2228,22 +2104,6 @@
     },
     {
       "path": "crates/domains/erp-support/src/service/bulk_job/mod.rs",
-      "function": "own_background_job_cancel",
-      "policy": "Audited",
-      "stage": "Transaction",
-      "boundaries": [
-        ".resource_log",
-        "audit.persist"
-      ],
-      "call_counts": {
-        ".resource_log": 1,
-        "audit.persist": 1
-      },
-      "location_count": 1,
-      "reason": "用例 own_background_job_cancel 在事务内校验任务归属 actor.id() 与版本后执行取消并同事务持久化审计；事务内业务和审计沿原 Executor 执行。"
-    },
-    {
-      "path": "crates/domains/erp-support/src/service/bulk_job/mod.rs",
       "function": "change_snapshot",
       "policy": "Audited",
       "stage": "Transaction",
@@ -2273,6 +2133,22 @@
       },
       "location_count": 1,
       "reason": "用例 create_background_job 在自身事务或已声明 run_audited 边界通过 .resource_log、audit_port.persist 构造/委托审计；事务内业务和审计沿原 Executor 执行，原命令重放由拥有领域控制，不在此登记推断真实回滚或并发结果。"
+    },
+    {
+      "path": "crates/domains/erp-support/src/service/bulk_job/mod.rs",
+      "function": "own_background_job_cancel",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        ".resource_log",
+        "audit.persist"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "audit.persist": 1
+      },
+      "location_count": 1,
+      "reason": "用例 own_background_job_cancel 在事务内校验任务归属 actor.id() 与版本后执行取消并同事务持久化审计；事务内业务和审计沿原 Executor 执行。"
     },
     {
       "path": "crates/domains/erp-support/src/service/bulk_job/mod.rs",
@@ -3717,6 +3593,20 @@
       "reason": "沿审批决定的同一 Executor 核对开票申请审批版本、锁定应收账户并将申请置为已驳回；sales_invoice_request.reject 由 resource_log 构造并通过 persist_log 同事务保存，额度释放随申请状态生效，不生成实际开票事实。"
     },
     {
+      "path": "crates/orchestration/erp-finance-posting/src/finance_posting/receivable/invoice_request/close.rs",
+      "function": "execute",
+      "policy": "Audited",
+      "stage": "Command",
+      "boundaries": [
+        "persist_log"
+      ],
+      "call_counts": {
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "在显式关闭开票申请事务内完成幂等重放检查、权限校验、版本比对、申请更新与任务关闭后，复用同一 Executor 通过 persist_log 原子持久化命令回执与关闭审计。"
+    },
+    {
       "path": "crates/orchestration/erp-finance-posting/src/finance_posting/receivable/invoice_request/command.rs",
       "function": "event",
       "policy": "Audited",
@@ -3842,22 +3732,6 @@
     },
     {
       "path": "crates/orchestration/erp-fulfillment-execution/src/fulfillment_execution/delivery.rs",
-      "function": "persist_created_delivery",
-      "policy": "Audited",
-      "stage": "Transaction",
-      "boundaries": [
-        ".resource_log",
-        "persist_log"
-      ],
-      "call_counts": {
-        ".resource_log": 1,
-        "persist_log": 1
-      },
-      "location_count": 1,
-      "reason": "用例 persist_created_delivery 在自身事务或已声明 run_audited 边界通过 .resource_log、persist_log 构造/委托审计；事务内业务和审计沿原 Executor 执行，原命令重放由拥有领域控制，不在此登记推断真实回滚或并发结果。"
-    },
-    {
-      "path": "crates/orchestration/erp-fulfillment-execution/src/fulfillment_execution/delivery.rs",
       "function": "apply_delivery_update",
       "policy": "Audited",
       "stage": "Transaction",
@@ -3871,6 +3745,22 @@
       },
       "location_count": 1,
       "reason": "发货更新步骤 apply_delivery_update 在入口事务内先完成任务授权，再读取和保存草稿，并通过 .resource_log、persist_log 记录审计；业务写入、任务版本和审计共用原 Executor。"
+    },
+    {
+      "path": "crates/orchestration/erp-fulfillment-execution/src/fulfillment_execution/delivery.rs",
+      "function": "persist_created_delivery",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "用例 persist_created_delivery 在自身事务或已声明 run_audited 边界通过 .resource_log、persist_log 构造/委托审计；事务内业务和审计沿原 Executor 执行，原命令重放由拥有领域控制，不在此登记推断真实回滚或并发结果。"
     },
     {
       "path": "crates/orchestration/erp-fulfillment-execution/src/fulfillment_execution/delivery_posting.rs",
@@ -4980,20 +4870,6 @@
     },
     {
       "path": "crates/orchestration/erp-order-to-cash/src/sales_change/mod.rs",
-      "function": "apply_effective_change",
-      "policy": "Audited",
-      "stage": "Transaction",
-      "boundaries": [
-        ".resource_log"
-      ],
-      "call_counts": {
-        ".resource_log": 1
-      },
-      "location_count": 1,
-      "reason": "用例 apply_effective_change 在自身事务或已声明 run_audited 边界通过 .resource_log 构造/委托审计；事务内业务和审计沿原 Executor 执行，原命令重放由拥有领域控制，不在此登记推断真实回滚或并发结果。"
-    },
-    {
-      "path": "crates/orchestration/erp-order-to-cash/src/sales_change/mod.rs",
       "function": "apply_effective_change_apply",
       "policy": "Audited",
       "stage": "MetadataFactory",
@@ -5109,6 +4985,48 @@
       },
       "location_count": 1,
       "reason": "客户售价维护在同一审计事务中重验维护权限与责任范围，保存商品池、陈列、套餐合计、册版本及幂等收据；同键重放不再次加价或追加成功事件，审计仅记录册身份。"
+    },
+    {
+      "path": "crates/orchestration/erp-order-to-cash/src/test_data/mod.rs",
+      "function": "audit_context",
+      "policy": "Audited",
+      "stage": "MetadataFactory",
+      "boundaries": [
+        "BusinessEventContext::new"
+      ],
+      "call_counts": {
+        "BusinessEventContext::new": 1
+      },
+      "location_count": 1,
+      "reason": "元数据工厂 audit_context 通过 BusinessEventContext::new 构造并校验测试数据治理审计上下文；实际业务写入与持久化事件由 isolate 和 restore 通过 run_audited_event 原子执行。"
+    },
+    {
+      "path": "crates/orchestration/erp-order-to-cash/src/test_data/mod.rs",
+      "function": "isolate",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        "run_audited_event"
+      ],
+      "call_counts": {
+        "run_audited_event": 1
+      },
+      "location_count": 1,
+      "reason": "测试数据隔离命令通过 run_audited_event 在同一事务内执行权限校验、预览令牌核对、批次隔离标记写入及成功审计持久化。"
+    },
+    {
+      "path": "crates/orchestration/erp-order-to-cash/src/test_data/mod.rs",
+      "function": "restore",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        "run_audited_event"
+      ],
+      "call_counts": {
+        "run_audited_event": 1
+      },
+      "location_count": 1,
+      "reason": "测试数据恢复命令通过 run_audited_event 在同一事务内执行权限校验、批次可见性恢复及成功审计持久化。"
     },
     {
       "path": "crates/orchestration/erp-procure-to-pay/src/procure_to_pay/cancel_approval.rs",
@@ -5880,6 +5798,20 @@
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/purchase_return.rs",
+      "function": "cancel_purchase_return_order_approval",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        ".resource_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1
+      },
+      "location_count": 1,
+      "reason": "采购退货撤回审批事务通过 .resource_log 构造 purchase_return_order.cancel_approval 审计，并委托 persist_purchase_return_order_cancel 与命令回执在同一 Executor 原子持久化。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/purchase_return.rs",
       "function": "complete_purchase_return_order",
       "policy": "Audited",
       "stage": "Transaction",
@@ -6066,6 +5998,20 @@
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return.rs",
+      "function": "cancel_sales_return_case_approval",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        ".resource_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1
+      },
+      "location_count": 1,
+      "reason": "销售售后处理单撤回审批事务通过 .resource_log 构造 sales_return_case.cancel_approval 审计，并委托 persist_sales_return_case_cancel 与命令回执在同一 Executor 原子持久化。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return.rs",
       "function": "persist_created_sales_return_case",
       "policy": "Audited",
       "stage": "Transaction",
@@ -6077,6 +6023,22 @@
       },
       "location_count": 1,
       "reason": "用例 persist_created_sales_return_case 在自身事务或已声明 run_audited 边界通过 .resource_log 构造/委托审计；事务内业务和审计沿原 Executor 执行，原命令重放由拥有领域控制，不在此登记推断真实回滚或并发结果。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return.rs",
+      "function": "update_sales_return_case_draft",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "销售售后处理单草稿编辑事务完成权限、版本及明细更新后，通过 .resource_log 与 persist_log 在同一 Executor 持久化审计与可选命令回执。"
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return/batch.rs",
@@ -6373,6 +6335,22 @@
       "reason": "元数据工厂/准备步骤 persist_payment_reversal_start 通过 .resource_log 构造或验证审计上下文；本登记只证明该元数据调用被登记，不把构造上下文视为已执行正式业务或已持久化事件。实际记录由所属用例事务/审计 Port 委托。"
     },
     {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/start_approval/purchase_return.rs",
+      "function": "persist_purchase_return_start",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "采购退货启动审批步骤复用上层事务 Executor，构造 purchase_return_order.submit 审计并通过 persist_log 或 persist_submit_receipt 同事务保存启动守护、运行时快照与审计。"
+    },
+    {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/start_approval/receipt_reversal.rs",
       "function": "persist_receipt_reversal_start",
       "policy": "Audited",
@@ -6399,6 +6377,22 @@
       },
       "location_count": 1,
       "reason": "四类退款及冲正提交共用审计和精确请求回执保存步骤；接收原提交事务 Executor，通过 persist_log 写入调用方构造的业务审计，再用同一 Executor 保存绑定原请求版本及说明的 ReturnsCommandReceipt。不重新构造事件、开启事务或自动重放业务。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/start_approval/sales_return.rs",
+      "function": "persist_sales_return_start",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "销售售后处理单启动审批步骤复用上层事务 Executor，构造 sales_return_case.submit 审计并通过 persist_log 或 persist_submit_receipt 同事务保存启动守护、运行时快照与审计。"
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/start_approval/supplier_refund.rs",

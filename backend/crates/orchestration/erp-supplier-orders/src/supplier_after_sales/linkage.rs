@@ -9,7 +9,9 @@ use erp_core::ids::{
 };
 use erp_core::money::Amount;
 use erp_finance::entity::cost::{CostAllocation, CostAllocationData, CostEntry, CostEntryData, CostStage};
-use erp_finance::repository::{CostAllocationRepositoryExt, CostExt};
+use erp_finance::repository::{
+    CostAllocationRepositoryExt, CostEntryRepositoryExt, CostEntrySourceIdentity, CostExt,
+};
 use erp_finance::service::cost::{PreparedCostEntry, persist_cost_entry};
 use erp_returns::entity::returns::{
     PurchaseReturnOrder, PurchaseReturnOrderUpdate, PurchaseReturnStatus, SupplierRefundStatus,
@@ -22,12 +24,13 @@ use erp_supply::entity::supplier_fulfillment::{
 };
 use id_generator::next_id;
 use mongodb::Database;
-use mongodb::bson::{doc, serialize_to_document};
-use mongodb::options::FindOptions;
-use persistence_core::{Executor, mongo_ops};
+use persistence_core::Executor;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
+pub(super) use super::repository::{
+    find_linkages_by_purchase_return, find_linkages_by_sales_return, load_linkage, save_linkage,
+};
 use crate::{Error, Result};
 
 /// API 售后退款与退货/财务单据关联集合。
@@ -227,65 +230,6 @@ pub(super) fn should_complete_linked_purchase_return(
     order.stable.status() == PurchaseReturnStatus::Returned && api_refund_status == RefundStatus::Refunded
 }
 
-pub(super) async fn load_linkage(
-    db: &Database,
-    action_id: &str,
-    executor: &mut dyn Executor,
-) -> Result<Option<ApiAfterSalesLinkage>> {
-    let collection = db.collection::<ApiAfterSalesLinkage>(API_AFTER_SALES_LINKAGES_COLLECTION);
-    Ok(mongo_ops::find_one(&collection, doc! { "id": action_id }, executor).await?)
-}
-
-pub(super) async fn save_linkage(
-    db: &Database,
-    linkage: &ApiAfterSalesLinkage,
-    executor: &mut dyn Executor,
-) -> Result<()> {
-    let collection = db.collection::<ApiAfterSalesLinkage>(API_AFTER_SALES_LINKAGES_COLLECTION);
-    let doc_value = serialize_to_document(linkage).map_err(|e| {
-        Error::Internal(crate::errors::formatting::supplier_after_sales!(serialization_failed, e = e))
-    })?;
-    mongo_ops::update_one(
-        &collection,
-        doc! { "id": &linkage.id },
-        doc! { "$set": doc_value },
-        true,
-        executor,
-    )
-    .await?;
-    Ok(())
-}
-
-pub(super) async fn find_linkages_by_purchase_return(
-    db: &Database,
-    purchase_return_order_id: &PurchaseReturnOrderId,
-    executor: &mut dyn Executor,
-) -> Result<Vec<ApiAfterSalesLinkage>> {
-    let collection = db.collection::<ApiAfterSalesLinkage>(API_AFTER_SALES_LINKAGES_COLLECTION);
-    Ok(mongo_ops::find_many(
-        &collection,
-        doc! { "purchase_return_order_id": purchase_return_order_id.as_ref() },
-        FindOptions::builder().sort(doc! { "id": 1 }).build(),
-        executor,
-    )
-    .await?)
-}
-
-pub(super) async fn find_linkages_by_sales_return(
-    db: &Database,
-    sales_return_case_id: &SalesReturnCaseId,
-    executor: &mut dyn Executor,
-) -> Result<Vec<ApiAfterSalesLinkage>> {
-    let collection = db.collection::<ApiAfterSalesLinkage>(API_AFTER_SALES_LINKAGES_COLLECTION);
-    Ok(mongo_ops::find_many(
-        &collection,
-        doc! { "sales_return_case_id": sales_return_case_id.as_ref() },
-        FindOptions::builder().sort(doc! { "id": 1 }).build(),
-        executor,
-    )
-    .await?)
-}
-
 // 在退款提交或外部挂接阶段解析/校验关联退货单，并将结果持久化到 `supplier_api_after_sales_linkages`。
 pub(super) async fn upsert_submit_linkage(
     db: &Database,
@@ -426,13 +370,7 @@ async fn resolve_purchase_return_order(
     // 未显式指定关联时，仅在原采购单存在唯一未结案非作废采购退货单时自动关联，多单时不猜测。
     let mut candidates = db
         .purchase_return_orders()
-        .find_many(
-            doc! {
-                "purchase_order_id": &execution.purchase_order_id,
-                "status": { "$nin": [PurchaseReturnStatus::Voided.as_str(), PurchaseReturnStatus::Completed.as_str()] },
-            },
-            executor,
-        )
+        .find_open_by_purchase_order(&PurchaseOrderId::new(&execution.purchase_order_id), executor)
         .await?;
     if candidates.len() == 1 {
         let pro = candidates.remove(0);
@@ -530,20 +468,15 @@ async fn load_prior_return_cost_reductions(
     }
     let entries = db
         .cost_entries()
-        .find_many(
-            doc! {
-                "cost_stage": CostStage::Reduction.as_str(),
-                "source_document_id": { "$in": doc_ids },
-                "source_fact_type": {
-                    "$in": [
-                        "sales_return_direct",
-                        "purchase_direct_return",
-                        "sales_return_in",
-                        "purchase_return_out",
-                        "sales_return_no_physical",
-                    ]
-                },
-            },
+        .list_reductions_by_sources(
+            &doc_ids,
+            &[
+                "sales_return_direct",
+                "purchase_direct_return",
+                "sales_return_in",
+                "purchase_return_out",
+                "sales_return_no_physical",
+            ],
             executor,
         )
         .await?;
@@ -572,14 +505,14 @@ async fn persist_cost_reductions_idempotently(
     for item in prepared {
         let existing = db
             .cost_entries()
-            .find_one(
-                doc! {
-                    "source_fact_type": &item.entry.source_fact_type,
-                    "source_document_id": &item.entry.source_document_id,
-                    "source_line_id": &item.entry.source_line_id,
-                    "source_version": &item.entry.source_version,
-                    "cost_stage": item.entry.cost_stage.as_str(),
-                    "cost_type": item.entry.cost_type.as_str(),
+            .find_by_source_identity(
+                &CostEntrySourceIdentity {
+                    source_fact_type: &item.entry.source_fact_type,
+                    source_document_id: &item.entry.source_document_id,
+                    source_line_id: &item.entry.source_line_id,
+                    source_version: &item.entry.source_version,
+                    cost_stage: item.entry.cost_stage,
+                    cost_type: item.entry.cost_type,
                 },
                 executor,
             )

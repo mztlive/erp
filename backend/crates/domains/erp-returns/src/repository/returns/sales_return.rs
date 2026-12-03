@@ -1,5 +1,7 @@
 //! 销售退货处理单列表筛选/投影与处理单、明细集合扩展。
 
+use std::collections::{HashMap, HashSet};
+
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_core::common::stable::StableBase;
 use erp_core::common::time::Instant;
@@ -7,7 +9,7 @@ use erp_core::ids::{CustomerAccountId, SalesOrderId, SalesReturnCaseId};
 use erp_core::money::Amount;
 use mongodb::bson::{Document, doc};
 use persistence_core::{
-    Executor, PageResult, Pagination, QueryFilter, Repository, Result, insert_literal_regex_filter,
+    Executor, PageResult, Pagination, QueryFilter, Repository, Result, aggregate, insert_literal_regex_filter,
 };
 use serde::{Deserialize, Serialize};
 
@@ -217,6 +219,13 @@ pub trait SalesReturnCaseRepositoryExt {
 
     /// 返回当前存在未完结（非 Completed / 非 Voided）销售退货或异常处理单的销售单主键列表（去重）。
     async fn list_open_sales_order_ids(&self, executor: &mut dyn Executor) -> Result<Vec<String>>;
+
+    /// 按 `(application_batch_id, sales_order_id)` 批量统计未删除销售退货处理单数量。
+    async fn count_by_application_batches(
+        &self,
+        groups: &[(String, String)],
+        executor: &mut dyn Executor,
+    ) -> Result<HashMap<(String, String), u64>>;
 }
 
 impl SalesReturnCaseRepositoryExt for Repository<'_, SalesReturnCase> {
@@ -318,6 +327,57 @@ impl SalesReturnCaseRepositoryExt for Repository<'_, SalesReturnCase> {
         ids.dedup();
         Ok(ids)
     }
+
+    async fn count_by_application_batches(
+        &self,
+        groups: &[(String, String)],
+        executor: &mut dyn Executor,
+    ) -> Result<HashMap<(String, String), u64>> {
+        let unique: HashSet<(String, String)> = groups.iter().cloned().collect();
+        if unique.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let or_filters: Vec<_> = unique
+            .into_iter()
+            .map(|(batch_id, sales_order_id)| {
+                doc! { "application_batch_id": batch_id, "sales_order_id": sales_order_id }
+            })
+            .collect();
+        let rows = aggregate::rows::<BatchCountRow>(
+            &self.collection().clone_with_type::<BatchCountRow>(),
+            vec![
+                doc! { "$match": { "deleted_at": NOT_DELETED_TIMESTAMP_BSON, "$or": or_filters } },
+                doc! {
+                    "$group": {
+                        "_id": {
+                            "application_batch_id": "$application_batch_id",
+                            "sales_order_id": "$sales_order_id",
+                        },
+                        "total": { "$sum": 1_i64 },
+                    }
+                },
+            ],
+            executor,
+        )
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| ((row.key.application_batch_id, row.key.sales_order_id), row.total))
+            .collect())
+    }
+}
+
+#[derive(Deserialize)]
+struct BatchCountRow {
+    #[serde(rename = "_id")]
+    key: BatchCountKey,
+    total: u64,
+}
+
+#[derive(Deserialize)]
+struct BatchCountKey {
+    application_batch_id: String,
+    sales_order_id: String,
 }
 
 /// 销售退货明细集合仓储扩展。

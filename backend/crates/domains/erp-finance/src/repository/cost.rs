@@ -218,6 +218,17 @@ impl Pagination for CostAllocationFilter {
     }
 }
 
+/// 成本分录的业务幂等来源键。
+#[derive(Debug, Clone, Copy)]
+pub struct CostEntrySourceIdentity<'a> {
+    pub source_fact_type: &'a str,
+    pub source_document_id: &'a str,
+    pub source_line_id: &'a str,
+    pub source_version: &'a str,
+    pub cost_stage: CostStage,
+    pub cost_type: CostType,
+}
+
 #[allow(async_fn_in_trait)]
 pub trait CostEntryRepositoryExt {
     /// 分页检索成本事实列表（投影查询）。
@@ -243,6 +254,21 @@ pub trait CostEntryRepositoryExt {
         source_document_id: &str,
         executor: &mut dyn Executor,
     ) -> Result<Vec<CostEntry>>;
+
+    /// 按来源单据与事实类型集合读取已过账的成本冲减分录。
+    async fn list_reductions_by_sources(
+        &self,
+        source_document_ids: &[String],
+        source_fact_types: &[&str],
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<CostEntry>>;
+
+    /// 按业务幂等来源键读取成本分录。
+    async fn find_by_source_identity(
+        &self,
+        identity: &CostEntrySourceIdentity<'_>,
+        executor: &mut dyn Executor,
+    ) -> Result<Option<CostEntry>>;
 }
 
 impl CostEntryRepositoryExt for persistence_core::Repository<'_, CostEntry> {
@@ -281,6 +307,45 @@ impl CostEntryRepositoryExt for persistence_core::Repository<'_, CostEntry> {
                 "source_document_id": source_document_id,
                 "cost_type": CostType::Product.as_str(),
                 "cost_stage": CostStage::Reduction.as_str(),
+            },
+            executor,
+        )
+        .await
+    }
+
+    async fn list_reductions_by_sources(
+        &self,
+        source_document_ids: &[String],
+        source_fact_types: &[&str],
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<CostEntry>> {
+        if source_document_ids.is_empty() || source_fact_types.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.find_many(
+            doc! {
+                "cost_stage": CostStage::Reduction.as_str(),
+                "source_document_id": { "$in": source_document_ids },
+                "source_fact_type": { "$in": source_fact_types },
+            },
+            executor,
+        )
+        .await
+    }
+
+    async fn find_by_source_identity(
+        &self,
+        identity: &CostEntrySourceIdentity<'_>,
+        executor: &mut dyn Executor,
+    ) -> Result<Option<CostEntry>> {
+        self.find_one(
+            doc! {
+                "source_fact_type": identity.source_fact_type,
+                "source_document_id": identity.source_document_id,
+                "source_line_id": identity.source_line_id,
+                "source_version": identity.source_version,
+                "cost_stage": identity.cost_stage.as_str(),
+                "cost_type": identity.cost_type.as_str(),
             },
             executor,
         )

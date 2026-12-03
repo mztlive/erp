@@ -12,7 +12,11 @@ pub mod reship_guard;
 pub use reship_guard::ensure_acceptance_reverse_not_breaking_completed_reship;
 pub mod sales_return;
 pub mod sales_return_disposition;
+pub mod sales_return_valuation;
 pub use sales_return::{enrich_sales_return_case_views, resolve_warehouse_handler};
+pub use sales_return_valuation::{
+    evaluate_customer_settlement_coverage, evaluate_sales_return_gross_valuation,
+};
 mod supplier_refund;
 use std::sync::Arc;
 
