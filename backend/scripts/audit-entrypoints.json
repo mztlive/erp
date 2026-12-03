@@ -4987,48 +4987,6 @@
       "reason": "客户售价维护在同一审计事务中重验维护权限与责任范围，保存商品池、陈列、套餐合计、册版本及幂等收据；同键重放不再次加价或追加成功事件，审计仅记录册身份。"
     },
     {
-      "path": "crates/orchestration/erp-order-to-cash/src/test_data/mod.rs",
-      "function": "audit_context",
-      "policy": "Audited",
-      "stage": "MetadataFactory",
-      "boundaries": [
-        "BusinessEventContext::new"
-      ],
-      "call_counts": {
-        "BusinessEventContext::new": 1
-      },
-      "location_count": 1,
-      "reason": "元数据工厂 audit_context 通过 BusinessEventContext::new 构造并校验测试数据治理审计上下文；实际业务写入与持久化事件由 isolate 和 restore 通过 run_audited_event 原子执行。"
-    },
-    {
-      "path": "crates/orchestration/erp-order-to-cash/src/test_data/mod.rs",
-      "function": "isolate",
-      "policy": "Audited",
-      "stage": "Transaction",
-      "boundaries": [
-        "run_audited_event"
-      ],
-      "call_counts": {
-        "run_audited_event": 1
-      },
-      "location_count": 1,
-      "reason": "测试数据隔离命令通过 run_audited_event 在同一事务内执行权限校验、预览令牌核对、批次隔离标记写入及成功审计持久化。"
-    },
-    {
-      "path": "crates/orchestration/erp-order-to-cash/src/test_data/mod.rs",
-      "function": "restore",
-      "policy": "Audited",
-      "stage": "Transaction",
-      "boundaries": [
-        "run_audited_event"
-      ],
-      "call_counts": {
-        "run_audited_event": 1
-      },
-      "location_count": 1,
-      "reason": "测试数据恢复命令通过 run_audited_event 在同一事务内执行权限校验、批次可见性恢复及成功审计持久化。"
-    },
-    {
       "path": "crates/orchestration/erp-procure-to-pay/src/procure_to_pay/cancel_approval.rs",
       "function": "apply",
       "policy": "Audited",

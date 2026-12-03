@@ -33,19 +33,17 @@ import { cn } from "@/lib/utils"
 
 type InternalOption = ComboboxOption & { __search: string }
 
-function toInternal(option: ComboboxOption): InternalOption {
-    return {
+function toInternal(options: readonly ComboboxOption[]): InternalOption[] {
+    return options.map((option) => ({
         ...option,
         __search: [option.label, option.value, option.keywords]
             .filter(Boolean)
             .join(" "),
-    }
+    }))
 }
 
 export type MultiOptionComboboxProps = ComboboxRefreshProps & {
     options: readonly ComboboxOption[]
-    /** 远程搜索时，仅用于回显当前候选中缺失的已选项。 */
-    selectedOptions?: readonly ComboboxOption[]
     /** 已选值；多选用逗号分隔值数组承载。 */
     value: readonly string[]
     onValueChange: (value: string[]) => void
@@ -84,7 +82,6 @@ export type MultiOptionComboboxProps = ComboboxRefreshProps & {
  */
 export function MultiOptionCombobox({
     options,
-    selectedOptions,
     value,
     onValueChange,
     placeholder = "请选择",
@@ -111,17 +108,12 @@ export function MultiOptionCombobox({
     onLoadMore,
     loadMoreId,
 }: MultiOptionComboboxProps) {
-    const items = React.useMemo(() => options.map(toInternal), [options])
-    const retainedItems = React.useMemo(
-        () => selectedOptions?.map(toInternal),
-        [selectedOptions],
-    )
+    const items = React.useMemo(() => toInternal(options), [options])
     const selected = React.useMemo(
         () =>
             value.map(
                 (key) =>
-                    items.find((item) => item.value === key) ??
-                    retainedItems?.find((item) => item.value === key) ?? {
+                    items.find((item) => item.value === key) ?? {
                         value: key,
                         label: loading
                             ? MISSING_SELECTION_CHECKING_LABEL
@@ -129,7 +121,7 @@ export function MultiOptionCombobox({
                         __search: "",
                     },
             ),
-        [items, retainedItems, value, loading],
+        [items, value, loading],
     )
     const anchorRef = useComboboxAnchor()
 

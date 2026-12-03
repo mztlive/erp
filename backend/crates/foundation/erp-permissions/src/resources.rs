@@ -83,8 +83,6 @@ pub const DELIVERY: &str = "delivery";
 
 /// `demo_master_data` 资源。
 pub const DEMO_MASTER_DATA: &str = "demo_master_data";
-/// 测试单据隔离。
-pub const TEST_DATA: &str = "test_data";
 
 /// `document_attachment` 资源。
 pub const DOCUMENT_ATTACHMENT: &str = "document_attachment";

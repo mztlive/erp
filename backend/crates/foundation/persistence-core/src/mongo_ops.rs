@@ -19,9 +19,9 @@ use mongodb::results::{DeleteResult, UpdateResult};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::Executor;
 use crate::errors::Result;
 use crate::executor::session;
-use crate::{Executor, isolation};
 
 /// 按执行器是否携带会话，展开 MongoDB 驱动的带/不带 `session` 调用。
 ///
@@ -93,10 +93,7 @@ where
 {
     Box::pin(async move {
         executor.next_read();
-        let result = exec_with_session!(
-            executor,
-            collection.update_one(isolation::filter(collection.name(), filter), update).upsert(upsert)
-        );
+        let result = exec_with_session!(executor, collection.update_one(filter, update).upsert(upsert));
         Ok(result)
     })
 }
@@ -113,10 +110,7 @@ where
 {
     Box::pin(async move {
         executor.next_read();
-        let result = exec_with_session!(
-            executor,
-            collection.update_many(isolation::filter(collection.name(), filter), update)
-        );
+        let result = exec_with_session!(executor, collection.update_many(filter, update));
         Ok(result)
     })
 }
@@ -134,10 +128,7 @@ where
 {
     Box::pin(async move {
         executor.next_read();
-        let result = exec_with_session!(
-            executor,
-            collection.update_many(isolation::filter(collection.name(), filter), pipeline)
-        );
+        let result = exec_with_session!(executor, collection.update_many(filter, pipeline));
         Ok(result)
     })
 }
@@ -155,9 +146,8 @@ where
 {
     Box::pin(async move {
         executor.next_read();
-        let operation = collection
-            .find_one_and_update(isolation::filter(collection.name(), filter), pipeline)
-            .return_document(ReturnDocument::After);
+        let operation =
+            collection.find_one_and_update(filter, pipeline).return_document(ReturnDocument::After);
         let document = exec_with_session!(executor, operation);
         Ok(document)
     })
@@ -174,10 +164,7 @@ where
 {
     Box::pin(async move {
         executor.next_read();
-        let result = exec_with_session!(
-            executor,
-            collection.delete_many(isolation::filter(collection.name(), filter))
-        );
+        let result = exec_with_session!(executor, collection.delete_many(filter));
         Ok(result)
     })
 }
@@ -193,8 +180,7 @@ where
 {
     Box::pin(async move {
         executor.next_read();
-        let result =
-            exec_with_session!(executor, collection.delete_one(isolation::filter(collection.name(), filter)));
+        let result = exec_with_session!(executor, collection.delete_one(filter));
         Ok(result)
     })
 }
@@ -209,8 +195,7 @@ where
     T: DeserializeOwned + Send + Sync + 'a,
 {
     Box::pin(async move {
-        let document =
-            exec_with_session!(executor, collection.find_one(isolation::filter(collection.name(), filter)));
+        let document = exec_with_session!(executor, collection.find_one(filter));
         Ok(document)
     })
 }
@@ -218,20 +203,6 @@ where
 /// 按过滤及排序、分页等选项取完本次游标。若有会话，每次游标读取都继续借用同一会话；
 /// 任何查询、取数或解码错误均返回，不交付部分结果。
 pub fn find_many<'a, T>(
-    collection: &'a Collection<T>,
-    filter: Document,
-    options: FindOptions,
-    executor: &'a mut dyn Executor,
-) -> BoxFuture<'a, Result<Vec<T>>>
-where
-    T: DeserializeOwned + Send + Sync + 'a,
-{
-    let filter = isolation::filter(collection.name(), filter);
-    find_many_including_isolated(collection, filter, options, executor)
-}
-
-/// 专供治理预览和恢复校验。调用方须先通过治理权限检查。
-pub fn find_many_including_isolated<'a, T>(
     collection: &'a Collection<T>,
     filter: Document,
     options: FindOptions,
@@ -273,10 +244,7 @@ where
     Box::pin(async move {
         let collection = collection.clone_with_type::<ExistsDocument>();
         let projection = doc! { "_id": 1 };
-        let document = exec_with_session!(
-            executor,
-            collection.find_one(isolation::filter(collection.name(), filter)).projection(projection)
-        );
+        let document = exec_with_session!(executor, collection.find_one(filter).projection(projection));
         Ok(document.is_some())
     })
 }
@@ -295,10 +263,7 @@ where
     T: Send + Sync + 'a,
 {
     Box::pin(async move {
-        let count = exec_with_session!(
-            executor,
-            collection.count_documents(isolation::filter(collection.name(), filter))
-        );
+        let count = exec_with_session!(executor, collection.count_documents(filter));
         Ok(count)
     })
 }
@@ -313,12 +278,7 @@ pub fn distinct<'a, T>(
 where
     T: Send + Sync + 'a,
 {
-    Box::pin(async move {
-        Ok(exec_with_session!(
-            executor,
-            collection.distinct(field, isolation::filter(collection.name(), filter))
-        ))
-    })
+    Box::pin(async move { Ok(exec_with_session!(executor, collection.distinct(field, filter))) })
 }
 
 /// 从多个匹配候选中按领域指定顺序原子选取并更新第一条，返回更新后的文档，未命中返回 `None`。
@@ -336,7 +296,7 @@ where
     Box::pin(async move {
         executor.next_read();
         let operation = collection
-            .find_one_and_update(isolation::filter(collection.name(), filter), pipeline)
+            .find_one_and_update(filter, pipeline)
             .sort(sort)
             .return_document(ReturnDocument::After);
         Ok(exec_with_session!(executor, operation))
@@ -356,25 +316,8 @@ where
 {
     Box::pin(async move {
         executor.next_read();
-        Ok(exec_with_session!(
-            executor,
-            collection.update_one(isolation::filter(collection.name(), filter), pipeline)
-        ))
+        Ok(exec_with_session!(executor, collection.update_one(filter, pipeline)))
     })
-}
-
-/// 在已授权的治理事务内仅清除指定批次的标记。
-pub async fn restore_isolated(
-    collection: &Collection<Document>,
-    ids: &[Bson],
-    batch_id: &str,
-    executor: &mut dyn Executor,
-) -> Result<u64> {
-    executor.next_read();
-    let filter = doc! { "_id": {"$in": ids}, isolation::FIELD: batch_id };
-    let update = doc! { "$unset": { isolation::FIELD: "" } };
-    let result = exec_with_session!(executor, collection.update_many(filter, update));
-    Ok(result.modified_count)
 }
 
 #[cfg(test)]

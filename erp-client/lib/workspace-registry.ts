@@ -833,13 +833,6 @@ export const WORKSPACE_NAV_GROUPS: readonly WorkspaceNavGroup[] =
                     icon: DatabaseIcon,
                     requiredPermissions: ["demo_master_data:read"],
                 },
-                {
-                    routeId: "W19",
-                    href: "/system/test-data",
-                    label: "测试数据管理",
-                    icon: FileStackIcon,
-                    requiredPermissions: ["test_data:read"],
-                },
             ],
         },
     ])

@@ -44,7 +44,6 @@ pub(crate) const DOMAIN_MODULES: &[&str] = &[
     "integration_ops",
     // 演示主数据与其他管理端路由采用相同的显式目录约束。
     "demo_master_data",
-    "test_data",
 ];
 
 #[derive(Debug, Clone)]

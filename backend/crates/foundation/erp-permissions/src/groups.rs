@@ -85,12 +85,6 @@ pub const DEMO_MASTER_DATA: PermissionGroupDef = PermissionGroupDef {
     description: "生成演示资料；清空数据库时仅保留 admin",
 };
 
-/// 测试单据隔离。
-pub const TEST_DATA: PermissionGroupDef = PermissionGroupDef {
-    name: "测试数据管理",
-    description: "按批次隔离与恢复已核实的测试单据",
-};
-
 /// 单据注册。
 pub const DOCUMENT_REGISTRY: PermissionGroupDef =
     PermissionGroupDef { name: "单据注册", description: "跨域单据稳定注册表与工作流动作" };

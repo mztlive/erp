@@ -8519,53 +8519,5 @@
     "guards": [
       "demo_master_data:remove"
     ]
-  },
-  {
-    "method": "GET",
-    "path": "/test-data/batches",
-    "handler": "test_data::test_data_history",
-    "code": "test_data:read",
-    "group": "测试数据管理",
-    "group_desc": "按批次隔离与恢复已核实的测试单据",
-    "description": "查看隔离记录",
-    "guards": [
-      "test_data:read"
-    ]
-  },
-  {
-    "method": "POST",
-    "path": "/test-data/preview",
-    "handler": "test_data::test_data_preview",
-    "code": "test_data:read",
-    "group": "测试数据管理",
-    "group_desc": "按批次隔离与恢复已核实的测试单据",
-    "description": "预览测试单据及影响范围",
-    "guards": [
-      "test_data:read"
-    ]
-  },
-  {
-    "method": "POST",
-    "path": "/test-data/batches",
-    "handler": "test_data::test_data_isolate",
-    "code": "test_data:manage",
-    "group": "测试数据管理",
-    "group_desc": "按批次隔离与恢复已核实的测试单据",
-    "description": "隔离测试单据",
-    "guards": [
-      "test_data:manage"
-    ]
-  },
-  {
-    "method": "POST",
-    "path": "/test-data/batches/{id}/restore",
-    "handler": "test_data::test_data_restore",
-    "code": "test_data:manage",
-    "group": "测试数据管理",
-    "group_desc": "按批次隔离与恢复已核实的测试单据",
-    "description": "恢复测试单据",
-    "guards": [
-      "test_data:manage"
-    ]
   }
 ]

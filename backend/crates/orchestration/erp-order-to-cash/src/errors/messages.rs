@@ -545,35 +545,3 @@ pub(crate) mod shared {
         Error::ValidationError("无法确认提交人账号，请重新登录后再提交".into())
     }
 }
-
-pub(crate) mod test_data {
-    use crate::Error;
-
-    pub(crate) fn invalid_order_numbers() -> Error {
-        Error::ValidationError("每批请输入 1 至 20 个有效的销售单号".into())
-    }
-
-    pub(crate) fn invalid_reason() -> Error {
-        Error::ValidationError("请填写隔离原因，最多 200 字".into())
-    }
-
-    pub(crate) fn preview_changed() -> Error {
-        Error::ConflictError("单据或关联记录已变化，请重新预览".into())
-    }
-
-    pub(crate) fn restore_changed() -> Error {
-        Error::ConflictError("隔离记录已变化，请刷新并核对批次".into())
-    }
-
-    pub(crate) fn batch_missing() -> Error {
-        Error::NotFound("找不到该隔离批次".into())
-    }
-
-    pub(crate) fn chain_too_large() -> Error {
-        Error::ValidationError("关联记录过多，请减少本批销售单后重试".into())
-    }
-
-    pub(crate) fn invalid_chain() -> Error {
-        Error::ConflictError("关联记录缺少有效标识，请核对原单".into())
-    }
-}

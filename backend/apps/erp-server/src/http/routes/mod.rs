@@ -55,7 +55,6 @@ mod supplier_fulfillment;
 mod supplier_offering;
 mod supplier_portal;
 mod supplier_settlement;
-mod test_data;
 mod warehouse;
 mod work_item;
 

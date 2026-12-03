@@ -37,7 +37,6 @@ pub mod supplier_fulfillment;
 pub mod supplier_offering;
 pub mod supplier_portal;
 pub mod supplier_settlement;
-pub mod test_data;
 pub mod warehouse;
 pub mod work_item;
 
