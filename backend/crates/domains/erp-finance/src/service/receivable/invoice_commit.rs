@@ -20,6 +20,7 @@ use crate::entity::receivable::{Invoice, InvoiceDirection};
 /// 结果：方向为 `Sales` 时返回 `Ok(())`。
 /// 失败条件：
 /// * `ValidationError` - 发票方向非销项时返回 `应收登记命令只接受销项发票`
+///
 /// 调用边界：纯内存校验，不触及 I/O、时钟或事务。
 ///
 /// 输入约定：
@@ -92,6 +93,7 @@ impl CommitInvoiceRequest {
     /// * `ValidationError` - `new` 与 `existing` 字段同时提供、同时缺失、
     ///   `expected_version` 为 `None` 或 `0`、非销项发票类型、`allocations` 为空
     ///   时返回
+    ///
     /// 调用边界：
     /// * I/O-free：不查询数据库、不触及全局时钟/ID 生成器
     /// * 确定性：同输入必得同输出或同首错，分配顺序与输入一致

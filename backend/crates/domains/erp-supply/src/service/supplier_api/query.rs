@@ -15,6 +15,7 @@ impl SupplierApiService {
     /// 失败条件：
     /// * `ValidationError` - 分页参数非法或排序字段不在白名单
     /// * `RepositoryError` - 数据库查询失败
+    ///
     /// `executor`：已完成连接列表功能资格检查的原快照事务执行器。
     pub async fn connection_list(
         &self,

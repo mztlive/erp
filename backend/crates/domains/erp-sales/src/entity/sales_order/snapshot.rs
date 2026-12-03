@@ -171,7 +171,7 @@ impl InvoiceRequirementSnapshot {
 }
 
 /// 表头结构化快照创建入参（原始字符串，由 [`HeaderSnapshots::build`] 统一规范化）。
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HeaderSnapshotData {
     /// 客户名称。
     pub customer_name: String,
@@ -210,21 +210,6 @@ impl HeaderSnapshotData {
             payment_term_name: payment_term.payment_term_name.clone(),
             invoice_type: invoice_requirement.invoice_type.clone(),
             tax_point: invoice_requirement.tax_point.clone(),
-        }
-    }
-}
-
-impl Default for HeaderSnapshotData {
-    // 为测试或占位生成空表头快照；建正式实体仍须通过非空校验。
-    fn default() -> Self {
-        Self {
-            customer_name: String::new(),
-            contract_no: None,
-            settlement_party_name: None,
-            payment_term_code: String::new(),
-            payment_term_name: String::new(),
-            invoice_type: String::new(),
-            tax_point: String::new(),
         }
     }
 }

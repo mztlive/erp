@@ -176,8 +176,7 @@ fn formula_key(cell: &Cell, field: &str) -> Option<String> {
 mod tests {
     use erp_sales::entity::sales_inquiry_pool::{
         POOL_DELIVERY_HEADERS as HEADERS, POOL_DELIVERY_HEADERS_V5 as HEADERS_V5,
-        POOL_DELIVERY_SOURCE_HEADERS as SOURCE_FIELDS,
-        POOL_DELIVERY_SOURCE_HEADERS_V5 as SOURCE_FIELDS_V5,
+        POOL_DELIVERY_SOURCE_HEADERS as SOURCE_FIELDS, POOL_DELIVERY_SOURCE_HEADERS_V5 as SOURCE_FIELDS_V5,
     };
 
     use super::*;

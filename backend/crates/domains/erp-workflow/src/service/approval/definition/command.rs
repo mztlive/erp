@@ -401,7 +401,8 @@ pub(super) fn lock_command_identity(
     expected_lock: u64,
     actor_id: &str,
 ) -> Result<PreparedDefinitionIdentity> {
-    if !matches!(command_kind, ApprovalCommandKind::PublishDefinition | ApprovalCommandKind::RetireDefinition) {
+    if !matches!(command_kind, ApprovalCommandKind::PublishDefinition | ApprovalCommandKind::RetireDefinition)
+    {
         return Err(Error::Internal(crate::error::messages::approval::COMMAND_PUBLISH_FAILED.to_string()));
     }
     let current = ApprovalCommandIdentity::new(
@@ -893,5 +894,4 @@ mod tests {
                 .is_err()
         );
     }
-
 }

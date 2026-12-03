@@ -116,6 +116,10 @@ codegen-backend = "cranelift"
 
 [profile.dev.package."*"]
 codegen-backend = "llvm"
+
+# Cranelift 在 macOS ARM64 上无法正常展开 panic，导致 catch_unwind / spawn panic 单测中止；测试保持 LLVM。
+[profile.test]
+codegen-backend = "llvm"
 EOF
 
 echo "已启用本地快速开发配置 (nightly + Cranelift + -Zthreads=8 + workspace feature-unification)"

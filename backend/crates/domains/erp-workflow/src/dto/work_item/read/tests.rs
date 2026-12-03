@@ -261,12 +261,9 @@ fn document_approval_maps_to_signed_workspace_and_approval_family() {
         Some("stock_adjustment")
     );
 
-    let sales_return = handler_route(
-        WorkItemType::DocumentApproval,
-        "sales_return_case",
-        "sales_return_case_approver",
-    )
-    .unwrap();
+    let sales_return =
+        handler_route(WorkItemType::DocumentApproval, "sales_return_case", "sales_return_case_approver")
+            .unwrap();
     assert_eq!(sales_return.handler_key, "document_approval");
     assert_eq!(sales_return.destination_workspace_id, "W05");
     assert_eq!(

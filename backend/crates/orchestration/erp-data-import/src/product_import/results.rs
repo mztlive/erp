@@ -9,10 +9,9 @@ use erp_support::{BackgroundJob, BackgroundJobId, BackgroundJobItemRow, BulkJobE
 use persistence_core::Transactional;
 use serde::Serialize;
 
-use super::ProductImportProcess;
 use super::execute::JobRowSource;
 use super::views::item_result_summary;
-use super::{legacy, submit};
+use super::{ProductImportProcess, legacy, submit};
 use crate::{Error, Result};
 
 /// 某一执行状态的商品导入行和对应的模板表头。

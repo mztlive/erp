@@ -27,11 +27,13 @@ impl ImportApplyProcess {
     ///
     /// - `params`：查询参数（`batch_id` 为主要筛选）。
     /// - `actor`：当前查询人，用于任务授权投影。
+    ///
     /// 工作项授权使用构造时注入的应用授权服务。
     ///
     /// 返回契约形状的分页视图。无权或不存在的任务降级为只读投影，不因此失败。
     ///
     /// * `ValidationError` - 分页参数非法或排序字段不在白名单。
+    ///
     /// 确认或任务查询失败、责任目的地解析失败，以及除 `Forbidden` 与 `NotFound` 以外的任务授权失败，返回对应错误。
     pub async fn confirmation_list(
         &self,

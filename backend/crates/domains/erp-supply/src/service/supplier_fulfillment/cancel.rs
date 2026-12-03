@@ -64,6 +64,7 @@ impl SupplierFulfillmentService {
     /// 全部动作行都属于该子订单时无返回值。
     /// 失败条件：
     /// * `BusinessLogicError` - 明细归属非法
+    ///
     /// 仓储读取明细失败时返回对应错误。
     /// `executor`：原售后命令授权及写入的事务执行器。
     pub async fn ensure_action_lines(

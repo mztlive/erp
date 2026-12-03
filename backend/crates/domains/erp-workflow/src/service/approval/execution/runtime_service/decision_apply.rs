@@ -727,6 +727,22 @@ pub(super) fn map_runtime_graph_error(error: bpm::engine::EngineError) -> Error 
     crate::error::messages::approval::approval_workflow_unavailable()
 }
 
+// 只有当前真实审批来源的正式分配尚未生效才转成可重试状态；保留中央对象授权，不能因此放行任务。
+async fn decision_source_readiness(
+    port: &impl WorkflowAuthorizationPort,
+    actor: &AuditActor,
+    snapshot: &ApprovalSubjectSnapshot,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let source = match snapshot.document_type {
+        DocumentType::SalesOrder => OrderTaskSource::Sales(snapshot.business_object_id.clone()),
+        DocumentType::PurchaseOrder => OrderTaskSource::Purchase(snapshot.business_object_id.clone()),
+        _ => return Ok(()),
+    };
+    port.approval_source_readiness(actor, &source, snapshot.approval_process_instance_id.as_ref(), executor)
+        .await
+}
+
 #[cfg(test)]
 mod rejection_replay_tests {
     use bpm::ids::ApprovalCommandReceiptId;
@@ -792,20 +808,4 @@ mod rejection_replay_tests {
         .unwrap();
         assert!(ensure_decision_receipt_scope(&receipt, &other).is_err());
     }
-}
-
-// 只有当前真实审批来源的正式分配尚未生效才转成可重试状态；保留中央对象授权，不能因此放行任务。
-async fn decision_source_readiness(
-    port: &impl WorkflowAuthorizationPort,
-    actor: &AuditActor,
-    snapshot: &ApprovalSubjectSnapshot,
-    executor: &mut dyn Executor,
-) -> Result<()> {
-    let source = match snapshot.document_type {
-        DocumentType::SalesOrder => OrderTaskSource::Sales(snapshot.business_object_id.clone()),
-        DocumentType::PurchaseOrder => OrderTaskSource::Purchase(snapshot.business_object_id.clone()),
-        _ => return Ok(()),
-    };
-    port.approval_source_readiness(actor, &source, snapshot.approval_process_instance_id.as_ref(), executor)
-        .await
 }

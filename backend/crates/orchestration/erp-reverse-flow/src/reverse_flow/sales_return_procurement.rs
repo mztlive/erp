@@ -549,15 +549,15 @@ mod tests {
             Err(Error::BusinessLogicError(_))
         ));
         assert!(matches!(
-            ensure_procurement_return_task_ownership("buyer-1", &[other.clone()], &[], &[]),
+            ensure_procurement_return_task_ownership("buyer-1", std::slice::from_ref(&other), &[], &[]),
             Err(Error::Forbidden(_))
         ));
         assert!(matches!(
-            ensure_procurement_return_task_ownership("buyer-1", &[mine.clone()], &[], &[inspect]),
+            ensure_procurement_return_task_ownership("buyer-1", std::slice::from_ref(&mine), &[], &[inspect]),
             Err(Error::BusinessLogicError(_))
         ));
         assert!(matches!(
-            ensure_procurement_return_task_ownership("buyer-1", &[mine.clone()], &[other], &[]),
+            ensure_procurement_return_task_ownership("buyer-1", std::slice::from_ref(&mine), &[other], &[]),
             Err(Error::BusinessLogicError(_))
         ));
         assert!(ensure_procurement_return_task_ownership("buyer-1", &[mine], &[], &[]).is_ok());
@@ -572,11 +572,13 @@ mod tests {
         );
         let base_line = make_line();
 
-        assert!(ensure_procurement_return_case_clean(&base_case, &[base_line.clone()], &[]).is_ok());
+        assert!(
+            ensure_procurement_return_case_clean(&base_case, std::slice::from_ref(&base_line), &[]).is_ok()
+        );
         assert!(
             ensure_procurement_return_case_clean(
                 &base_case,
-                &[base_line.clone()],
+                std::slice::from_ref(&base_line),
                 &[make_pr(PurchaseReturnStatus::Voided), make_pr(PurchaseReturnStatus::Rejected)],
             )
             .is_ok()
@@ -585,14 +587,14 @@ mod tests {
         let mut posted = base_case.clone();
         posted.credit_posted_at = Some(Instant::from_unix_secs(1_700_000_000));
         assert!(matches!(
-            ensure_procurement_return_case_clean(&posted, &[base_line.clone()], &[]),
+            ensure_procurement_return_case_clean(&posted, std::slice::from_ref(&base_line), &[]),
             Err(Error::BusinessLogicError(_))
         ));
 
         let mut waived = base_case.clone();
         waived.supplier_recovery_waived_at = Some(Instant::from_unix_secs(1_700_000_000));
         assert!(matches!(
-            ensure_procurement_return_case_clean(&waived, &[base_line.clone()], &[]),
+            ensure_procurement_return_case_clean(&waived, std::slice::from_ref(&base_line), &[]),
             Err(Error::BusinessLogicError(_))
         ));
 
@@ -621,7 +623,7 @@ mod tests {
                 matches!(
                     ensure_procurement_return_case_clean(
                         &base_case,
-                        &[base_line.clone()],
+                        std::slice::from_ref(&base_line),
                         &[make_pr(blocking)]
                     ),
                     Err(Error::BusinessLogicError(_))

@@ -146,6 +146,7 @@ impl ContractService {
     /// 失败条件：
     /// * `NotFound` - 合同不存在或不在读取范围内
     /// * `ConflictError` - 查询过程中范围变化
+    ///
     /// 详情经固定授权条件读取，完整补齐后检查原凭证；历史参与只补充读取。
     pub async fn contract_detail(&self, id: &str, actor: &AuditActor) -> Result<ContractDetailView> {
         let service = self.clone();

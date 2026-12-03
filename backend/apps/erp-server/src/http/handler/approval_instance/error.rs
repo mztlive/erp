@@ -251,6 +251,10 @@ pub(crate) const MINE_CURSOR_NEGATIVE_SORT_TIME: &str = "mine cursor sort_time �
 
 pub(crate) const CURSOR_VIEW_UNKNOWN: &str = "cursor 包含未知 view";
 
+pub(super) const CURSOR_SORT_TIME_INVALID: &str = "cursor 的排序时间必须是整数";
+
+pub(super) const CURSOR_EXECUTION_NUMBER_INVALID: &str = "cursor 必须是执行序号";
+
 #[cfg(test)]
 mod tests {
     use axum::body::to_bytes;
@@ -365,7 +369,3 @@ mod tests {
         assert_eq!(unauthorized.1["errorMessage"], "库存调整单不存在，请刷新后重新选择");
     }
 }
-
-pub(super) const CURSOR_SORT_TIME_INVALID: &str = "cursor 的排序时间必须是整数";
-
-pub(super) const CURSOR_EXECUTION_NUMBER_INVALID: &str = "cursor 必须是执行序号";

@@ -39,10 +39,6 @@ impl Error {
         Self::ValidationError("页码超出上限".into())
     }
 
-    pub(crate) fn return_page_size_limit() -> Self {
-        Self::ValidationError("分页大小超出上限".into())
-    }
-
     pub(crate) fn return_procurement_source_unconfirmed() -> Self {
         Self::ConflictError("售后单尚未确认原采购来源，请完成采购溯源后再提交".into())
     }

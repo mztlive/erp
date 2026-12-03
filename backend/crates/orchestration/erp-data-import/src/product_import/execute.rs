@@ -425,52 +425,6 @@ fn recorded(
     RecordedOutcome { status, code: code.map(str::to_string), summary: Some(summary), object_type, object_id }
 }
 
-#[cfg(test)]
-mod outcome_tests {
-    use erp_catalog::PRODUCT_IMPORT_HEADERS;
-
-    use super::*;
-    use crate::product_import::supply_input::SupplyImportInput;
-
-    #[test]
-    fn joint_import_records_all_missing_required_columns() {
-        let mut cells = vec![String::new(); PRODUCT_IMPORT_HEADERS.len()];
-        cells[10] = "140".into();
-        cells[13] = "SUP-001".into();
-        cells[14] = "ORDER-001".into();
-        cells[15] = "13".into();
-        let today = "2026-12-01".parse().unwrap();
-
-        for (order_code, expected) in [
-            ("ORDER-001", "J 列「供应商代发成本价（含税，元）」不能为空"),
-            ("", "J 列「供应商代发成本价（含税，元）」不能为空；O 列「供应商订货编码」不能为空"),
-        ] {
-            cells[14] = order_code.into();
-            let Err(error) = SupplyImportInput::from_cells(&cells, today) else {
-                panic!("代发成本价为空的行应校验失败");
-            };
-            let outcome = record_row_outcome(Err(error));
-            assert_eq!(outcome.status, ItemStatus::Failed);
-            assert_eq!(outcome.code.as_deref(), Some("import_failed"));
-            assert_eq!(outcome.summary.as_deref(), Some(expected));
-        }
-    }
-
-    #[test]
-    fn row_result_displays_public_validation_reason() {
-        let issues = ValidationIssues::field("skus[0].name", "SKU名称不能为空");
-        let outcome = record_row_outcome(Err(Error::InvalidInput(issues)));
-        assert_eq!(outcome.summary.as_deref(), Some("SKU名称不能为空"));
-    }
-
-    #[test]
-    fn row_result_does_not_copy_unstructured_internal_detail() {
-        let outcome =
-            record_row_outcome(Err(erp_core::Error::from("storage endpoint private.example").into()));
-        assert!(!outcome.summary.unwrap().contains("private.example"));
-    }
-}
-
 /// 本轮导入的行来源与字典缓存；执行和保存由逐行编排统一控制。
 struct ProductImportRows<'a> {
     process: &'a ProductImportProcess,
@@ -518,5 +472,51 @@ impl ImportRowExecution for ProductImportRows<'_> {
     // 版本冲突、明细或任务写入、事务提交失败时返回对应错误。
     async fn persist(&mut self, job: &mut BackgroundJob, item: BackgroundJobItem) -> Result<()> {
         self.process.persist_progress(job, item).await
+    }
+}
+
+#[cfg(test)]
+mod outcome_tests {
+    use erp_catalog::PRODUCT_IMPORT_HEADERS;
+
+    use super::*;
+    use crate::product_import::supply_input::SupplyImportInput;
+
+    #[test]
+    fn joint_import_records_all_missing_required_columns() {
+        let mut cells = vec![String::new(); PRODUCT_IMPORT_HEADERS.len()];
+        cells[10] = "140".into();
+        cells[13] = "SUP-001".into();
+        cells[14] = "ORDER-001".into();
+        cells[15] = "13".into();
+        let today = "2026-12-01".parse().unwrap();
+
+        for (order_code, expected) in [
+            ("ORDER-001", "J 列「供应商代发成本价（含税，元）」不能为空"),
+            ("", "J 列「供应商代发成本价（含税，元）」不能为空；O 列「供应商订货编码」不能为空"),
+        ] {
+            cells[14] = order_code.into();
+            let Err(error) = SupplyImportInput::from_cells(&cells, today) else {
+                panic!("代发成本价为空的行应校验失败");
+            };
+            let outcome = record_row_outcome(Err(error));
+            assert_eq!(outcome.status, ItemStatus::Failed);
+            assert_eq!(outcome.code.as_deref(), Some("import_failed"));
+            assert_eq!(outcome.summary.as_deref(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn row_result_displays_public_validation_reason() {
+        let issues = ValidationIssues::field("skus[0].name", "SKU名称不能为空");
+        let outcome = record_row_outcome(Err(Error::InvalidInput(issues)));
+        assert_eq!(outcome.summary.as_deref(), Some("SKU名称不能为空"));
+    }
+
+    #[test]
+    fn row_result_does_not_copy_unstructured_internal_detail() {
+        let outcome =
+            record_row_outcome(Err(erp_core::Error::from("storage endpoint private.example").into()));
+        assert!(!outcome.summary.unwrap().contains("private.example"));
     }
 }

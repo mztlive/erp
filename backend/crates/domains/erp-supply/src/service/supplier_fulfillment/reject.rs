@@ -16,6 +16,7 @@ impl SupplierFulfillmentService {
     /// 返回 `PLACE` 动作实体。
     /// 失败条件：
     /// * `NotFound` - 不存在 `PLACE` 动作
+    ///
     /// 仓储查询失败时向上传播错误。
     /// `executor`：原拒单命令授权及写入的事务执行器。
     pub async fn latest_place_action(

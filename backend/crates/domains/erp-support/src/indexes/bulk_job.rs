@@ -16,6 +16,7 @@ use crate::repository::extensions::BulkJobExt;
 /// - `background_job`：`job_no`、`request_id` 分别唯一；
 /// - `background_job_item`：`(background_job_id, item_no)` 唯一；
 /// - 快照/任务按创建人、状态与有效期查询索引（W02、W18 工作台）。
+///
 /// 身份类字段全局唯一（与 accounts 处理一致）：软删除后仍保留身份，避免复用破坏恢复语义。
 /// 当已有数据违反唯一约束或 MongoDB 无法创建索引时返回错误。
 pub async fn ensure(db: &Database) -> Result<()> {

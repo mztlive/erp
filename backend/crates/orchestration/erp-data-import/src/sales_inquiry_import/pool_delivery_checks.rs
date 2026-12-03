@@ -115,9 +115,11 @@ mod tests {
     fn v5_checks_tolerate_banner_row_validate_row_2_headers_and_strip_to_11_columns() {
         let header_names = PoolTemplateVersion::V5.check_headers();
         let mut header_cells = vec![Cell::default(); 11];
-        header_cells.extend(
-            header_names.iter().map(|name| Cell { value: (*name).into(), text: true, ..Default::default() }),
-        );
+        header_cells.extend(header_names.iter().map(|name| Cell {
+            value: (*name).into(),
+            text: true,
+            ..Default::default()
+        }));
         let mut data_cells = vec![Cell::default(); 11];
         data_cells[8].value = "5".into();
         data_cells.extend((0..5).map(|_| Cell {
@@ -128,7 +130,10 @@ mod tests {
         }));
 
         let mut rows = vec![
-            Row { number: 1, cells: vec![Cell { value: "① 自动带出".into(), text: true, ..Default::default() }] },
+            Row {
+                number: 1,
+                cells: vec![Cell { value: "① 自动带出".into(), text: true, ..Default::default() }],
+            },
             Row { number: 2, cells: header_cells },
             Row { number: 3, cells: data_cells },
         ];

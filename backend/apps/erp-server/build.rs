@@ -70,8 +70,7 @@ fn main() {
     write_policy_catalog(&groups).expect("权限目录必须随运行版本生成");
     let contract = build_catalog::route_contract(&route_handlers).expect("路由权限合同必须可生成");
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo provides OUT_DIR"));
-    write_if_changed(&out_dir.join("permission_routes.json"), contract)
-        .expect("必须写入路由权限合同");
+    write_if_changed(&out_dir.join("permission_routes.json"), contract).expect("必须写入路由权限合同");
 
     #[cfg(not(test))]
     write_if_changed(

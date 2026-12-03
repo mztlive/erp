@@ -321,7 +321,10 @@ mod tests {
 
     use erp_core::common::time::Instant;
     use erp_core::delivery_policy::{DeliveryPolicy, DeliveryRegionRule, DeliveryRuleSet, DeliveryTerm};
-    use erp_core::ids::{SalesOrderLineId, SalesOrderRevisionLineId, SkuId, SkuRevisionId, SupplierAccountId, SupplierOfferingId};
+    use erp_core::ids::{
+        SalesOrderLineId, SalesOrderRevisionLineId, SkuId, SkuRevisionId, SupplierAccountId,
+        SupplierOfferingId,
+    };
     use erp_core::money::{Quantity, Rate, UnitPrice};
     use erp_core::region::RegionCode;
 
@@ -388,7 +391,8 @@ mod tests {
                         assigned_delivery_allocations: vec![],
                     },
                     product_kind: ProductKind::Physical,
-                    summary: ProcurementCoverageSummary::new("2".parse().unwrap(), "0".parse().unwrap()).unwrap(),
+                    summary: ProcurementCoverageSummary::new("2".parse().unwrap(), "0".parse().unwrap())
+                        .unwrap(),
                 },
                 supply: LineSupply {
                     offering: OfferingFact {
@@ -460,8 +464,7 @@ mod tests {
             price_basis: SupplyPriceBasis::Dropship,
         };
         let judgements =
-            judge_selected_delivery(&[test_selected_line(Some(test_quote()))], &direct_scope, None)
-                .unwrap();
+            judge_selected_delivery(&[test_selected_line(Some(test_quote()))], &direct_scope, None).unwrap();
         assert_eq!(judgements[0].template_name, None);
         assert_eq!(judgements[0].template_revision_no, None);
         assert!(!judgements[0].freight_extra);
@@ -488,9 +491,7 @@ mod tests {
             fulfillment_responsibility: FulfillmentResponsibility::SupplierDirect,
             price_basis: SupplyPriceBasis::Dropship,
         };
-        assert!(
-            judge_selected_delivery(&[test_selected_line(None)], &direct_scope, None).is_err()
-        );
+        assert!(judge_selected_delivery(&[test_selected_line(None)], &direct_scope, None).is_err());
 
         let mut extra_line = test_selected_line(None);
         extra_line.delivery_allocations[0].region_code = RegionCode::parse("310115").unwrap();
@@ -500,8 +501,7 @@ mod tests {
             ..direct_scope
         };
         let shanghai = RegionCode::parse("310115").unwrap();
-        let judgements =
-            judge_selected_delivery(&[extra_line], &bulk_scope, Some(&shanghai)).unwrap();
+        let judgements = judge_selected_delivery(&[extra_line], &bulk_scope, Some(&shanghai)).unwrap();
         assert_eq!(judgements[0].template_name.as_deref(), Some("西北不配送"));
         assert!(judgements[0].freight_extra);
     }

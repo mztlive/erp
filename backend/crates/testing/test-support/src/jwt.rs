@@ -48,10 +48,7 @@ pub fn mint_jwt(account_id: &str, secret: &str, exp_seconds: u64) -> Result<Stri
 
 #[cfg(test)]
 mod tests {
-    use jwt::VerifyWithKey;
-    use serde_json::json;
-
-    use super::{Claims, Hmac, Mac, Sha256, mint_jwt};
+    use super::mint_jwt;
 
     const TEST_SECRET: &str = "test-secret-that-is-at-least-32-bytes-long";
 

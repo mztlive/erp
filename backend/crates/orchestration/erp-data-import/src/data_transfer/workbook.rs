@@ -29,8 +29,8 @@ use super::excel_style::{
     HEADER_AMBER_BORDER, HEADER_SLATE_BG, HEADER_SLATE_BORDER, INPUT_BG_EVEN, INPUT_BG_ODD, INPUT_BORDER,
     NAVY_DARK, SECTION_AMBER_BG, SECTION_AMBER_FG, SECTION_SLATE_BG, SECTION_SLATE_FG, TAB_NEUTRAL,
     TAB_PRIMARY, TAB_SECONDARY, TEXT_BODY, TEXT_LINK_HINT, TEXT_MUTED, TEXT_PRIMARY, ZEBRA_ALT_BG,
-    base_format, configure_print_layout, configure_print_layout_plain, display_width_px,
-    header_amber_format, ignore_number_as_text_cols, row_height_px,
+    base_format, configure_print_layout, configure_print_layout_plain, display_width_px, header_amber_format,
+    ignore_number_as_text_cols, row_height_px,
 };
 use super::{TransferKind, TransferResult};
 use crate::{Error, Result};
@@ -370,9 +370,7 @@ fn pool_book(rows: &[Value], images: &HashMap<String, Vec<u8>>, mode: PoolExport
         .iter()
         .enumerate()
         .map(|(col_idx, col)| {
-            TableColumn::new()
-                .set_header(col.header())
-                .set_header_format(pool_header_format(col_idx, cols))
+            TableColumn::new().set_header(col.header()).set_header_format(pool_header_format(col_idx, cols))
         })
         .collect();
     let last_col = u16::try_from(cols.len().saturating_sub(1))
@@ -407,26 +405,18 @@ fn pool_book(rows: &[Value], images: &HashMap<String, Vec<u8>>, mode: PoolExport
     Ok(book)
 }
 
-fn add_pool_input_hints(
-    sheet: &mut Worksheet,
-    cols: &[PoolCol],
-    last_row: u32,
-) -> StdResult<(), XlsxError> {
-    if let Some(qty_col) = cols
-        .iter()
-        .position(|col| *col == PoolCol::DemandQuantity)
-        .and_then(|idx| u16::try_from(idx).ok())
+fn add_pool_input_hints(sheet: &mut Worksheet, cols: &[PoolCol], last_row: u32) -> StdResult<(), XlsxError> {
+    if let Some(qty_col) =
+        cols.iter().position(|col| *col == PoolCol::DemandQuantity).and_then(|idx| u16::try_from(idx).ok())
     {
-        let validation = DataValidation::new()
-            .allow_any_value()
-            .set_input_title("填写需求数量")?
-            .set_input_message("填写大于 0 的数字即选中此商品，不填表示不采购。填写后请到「配送需求」页填写收货地址。")?;
+        let validation =
+            DataValidation::new().allow_any_value().set_input_title("填写需求数量")?.set_input_message(
+                "填写大于 0 的数字即选中此商品，不填表示不采购。填写后请到「配送需求」页填写收货地址。",
+            )?;
         sheet.add_data_validation(2, qty_col, last_row, qty_col, &validation)?;
     }
-    if let Some(price_col) = cols
-        .iter()
-        .position(|col| *col == PoolCol::SalesPrice)
-        .and_then(|idx| u16::try_from(idx).ok())
+    if let Some(price_col) =
+        cols.iter().position(|col| *col == PoolCol::SalesPrice).and_then(|idx| u16::try_from(idx).ok())
     {
         let validation = DataValidation::new()
             .allow_any_value()
@@ -521,7 +511,13 @@ fn pool_header_format(col_idx: usize, cols: &[PoolCol]) -> Format {
         .set_num_format("@")
 }
 
-fn pool_cell_format(col_idx: usize, cols: &[PoolCol], is_alt: bool, is_last_row: bool, is_voucher: bool) -> Format {
+fn pool_cell_format(
+    col_idx: usize,
+    cols: &[PoolCol],
+    is_alt: bool,
+    is_last_row: bool,
+    is_voucher: bool,
+) -> Format {
     let col = cols[col_idx];
     if col.is_hidden() {
         return base_format().set_font_size(10).set_num_format("@");
@@ -541,9 +537,17 @@ fn pool_cell_format(col_idx: usize, cols: &[PoolCol], is_alt: bool, is_last_row:
             .set_border_top(FormatBorder::Thin)
             .set_border_top_color(INPUT_BORDER)
             .set_border_left(FormatBorder::Thin)
-            .set_border_left_color(if first_input_col == Some(col_idx) { HEADER_AMBER_BORDER } else { INPUT_BORDER })
+            .set_border_left_color(if first_input_col == Some(col_idx) {
+                HEADER_AMBER_BORDER
+            } else {
+                INPUT_BORDER
+            })
             .set_border_right(FormatBorder::Thin)
-            .set_border_right_color(if last_input_col == Some(col_idx) { HEADER_AMBER_BORDER } else { INPUT_BORDER })
+            .set_border_right_color(if last_input_col == Some(col_idx) {
+                HEADER_AMBER_BORDER
+            } else {
+                INPUT_BORDER
+            })
             .set_num_format("@");
         if is_last_row {
             format = format.set_border_bottom(FormatBorder::Medium).set_border_bottom_color(HEADER_AMBER_BG);
@@ -569,7 +573,11 @@ fn pool_cell_format(col_idx: usize, cols: &[PoolCol], is_alt: bool, is_last_row:
         } else {
             BORDER_LIGHT
         })
-        .set_border_right(if before_input || is_last_visible { FormatBorder::Thin } else { FormatBorder::Hair })
+        .set_border_right(if before_input || is_last_visible {
+            FormatBorder::Thin
+        } else {
+            FormatBorder::Hair
+        })
         .set_border_right_color(if before_input {
             HEADER_AMBER_BORDER
         } else if is_last_visible {
@@ -663,11 +671,7 @@ fn delivery_sheet(book: &mut Workbook, rows: &[Value]) -> StdResult<(), XlsxErro
 
         sheet.set_row_height(delivery_row, 32.0)?;
         for col in [2u16, 3, 4, 5, 6, 7, 9, 10] {
-            sheet.write_blank(
-                delivery_row,
-                col,
-                &delivery_cell_format(usize::from(col), is_alt, is_last),
-            )?;
+            sheet.write_blank(delivery_row, col, &delivery_cell_format(usize::from(col), is_alt, is_last))?;
         }
         quantity_checks(sheet, delivery_row, is_alt, is_last)?;
         for (col, field) in [(0u16, "商品名称"), (1, "SKU 编号"), (8, "需求数量")] {
@@ -708,10 +712,8 @@ fn add_delivery_input_hints(sheet: &mut Worksheet, last_row: u32) -> StdResult<(
         (10, "填写交付条件（选填）", "如：工作日配送、送货上门、需预约卸货等，可留空。"),
     ];
     for (col, title, message) in hints {
-        let validation = DataValidation::new()
-            .allow_any_value()
-            .set_input_title(title)?
-            .set_input_message(message)?;
+        let validation =
+            DataValidation::new().allow_any_value().set_input_title(title)?.set_input_message(message)?;
         sheet.add_data_validation(2, col, last_row, col, &validation)?;
     }
     Ok(())
@@ -855,8 +857,7 @@ fn configure_delivery_sheet(sheet: &mut Worksheet) -> StdResult<(), XlsxError> {
         .chain(PoolTemplateVersion::CURRENT.check_headers())
         .copied()
         .collect::<Vec<_>>();
-    let widths_px: [u32; 16] =
-        [230, 160, 116, 148, 104, 104, 104, 270, 116, 136, 185, 220, 90, 90, 90, 110];
+    let widths_px: [u32; 16] = [230, 160, 116, 148, 104, 104, 104, 270, 116, 136, 185, 220, 90, 90, 90, 110];
     sheet.set_row_height(0, 28.0)?;
     sheet.set_row_height(1, 30.0)?;
 
@@ -1042,7 +1043,9 @@ fn pool_notes(book: &mut Workbook, mode: PoolExportMode) -> Result<()> {
 
     let version_note = match mode {
         PoolExportMode::External => "对外版：已剔除内部参考价与供应商信息，可直接发给客户填写后导回系统。",
-        PoolExportMode::Internal => "对内版：包含公司参考价与供应商信息，仅供内部选品与填报，请勿直接发送客户。",
+        PoolExportMode::Internal => {
+            "对内版：包含公司参考价与供应商信息，仅供内部选品与填报，请勿直接发送客户。"
+        },
     };
     let items = [
         ("模板版本", PoolTemplateVersion::CURRENT.marker()),
@@ -1059,10 +1062,7 @@ fn pool_notes(book: &mut Workbook, mode: PoolExportMode) -> Result<()> {
             "多地址拆单",
             "只发 1 个地址无需修改「配送数量」；若需发往多个地址，请复制该商品整行到表末，分别填写地址并把每行的「配送数量」改为实际分配值，直到右侧「数量核对」显示「✓ 已配齐」。",
         ),
-        (
-            "注意事项",
-            "请勿修改表头名称、隐藏列及本页「模板版本」，请勿在单元格中使用自定义公式。",
-        ),
+        ("注意事项", "请勿修改表头名称、隐藏列及本页「模板版本」，请勿在单元格中使用自定义公式。"),
     ];
     let last_idx = items.len() - 1;
     for (idx, (label, content)) in items.iter().enumerate() {
@@ -1210,7 +1210,7 @@ mod tests {
     fn generated_pool_v5_roundtrips_through_real_inquiry_parser_for_both_modes() {
         let row = json!({"name":"礼盒","sku_no":"001-A*","product_no":"P1","specification":"红","sales_visible_price_gross":"123456.1234","bulk_price_gross":"99.00","market_price":"199.00","bulk_min_quantity":"10","base_unit_code":"BOX","base_unit_name":"盒","product_kind":"PHYSICAL","supplier_count":1,"supplier_codes":["S1"]});
         for mode in [PoolExportMode::External, PoolExportMode::Internal] {
-            let bytes = pool_workbook(&[row.clone()], &HashMap::new(), mode).unwrap();
+            let bytes = pool_workbook(std::slice::from_ref(&row), &HashMap::new(), mode).unwrap();
             let parsed = parse::parse(&bytes).unwrap();
             assert!(parsed.errors.is_empty(), "{mode:?}: {:?}", parsed.errors);
             assert_eq!(parsed.product_sheet, "选品");
@@ -1273,13 +1273,15 @@ mod tests {
             json!({"name":"未选商品","sku_no":"002","product_no":"P2","base_unit_code":"PCS","product_kind":"PHYSICAL","supplier_count":0}),
         ];
         let cols = mode.columns();
-        let qty_col = u16::try_from(cols.iter().position(|c| *c == PoolCol::DemandQuantity).unwrap()).unwrap();
+        let qty_col =
+            u16::try_from(cols.iter().position(|c| *c == PoolCol::DemandQuantity).unwrap()).unwrap();
         let price_col = u16::try_from(cols.iter().position(|c| *c == PoolCol::SalesPrice).unwrap()).unwrap();
         let note_col = u16::try_from(cols.iter().position(|c| *c == PoolCol::DemandNote).unwrap()).unwrap();
 
         let mut book = pool_book(&rows, &HashMap::new(), mode).unwrap();
         let sheet = book.worksheet_from_name(POOL_SHEET).unwrap();
-        for (column, value) in [(qty_col, "2.500001"), (price_col, "12.5001"), (note_col, "客户填写备注")] {
+        for (column, value) in [(qty_col, "2.500001"), (price_col, "12.5001"), (note_col, "客户填写备注")]
+        {
             sheet.write_string(2, column, value).unwrap();
         }
 
@@ -1360,10 +1362,8 @@ mod tests {
             json!({"name":"商品二","sku_no":"SKU-2","base_unit_code":"PCS","product_kind":"PHYSICAL"}),
         ];
         let mut book = pool_book(&rows, &HashMap::new(), PoolExportMode::External).unwrap();
-        let qty_col = u16::try_from(
-            EXTERNAL_COLS.iter().position(|c| *c == PoolCol::DemandQuantity).unwrap(),
-        )
-        .unwrap();
+        let qty_col =
+            u16::try_from(EXTERNAL_COLS.iter().position(|c| *c == PoolCol::DemandQuantity).unwrap()).unwrap();
         {
             let sheet = book.worksheet_from_name(POOL_SHEET).unwrap();
             sheet.write_string(4, qty_col, "5").unwrap();

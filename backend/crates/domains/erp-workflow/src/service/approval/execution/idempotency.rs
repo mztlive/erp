@@ -82,8 +82,6 @@ mod tests {
         assert_ne!(literal_null.current().digest(), empty.current().digest());
     }
 
-
-
     #[test]
     fn resubmission_explanation_changes_payload_without_changing_scope() {
         let make = |reason| {
@@ -206,8 +204,6 @@ mod tests {
             assert_eq!(identity.current().digest().as_str(), expected_digest);
         }
     }
-
-
 
     #[test]
     fn upgrade_binding_is_v3_only_and_collision_free() {

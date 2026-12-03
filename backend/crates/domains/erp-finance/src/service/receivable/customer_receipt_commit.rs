@@ -68,6 +68,7 @@ impl CommitCustomerReceiptRequest {
     /// * `ValidationError` - `new` 与 `existing` 字段同时提供、同时缺失、
     ///   `expected_version` 为 `None` 或 `0`、`allocations` 为空或任一
     ///   分配行金额非法/溢出时返回
+    ///
     /// 调用边界：
     /// * I/O-free：不查询数据库、不触及全局时钟/ID 生成器
     /// * 确定性：同输入必得同输出或同首错，分配顺序与输入一致

@@ -18,6 +18,7 @@ use crate::repository::extensions::FileAssetExt;
 ///   `expires_at` 覆盖到期资产查询；
 /// - `document_attachment`：追加式关联（§4.5.7 审计留痕）无自然业务唯一键，
 ///   用 `id` 唯一索引防止重复身份静默写入；按单据与按资产的正反查询索引。
+///
 /// 到期清理说明：实体 `Instant` 按 P0 固化的 Int64（秒级时间戳）持久化，而 MongoDB TTL 索引要求索引字段为 BSON Date，**无法直接对 `expires_at` 建 TTL 索引**（§4.5.7 导出结果保留 7 天 / 失败诊断 30 天）。本域以 `idx_file_assets_expires_at` 提供到期查询索引，物理销毁由 P5 后台任务按 `expires_at` 扫描并标记 `destroyed_at`；将 `expires_at` 改为 BSON Date 需要 P0 地基修订（entity `Instant` 序列化形态），不在本阶段冻结范围内。
 /// 当已有数据违反唯一约束或 MongoDB 无法创建索引时返回错误。
 pub async fn ensure(db: &Database) -> Result<()> {

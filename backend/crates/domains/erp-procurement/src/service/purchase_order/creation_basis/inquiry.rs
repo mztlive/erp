@@ -8,8 +8,8 @@ use crate::Result;
 use crate::entity::facts::SalesOrderBasisFact;
 use crate::entity::purchase_order::{
     BasisGroup, BasisLine, BasisScope, CreationBasisFacts, LineSupply, PurchaseInquiryAddress,
-    PurchaseInquiryQuoteSource, SalesProcurementCoverage, SalesProcurementCoverageLine,
-    business_date_of, maximum_create_quantity, purchase_options, purchase_type_from_product_kind,
+    PurchaseInquiryQuoteSource, SalesProcurementCoverage, SalesProcurementCoverageLine, business_date_of,
+    maximum_create_quantity, purchase_options, purchase_type_from_product_kind,
 };
 
 /// 由跨域读模型核验销售需求来源与接受记录后提供的专项候选。

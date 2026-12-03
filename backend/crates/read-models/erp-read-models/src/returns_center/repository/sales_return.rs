@@ -27,6 +27,7 @@ use crate::{Error, Result};
 /// 仓储/执行岗位对销售退货单的精确数据范围：
 /// - `authorized_warehouse_ids`：调用方具备入仓验收权且在其仓库数据范围内的仓库 ID 列表（仅匹配关联该仓库的 `company_warehouse` 处理单）；
 /// - `assigned_case_ids`：指派给当前账号的开放或历史售后相关 W10 待办所关联的 `sales_return_case_id` 列表。
+///
 /// 禁止任何全租户无条件 `company_warehouse` 或 `reship` 放行。
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(in crate::returns_center) struct ReturnDutyScope {
@@ -513,7 +514,7 @@ fn page_pipeline(mut prefix: Vec<Document>, filter: &SalesReturnCaseFilter) -> R
         .filter(|field| ["discovered_at", "return_no", "created_at"].contains(field))
         .unwrap_or("created_at");
     let skip = i64::try_from(filter.skip()).map_err(|_| Error::return_page_number_limit())?;
-    let limit = i64::try_from(filter.limit()).map_err(|_| Error::return_page_size_limit())?;
+    let limit = filter.limit();
     prefix.extend([
         doc! { "$sort": { field: direction, "id": direction } },
         doc! { "$skip": skip },

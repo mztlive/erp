@@ -363,6 +363,20 @@ where
     })
 }
 
+/// 在已授权的治理事务内仅清除指定批次的标记。
+pub async fn restore_isolated(
+    collection: &Collection<Document>,
+    ids: &[Bson],
+    batch_id: &str,
+    executor: &mut dyn Executor,
+) -> Result<u64> {
+    executor.next_read();
+    let filter = doc! { "_id": {"$in": ids}, isolation::FIELD: batch_id };
+    let update = doc! { "$unset": { isolation::FIELD: "" } };
+    let result = exec_with_session!(executor, collection.update_many(filter, update));
+    Ok(result.modified_count)
+}
+
 #[cfg(test)]
 mod tests {
     use std::result::Result as SerializationResult;
@@ -484,18 +498,4 @@ mod tests {
             deserialize_from_document::<ExistsDocument>(doc! { "_id": id }).unwrap();
         }
     }
-}
-
-/// 在已授权的治理事务内仅清除指定批次的标记。
-pub async fn restore_isolated(
-    collection: &Collection<Document>,
-    ids: &[Bson],
-    batch_id: &str,
-    executor: &mut dyn Executor,
-) -> Result<u64> {
-    executor.next_read();
-    let filter = doc! { "_id": {"$in": ids}, isolation::FIELD: batch_id };
-    let update = doc! { "$unset": { isolation::FIELD: "" } };
-    let result = exec_with_session!(executor, collection.update_many(filter, update));
-    Ok(result.modified_count)
 }

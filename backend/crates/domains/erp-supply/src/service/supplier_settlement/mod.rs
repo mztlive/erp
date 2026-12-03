@@ -52,6 +52,7 @@ impl SupplierSettlementService {
     /// 返回结算单实体。
     /// 失败条件：
     /// * `NotFound` - 结算单不存在
+    ///
     /// 仓储读取失败时向上传播错误。
     pub async fn load_statement(
         &self,

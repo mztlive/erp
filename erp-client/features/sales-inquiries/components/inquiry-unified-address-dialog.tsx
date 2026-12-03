@@ -244,8 +244,8 @@ export function InquiryUnifiedAddressDialog({
                                             复用本单已有地址
                                         </Label>
                                         <span className="num text-xs text-muted-foreground">
-                                            共 {existingAddresses.length}{" "}
-                                            个 · 点击快速填入
+                                            共 {existingAddresses.length} 个 ·
+                                            点击快速填入
                                         </span>
                                     </div>
                                     <form.Subscribe

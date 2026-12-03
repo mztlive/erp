@@ -124,7 +124,7 @@ async fn balance_authorization(executor: &mut dyn Executor) -> InventoryAuthoriz
     }));
     let mapping = InventoryMapping::shared(InventoryAction::BalanceList, warehouse).unwrap();
     let service = fixed_authorization(
-        &[permission.clone()],
+        std::slice::from_ref(&permission),
         ResolvedScope {
             role_clauses: vec![ScopeClause { company: true, ..Default::default() }],
             user_limit: None,
