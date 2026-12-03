@@ -40,6 +40,7 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { toast } from "@/components/ui/toast"
 import { FulfillmentAddressList } from "./fulfillment-address-list"
 import { Label } from "@/components/ui/label"
 import {
@@ -358,6 +359,21 @@ export function FulfillmentPackingForm({
         form.reset(next)
         onChange({ ...draft, packing: next })
     }
+    const mergePackages = (values: DeliveryPacking, address: string) => {
+        try {
+            const next = mergeDestinationPackages(values, address)
+            following.current.delete(address)
+            setEditing(new Set())
+            setSplitting(null)
+            apply(next)
+        } catch (error) {
+            toast.add({
+                title: "合并包裹失败",
+                description: error instanceof Error ? error.message : undefined,
+                type: "error",
+            })
+        }
+    }
     const balanceNote = (
         values: DeliveryPacking,
         address: string,
@@ -662,23 +678,12 @@ export function FulfillmentPackingForm({
                                                                     : "sm"
                                                             }
                                                             disabled={disabled}
-                                                            onClick={() => {
-                                                                following.current.delete(
+                                                            onClick={() =>
+                                                                mergePackages(
+                                                                    values,
                                                                     destination.key,
                                                                 )
-                                                                setEditing(
-                                                                    new Set(),
-                                                                )
-                                                                setSplitting(
-                                                                    null,
-                                                                )
-                                                                apply(
-                                                                    mergeDestinationPackages(
-                                                                        values,
-                                                                        destination.key,
-                                                                    ),
-                                                                )
-                                                            }}
+                                                            }
                                                         >
                                                             <LayersIcon aria-hidden="true" />
                                                             合并为一个包裹

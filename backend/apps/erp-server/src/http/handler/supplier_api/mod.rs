@@ -65,17 +65,15 @@ pub async fn supplier_api_connection_command(
     Path(id): Path<String>,
     Json(command): Json<SupplierConnectionCommand>,
 ) -> Result<SupplierConnectionCommandResult> {
-    let source_media = if command.action == SupplierConnectionAction::StartCatalogSync {
-        state.application().supplier_source_media_preparer()?
-    } else {
-        None
-    };
+    let start_catalog = command.action == SupplierConnectionAction::StartCatalogSync;
+    let source_media =
+        if start_catalog { state.application().supplier_source_media_preparer()? } else { None };
     let result = state
         .application()
         .supplier_api_governance_process()
         .execute_connection_command(&id, command, &actor)
         .await?;
-    if let Some(job_id) = result.job_id.clone() {
+    if start_catalog && let Some(job_id) = result.job_id.clone() {
         let application = state.application().clone();
         let actor = actor.clone();
         let connection_id = id.clone();

@@ -132,7 +132,12 @@ impl<'a> ApprovalRuntimeReadRepository<'a> {
             executor,
         )
         .await?;
-        Ok(runtime_read_page(rows.into_iter().next())?)
+        let mut page = runtime_read_page(rows.into_iter().next())?;
+        self.db
+            .bpm_workflow()
+            .verify_list_rejections(page.items.iter_mut().map(|row| &mut row.instance), executor)
+            .await?;
+        Ok(page)
     }
 
     /// 在中央授权条件后读取本人发起实例的有界候选批次。
@@ -159,7 +164,11 @@ impl<'a> ApprovalRuntimeReadRepository<'a> {
             executor,
         )
         .await?;
-        let Some(facet) = rows.into_iter().next() else { return Ok((Vec::new(), None)) };
+        let Some(mut facet) = rows.into_iter().next() else { return Ok((Vec::new(), None)) };
+        self.db
+            .bpm_workflow()
+            .verify_list_rejections(facet.items.iter_mut().map(|row| &mut row.instance), executor)
+            .await?;
         Ok((facet.items, facet.last.into_iter().next()))
     }
     /// 创建审批运行联合只读仓储。

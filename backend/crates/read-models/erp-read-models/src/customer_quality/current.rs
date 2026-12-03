@@ -575,11 +575,13 @@ fn apply_context(view: &mut CurrentQualityView, customer: &CustomerResolvedScope
     view.as_of = customer.as_of.as_utc().to_rfc3339();
 }
 
-// 处理客户质量现任负责报表的版本事实时，组合版本覆盖客户与销售双重授权及业务责任版本；不返回身份集合。
+// 分页前绑定完整行，金额、名称或责任变化可能改变下一页的内容及排序。
 fn combined_version(customer_version: &str, sales_version: &str, view: &CurrentQualityView) -> String {
     use std::hash::{Hash, Hasher};
     let mut fingerprint = std::collections::hash_map::DefaultHasher::new();
-    view.rows.items.iter().map(|r| &r.row_id).collect::<Vec<_>>().hash(&mut fingerprint);
+    let mut rows: Vec<_> = view.rows.items.iter().collect();
+    rows.sort_unstable_by_key(|row| &row.row_id);
+    rows.hash(&mut fingerprint);
     view.totals.order_count.hash(&mut fingerprint);
     format!("{customer_version}:{sales_version}:{:x}", fingerprint.finish())
 }
@@ -664,5 +666,31 @@ mod shared_sales_tests {
         assert_eq!(view.totals.order_count, 2);
         assert_eq!(view.totals.gross_total, "15.00");
         assert_eq!(view.rows.items[0].owner_user_id.as_deref(), Some("sales-a"));
+    }
+
+    #[test]
+    fn rejects_paging_after_an_amount_change_reorders_the_same_rows() {
+        let mut query = query("owner_user");
+        query.page_size = 1;
+        let mut before = project_current(&query, snapshot());
+        let mut changed = snapshot();
+        changed.revision_gross.insert("b".into(), Decimal::from(12));
+        let after = project_current(&query, changed);
+
+        assert_eq!(before.totals.order_count, after.totals.order_count);
+        assert_eq!(
+            before.rows.items.iter().map(|row| &row.row_id).collect::<Vec<_>>(),
+            after.rows.items.iter().map(|row| &row.row_id).collect::<Vec<_>>()
+        );
+        let version = combined_version("customer-scope", "sales-scope", &before);
+        before.rows.items.reverse();
+        assert_eq!(version, combined_version("customer-scope", "sales-scope", &before));
+        let changed_version = combined_version("customer-scope", "sales-scope", &after);
+        assert!(super::super::ensure_version(Some(&version), &changed_version).is_err());
+
+        let first_page = page_items(before.rows.items, &query);
+        query.page = 2;
+        let changed_second_page = page_items(after.rows.items, &query);
+        assert_eq!(first_page[0].row_id, changed_second_page[0].row_id);
     }
 }

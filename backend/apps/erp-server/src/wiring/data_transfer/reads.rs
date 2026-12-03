@@ -224,7 +224,12 @@ impl Reads {
         executor: &mut dyn Executor,
     ) -> Result<Value> {
         match kind {
-            TransferKind::ProductPoolExcel => self.product_page(query, actor, executor).await,
+            TransferKind::ProductPoolExcel => output(
+                self.0
+                    .catalog_center()
+                    .sellable_sku_export_page_with(&input(query)?, actor, executor)
+                    .await?,
+            ),
             TransferKind::MasterData if query["resource"] == "sellable" => {
                 self.product_page(query, actor, executor).await
             },

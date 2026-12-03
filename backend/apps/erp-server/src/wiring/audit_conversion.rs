@@ -9,7 +9,6 @@ use erp_audit::{AuditLog, AuditLogData, Result as AuditResult, prepare_business_
 use erp_catalog::PreparedCatalogAudit;
 use erp_contract::PreparedContractAudit;
 use erp_customer::PreparedCustomerAudit;
-use erp_identity::PreparedResourceAudit;
 use erp_inventory::PreparedInventoryAudit;
 use erp_party::PreparedPartyAudit;
 use erp_support::PreparedSupportAudit;
@@ -83,7 +82,6 @@ impl_prepared_audit!(
     PreparedCatalogAudit,
     PreparedContractAudit,
     PreparedCustomerAudit,
-    PreparedResourceAudit,
     PreparedInventoryAudit,
     PreparedPartyAudit,
     PreparedSupportAudit,
@@ -191,7 +189,6 @@ mod tests {
             PreparedCatalogAudit,
             PreparedContractAudit,
             PreparedCustomerAudit,
-            PreparedResourceAudit,
             PreparedInventoryAudit,
             PreparedPartyAudit,
             PreparedSupportAudit,
@@ -267,7 +264,6 @@ mod tests {
         check_error_mapping!(erp_catalog);
         check_error_mapping!(erp_contract);
         check_error_mapping!(erp_customer);
-        check_error_mapping!(erp_identity);
         check_error_mapping!(erp_party);
         check_error_mapping!(erp_support);
         check_error_mapping!(erp_warehouse);

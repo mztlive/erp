@@ -120,10 +120,6 @@ pub(crate) fn task_not_found() -> Error {
     Error::NotFound("健康检查任务不存在".into())
 }
 
-pub(crate) fn task_start_already_ended() -> Error {
-    Error::ConflictError("健康检查任务已开始或已结束".into())
-}
-
 pub(crate) fn task_start_end_already_ended() -> Error {
     Error::ConflictError("后台任务已开始或已结束".into())
 }
@@ -155,3 +151,10 @@ pub(crate) const CATALOG_SYNC_STATE_CHANGED: &str =
 
 pub(crate) const CONNECTION_CHANGED_DURING_HEALTH_CHECK: &str =
     "检查期间连接设置已变化，请按当前设置重新检查后再启用连接";
+
+pub(crate) const HEALTH_CHECK_INTERRUPTED: &str = "原健康检查执行中断，结果无法确认，请重新发起检查";
+
+pub(crate) const HEALTH_CHECK_TIMEOUT: &str = "健康检查等待供应商响应超时，请重新发起检查";
+
+pub(crate) const HEALTH_CHECK_AUTHORIZATION_REVOKED: &str =
+    "发起人已无健康检查权限，请由有权限的账号重新发起";

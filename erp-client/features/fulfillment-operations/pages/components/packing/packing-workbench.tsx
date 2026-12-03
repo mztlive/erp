@@ -23,6 +23,7 @@ import { BusinessStatusBadge } from "@/components/business"
 import { Button } from "@/components/ui/button"
 import { NativeCheckbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
+import { toast } from "@/components/ui/toast"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { cn } from "@/lib/utils"
 import { isWorkspaceFrame } from "@/lib/workspace-tabs"
@@ -389,6 +390,18 @@ export function PackingWorkbench({
         return {
             ...packing,
             packages: [...packing.packages, ...virtuals],
+        }
+    }
+
+    const applyMerge = (merge: () => DeliveryPacking) => {
+        try {
+            onCommitPacking(merge())
+        } catch (error) {
+            toast.add({
+                title: "合并包裹失败",
+                description: error instanceof Error ? error.message : undefined,
+                type: "error",
+            })
         }
     }
 
@@ -816,7 +829,7 @@ export function PackingWorkbench({
                                             aria-pressed={isMergedDest}
                                             onClick={() => {
                                                 if (!isMergedDest) {
-                                                    onCommitPacking(
+                                                    applyMerge(() =>
                                                         mergeDestinationPackages(
                                                             materializeDest(
                                                                 currentDestKey,
@@ -1160,7 +1173,7 @@ export function PackingWorkbench({
                                     parcelIds,
                                     preferredPrimaryId,
                                 ) =>
-                                    onCommitPacking(
+                                    applyMerge(() =>
                                         mergeSelectedPackages(
                                             materializeDest(currentDestKey),
                                             currentDestKey,

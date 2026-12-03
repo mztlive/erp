@@ -117,7 +117,8 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
         let PreparedExecution::Apply(writes) = prepared else {
             return Ok(None);
         };
-        finish_prepared_resume(actor, command, runtime, *writes, now).map(Some)
+        let list_projection = list_projection_from_writes(&self.db, &writes, now, executor).await?;
+        finish_prepared_resume(actor, command, runtime, *writes, now, list_projection).map(Some)
     }
 
     // 准备恢复时先检查管理者和真实来源的权限，再读取可用恢复动作、各期望版本及精确提交快照。
@@ -304,9 +305,9 @@ fn finish_prepared_resume(
     runtime: ResumeRuntime,
     writes: PlannedWrites,
     now: Instant,
+    list_projection: ApprovalInstanceListProjection,
 ) -> Result<PreparedResume> {
     let new_task_ids = writes.create_tasks.iter().map(|_| next_id()).collect();
-    let list_projection = list_projection_from_writes(&writes, &runtime.current.base.id, None, now);
     let audit = PreparedWorkflowAudit::resource_with_message(
         actor.clone(),
         "approval.resume_current_approver",

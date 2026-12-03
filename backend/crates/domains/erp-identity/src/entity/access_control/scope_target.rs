@@ -80,6 +80,9 @@ impl ScopeTarget {
         }
 
         match mode {
+            ScopeTargetMode::ManagedOrgs => {
+                Err(crate::error::messages::access_control::legacy_scope_invalid())
+            },
             ScopeTargetMode::OwnOrg => Ok(Self::OwnOrg {
                 include_descendants: term.include_descendants.expect("本人组织已要求下级标记"),
             }),

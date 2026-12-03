@@ -235,6 +235,15 @@ fn stock_movement_sort(filter: &StockMovementFilter) -> Document {
 }
 
 impl<'a> InventoryRepository<'a> {
+    pub(crate) async fn create_stock_movements(
+        &self,
+        movements: &[StockMovement],
+        executor: &mut dyn Executor,
+    ) -> Result<()> {
+        mongo_ops::insert_many(&self.db.collection::<StockMovement>(STOCK_MOVEMENTS), movements, executor)
+            .await
+    }
+
     /// 按来源单据读取库存流水。
     /// 返回该来源单据产生的全部未删除流水。
     /// `source_document_id` 为来源单据主键；沿用调用方执行器 `executor`。

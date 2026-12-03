@@ -36,3 +36,42 @@ impl PersonDataScopeRepositoryExt for Repository<'_, PersonDataScope> {
         self.find_many_sorted(filter, doc! { "resource": 1, "action": 1 }, executor).await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use erp_core::common::time::Instant;
+    use mongodb::bson::{Bson, deserialize_from_document};
+    use persistence_core::persisted_document;
+
+    use super::*;
+    use crate::entity::organization_change::OrganizationState;
+
+    #[test]
+    fn legacy_bson_preserves_scope_and_persists_current_shape_only_when_equivalent() {
+        let expected = PersonDataScope::default_for("alice", "sales_order", "detail");
+        let current = persisted_document(&expected).unwrap();
+        let mut old = current.clone();
+        old.insert(
+            "expression",
+            doc! { "additive": true, "history_read": false, "condition": Bson::Null, "alternatives": [] },
+        );
+
+        let legacy: PersonDataScope = deserialize_from_document(old.clone()).unwrap();
+        assert!(!legacy.requires_scope_replacement());
+        let state = OrganizationState::default();
+        let at = Instant::from_unix_secs(10);
+        assert_eq!(legacy.resolve(&state, at).unwrap(), expected.resolve(&state, at).unwrap());
+        assert_eq!(persisted_document(&legacy).unwrap(), current);
+
+        old.insert(
+            "expression",
+            doc! { "additive": false, "history_read": true, "condition": [], "alternatives": [] },
+        );
+        let legacy: PersonDataScope = deserialize_from_document(old).unwrap();
+        assert!(legacy.requires_scope_replacement());
+        assert_eq!(legacy.resolve(&state, at).unwrap(), PersonDataScope::denied());
+        let reencoded = persisted_document(&legacy).unwrap();
+        let decoded: PersonDataScope = deserialize_from_document(reencoded).unwrap();
+        assert_eq!(decoded.expression, legacy.expression);
+    }
+}

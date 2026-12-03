@@ -1,6 +1,7 @@
 //! 有界读取客户工作簿；只接受版本化的三个白名单工作表。
 
 use std::collections::HashMap;
+use std::io::{Read, Seek};
 
 use erp_sales::entity::sales_inquiry_import::{
     INQUIRY_IMPORT_MAX_BYTES, INQUIRY_IMPORT_MAX_ROWS, INQUIRY_LEGACY_TEMPLATE_VERSION,
@@ -143,7 +144,7 @@ fn parse_sheets(mut sheets: HashMap<String, Vec<Row>>) -> Result<Workbook> {
     Ok(Workbook { product_sheet, automatic_delivery: automatic, products, deliveries, errors })
 }
 
-fn sheet_paths(archive: &mut Archive<'_>, quote: bool) -> Result<Vec<(String, String)>> {
+fn sheet_paths(archive: &mut Archive<impl Read + Seek>, quote: bool) -> Result<Vec<(String, String)>> {
     let result = xlsx::sheet_paths(archive)?;
     let allowed = if quote {
         &["报价表", "回导信息", "配送需求"][..]

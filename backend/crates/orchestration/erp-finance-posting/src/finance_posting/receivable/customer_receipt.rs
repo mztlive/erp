@@ -3,6 +3,7 @@
 use application_core::{AuditActor, CommandReceipt};
 use async_trait::async_trait;
 use erp_audit::AuditActorLogs;
+use erp_audit::execution::{persist_log, recover_command};
 use erp_core::common::time::Instant;
 use erp_core::ids::CustomerReceiptId;
 use erp_finance::dto::receivable::{
@@ -18,8 +19,11 @@ use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::{Permission, receivable};
 use erp_read_models::finance::dto::CustomerReceiptView;
 use erp_read_models::finance::receivable::ReceivableReadService;
+use erp_workflow::entity::work_item::WorkItem;
 use erp_workflow::service::approval::execution::idempotency::normalize_idempotency_key;
-use erp_workflow::service::approval::execution::prepare_cancel;
+use erp_workflow::service::approval::execution::{
+    PreparedExecution, claim_and_persist_document_cancel_runtime, prepare_cancel,
+};
 use erp_workflow::service::document_registry::find_approval_binding;
 use id_generator::next_id;
 use mongodb::Database;
@@ -31,11 +35,8 @@ use super::adapter::{
     customer_receipt_adapter, customer_receipt_subject_ref, execute_customer_receipt_domain_action,
     require_frozen_binding, start_customer_receipt_approval,
 };
-use super::cancel_approval::{
-    CustomerReceiptCancelPersistInput, build_customer_receipt_cancel_input, load_cancel_runtime,
-    persist_customer_receipt_cancel,
-};
-use super::customer_receipt_command::{ReceiptReplayPort, recover_receipt_command, replay_receipt_command};
+use super::cancel_approval::load_cancel_runtime;
+use super::customer_receipt_command::{ReceiptReplayPort, ensure_committed_resource, replay_receipt_command};
 use super::customer_receipt_posting::{
     CommitTransactionRequest, persist_created_customer_receipt, prepare_customer_receipt_commit_candidate,
     run_commit_transaction,
@@ -158,7 +159,7 @@ impl ReceivableProcess {
         error: Error,
     ) -> Result<CustomerReceiptView> {
         let probe = self.replay_committed_receipt(command_receipt, actor).await;
-        recover_receipt_command(probe, error)
+        recover_command(error, probe)
     }
 
     /// 提交客户回款并调用统一 `start_approval`。
@@ -224,9 +225,8 @@ impl ReceivableProcess {
 
     /// 撤回客户回款审批，成功后回到草稿且 `subject_version` 不回退。
     ///
-    /// 作为合同 `cancel_action`，供业务撤回与管理员受阻取消共用。
-    ///
-    /// `req` 为撤回请求（原因必填）。返回撤回后的回款单视图。`NotFound`：回款单不存在。`ConflictError`：非审批中、已最终通过或并发冲突。
+    /// 原操作人使用同一回款单、版本、原因和幂等键重试时，按当前撤回资格回读回款单。
+    /// 回执缺失时，按首次撤回校验版本与状态；同键异载荷拒绝。
     pub async fn cancel_customer_receipt_approval(
         &self,
         id: &str,
@@ -234,32 +234,84 @@ impl ReceivableProcess {
         actor: &AuditActor,
     ) -> Result<CustomerReceiptView> {
         req.validate()?;
+        let command = cancel_receipt_command(id, &req, actor.id())?;
         let process = Self::new(self.db.clone(), self.rbac.clone());
-        let actor = actor.clone();
-        let id = id.to_owned();
-        self.db
+        let request_actor = actor.clone();
+        let request_id = id.to_owned();
+        let request_command = command.clone();
+        let result = self
+            .db
             .client()
             .with_transaction(move |executor| {
                 Box::pin(async move {
-                    process
-                        .rbac
-                        .authorization
-                        .require(
-                            &actor,
-                            &receivable::CUSTOMER_RECEIPT_CANCEL_APPROVAL,
-                            AccessTarget::Operation,
-                            executor,
-                        )
-                        .await?;
-
-                    let mut receipt = process.load_customer_receipt(&id, executor).await?;
+                    if let Some(view) = process
+                        .replay_cancelled_receipt(&request_id, &request_command, &request_actor, executor)
+                        .await?
+                    {
+                        return Ok(view);
+                    }
+                    let receipt = process.load_customer_receipt(&request_id, executor).await?;
                     ensure_expected_version(receipt.base.version, req.expected_version)?;
                     process
-                        .persist_cancelled_customer_receipt(&id, &mut receipt, &req, &actor, executor)
+                        .persist_cancelled_customer_receipt(
+                            receipt,
+                            &req,
+                            request_actor,
+                            request_command,
+                            executor,
+                        )
                         .await
                 })
             })
-            .await
+            .await;
+
+        let error = match result {
+            Err(error) if error.command_may_have_committed() => error,
+            result => return result,
+        };
+        let process = Self::new(self.db.clone(), self.rbac.clone());
+        let request_id = id.to_owned();
+        let actor = actor.clone();
+        let probe = self
+            .db
+            .client()
+            .with_transaction(move |executor| {
+                Box::pin(async move {
+                    process.replay_cancelled_receipt(&request_id, &command, &actor, executor).await
+                })
+            })
+            .await;
+        recover_command(error, probe)
+    }
+
+    // 查证原命令前先验证当前权限；重放不进入原单状态与版本门禁。
+    async fn replay_cancelled_receipt(
+        &self,
+        id: &str,
+        command: &CommandReceipt,
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> Result<Option<CustomerReceiptView>> {
+        let permission = &receivable::CUSTOMER_RECEIPT_CANCEL_APPROVAL;
+        self.rbac.authorization.require(actor, permission, AccessTarget::Operation, executor).await?;
+        let Some(committed_id) = FinanceCommandReceiptService::new(self.db.clone())
+            .committed_resource_id(command, executor)
+            .await?
+        else {
+            return Ok(None);
+        };
+        ensure_committed_resource(&committed_id, Some(id))?;
+        receipt_command_result(
+            &self.db,
+            &self.rbac.authorization,
+            actor,
+            id,
+            permission,
+            AccessTarget::Operation,
+            executor,
+        )
+        .await
+        .map(Some)
     }
 
     /// 旧客户端回款直过账入口固定返回 `ConflictError`。只有审批运行时可触发最终通过过账动作。
@@ -267,54 +319,55 @@ impl ReceivableProcess {
         Err(crate::errors::messages::finance_posting::customer_approval_conflict())
     }
 
-    // 加载撤回运行事实并写回草稿。无绑定、实例终态或写入失败时返回错误。
+    // 首次撤回的审批事实、回款单、回执和审计共用原事务，并在交付前重验权限。
     async fn persist_cancelled_customer_receipt(
         &self,
-        id: &str,
-        receipt: &mut CustomerReceipt,
+        mut receipt: CustomerReceipt,
         req: &CancelCustomerReceiptApprovalRequest,
-        actor: &AuditActor,
+        actor: AuditActor,
+        command: CommandReceipt,
         executor: &mut dyn Executor,
     ) -> Result<CustomerReceiptView> {
+        let id = receipt.base.id.clone();
         let adapter = customer_receipt_adapter()?;
-        let binding = find_approval_binding(&self.db, id, executor).await.map_err(crate::Error::from)?;
+        let binding = find_approval_binding(&self.db, &id, executor).await?;
         let binding = require_frozen_binding(binding.as_ref())?.clone();
-        let subject = customer_receipt_subject_ref(id)?;
+        let subject = customer_receipt_subject_ref(&id)?;
         let runtime =
             load_cancel_runtime(&self.db, &binding, &subject, receipt.approval_subject_version, executor)
                 .await?;
 
         let now = Instant::now();
         let idempotency_key = normalize_idempotency_key(&req.idempotency_key)?;
-        let input = build_customer_receipt_cancel_input(
-            &runtime,
-            &req.reason,
-            actor.id(),
-            &idempotency_key,
-            None,
-            now,
-        )?;
-        let prepared = prepare_cancel(input)?;
+        let input = runtime.cancel_input(&req.reason, actor.id(), &idempotency_key, None, now)?;
+        // 没有既存审批回执的输入只能生成首次撤回计划。
+        let PreparedExecution::Apply(writes) = prepare_cancel(input)? else {
+            return Err(Error::ConflictError(
+                crate::errors::messages::finance_posting::SUBMISSION_RECORD_CONFLICT.into(),
+            ));
+        };
 
-        execute_customer_receipt_domain_action(receipt, adapter.cancel_action)?;
-        let audit = actor.clone().resource_log(
-            "customer_receipt.cancel_approval",
-            "customer_receipt",
-            id.to_string(),
-        )?;
+        execute_customer_receipt_domain_action(&mut receipt, adapter.cancel_action)?;
+        let audit = actor.clone().resource_log("customer_receipt.cancel_approval", "customer_receipt", id)?;
 
-        persist_customer_receipt_cancel(
+        let closed_tasks =
+            WorkItem::close_all_for_approval_cancellation(runtime.open_tasks, actor.id(), &req.reason, now)?;
+        claim_and_persist_document_cancel_runtime(&self.db, &writes, &closed_tasks, actor.id(), executor)
+            .await?;
+        self.rbac.runtime.persist_cancel_copies(&self.db, &writes, executor).await?;
+        self.db.customer_receipts().update(&mut receipt, executor).await?;
+        FinanceCommandReceiptService::new(self.db.clone())
+            .save_resource(&command, receipt.base.id.clone(), audit.base.id.clone(), executor)
+            .await?;
+        persist_log(&self.db, &audit, executor).await?;
+
+        receipt_command_result(
             &self.db,
-            &self.rbac,
-            CustomerReceiptCancelPersistInput {
-                receipt: receipt.clone(),
-                prepared,
-                open_tasks: runtime.open_tasks,
-                actor: actor.clone(),
-                reason: req.reason.clone(),
-                now,
-                audit,
-            },
+            &self.rbac.authorization,
+            &actor,
+            &receipt.base.id,
+            &receivable::CUSTOMER_RECEIPT_CANCEL_APPROVAL,
+            AccessTarget::Operation,
             executor,
         )
         .await
@@ -369,6 +422,23 @@ impl ReceivableProcess {
             })
             .await
     }
+}
+
+// 原版本和原因构成载荷，回款单和操作人限定同一个幂等键的作用范围。
+fn cancel_receipt_command(
+    id: &str,
+    req: &CancelCustomerReceiptApprovalRequest,
+    actor_id: &str,
+) -> Result<CommandReceipt> {
+    Ok(CommandReceipt::from_resource_parts(
+        "customer-receipt-cancel-",
+        actor_id,
+        "customer_receipt.cancel_approval",
+        "customer_receipt",
+        id,
+        &req.idempotency_key,
+        [req.expected_version.to_string(), req.reason.clone()],
+    )?)
 }
 
 /// 新建提交入口在查证快照按当前提交资格读取原结果。
@@ -433,11 +503,36 @@ pub(super) async fn receipt_command_result(
 #[cfg(test)]
 mod result_tests {
     use erp_core::AccountKind;
+    use erp_finance::FinanceCommandReceipt;
     use erp_identity::testing::unavailable_authorization;
     use persistence_core::ReadExecutor;
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
+
+    #[test]
+    fn withdrawal_receipt_replays_original_version_but_conflicts_on_changed_version_or_reason() {
+        let request = CancelCustomerReceiptApprovalRequest {
+            expected_version: 7,
+            reason: "核对资料".into(),
+            idempotency_key: "cancel-1".into(),
+        };
+        let command = cancel_receipt_command("receipt-1", &request, "actor-1").unwrap();
+        let saved = FinanceCommandReceipt::resource(&command, "receipt-1".into(), "audit-1".into()).unwrap();
+        let retry = cancel_receipt_command("receipt-1", &request, "actor-1").unwrap();
+        assert_eq!(saved.resource_id(&retry).unwrap(), "receipt-1");
+        assert_ne!(command.id(), cancel_receipt_command("receipt-2", &request, "actor-1").unwrap().id());
+        assert_ne!(command.id(), cancel_receipt_command("receipt-1", &request, "actor-2").unwrap().id());
+
+        for changed in [
+            CancelCustomerReceiptApprovalRequest { expected_version: 8, ..request.clone() },
+            CancelCustomerReceiptApprovalRequest { reason: "补充材料".into(), ..request },
+        ] {
+            let retry = cancel_receipt_command("receipt-1", &changed, "actor-1").unwrap();
+            assert_eq!(command.id(), retry.id());
+            assert!(matches!(saved.resource_id(&retry), Err(erp_finance::Error::ConflictError(_))));
+        }
+    }
 
     // 无原快照或命令资格取证失败时，不得继续读取完整资金视图。
     #[tokio::test]

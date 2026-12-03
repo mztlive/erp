@@ -160,6 +160,15 @@ pub trait StockBalanceRepositoryExt {
         executor: &mut dyn Executor,
     ) -> Result<bool>;
 
+    /// 将同一仓库与 SKU 的预占发货合计记入余额。等量扣减现存与预占，保留可用量并登记最后流水。
+    async fn ship_reserved(
+        &self,
+        id: &str,
+        quantity: Quantity,
+        movement_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<bool>;
+
     /// 退货质检不合格入隔离区时原子增加 `defective_quantity`（不影响可用库存）。
     async fn increase_defective(
         &self,
@@ -348,6 +357,28 @@ impl StockBalanceRepositoryExt for Repository<'_, StockBalance> {
         Ok(result.matched_count > 0)
     }
 
+    async fn ship_reserved(
+        &self,
+        id: &str,
+        quantity: Quantity,
+        movement_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<bool> {
+        let quantity = to_decimal128(quantity)?;
+        let mut update = both_dec(quantity, "on_hand_quantity", "reserved_quantity");
+        update
+            .insert("$set", doc! { "updated_at": Local::now().timestamp(), "last_movement_id": movement_id });
+        let filter = doc! {
+            "id": id,
+            "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+            "on_hand_quantity": { "$gte": quantity },
+            "reserved_quantity": { "$gte": quantity },
+            "available_quantity": { "$gte": 0 },
+        };
+        let result = mongo_ops::update_one(&self.collection(), filter, update, false, executor).await?;
+        Ok(result.matched_count == 1)
+    }
+
     async fn deduct_defective(
         &self,
         id: &str,
@@ -409,6 +440,20 @@ fn stock_balance_sort(filter: &StockBalanceFilter) -> Document {
 }
 
 impl<'a> InventoryRepository<'a> {
+    pub(crate) async fn stock_balances_for_dimensions<'b>(
+        &self,
+        dimensions: impl Iterator<Item = &'b (String, String)> + Send,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<StockBalance>> {
+        let dimensions = dimensions
+            .map(|(warehouse, sku)| doc! { "warehouse_id": warehouse, "sku_id": sku })
+            .collect::<Vec<_>>();
+        if dimensions.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.db.stock_balances().find_many(doc! { "$or": dimensions }, executor).await
+    }
+
     /// 在调用方执行器上批量读取未删除的库存余额。
     /// 返回匹配的未删除余额；结果顺序不代表调用方校验顺序。
     /// `ids` 为余额主键集合；空集合不执行查询；`executor` 为调用方事务或非事务执行器。

@@ -24,7 +24,9 @@ pub use profit_loss::{CostAllocationProfitLossExt, CostEntryProfitLossExt};
 use serde::{Deserialize, Serialize};
 
 use super::extensions::CostExt;
-use crate::entity::cost::{CostAllocation, CostBasis, CostEntry, CostScope, CostStage, CostType};
+use crate::entity::cost::{
+    CostAllocation, CostBasis, CostEntry, CostScope, CostStage, CostType, delivery_cost_versions,
+};
 
 /// `cost_allocation` 集合名（单一来源：`CostExt` 关联常量）。
 const COST_ALLOCATIONS: &str = <mongodb::Database as CostExt>::COST_ALLOCATIONS;
@@ -369,6 +371,118 @@ impl<'a> CostRepository<'a> {
         Self { db }
     }
 
+    /// 按冻结采购分配批量取出已入账的实物发货成本。
+    pub async fn purchase_shipment_costs(
+        &self,
+        sources: &[(String, String)],
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<CostEntry>> {
+        if sources.is_empty() {
+            return Ok(Vec::new());
+        }
+        let sources: Vec<_> = sources
+            .iter()
+            .map(|(purchase, allocation)| {
+                doc! {
+                    "source_document_id": purchase,
+                    "source_line_id": allocation,
+                }
+            })
+            .collect();
+        self.db
+            .cost_entries()
+            .find_many(
+                doc! {
+                    "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                    "cost_stage": CostStage::Actual.as_str(),
+                    "cost_type": CostType::Product.as_str(),
+                    "cost_scope": CostScope::NonVoucherFulfillment.as_str(),
+                    "source_fact_type": "purchase_fulfillment",
+                    "source_version": { "$regex": "^dv2?:" },
+                    "$or": sources,
+                },
+                executor,
+            )
+            .await
+    }
+
+    /// 精确追溯某个实物发货行的原成本，包括已记成本的仓库补发。
+    pub async fn shipment_line_costs(
+        &self,
+        delivery: &str,
+        line: &str,
+        direct_purchase: Option<(&str, &str)>,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<CostEntry>> {
+        let mut purchase = doc! {
+            "source_fact_type": "purchase_fulfillment",
+            "source_version": { "$in": delivery_cost_versions(line) },
+        };
+        if let Some((document, allocation)) = direct_purchase {
+            purchase.insert("source_document_id", document);
+            purchase.insert("source_line_id", allocation);
+        }
+        self.db
+            .cost_entries()
+            .find_many(
+                doc! {
+                    "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                    "cost_stage": CostStage::Actual.as_str(),
+                    "cost_type": CostType::Product.as_str(),
+                    "cost_scope": CostScope::NonVoucherFulfillment.as_str(),
+                    "$or": [
+                        purchase,
+                        {
+                            "source_fact_type": { "$in": ["delivery_shipment", "sales_return_reship"] },
+                            "source_document_id": delivery,
+                            "source_line_id": line,
+                        },
+                    ],
+                },
+                executor,
+            )
+            .await
+    }
+
+    /// 读取同一原成本已登记的冲减与指定退货单内尚无原成本标识的历史冲减。
+    pub async fn shipment_cost_reductions(
+        &self,
+        original_cost: &str,
+        legacy_cases: &[String],
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<CostEntry>> {
+        self.db
+            .cost_entries()
+            .find_many(
+                doc! {
+                    "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                    "cost_stage": CostStage::Reduction.as_str(),
+                    "cost_type": CostType::Product.as_str(),
+                    "$or": [
+                        { "adjusts_cost_entry_id": original_cost },
+                        {
+                            "adjusts_cost_entry_id": null,
+                            "source_fact_type": "sales_return_in",
+                            "source_document_id": { "$in": legacy_cases },
+                        },
+                    ],
+                },
+                executor,
+            )
+            .await
+    }
+
+    /// 使用调用方的事务执行器，依序批量写入已校验的成本及其销售明细分配。
+    pub async fn create_cost_entries_with_allocations(
+        &self,
+        entries: &[CostEntry],
+        allocations: Vec<CostAllocation>,
+        executor: &mut dyn Executor,
+    ) -> Result<()> {
+        mongo_ops::insert_many(&self.db.cost_entries().collection(), entries, executor).await?;
+        mongo_ops::insert_many(&self.db.cost_allocations().collection(), allocations, executor).await
+    }
+
     /// 建立成本事实与其分配行（跨集合多步骤写入）。
     ///
     /// 依次写入 `cost_entries` 与 `cost_allocations`，保证「成本事实 + 分配行」
@@ -390,19 +504,7 @@ impl<'a> CostRepository<'a> {
         allocations: Vec<CostAllocation>,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        mongo_ops::insert_one(
-            &self.db.collection::<CostEntry>(<mongodb::Database as CostExt>::COST_ENTRIES),
-            entry,
-            executor,
-        )
-        .await?;
-        mongo_ops::insert_many(
-            &self.db.collection::<CostAllocation>(COST_ALLOCATIONS),
-            allocations,
-            executor,
-        )
-        .await?;
-        Ok(())
+        self.create_cost_entries_with_allocations(std::slice::from_ref(entry), allocations, executor).await
     }
 }
 

@@ -492,6 +492,9 @@ pub struct DeliveryLine {
     pub stock_reservation_id: Option<StockReservationId>,
     /// 供应商直发的采购到销售分配。
     pub purchase_line_sales_allocation_id: Option<PurchaseLineSalesAllocationId>,
+    /// 过账已计算本行冻结采购成本，结果为零且未生成成本分录。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub purchase_cost_rounded_to_zero: bool,
     /// 补发来源异常明细行；普通发货为空。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reship_return_line_id: Option<SalesReturnLineId>,
@@ -538,6 +541,7 @@ impl DeliveryLine {
             quantity: data.quantity,
             stock_reservation_id: data.stock_reservation_id,
             purchase_line_sales_allocation_id: data.purchase_line_sales_allocation_id,
+            purchase_cost_rounded_to_zero: false,
             reship_return_line_id: None,
         })
     }
@@ -580,6 +584,7 @@ impl DeliveryLine {
             quantity: data.quantity,
             stock_reservation_id: data.stock_reservation_id,
             purchase_line_sales_allocation_id: data.purchase_line_sales_allocation_id,
+            purchase_cost_rounded_to_zero: false,
             reship_return_line_id: Some(reship_return_line_id),
         })
     }

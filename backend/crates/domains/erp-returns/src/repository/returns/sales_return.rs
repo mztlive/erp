@@ -332,6 +332,14 @@ pub trait SalesReturnLineRepositoryExt {
         case_ids: &[SalesReturnCaseId],
         executor: &mut dyn Executor,
     ) -> Result<Vec<SalesReturnLine>>;
+
+    /// 查询同一原发货行的退货明细，供实际成本冲减累计使用。
+    async fn lines_for_shipment_cost(
+        &self,
+        shipment_line_id: &str,
+        sales_line_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<SalesReturnLine>>;
 }
 
 impl SalesReturnLineRepositoryExt for Repository<'_, SalesReturnLine> {
@@ -345,6 +353,23 @@ impl SalesReturnLineRepositoryExt for Repository<'_, SalesReturnLine> {
         }
         let case_ids: Vec<String> = case_ids.iter().map(ToString::to_string).collect();
         self.find_many(doc! { "sales_return_case_id": { "$in": case_ids } }, executor).await
+    }
+
+    async fn lines_for_shipment_cost(
+        &self,
+        shipment_line_id: &str,
+        sales_line_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<SalesReturnLine>> {
+        self.find_many(
+            doc! {
+                "sales_order_line_id": sales_line_id,
+                "source_fulfillment_line_id": shipment_line_id,
+                "source_fulfillment_fact_type": { "$in": ["DELIVERY", "delivery", null] },
+            },
+            executor,
+        )
+        .await
     }
 }
 

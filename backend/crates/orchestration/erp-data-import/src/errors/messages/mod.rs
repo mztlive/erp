@@ -360,6 +360,7 @@ pub(crate) mod xlsx {
         "工作簿结构异常，请将数据复制到新的导入模板后上传";
     pub(crate) const FILE_INVALID: &str = "工作簿引用了文件外的内容，请将数据复制到新的导入模板";
     pub(crate) const FILE_SIZE_LIMITS_INVALID: &str = "工作簿内容过多，请删减图片或拆分后上传";
+    pub(crate) const WORKSHEET_TEXT_EXCEEDED: &str = "工作簿单元格文本过多，请拆分工作簿后重试";
     pub(crate) const IMAGE_MISSING: &str = "工作簿缺少关联的工作表或图片，请使用原模板重新保存";
     pub(crate) const MERGE_RANGE_INVALID: &str = "工作表中的合并单元格无法识别，请取消合并后重新上传";
     pub(crate) const METADATA_INVALID: &str = "工作表引用无效";

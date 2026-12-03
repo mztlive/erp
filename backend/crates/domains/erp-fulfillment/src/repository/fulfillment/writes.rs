@@ -3,9 +3,10 @@
 //! 三个 `create_*_with_lines` 转调 `create_header_with_lines`，静态 tracing span
 //! 名保持各自入口不变。
 
-use erp_core::ids::CustomerAcceptanceId;
+use entity_core::NOT_DELETED_TIMESTAMP_BSON;
+use erp_core::ids::{CustomerAcceptanceId, DeliveryId};
 use mongodb::bson::doc;
-use persistence_core::{Executor, Result, mongo_ops};
+use persistence_core::{Error, Executor, Result, mongo_ops};
 
 use super::{CUSTOMER_ACCEPTANCE_LINES, DELIVERY_LINES, FulfillmentRepository, PURCHASE_RECEIPT_LINES};
 use crate::entity::fulfillment::{
@@ -74,6 +75,80 @@ impl FulfillmentRepository<'_> {
             executor,
         )
         .await
+    }
+
+    /// 批量插入已校验的发货行，沿用调用方执行器。
+    pub async fn create_delivery_lines(
+        &self,
+        lines: &[DeliveryLine],
+        executor: &mut dyn Executor,
+    ) -> Result<()> {
+        mongo_ops::insert_many(&self.db.collection::<DeliveryLine>(DELIVERY_LINES), lines, executor).await
+    }
+
+    /// 确认装箱时保留草稿行历史，并在同一事务写入正式行。
+    pub async fn replace_delivery_lines_for_packing(
+        &self,
+        id: &DeliveryId,
+        original: &[DeliveryLine],
+        shipped: &[DeliveryLine],
+        executor: &mut dyn Executor,
+    ) -> Result<()> {
+        let expected = original
+            .iter()
+            .map(|line| {
+                let version = i64::try_from(line.base.version)
+                    .ok()
+                    .filter(|version| *version < i64::MAX)
+                    .ok_or(Error::EntityMetadataOutOfRange("version"))?;
+                Ok(doc! { "id": &line.base.id, "version": version })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        if !expected.is_empty() {
+            let now = chrono::Local::now().timestamp();
+            let result = mongo_ops::update_many(
+                &self.db.collection::<DeliveryLine>(DELIVERY_LINES),
+                doc! {
+                    "delivery_id": id.as_ref(),
+                    "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                    "$or": expected,
+                },
+                doc! { "$set": { "deleted_at": now, "updated_at": now }, "$inc": { "version": 1 } },
+                executor,
+            )
+            .await?;
+            if result.matched_count != original.len() as u64 {
+                return Err(Error::OptimisticLockingError);
+            }
+        }
+        self.create_delivery_lines(shipped, executor).await
+    }
+
+    /// 在发货过账事务中标记已计算但无需写入成本分录的发货行。
+    pub async fn mark_purchase_cost_rounded_to_zero(
+        &self,
+        delivery_id: &str,
+        line_ids: &[String],
+        executor: &mut dyn Executor,
+    ) -> Result<()> {
+        if line_ids.is_empty() {
+            return Ok(());
+        }
+        let result = mongo_ops::update_many(
+            &self.db.collection::<DeliveryLine>(DELIVERY_LINES),
+            doc! {
+                "delivery_id": delivery_id,
+                "id": { "$in": line_ids },
+                "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+            },
+            doc! { "$set": { "purchase_cost_rounded_to_zero": true } },
+            executor,
+        )
+        .await?;
+        if result.matched_count != line_ids.len() as u64 {
+            return Err(Error::OptimisticLockingError);
+        }
+        Ok(())
     }
 
     /// 创建客户验收单及全部行（跨集合多步骤写入）。

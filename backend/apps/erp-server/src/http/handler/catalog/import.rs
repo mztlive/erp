@@ -8,13 +8,12 @@ use erp_catalog::{
     ProductImportDirectUploadInitView, ProductImportDirectUploadPartView, ProductImportItemListParams,
     ProductImportItemView, ProductImportJobListParams, ProductImportJobView,
 };
-use erp_data_import::product_import::ProductImportResults;
-use erp_support::{ItemStatusFilter, RetentionClass, SensitivityClass};
+use erp_data_import::product_import::{ProductImportResults, ProductWorkbookUpload};
+use erp_support::ItemStatusFilter;
 use serde::Deserialize;
 
 use crate::http::errors::{Error, Result};
 use crate::http::extractor::{Json, Query};
-use crate::http::handler::file_asset::{AssetFile, delete_pending_asset_objects, store_asset_file};
 use crate::http::response::ApiResponse;
 use crate::http::state::HttpState;
 use crate::http::upload;
@@ -32,28 +31,12 @@ pub async fn product_import_submit(
 ) -> Result<ProductImportJobView> {
     state.application().product_import_process().prepare_attachment_upload(&actor).await?;
     let extracted = extract_import_form(&mut multipart).await?;
-    let pending =
-        store_asset_file(&state, extracted.file, SensitivityClass::General, RetentionClass::LongTerm, None)
-            .await?;
-    let result = state
+    let view = state
         .application()
         .product_import_process()
-        .submit(extracted.file_name, extracted.bytes, pending.clone(), extracted.request_id, &actor)
-        .await;
-    match result {
-        Ok(view) => Ok(ApiResponse::ok_with_data(view)),
-        Err(error) => {
-            delete_pending_asset_objects(
-                &state,
-                &[erp_support::PendingFileAssetRequest {
-                    reference: "pending-file:import".into(),
-                    registration: pending,
-                }],
-            )
-            .await;
-            Err(error.into())
-        },
-    }
+        .submit(extracted.file_name, extracted.upload, extracted.request_id, &actor)
+        .await?;
+    Ok(ApiResponse::ok_with_data(view))
 }
 
 /// 查询当前操作人的商品导入任务。
@@ -199,19 +182,27 @@ pub async fn product_import_direct_upload_abort(
 
 struct ExtractedImport {
     file_name: String,
-    bytes: Vec<u8>,
-    file: AssetFile,
+    upload: ProductWorkbookUpload,
     request_id: String,
 }
 
 async fn extract_import_form(multipart: &mut Multipart) -> std::result::Result<ExtractedImport, Error> {
-    let mut file_name = None;
-    let mut bytes = None;
+    let mut workbook = None;
     let mut request_id = None;
     while let Some(mut field) = multipart.next_field().await.map_err(|_| Error::invalid_multipart())? {
         let name = field.name().unwrap_or_default().to_string();
         if name == "request_id" {
-            request_id = Some(field.text().await.map_err(|_| Error::import_operation_number_read_failed())?);
+            let mut operation = Vec::new();
+            while let Some(chunk) =
+                field.chunk().await.map_err(|_| Error::import_operation_number_read_failed())?
+            {
+                if operation.len().saturating_add(chunk.len()) > 1024 {
+                    return Err(Error::import_operation_number_read_failed());
+                }
+                operation.extend_from_slice(&chunk);
+            }
+            request_id =
+                Some(String::from_utf8(operation).map_err(|_| Error::import_operation_number_read_failed())?);
             continue;
         }
         if field.file_name().is_none() {
@@ -223,39 +214,19 @@ async fn extract_import_form(multipart: &mut Multipart) -> std::result::Result<E
             .filter(|value| !value.is_empty())
             .ok_or_else(Error::product_workbook_missing)?
             .to_string();
-        let mut content = Vec::new();
-        while let Some(chunk) = field.chunk().await.map_err(|_| Error::uploaded_file_read_failed())? {
-            if content.len().saturating_add(chunk.len()) > upload::MAX_PRODUCT_IMPORT_XLSX_BYTES {
-                return Err(Error::product_workbook_too_large());
-            }
-            content.extend_from_slice(&chunk);
+        if upload::normalized_extension(&uploaded_name).as_deref() != Some("xlsx") {
+            return Err(Error::product_workbook_requires_xlsx());
         }
-        file_name = Some(uploaded_name);
-        bytes = Some(content);
+        let mut content = ProductWorkbookUpload::new().await?;
+        while let Some(chunk) = field.chunk().await.map_err(|_| Error::uploaded_file_read_failed())? {
+            content.write_chunk(&chunk).await?;
+        }
+        workbook = Some((uploaded_name, content));
     }
-    let file_name = file_name.ok_or_else(Error::product_workbook_missing)?;
-    let bytes = bytes.ok_or_else(Error::product_workbook_missing)?;
-    validate_xlsx(&file_name, &bytes)?;
-    let content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string();
+    let (file_name, upload) = workbook.ok_or_else(Error::product_workbook_missing)?;
     let request_id = request_id
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(id_generator::next_id);
-    Ok(ExtractedImport {
-        file: AssetFile { file_name: file_name.clone(), content_type, content: bytes.clone() },
-        file_name,
-        bytes,
-        request_id,
-    })
-}
-
-fn validate_xlsx(file_name: &str, bytes: &[u8]) -> std::result::Result<(), Error> {
-    let extension = upload::normalized_extension(file_name).unwrap_or_default();
-    if extension != "xlsx" {
-        return Err(Error::product_workbook_requires_xlsx());
-    }
-    if bytes.len() < 4 || &bytes[..2] != b"PK" {
-        return Err(Error::invalid_excel_workbook());
-    }
-    Ok(())
+    Ok(ExtractedImport { file_name, upload, request_id })
 }

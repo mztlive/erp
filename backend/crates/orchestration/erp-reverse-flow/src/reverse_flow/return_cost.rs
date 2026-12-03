@@ -1,26 +1,165 @@
 //! 退货、补发与采购退货出库的成本事实（`CostEntry` + `CostAllocation`）写入辅助。
 mod no_physical;
+use std::collections::HashSet;
 use std::str::FromStr;
-
-pub(super) use no_physical::{
-    SALES_NO_PHYSICAL_COST, load_no_physical_reversed_cost, resolve_no_physical_sales_unit_cost,
-};
 
 use erp_core::common::time::Instant;
 use erp_core::ids::{CostAllocationId, CostEntryId, SalesOrderId, SalesOrderLineId, SupplierAccountId};
 use erp_core::money::{Quantity, Rate, UnitPrice, line_amounts};
+use erp_finance::dto::cost::{CostAllocationLineRequest, CreateCostEntryRequest};
 use erp_finance::entity::cost::{
     CostAllocation, CostAllocationData, CostEntry, CostEntryData, CostScope, CostStage, CostType,
 };
 use erp_finance::repository::CostExt;
+use erp_finance::service::cost::fulfillment_actual::{CostAmounts, cumulative_cost_delta};
+use erp_finance::service::cost::{PreparedCostEntry, persist_cost_entry, prepare_cost_entry};
+use erp_fulfillment::entity::fulfillment::FulfillmentFactType;
+use erp_fulfillment::repository::FulfillmentExt;
 use erp_procurement::repository::PurchaseOrderExt;
+use erp_returns::entity::returns::{SalesReturnCase, SalesReturnLine};
+use erp_returns::repository::{ReturnsExt, SalesReturnLineRepositoryExt};
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use id_generator::next_id;
 use mongodb::Database;
+pub(super) use no_physical::{
+    SALES_NO_PHYSICAL_COST, load_no_physical_reversed_cost, resolve_no_physical_sales_unit_cost,
+};
 use persistence_core::Executor;
 
+use super::sales_return::parse_fact_type;
 use crate::Result;
+
+/// 按原发货行的实际成本冲减。调用方持有销售单写守卫，且尚未写入本批退货数量。
+pub(super) async fn record_warehouse_return_cost(
+    db: &Database,
+    case: &SalesReturnCase,
+    line: &SalesReturnLine,
+    quantity: Quantity,
+    batch_seq: u32,
+    occurred_at: Instant,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    if parse_fact_type(line.source_fulfillment_fact_type.as_deref())? != FulfillmentFactType::Delivery {
+        return Ok(());
+    }
+    let Some(source_line_id) = line.source_fulfillment_line_id.as_deref() else {
+        return Ok(());
+    };
+    let source = db
+        .delivery_lines()
+        .find_by_id(source_line_id, executor)
+        .await?
+        .ok_or_else(crate::errors::messages::reverse_flow::source_shipment_not_found)?;
+    let delivery = db
+        .deliveries()
+        .find_by_id(source.delivery_id.as_ref(), executor)
+        .await?
+        .ok_or_else(crate::errors::messages::reverse_flow::match_source_source_shipment_not_found)?;
+    if line.source_delivery_id.as_deref().is_some_and(|id| id != delivery.base.id) {
+        return Err(crate::errors::messages::reverse_flow::source_shipment_mismatch());
+    }
+    delivery.acceptance_quantity(&source, &case.sales_order_id, &line.sales_order_line_id)?;
+
+    let cost = db.cost();
+    // 旧版截断供应商包裹明细版本时，同行采购分配用于区分同一包裹的多个商品。
+    let direct_purchase =
+        delivery.purchase_order_id.as_deref().zip(source.purchase_line_sales_allocation_id.as_deref());
+    let originals =
+        cost.shipment_line_costs(&delivery.base.id, source_line_id, direct_purchase, executor).await?;
+    let original = match originals.as_slice() {
+        [] => return Ok(()),
+        [original] => original,
+        _ => return Err(crate::errors::messages::reverse_flow::shipment_actual_cost_conflict()),
+    };
+
+    let past = db
+        .sales_return_lines()
+        .lines_for_shipment_cost(source_line_id, line.sales_order_line_id.as_ref(), executor)
+        .await?;
+    let cumulative_quantity = Quantity::try_from(
+        past.iter()
+            .filter_map(|row| row.restockable_quantity)
+            .fold(quantity.to_decimal(), |sum, quantity| sum + quantity.to_decimal()),
+    )?;
+    let prior_cases: Vec<_> = past
+        .iter()
+        .map(|row| row.sales_return_case_id.as_ref())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    let legacy_line_keys: HashSet<_> =
+        past.iter().map(|row| (row.sales_return_case_id.as_ref(), row.base.id.as_str())).collect();
+    let mut reduced = CostAmounts::default();
+    for entry in cost.shipment_cost_reductions(&original.base.id, &prior_cases, executor).await? {
+        if entry.adjusts_cost_entry_id.is_some()
+            || legacy_line_keys.contains(&(
+                entry.source_document_id.as_str(),
+                original_return_line_id(&entry.source_line_id),
+            ))
+        {
+            reduced.accumulate(CostAmounts { gross: entry.gross_amount, net: entry.net_amount });
+        }
+    }
+
+    let amounts = cumulative_cost_delta(
+        source.quantity,
+        cumulative_quantity,
+        CostAmounts { gross: original.gross_amount, net: original.net_amount },
+        reduced,
+    )?;
+    if !amounts.net.to_decimal().is_zero() {
+        let source_line_id =
+            if batch_seq > 1 { format!("{}:parcel-{batch_seq}", line.base.id) } else { line.base.id.clone() };
+        let prepared =
+            prepare_warehouse_reduction(original, amounts, case, line, source_line_id, occurred_at)?;
+        persist_cost_entry(db, prepared, executor).await?;
+    }
+    Ok(())
+}
+
+fn original_return_line_id(source_line_id: &str) -> &str {
+    source_line_id.split_once(":parcel-").map_or(source_line_id, |(line, _)| line)
+}
+
+pub(super) fn prepare_warehouse_reduction(
+    original: &CostEntry,
+    amounts: CostAmounts,
+    case: &SalesReturnCase,
+    line: &SalesReturnLine,
+    source_line_id: String,
+    occurred_at: Instant,
+) -> Result<PreparedCostEntry> {
+    let mut prepared = prepare_cost_entry(CreateCostEntryRequest {
+        cost_type: original.cost_type,
+        cost_stage: CostStage::Reduction,
+        cost_scope: original.cost_scope,
+        cost_basis: original.cost_basis,
+        supplier_id: original.supplier_id.clone(),
+        gross_amount: amounts.gross,
+        net_amount: amounts.net,
+        tax_amount: amounts.gross.checked_sub(amounts.net),
+        tax_inclusion: original.tax_inclusion,
+        input_tax_rate: original.input_tax_rate,
+        occurred_at,
+        source_fact_type: "sales_return_in".into(),
+        source_document_id: case.base.id.clone(),
+        source_line_id,
+        source_version: "1".into(),
+        evidence_attachment_id: None,
+        description: Some(format!("销售退货入仓成本冲减（{}）", case.return_no)),
+        allocations: vec![CostAllocationLineRequest {
+            sales_order_id: case.sales_order_id.clone(),
+            sales_order_line_id: Some(line.sales_order_line_id.clone()),
+            allocated_gross_amount: amounts.gross,
+            allocated_net_amount: amounts.net,
+            rounding_residual_flag: None,
+        }],
+    })?;
+    prepared.entry.adjusts_cost_entry_id = Some(CostEntryId::new(original.base.id.clone()));
+    Ok(prepared)
+}
 
 /// 写入单条商品成本或成本冲减分录，并按整额分配到来源销售单与销售明细。
 /// 金额为零（或单价缺失/为零）时跳过写入，避免构造非法零金额成本事实。

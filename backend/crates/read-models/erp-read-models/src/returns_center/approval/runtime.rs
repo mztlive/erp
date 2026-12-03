@@ -1,11 +1,7 @@
 //! 逆向资金单据详情的审批运行事实；列表仍保持批量摘要查询。
-use bpm::ids::ApprovalProcessInstanceId;
 use bpm::model::{ApprovalNodeExecution, ApprovalProcessInstance};
-use erp_workflow::BpmExt;
 use erp_workflow::entity::document_registry::DocumentType;
-use erp_workflow::service::approval::execution::{
-    history_item_from_execution, history_page_from, latest_rejection_reason,
-};
+use erp_workflow::service::approval::runtime_summary::latest_runtime_summary;
 use mongodb::Database;
 use persistence_core::Executor;
 
@@ -46,17 +42,14 @@ pub async fn load_runtime(
     }
 
     let subject = read_subject_ref(document_type, id)?;
-    let Some(instance) = db.bpm_workflow().find_latest_by_subject(&subject, executor).await? else {
+    let Some(runtime) = latest_runtime_summary(db, &subject, RECENT_HISTORY_LIMIT as u32, executor).await?
+    else {
         return Ok(view);
     };
 
-    let instance_id = ApprovalProcessInstanceId::new(instance.base.id.clone());
-    let current = db.bpm_workflow().find_current_execution(&instance_id, executor).await?;
-    let limit = RECENT_HISTORY_LIMIT as u32;
-    let rows = db.bpm_workflow().list_execution_history(&instance_id, None, limit + 1, executor).await?;
-    let page = history_page_from(rows.iter().map(history_item_from_execution).collect(), limit);
-
-    view.instance = Some(instance_view(&instance, current.as_ref(), latest_rejection_reason(&page.items)));
+    let page = runtime.history;
+    view.instance =
+        Some(instance_view(&runtime.instance, runtime.current.as_ref(), runtime.latest_rejection_reason));
     view.recent_history = page
         .items
         .iter()
@@ -94,7 +87,7 @@ fn instance_view(
 
 #[cfg(test)]
 mod tests {
-    use bpm::ids::{ApprovalNodeExecutionId, ApprovalProcessDefinitionId};
+    use bpm::ids::{ApprovalNodeExecutionId, ApprovalProcessDefinitionId, ApprovalProcessInstanceId};
     use bpm::model::types::ApprovalExecutionAssignmentSource;
     use bpm::model::{
         NewNodeExecution, NewProcessInstance, ParticipantId, ProcessKind, SubjectRef, Timestamp,

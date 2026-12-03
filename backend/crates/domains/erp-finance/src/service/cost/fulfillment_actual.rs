@@ -125,40 +125,67 @@ pub struct DeliveryActualCostFact {
     pub occurred_at: Instant,
 }
 
-/// 按冻结采购销售分配按比例折算单次发货的含税与不含税成本；整笔发货直接复用冻结金额，避免舍入漂移。
-pub fn proportional_allocation_amounts(
-    allocated_quantity: Quantity,
-    delivered_quantity: Quantity,
-    allocated_gross: Amount,
-    allocated_net: Amount,
-) -> Result<(Amount, Amount)> {
-    if allocated_gross < allocated_net {
+/// 已入账或冻结的含税和不含税金额。
+#[derive(Clone, Copy)]
+pub struct CostAmounts {
+    /// 含税金额。
+    pub gross: Amount,
+    /// 不含税金额。
+    pub net: Amount,
+}
+
+impl Default for CostAmounts {
+    fn default() -> Self {
+        Self { gross: Amount::zero(), net: Amount::zero() }
+    }
+}
+
+impl CostAmounts {
+    /// 汇总已过账金额，避免把旧版逐笔舍入的结果按新规则重新计算。
+    pub fn accumulate(&mut self, other: Self) {
+        self.gross = self.gross.checked_add(other.gross);
+        self.net = self.net.checked_add(other.net);
+    }
+}
+
+/// 按累计数量折算冻结成本，减去实际入账额。旧成本已经用完的额度不会重复入账。
+pub fn cumulative_cost_delta(
+    total_quantity: Quantity,
+    cumulative_quantity: Quantity,
+    total: CostAmounts,
+    booked: CostAmounts,
+) -> Result<CostAmounts> {
+    if total.gross < total.net {
         return Err(crate::error::messages::cost::fulfillment_procurement_disallowed());
     }
-    let alloc_qty = allocated_quantity.to_decimal();
-    let deliv_qty = delivered_quantity.to_decimal();
-    if alloc_qty <= Decimal::ZERO || deliv_qty <= Decimal::ZERO {
-        return Ok((Amount::zero(), Amount::zero()));
+    let quantity = total_quantity.to_decimal();
+    let cumulative = cumulative_quantity.to_decimal();
+    if quantity <= Decimal::ZERO || cumulative <= Decimal::ZERO {
+        return Ok(CostAmounts::default());
     }
-    if deliv_qty == alloc_qty {
-        return Ok((allocated_gross, allocated_net));
+    let prorate = |amount: Decimal| -> Result<Decimal> {
+        if cumulative >= quantity {
+            return Ok(amount);
+        }
+        amount
+            .checked_mul(cumulative)
+            .and_then(|value| value.checked_div(quantity))
+            .map(round_to_cent)
+            .ok_or_else(crate::error::messages::cost::shipment_overflow)
+    };
+    let remaining_gross = (total.gross.to_decimal() - booked.gross.to_decimal()).max(Decimal::ZERO);
+    let net = total.net.to_decimal();
+    let net_delta = (prorate(net)? - booked.net.to_decimal()).max(Decimal::ZERO).min(remaining_gross);
+    if net_delta.is_zero() {
+        return Ok(CostAmounts::default());
     }
-    let gross = round_to_cent(
-        allocated_gross
-            .to_decimal()
-            .checked_mul(deliv_qty)
-            .and_then(|v| v.checked_div(alloc_qty))
-            .ok_or_else(crate::error::messages::cost::proportional_allocation_amounts_shipment_overflow)?,
-    );
-    let net = round_to_cent(
-        allocated_net
-            .to_decimal()
-            .checked_mul(deliv_qty)
-            .and_then(|v| v.checked_div(alloc_qty))
-            .ok_or_else(crate::error::messages::cost::shipment_overflow)?,
-    )
-    .min(gross);
-    Ok((Amount::try_from(gross)?, Amount::try_from(net)?))
+
+    // 分配要求净额为正。最后一笔净额必须承接剩余税额，即使其后仍有零成本数量。
+    let total_tax = total.gross.to_decimal() - net;
+    let target_tax = if booked.net.to_decimal() + net_delta >= net { total_tax } else { prorate(total_tax)? };
+    let booked_tax = booked.gross.to_decimal() - booked.net.to_decimal();
+    let tax_delta = (target_tax - booked_tax).max(Decimal::ZERO).min(remaining_gross - net_delta);
+    Ok(CostAmounts { gross: Amount::try_from(net_delta + tax_delta)?, net: Amount::try_from(net_delta)? })
 }
 
 /// 为实物发货单行准备 `CostStage::Actual` 实际供货成本及精确销售明细分配；零数量或零金额返回 `None`。
@@ -216,7 +243,7 @@ mod tests {
     use erp_core::ids::{FileAssetId, SalesOrderId, SalesOrderLineId, SupplierAccountId};
     use erp_core::money::{Amount, Quantity, Rate};
 
-    use super::{FulfillmentCostFact, prepare};
+    use super::{CostAmounts, FulfillmentCostFact, cumulative_cost_delta, prepare};
     use crate::entity::cost::{CostStage, CostType};
 
     // 组装有尾差的冻结成本；准备过程必须逐分保持原分配金额。
@@ -285,36 +312,13 @@ mod tests {
 
     #[test]
     fn physical_delivery_prepares_full_and_partial_actual_cost_entries() {
-        // 整批发货保留冻结尾差金额
-        let (full_gross, full_net) = super::proportional_allocation_amounts(
-            Quantity::from_str("3").unwrap(),
-            Quantity::from_str("3").unwrap(),
-            Amount::from_str("10.01").unwrap(),
-            Amount::from_str("8.70").unwrap(),
-        )
-        .unwrap();
-        assert_eq!(full_gross.to_string(), "10.01");
-        assert_eq!(full_net.to_string(), "8.70");
-
-        // 分批发货按比例折算（4/10 与 6/10 之和精确等于整批金额）
-        let (p1_gross, p1_net) = super::proportional_allocation_amounts(
-            Quantity::from_str("10").unwrap(),
-            Quantity::from_str("4").unwrap(),
-            Amount::from_str("113.00").unwrap(),
-            Amount::from_str("100.00").unwrap(),
-        )
-        .unwrap();
-        let (p2_gross, p2_net) = super::proportional_allocation_amounts(
-            Quantity::from_str("10").unwrap(),
-            Quantity::from_str("6").unwrap(),
-            Amount::from_str("113.00").unwrap(),
-            Amount::from_str("100.00").unwrap(),
-        )
-        .unwrap();
-        assert_eq!(p1_gross.to_string(), "45.20");
-        assert_eq!(p1_net.to_string(), "40.00");
-        assert_eq!(p2_gross.to_string(), "67.80");
-        assert_eq!(p2_net.to_string(), "60.00");
+        let total = amounts("113.00", "100.00");
+        let first =
+            cumulative_cost_delta("10".parse().unwrap(), "4".parse().unwrap(), total, CostAmounts::default())
+                .unwrap();
+        assert_amounts(first, "45.20", "40.00");
+        let last = cumulative_cost_delta("10".parse().unwrap(), "10".parse().unwrap(), total, first).unwrap();
+        assert_amounts(last, "67.80", "60.00");
 
         let prepared = super::prepare_delivery_line(super::DeliveryActualCostFact {
             source_fact_type: "purchase_fulfillment".into(),
@@ -322,8 +326,8 @@ mod tests {
             source_line_id: "alloc-1".into(),
             source_version: "dv:dvl-1".into(),
             delivered_quantity: Quantity::from_str("4").unwrap(),
-            gross_amount: p1_gross,
-            net_amount: p1_net,
+            gross_amount: first.gross,
+            net_amount: first.net,
             input_tax_rate: Rate::from_str("0.13").unwrap(),
             supplier_id: Some(SupplierAccountId::new("supplier-1")),
             sales_order_id: SalesOrderId::new("so-1"),
@@ -340,6 +344,47 @@ mod tests {
         assert_eq!(prepared.entry.source_version, "dv:dvl-1");
         assert_eq!(prepared.allocations.len(), 1);
         assert_eq!(prepared.allocations[0].allocated_net_amount.to_string(), "40.00");
+    }
+
+    #[test]
+    fn three_split_shipments_conserve_cost_and_read_legacy_amounts_as_booked() {
+        let total = amounts("10.01", "8.70");
+        let quantity = "3".parse().unwrap();
+        let mut booked = CostAmounts::default();
+        for progress in ["1", "2", "3"] {
+            let delta = cumulative_cost_delta(quantity, progress.parse().unwrap(), total, booked).unwrap();
+            booked.accumulate(delta);
+        }
+        assert_amounts(booked, "10.01", "8.70");
+
+        let legacy = amounts("6.68", "5.80");
+        let delta = cumulative_cost_delta(quantity, quantity, total, legacy).unwrap();
+        assert_amounts(delta, "3.33", "2.90");
+        let exhausted = cumulative_cost_delta(quantity, quantity, total, amounts("10.02", "8.70")).unwrap();
+        assert_amounts(exhausted, "0.00", "0.00");
+    }
+
+    #[test]
+    fn tax_remainder_survives_zero_net_partitions() {
+        let total = amounts("0.03", "0.01");
+        let quantity = "4".parse().unwrap();
+        let mut booked = CostAmounts::default();
+        for progress in ["1", "2", "3", "4"] {
+            let delta = cumulative_cost_delta(quantity, progress.parse().unwrap(), total, booked).unwrap();
+            assert!(delta.gross >= delta.net);
+            assert!(delta.gross == Amount::zero() || delta.net > Amount::zero());
+            booked.accumulate(delta);
+        }
+        assert_amounts(booked, "0.03", "0.01");
+    }
+
+    fn amounts(gross: &str, net: &str) -> CostAmounts {
+        CostAmounts { gross: gross.parse().unwrap(), net: net.parse().unwrap() }
+    }
+
+    fn assert_amounts(cost: CostAmounts, gross: &str, net: &str) {
+        assert_eq!(cost.gross, gross.parse().unwrap());
+        assert_eq!(cost.net, net.parse().unwrap());
     }
 
     #[test]

@@ -27,7 +27,7 @@ import {
     AlertDialogAction,
 } from "@/components/ui/alert-dialog"
 import type { OrgUnit } from "@/features/organization/types"
-import { resourceLabel } from "@/lib/permission-catalog"
+import { actionLabel, resourceLabel } from "@/lib/permission-catalog"
 import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import type { PersonalGrantDraft } from "../../hooks/use-personal-grant-draft"
@@ -36,6 +36,7 @@ import {
     personScopeDefaults,
     personDefaultScopeDescription,
     personGrantKey,
+    personEffectiveDescription,
     type PersonGrantEditorInput,
     type PersonScopeInput,
     type PersonScopeList,
@@ -73,6 +74,7 @@ export function PersonalGrantForm({
     name,
     data,
     units,
+    labels,
     draft,
     onDraftChange,
     onDone,
@@ -84,6 +86,7 @@ export function PersonalGrantForm({
     name: string
     data: PersonScopeList
     units: OrgUnit[]
+    labels: Map<string, string>
     draft: PersonalGrantDraft | null
     onDraftChange: (draft: PersonalGrantDraft | null) => void
     onDone: () => void
@@ -107,6 +110,12 @@ export function PersonalGrantForm({
         [option],
     )
     const stale = version !== data.policy_version
+    const legacyScopes = data.items.filter(
+        (scope) =>
+            scope.resource === resource &&
+            scope.expression.additive !== undefined &&
+            business?.actions.includes(scope.action),
+    )
     const schema = z
         .custom<PersonScopeInput>()
         .superRefine((value, context) => {
@@ -115,6 +124,16 @@ export function PersonalGrantForm({
                     code: "custom",
                     message:
                         "每项业务最多保留 32 条追加授权，请合并或移除部分授权后保存",
+                })
+            if (
+                !value.replace_legacy &&
+                legacyScopes.some((scope) =>
+                    value.actions.includes(scope.action),
+                )
+            )
+                context.addIssue({
+                    code: "custom",
+                    message: "请重新设置并确认替换所选操作的旧版范围",
                 })
             if (value.actions.length > 32)
                 context.addIssue({
@@ -197,6 +216,7 @@ export function PersonalGrantForm({
         JSON.stringify({
             resource: input.resource,
             actions: [...input.actions].sort(),
+            replace_legacy: input.replace_legacy,
             grants: input.grants
                 .map(({ actions, terms }) =>
                     JSON.stringify({
@@ -383,6 +403,39 @@ export function PersonalGrantForm({
                                             )}
                                         </p>
                                     </div>
+                                    {legacyScopes.length > 0 && (
+                                        <section className="space-y-2 border-l-2 border-warning pl-3 text-xs">
+                                            <p>
+                                                请按下列旧规则重新设置对应操作的范围。
+                                            </p>
+                                            <ul className="space-y-1">
+                                                {legacyScopes.map((scope) => (
+                                                    <li key={scope.action}>
+                                                        {actionLabel(
+                                                            scope.action,
+                                                        )}{" "}
+                                                        ·{" "}
+                                                        {personEffectiveDescription(
+                                                            scope,
+                                                            business,
+                                                            labels,
+                                                        )}
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                            <form.AppField name="replace_legacy">
+                                                {(field) => (
+                                                    <field.CheckboxField
+                                                        id="person-scope-replace-legacy"
+                                                        label="确认按当前设置替换旧版数据范围"
+                                                        disabled={
+                                                            save.isPending
+                                                        }
+                                                    />
+                                                )}
+                                            </form.AppField>
+                                        </section>
+                                    )}
                                     <PersonalGrantList
                                         value={value}
                                         business={business}

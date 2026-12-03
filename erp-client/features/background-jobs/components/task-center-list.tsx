@@ -75,7 +75,7 @@ export function TaskCenterList({
         { enabled, activeFallback },
     )
     const allCountQuery = useTaskCenterQuery(
-        { page: 1, page_size: 1 },
+        { page: 1, page_size: 1, counts_only: true },
         { enabled: enabled && filter !== "all", activeFallback: false },
     )
     const cancelMutation = useCancelOwnBackgroundJobMutation()

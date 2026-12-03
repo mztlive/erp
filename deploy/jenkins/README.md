@@ -24,7 +24,7 @@ Jenkins 使用仓库根目录 `Jenkinsfile.k8s`，在 `selfhost` Agent 执行。
 | `TCR_CREDENTIALS_ID` | `tcr`，Username with password，可推送两个业务仓库，并可读取 `base` 下的构建镜像 |
 | `KUBECONFIG_CREDENTIALS_ID` | `tke-kubeconfig`，Secret file，选择对目标环境有权限的文件 |
 | `KUBE_CONTEXT` | 空，使用上传文件的 current-context；可显式覆盖 |
-| `IMAGE_PULL_SECRET` | 空表示使用 TKE 免密拉取；否则指定目标命名空间已有 Secret |
+| `IMAGE_PULL_SECRET` | 仅 `deploy` 使用。已配置 TKE 免密拉取时留空，否则指定目标命名空间已有 Secret。回滚校验目标 revision 保存的拉取凭据 |
 | `IMAGE_PLATFORM` | `linux/amd64`，ARM 节点选择 `linux/arm64` |
 | `RUN_QUALITY_CHECKS` | 默认 false，只控制前后端主机质量门禁 |
 | `DEPLOY_TO_TKE` | 默认 true；false 时只构建、推送与归档，不使用集群凭据 |

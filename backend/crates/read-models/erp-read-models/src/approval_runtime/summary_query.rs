@@ -1,7 +1,6 @@
 //! 销售与采购详情共用的审批运行摘要投影。
 
 use bpm::model::SubjectRef;
-use erp_workflow::service::approval::execution::latest_rejection_reason;
 use erp_workflow::service::approval::runtime_summary::{ApprovalRuntimeSummary, latest_runtime_summary};
 use mongodb::Database;
 use persistence_core::Executor;
@@ -27,7 +26,7 @@ impl DocumentApprovalSummary {
             instance: Some(DocumentApprovalInstanceSummaryView::from_runtime(
                 &runtime.instance,
                 runtime.current.as_ref(),
-                latest_rejection_reason(&history.items),
+                runtime.latest_rejection_reason,
             )),
             recent_history: history
                 .items
@@ -49,7 +48,7 @@ impl DocumentApprovalSummary {
 // * `subject` - 已授权业务主体。
 // * `history_limit` - 本详情首屏的历史条数。
 //
-// 没有实例时返回空摘要；最近驳回原因仅取首屏历史，保留原详情口径。
+// 没有实例时返回空摘要；最近驳回原因不受历史分页限制。
 //
 // 失败边界：
 // 工作流读取失败时沿用原错误分类。

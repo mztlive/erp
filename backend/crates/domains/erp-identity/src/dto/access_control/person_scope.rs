@@ -19,6 +19,9 @@ pub struct SavePersonScopeRequest {
     pub actions: Vec<String>,
     /// 所选动作的新附加授权列表；传空列表可清除这些动作的附加授权。
     pub grants: Vec<PersonScopeGrant>,
+    /// 已核对所选动作的旧版完整规则，并明确确认改用当前范围。
+    #[serde(default)]
+    pub replace_legacy: bool,
     /// 保存时用于检测并发策略变更的预期版本。
     pub expected_policy_version: u64,
 }
@@ -167,14 +170,13 @@ impl SavePersonScopeRequest {
 
     /// 为本次保存的指定动作生成附加表达式；无适用授权时附加列表为空。本人基础由运行时策略解析。
     pub fn expression(&self, action: &str) -> PersonScopeExpression {
-        PersonScopeExpression {
-            alternatives: self
-                .grants
+        PersonScopeExpression::additive(
+            self.grants
                 .iter()
                 .filter(|grant| grant.actions.iter().any(|value| value == action))
                 .map(|grant| grant.terms.clone())
                 .collect(),
-        }
+        )
     }
 }
 
@@ -288,6 +290,7 @@ mod tests {
     // 构造销售单保存请求：重复选择 `detail`，本人附加授权仅适用于 `detail`。
     fn request() -> SavePersonScopeRequest {
         SavePersonScopeRequest {
+            replace_legacy: false,
             resource: "sales_order".into(),
             actions: vec!["detail".into(), "update".into(), "detail".into()],
             grants: vec![PersonScopeGrant {

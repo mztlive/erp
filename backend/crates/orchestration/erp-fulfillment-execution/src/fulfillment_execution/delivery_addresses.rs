@@ -6,7 +6,8 @@ use erp_core::ids::{DeliveryId, SalesOrderRevisionId};
 use erp_core::money::Quantity;
 use erp_fulfillment::dto::DeliveryDetailView;
 use erp_fulfillment::entity::fulfillment::{
-    Delivery, DeliveryAddressSnapshot, DeliveryDestination, DeliveryLine, PackingItem,
+    Delivery, DeliveryAddressSnapshot, DeliveryDestination, DeliveryLine, DeliveryPacking, DeliveryType,
+    PackingItem,
 };
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::AccessTarget;
@@ -58,8 +59,19 @@ impl FulfillmentProcess {
             self.db.fulfillment().delivery_lines_by_delivery_ids(&[DeliveryId::new(id)], executor).await?;
 
         view.address_snapshot = if delivery.is_editable() {
-            address_source(&self.db, &self.sensitive_data, &self.fingerprint_key, &delivery, &lines, executor)
-                .await?
+            let (source, recovered_packing) = address_source(
+                &self.db,
+                &self.sensitive_data,
+                &self.fingerprint_key,
+                &delivery,
+                &lines,
+                executor,
+            )
+            .await?;
+            if let Some(packing) = recovered_packing {
+                view.packing = Some(packing);
+            }
+            source
         } else {
             frozen_addresses(&self.sensitive_data, &delivery)?
         };
@@ -104,23 +116,78 @@ pub(super) async fn address_source(
     delivery: &Delivery,
     lines: &[DeliveryLine],
     executor: &mut dyn Executor,
-) -> Result<Option<DeliveryAddressSnapshot>> {
+) -> Result<(Option<DeliveryAddressSnapshot>, Option<DeliveryPacking>)> {
     let (revision, version) = source_context(db, delivery, executor).await?;
     if let Some(frozen) = frozen_addresses(codec, delivery)? {
         if frozen.source_version != version {
             return Err(messages::source_changed());
         }
-        return Ok(Some(frozen));
+        let (source, recovered_packing) = recover_appended_warehouse_lines(delivery, lines, frozen);
+        return Ok((Some(source), recovered_packing));
     }
     if external_delivery(db, delivery, executor).await? {
-        return Ok(None);
+        return Ok((None, None));
     }
     if let Some(snapshot) =
         super::address_arrangement::planned_source(db, codec, key, delivery, &version, executor).await?
     {
-        return Ok(Some(snapshot));
+        return Ok((Some(snapshot), None));
     }
-    collect_destinations(db, key, revision, version, lines, executor).await
+    Ok((collect_destinations(db, key, revision, version, lines, executor).await?, None))
+}
+
+// 旧仓发草稿曾允许在冻结后追加预占。未分配的新行先留给后续任务，已登记的运单保持原归属。
+fn recover_appended_warehouse_lines(
+    delivery: &Delivery,
+    lines: &[DeliveryLine],
+    frozen: DeliveryAddressSnapshot,
+) -> (DeliveryAddressSnapshot, Option<DeliveryPacking>) {
+    if delivery.delivery_type != DeliveryType::WarehouseShip || delivery.is_reship() {
+        return (frozen, None);
+    }
+
+    let covered = frozen
+        .destinations
+        .iter()
+        .flat_map(|row| row.items.iter().map(|item| item.delivery_line_id.as_str()))
+        .collect::<std::collections::HashSet<_>>();
+    let appended = lines
+        .iter()
+        .filter(|line| !covered.contains(line.base.id.as_str()))
+        .map(|line| PackingItem { delivery_line_id: line.base.id.clone(), quantity: line.quantity })
+        .collect::<Vec<_>>();
+    if appended.is_empty() {
+        return (frozen, None);
+    }
+
+    let mut next = frozen.clone();
+    if let Some(pending) = next.destinations.iter_mut().find(|row| row.pending_address) {
+        pending.items.extend(appended);
+    } else {
+        next.destinations.push(pending_destination(appended));
+    }
+
+    let recovered = if let Some(packing) = &delivery.packing {
+        let (recovered, removed) = packing.rebase(&frozen, &next);
+        if removed != 0 {
+            return (frozen, None);
+        }
+        Some(recovered)
+    } else {
+        None
+    };
+    (next, recovered)
+}
+
+fn pending_destination(items: Vec<PackingItem>) -> DeliveryDestination {
+    DeliveryDestination {
+        key: "pending-address".into(),
+        recipient: String::new(),
+        phone: String::new(),
+        address: String::new(),
+        pending_address: true,
+        items,
+    }
 }
 
 pub(super) async fn source_context(
@@ -253,14 +320,7 @@ fn append_destinations(
     if rows.is_empty() {
         destinations
             .entry("pending-address".into())
-            .or_insert_with(|| DeliveryDestination {
-                key: "pending-address".into(),
-                recipient: String::new(),
-                phone: String::new(),
-                address: String::new(),
-                pending_address: true,
-                items: vec![],
-            })
+            .or_insert_with(|| pending_destination(Vec::new()))
             .items
             .push(PackingItem { delivery_line_id: line.base.id.clone(), quantity: line.quantity });
         return Ok(true);
@@ -321,7 +381,9 @@ pub(super) async fn guard_sources(
 
 #[cfg(test)]
 mod tests {
-    use erp_fulfillment::entity::fulfillment::{DeliveryLineData, DeliveryType};
+    use erp_fulfillment::entity::fulfillment::{
+        DeliveryData, DeliveryDispatch, DeliveryLineData, DeliveryPackage,
+    };
 
     use super::*;
     fn line() -> DeliveryLine {
@@ -390,5 +452,75 @@ mod tests {
             .unwrap()
         );
         assert_eq!(result.values().next().unwrap().items[0].quantity, line().quantity);
+    }
+
+    #[test]
+    fn legacy_appended_receipt_keeps_existing_label_and_is_left_for_the_next_shipment() {
+        let mut delivery = Delivery::new(
+            DeliveryId::new("delivery"),
+            DeliveryData {
+                delivery_no: "D-1".into(),
+                delivery_type: DeliveryType::WarehouseShip,
+                sales_order_id: "sales".to_owned().into(),
+                purchase_order_id: None,
+                warehouse_id: Some("warehouse".to_owned().into()),
+                tracking_entries: vec![],
+                address_snapshot_encrypted: None,
+                address_snapshot_fingerprint: None,
+            },
+        )
+        .unwrap();
+        let line = |index: u32| {
+            DeliveryLine::new(
+                format!("line-{index}").into(),
+                DeliveryLineData {
+                    delivery_id: "delivery".to_owned().into(),
+                    line_no: index,
+                    sales_order_line_id: "sales-line".to_owned().into(),
+                    quantity: "2".parse().unwrap(),
+                    stock_reservation_id: Some(format!("reservation-{index}").into()),
+                    purchase_line_sales_allocation_id: None,
+                },
+                DeliveryType::WarehouseShip,
+            )
+            .unwrap()
+        };
+        let lines = [line(1), line(2)];
+        let mut destinations = BTreeMap::new();
+        append_destinations(
+            &mut destinations,
+            b"test-key",
+            &lines[0],
+            vec![("收件人", "13800000000", "测试地址".into(), "4".parse().unwrap())],
+        )
+        .unwrap();
+        let frozen = DeliveryAddressSnapshot {
+            source_version: "sales-revision:warehouse".into(),
+            destinations: destinations.into_values().collect(),
+        };
+        let destination = &frozen.destinations[0];
+        let package = DeliveryPackage {
+            id: "package-1".into(),
+            destination_key: destination.key.clone(),
+            carrier: "顺丰".into(),
+            tracking_no: "TRACK-1".into(),
+            items: destination.items.clone(),
+        };
+        delivery.packing = Some(DeliveryPacking {
+            source_version: frozen.source_version.clone(),
+            dispatch: vec![DeliveryDispatch {
+                destination_key: destination.key.clone(),
+                items: destination.items.clone(),
+            }],
+            packages: vec![package.clone()],
+        });
+
+        let (address_source, packing) = recover_appended_warehouse_lines(&delivery, &lines, frozen);
+        let packing = packing.unwrap();
+        assert_eq!(packing.packages, vec![package]);
+        packing.validate(&address_source, &lines, true).unwrap();
+        assert_eq!(address_source.destinations[1].items[0].quantity, lines[1].quantity);
+        assert!(address_source.destinations[1].pending_address);
+        assert_eq!(packing.dispatch[1].items[0].quantity, "0".parse().unwrap());
     }
 }

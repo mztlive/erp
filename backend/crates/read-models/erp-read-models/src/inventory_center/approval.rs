@@ -15,7 +15,7 @@ use erp_workflow::entity::work_item::WorkItem;
 use erp_workflow::repository::prelude::*;
 use erp_workflow::service::approval::execution::authorization::requires_blocked_cancel;
 use erp_workflow::service::approval::execution::{
-    RuntimeHistoryItem, history_item_from_execution, history_page_from, latest_rejection_reason,
+    RuntimeHistoryItem, history_item_from_execution, history_page_from,
 };
 use erp_workflow::service::approval::process_kind::process_kind_of;
 use erp_workflow::{ApprovalIntegrationExt, BpmExt, DocumentRegistryExt, WorkItemExt};
@@ -187,6 +187,12 @@ async fn project_runtime(
         rows.iter().map(history_item_from_execution).collect(),
         RECENT_HISTORY_LIMIT as u32,
     );
+    let latest_rejection = service
+        .db
+        .bpm_workflow()
+        .find_latest_rejected_execution(&instance_id, executor)
+        .await?
+        .and_then(|row| row.decision_reason);
 
     let cancel_command = cancel_token(
         service,
@@ -198,15 +204,9 @@ async fn project_runtime(
         ApprovalRead { actor, executor },
     )
     .await?;
-
     Ok(document_approval_view_with_history(
         binding,
-        Some(instance_view(
-            &instance,
-            current.as_ref(),
-            open_tasks.first(),
-            latest_rejection_reason(&history.items),
-        )),
+        Some(instance_view(&instance, current.as_ref(), open_tasks.first(), latest_rejection)),
         history.items.iter().map(history_item_view).collect(),
         DocumentApprovalHistoryPageView { next_cursor: history.next_cursor, has_more: history.has_more },
         adjustment.status,

@@ -214,7 +214,37 @@ export function isMergedDestination(
     return packages.length === 1 && packages[0].items.length > 1
 }
 
-/** 将同一地址的所有本次发货商品合并为 1 个包裹，保留首个已填的物流公司和单号。 */
+function mergedPackageLogistics(
+    packages: readonly DeliveryPackage[],
+): Pick<DeliveryPackage, "carrier" | "tracking_no"> {
+    const entries = packages.map(({ carrier, tracking_no }) => ({
+        carrier: carrier.trim(),
+        tracking_no: tracking_no.trim(),
+    }))
+    const labeled = entries.filter((entry) => entry.tracking_no)
+    const label = labeled.find((entry) => entry.carrier) ?? labeled[0]
+    if (label) {
+        if (
+            labeled.some(
+                (entry) =>
+                    entry.tracking_no !== label.tracking_no ||
+                    (entry.carrier && entry.carrier !== label.carrier),
+            )
+        ) {
+            throw new Error("包裹的运单信息不同，请核对后再合并")
+        }
+        return label
+    }
+    const carriers = new Set(
+        entries.map((entry) => entry.carrier).filter(Boolean),
+    )
+    if (carriers.size > 1) {
+        throw new Error("包裹的物流公司不同，请核对后再合并")
+    }
+    return { carrier: carriers.values().next().value ?? "", tracking_no: "" }
+}
+
+/** 将同一地址的所有本次发货商品合并为 1 个包裹，并核对已有运单。 */
 export function mergeDestinationPackages(
     packing: DeliveryPacking,
     address: string,
@@ -224,33 +254,13 @@ export function mergeDestinationPackages(
     const current = packing.packages.filter(
         (row) => row.destination_key === address,
     )
-    const others = packing.packages.filter(
-        (row) => row.destination_key !== address,
-    )
-    const firstWithTracking = current.find(
-        (parcel) => parcel.tracking_no.trim() || parcel.carrier.trim(),
-    )
-    const firstWithCarrier = current.find((parcel) => parcel.carrier.trim())
     const merged: DeliveryPackage = {
         id: `merged-${address}`,
         destination_key: address,
-        carrier: firstWithTracking?.carrier || firstWithCarrier?.carrier || "",
-        tracking_no: firstWithTracking?.tracking_no || "",
+        ...mergedPackageLogistics(current),
         items,
     }
-    const insertAt = packing.packages.findIndex(
-        (row) => row.destination_key === address,
-    )
-    if (insertAt < 0) {
-        return { ...packing, packages: [...others, merged] }
-    }
-    const before = packing.packages
-        .slice(0, insertAt)
-        .filter((row) => row.destination_key !== address)
-    const after = packing.packages
-        .slice(insertAt)
-        .filter((row) => row.destination_key !== address)
-    return { ...packing, packages: [...before, merged, ...after] }
+    return insertDestinationPackages(packing, address, [merged])
 }
 
 /** 将同一地址按本次发货商品行拆分为每行 1 个独立包裹。 */
@@ -971,16 +981,7 @@ export function mergeSelectedPackages(
     }))
     const mergedParcel: DeliveryPackage = {
         ...primary,
-        carrier:
-            primary.carrier.trim() ||
-            selected.find((row) => row.carrier.trim())?.carrier.trim() ||
-            "",
-        tracking_no:
-            primary.tracking_no.trim() ||
-            selected
-                .find((row) => row.tracking_no.trim())
-                ?.tracking_no.trim() ||
-            "",
+        ...mergedPackageLogistics(selected),
         items: mergedItems,
     }
     const destParcels = packing.packages

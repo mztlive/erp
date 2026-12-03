@@ -20,7 +20,9 @@ use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{ensure_non_negative_quantities, ensure_positive_quantity};
-use crate::error::messages::inventory::{RESERVATION_MOVEMENT_NOT_POSITIVE, RESERVATION_QUANTITIES_NEGATIVE};
+use crate::error::messages::inventory::{
+    self, RESERVATION_MOVEMENT_NOT_POSITIVE, RESERVATION_QUANTITIES_NEGATIVE,
+};
 
 /// 来源单据标识最大长度。
 const SOURCE_DOCUMENT_MAX_LEN: usize = 256;
@@ -249,6 +251,26 @@ impl StockReservation {
         })
     }
 
+    // 按销售行归属、剩余预占、发货仓存在性和仓库归属的顺序校验累计仓发量。
+    pub(crate) fn shipment_warehouse(
+        &self,
+        sales_order_line_id: &SalesOrderLineId,
+        quantity: Quantity,
+        warehouse_id: Option<&WarehouseId>,
+    ) -> crate::Result<WarehouseId> {
+        if self.sales_order_line_id != *sales_order_line_id {
+            return Err(inventory::inventory_line_disallowed());
+        }
+        if self.reserved_quantity.to_decimal() < quantity.to_decimal() {
+            return Err(inventory::shipment_unavailable());
+        }
+        let warehouse_id = warehouse_id.ok_or_else(inventory::shipment_missing)?;
+        if self.warehouse_id != *warehouse_id {
+            return Err(inventory::inventory_shipment_unavailable());
+        }
+        Ok(warehouse_id.clone())
+    }
+
     /// 更新库存预占。
     /// 复用 `new` 的数量与状态一致性校验；预占变化只能由审核生效的销售变更、销售单作废、采购退货、库存调整或仓发消耗触发（§6.7，跨聚合动作由 P3 把关）。
     /// 更新后数量为负或状态与数量不一致时返回错误。
@@ -423,6 +445,55 @@ mod tests {
         let reservation = StockReservation::new(StockReservationId::new("rsv-1"), data()).unwrap();
         assert_eq!(reservation.reserved_quantity, Quantity::from_str("10").unwrap());
         assert_eq!(reservation.status, ReservationStatus::Active);
+    }
+
+    #[test]
+    fn shipment_accepts_exact_remaining_quantity_and_original_warehouse() {
+        let reservation = StockReservation::new(StockReservationId::new("rsv-1"), data()).unwrap();
+        assert_eq!(
+            reservation
+                .shipment_warehouse(
+                    &reservation.sales_order_line_id,
+                    reservation.reserved_quantity,
+                    Some(&reservation.warehouse_id),
+                )
+                .unwrap(),
+            reservation.warehouse_id,
+        );
+    }
+
+    #[test]
+    fn shipment_checks_sales_ownership_before_quantity_and_missing_warehouse() {
+        let reservation = StockReservation::new(StockReservationId::new("rsv-1"), data()).unwrap();
+        let excessive = Quantity::from_str("11").unwrap();
+        let error =
+            reservation.shipment_warehouse(&SalesOrderLineId::new("other"), excessive, None).unwrap_err();
+        assert!(matches!(error, crate::Error::BusinessLogicError(message)
+            if message == "库存预占不属于本销售明细，不能消耗"));
+
+        let error =
+            reservation.shipment_warehouse(&reservation.sales_order_line_id, excessive, None).unwrap_err();
+        assert!(matches!(error, crate::Error::BusinessLogicError(message)
+            if message == "为这单留的货不足，无法发货"));
+    }
+
+    #[test]
+    fn shipment_distinguishes_missing_and_different_warehouse() {
+        let reservation = StockReservation::new(StockReservationId::new("rsv-1"), data()).unwrap();
+        let error = reservation
+            .shipment_warehouse(&reservation.sales_order_line_id, reservation.reserved_quantity, None)
+            .unwrap_err();
+        assert!(matches!(error, crate::Error::BusinessLogicError(message) if message == "仓发缺少发货仓"));
+
+        let error = reservation
+            .shipment_warehouse(
+                &reservation.sales_order_line_id,
+                reservation.reserved_quantity,
+                Some(&WarehouseId::new("other")),
+            )
+            .unwrap_err();
+        assert!(matches!(error, crate::Error::BusinessLogicError(message)
+            if message == "库存预占不属于本发货仓，无法发货"));
     }
 
     // 验证现有库存来源必须使用独立分配身份，不能伪造采购引用。

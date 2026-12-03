@@ -9,8 +9,8 @@ use persistence_core::{Executor, PageResult, Pagination, QueryFilter, Repository
 use serde::{Deserialize, Serialize};
 
 use super::shared::{
-    authorized_projection_search, ids_to_strings, negate_decimal128, scoped_base_filter, sort_doc,
-    to_decimal128, with_id_tie_breaker,
+    authorized_projection_search, ids_to_strings, scoped_base_filter, sort_doc, to_decimal128,
+    with_id_tie_breaker,
 };
 use super::{InventoryRepository, STOCK_RESERVATIONS};
 use crate::Result as InventoryResult;
@@ -197,38 +197,25 @@ impl StockReservationRepositoryExt for Repository<'_, StockReservation> {
             "reserved_quantity": { "$gte": quantity_bson },
             "status": { "$in": active_statuses.as_slice() },
         };
-        let update = doc! {
-            "$inc": {
-                "reserved_quantity": negate_decimal128(quantity_bson),
-                "consumed_quantity": quantity_bson,
-                "version": 1,
-            },
-            "$set": { "updated_at": Local::now().timestamp() },
-        };
-        let result = mongo_ops::update_one(&self.collection(), filter, update, false, executor).await?;
-        if result.matched_count == 0 {
-            return Ok(false);
-        }
-
-        let exhausted = mongo_ops::update_one(
-            &self.collection(),
-            doc! { "id": id, "reserved_quantity": 0 },
-            doc! { "$set": { "status": ReservationStatus::Consumed.as_str() } },
-            false,
-            executor,
-        )
-        .await?;
-        if exhausted.matched_count == 0 {
-            mongo_ops::update_one(
-                &self.collection(),
-                doc! { "id": id, "status": { "$in": active_statuses.as_slice() } },
-                doc! { "$set": { "status": ReservationStatus::PartiallyConsumed.as_str() } },
-                false,
-                executor,
-            )
-            .await?;
-        }
-        Ok(true)
+        let update = vec![
+            doc! { "$set": {
+                "reserved_quantity": { "$subtract": ["$reserved_quantity", quantity_bson] },
+                "consumed_quantity": { "$add": ["$consumed_quantity", quantity_bson] },
+                "version": { "$add": ["$version", 1] },
+                "updated_at": Local::now().timestamp(),
+            } },
+            doc! { "$set": {
+                "status": {
+                    "$cond": [
+                        { "$eq": ["$reserved_quantity", 0] },
+                        ReservationStatus::Consumed.as_str(),
+                        ReservationStatus::PartiallyConsumed.as_str(),
+                    ]
+                }
+            } },
+        ];
+        let result = mongo_ops::update_many_pipeline(&self.collection(), filter, update, executor).await?;
+        Ok(result.matched_count == 1)
     }
 
     #[tracing::instrument(

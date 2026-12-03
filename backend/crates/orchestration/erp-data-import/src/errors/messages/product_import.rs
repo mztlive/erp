@@ -98,7 +98,6 @@ pub(crate) fn maintenance_unit_blocked() -> Error {
 }
 
 pub(crate) const NAME_REQUIRED: &str = "产品名称不能为空";
-pub(crate) const PARSE_IMPORT_FAILED: &str = "解析导入文件失败";
 pub(crate) fn parse_import_file_failed() -> Error {
     Error::Internal("解析导入文件失败".into())
 }

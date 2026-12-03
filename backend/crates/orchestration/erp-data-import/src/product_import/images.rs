@@ -1,7 +1,5 @@
 //! 从报价表提取图片并登记为待写入文件资产。
 
-use std::sync::Arc;
-
 use erp_core::ids::FileAssetId;
 use erp_support::{
     PENDING_FILE_REFERENCE_PREFIX, PendingFileAssetRequest, RegisterFileAssetRequest, RetentionClass,
@@ -12,6 +10,7 @@ use storage::S3Storage;
 
 use super::media::{PreparedImage, RowImageRole, WorkbookMedia, row_media_targets};
 use super::parse::{ParsedProductRow, ParsedProductSheet};
+use super::workbook::WorkbookFile;
 use crate::{Error, Result};
 
 /// 一行已上传的媒体引用。
@@ -32,8 +31,8 @@ pub(super) enum RowMediaSource<'a> {
     Manifest(&'a RowMedia),
     /// 源文件提取（老任务回退链路）。
     Workbook {
-        /// 源文件字节。
-        xlsx: &'a Arc<Vec<u8>>,
+        /// 源工作簿。
+        xlsx: &'a WorkbookFile,
         /// 解析结果。
         sheet: &'a ParsedProductSheet,
         /// 当前行。
@@ -65,19 +64,19 @@ pub(super) async fn resolve_row_media(
 
 /// 为指定行提取并上传主图、副图。
 ///
-/// `secret`：内容指纹密钥；`xlsx`：源文件字节；`sheet`：已解析工作表。
+/// `secret`：内容指纹密钥；`xlsx`：源工作簿；`sheet`：已解析工作表。
 ///
 /// 返回临时文件引用与待登记资产。
 ///
 /// 对象存储写入失败时返回错误；找不到图片时跳过该图。
-pub async fn upload_row_images(
+async fn upload_row_images(
     storage: &S3Storage,
     secret: &[u8],
-    xlsx: &Arc<Vec<u8>>,
+    xlsx: &WorkbookFile,
     sheet: &ParsedProductSheet,
     row: &ParsedProductRow,
 ) -> Result<RowMedia> {
-    let mut reader = WorkbookMedia::open(xlsx.clone()).await?;
+    let mut reader = WorkbookMedia::open(xlsx).await?;
     let mut media = RowMedia::default();
     let mut sort_order = 0;
     for (role, path) in row_media_targets(row, sheet) {
@@ -113,11 +112,12 @@ async fn store_image(
     let token = next_id();
     let ext = image.extension;
     let object_key = format!("{token}.{ext}");
-    storage.save_with_content_type(&object_key, &image.bytes, Some(image.content_type)).await.map_err(
-        |error| {
+    storage
+        .save_file_with_content_type(&object_key, image.file.path(), Some(image.content_type))
+        .await
+        .map_err(|error| {
             Error::Internal(crate::errors::formatting::product_import!(save_product_failed, error = error))
-        },
-    )?;
+        })?;
 
     Ok(PendingFileAssetRequest {
         reference: format!("{PENDING_FILE_REFERENCE_PREFIX}{token}"),
@@ -125,7 +125,7 @@ async fn store_image(
             storage_object_key: object_key,
             file_name: format!("product-import.{ext}"),
             content_type: image.content_type.to_string(),
-            byte_size: u64::try_from(image.bytes.len()).expect("图片字节数不超过 u64 范围"),
+            byte_size: image.byte_size,
             content_hmac: content_fingerprint(&image.digest, secret),
             sensitivity_class: SensitivityClass::General,
             retention_class: RetentionClass::LongTerm,

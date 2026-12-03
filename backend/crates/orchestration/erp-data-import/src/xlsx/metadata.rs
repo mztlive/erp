@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io::{Read, Seek};
 
 use roxmltree::{Document as XmlDocument, ParsingOptions};
 
@@ -71,7 +72,7 @@ pub(crate) fn relationships(xml: &str, source: &str) -> Result<HashMap<String, S
 // 按工作簿顺序排列的工作表名称和包内路径。
 //
 // 元数据缺失、重复表名、关系无效或 XML 损坏时拒绝。
-pub(crate) fn sheet_paths(archive: &mut Archive<'_>) -> Result<Vec<(String, String)>> {
+pub(crate) fn sheet_paths(archive: &mut Archive<impl Read + Seek>) -> Result<Vec<(String, String)>> {
     let workbook = archive.xml("xl/workbook.xml")?;
     let rels = archive.xml("xl/_rels/workbook.xml.rels")?;
     let paths = relationships(&rels, "xl/workbook.xml")?;

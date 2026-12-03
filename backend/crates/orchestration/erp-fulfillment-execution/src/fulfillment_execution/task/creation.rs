@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use erp_core::ids::WorkItemId;
+use erp_fulfillment::entity::fulfillment::DeliveryType;
 use erp_identity::AuthorizationService;
 use erp_read_models::work_item_links;
 use erp_workflow::WorkItemExt;
@@ -43,6 +44,7 @@ trait TaskCreationPort: Send + Sync {
         executor: &mut dyn Executor,
     ) -> Result<()>;
     async fn create(&self, task: &WorkItem, executor: &mut dyn Executor) -> Result<()>;
+    async fn update(&self, task: &mut WorkItem, executor: &mut dyn Executor) -> Result<()>;
 }
 
 struct MongoTaskCreation<'a>(&'a Database);
@@ -87,6 +89,11 @@ impl TaskCreationPort for MongoTaskCreation<'_> {
         self.0.work_items().create(&task, executor).await?;
         Ok(())
     }
+
+    async fn update(&self, task: &mut WorkItem, executor: &mut dyn Executor) -> Result<()> {
+        self.0.work_items().update(task, executor).await?;
+        Ok(())
+    }
 }
 
 // 在调用方事务中幂等建立履约执行任务。
@@ -112,7 +119,18 @@ async fn execute<P: TaskCreationPort>(
     let existing = port.open(&object, executor).await?;
     match existing.as_slice() {
         [] => {},
-        [task] => return ensure_task_matches_frozen_identity(task, &object),
+        [task] => {
+            ensure_task_matches_frozen_identity(task, &object)?;
+            if let FulfillmentTaskObject::Delivery(delivery) = &object
+                && delivery.delivery_type == DeliveryType::WarehouseShip
+                && task.subject_version.parse::<u64>().is_ok_and(|version| version < delivery.base.version)
+            {
+                let mut task = task.clone();
+                task.subject_version = object.subject_version();
+                port.update(&mut task, executor).await?;
+            }
+            return Ok(());
+        },
         _ => {
             return Err(crate::errors::messages::fulfillment_execution::fulfillment_handle_task_blocked());
         },
@@ -233,6 +251,12 @@ mod tests {
 
         async fn create(&self, task: &WorkItem, executor: &mut dyn Executor) -> Result<()> {
             self.step("create", executor)?;
+            self.recorded.lock().unwrap().writes.push(task.clone());
+            Ok(())
+        }
+
+        async fn update(&self, task: &mut WorkItem, executor: &mut dyn Executor) -> Result<()> {
+            self.step("update", executor)?;
             self.recorded.lock().unwrap().writes.push(task.clone());
             Ok(())
         }

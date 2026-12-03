@@ -115,7 +115,7 @@ fn invalid_shared_index_and_duplicate_coordinates_are_rejected() {
 
 #[test]
 fn sparse_rows_keep_sorted_coordinates_metadata_and_retained_column_limit() {
-    let limits = SheetLimits { columns: 5, rows: 10, retained_columns: 3 };
+    let limits = SheetLimits { columns: 5, rows: 10, retained_columns: 3, expanded_text_bytes: None };
     let xml = r#"<worksheet>
         <c r="E3" t="str"><v>outside retained columns</v></c>
         <c r="C3" t="str"><f>A3&amp;B3</f><v>cached</v></c>
@@ -143,4 +143,31 @@ fn sparse_rows_keep_sorted_coordinates_metadata_and_retained_column_limit() {
     assert_eq!(second[2].formula_text.as_deref(), Some("A3&B3"));
 
     assert!(rows(r#"<worksheet><c r="E1"/><c r="E1"/></worksheet>"#, &[], limits).is_err());
+}
+
+#[test]
+fn sheet_limits_shared_text_before_cloning_repeated_cells() {
+    let xml = r#"<worksheet><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>0</v></c></worksheet>"#;
+    let shared = ["abcd".to_string()];
+    let mut limits = SheetLimits::CUSTOMER;
+    limits.expanded_text_bytes = Some(7);
+    assert!(rows(xml, &shared, limits).is_err());
+    limits.expanded_text_bytes = Some(8);
+    assert!(rows(xml, &shared, limits).is_ok());
+}
+
+#[test]
+fn discarded_columns_do_not_consume_retained_text_budget() {
+    let xml = r#"<worksheet><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></worksheet>"#;
+    let shared = ["keep".to_owned(), "outside the template".to_owned()];
+    let limits = SheetLimits {
+        columns: 2,
+        retained_columns: 1,
+        expanded_text_bytes: Some(4),
+        ..SheetLimits::CUSTOMER
+    };
+    let sheet = rows(xml, &shared, limits).unwrap();
+    assert_eq!(sheet.rows[0].cells.len(), 1);
+    assert_eq!(sheet.rows[0].cells[0].value, "keep");
+    assert!(rows(xml, &shared, SheetLimits { retained_columns: 2, ..limits }).is_err());
 }

@@ -512,11 +512,12 @@ test("[flow-20] 三价与供应商编号、成交价手填不随数量改写及�
             .getByRole("button", { name: "关闭", exact: true })
             .last()
             .click()
+        await workPage(page).locator("#master-data-sellable-items-list-export").click()
         const [download] = await Promise.all([
             page.waitForEvent("download"),
-            workPage(page).locator("#master-data-sellable-items-list-export").click(),
+            page.locator("#master-data-sellable-items-export-internal").click(),
         ])
-        expect(download.suggestedFilename()).toBe("公司商品池.xlsx")
+        expect(download.suggestedFilename()).toBe("公司商品池-对内版.xlsx")
         const output = testInfo.outputPath("company-pool-prices.xlsx")
         await download.saveAs(output)
         const sheet = (await readImportWorkbook(output)).getWorksheet("选品")!

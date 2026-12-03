@@ -4,21 +4,14 @@
 //! 原子预占现有库存并生成仓发草稿，再把剩余采购分配按供应商、采购类型、
 //! 付款条件和履约责任拆成采购单并启动审批。
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use application_core::AuditActor;
 use erp_audit::execution::{persist_log, recover_command};
 use erp_audit::{AuditActorLogs, AuditLog};
-use erp_core::ids::{DeliveryId, DeliveryLineId, SalesOrderId, WarehouseId};
-use erp_fulfillment::entity::fulfillment::{
-    Delivery, DeliveryData, DeliveryLine, DeliveryLineData, DeliveryType,
-};
-use erp_fulfillment::repository::FulfillmentExt;
-use erp_fulfillment::service::document_number::next_delivery_no;
-use erp_fulfillment_execution::fulfillment_execution::task::{
-    FulfillmentTaskObject, ensure_fulfillment_task,
-};
+use erp_core::ids::{SalesOrderId, WarehouseId};
+use erp_fulfillment_execution::fulfillment_execution::ensure_warehouse_ship_draft;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_inventory::StockReservation;
 use erp_permissions::internal;
@@ -251,9 +244,9 @@ async fn create_stock_delivery_drafts(
     }
 
     for (warehouse_id, reservations) in by_warehouse {
-        ensure_stock_delivery_for_warehouse(
+        ensure_warehouse_ship_draft(
             db,
-            ports,
+            &ports.task_identity,
             sales_order_id,
             &WarehouseId::new(warehouse_id),
             &reservations,
@@ -262,107 +255,6 @@ async fn create_stock_delivery_drafts(
         .await?;
     }
     Ok(())
-}
-
-// 创建一个仓发草稿，或向同销售单同仓草稿补入新的预占行。
-async fn ensure_stock_delivery_for_warehouse(
-    db: &mongodb::Database,
-    ports: &PurchaseOrderPorts,
-    sales_order_id: &SalesOrderId,
-    warehouse_id: &WarehouseId,
-    reservations: &[&StockReservation],
-    executor: &mut dyn Executor,
-) -> Result<()> {
-    let existing = db.fulfillment().draft_warehouse_delivery(sales_order_id, warehouse_id, executor).await?;
-    if let Some(delivery) = existing {
-        append_stock_delivery_lines(db, &delivery, reservations, executor).await?;
-        ensure_fulfillment_task(
-            db,
-            &ports.task_identity,
-            FulfillmentTaskObject::Delivery(&delivery),
-            executor,
-        )
-        .await?;
-        return Ok(());
-    }
-
-    // 本步骤仅由已通过原事务供给任务授权的选源写入调用；计数器按永不回收合同独立提交。
-    let delivery_id = DeliveryId::new(next_id());
-    let delivery = Delivery::new(
-        delivery_id.clone(),
-        DeliveryData {
-            delivery_no: next_delivery_no(db).await?,
-            delivery_type: DeliveryType::WarehouseShip,
-            sales_order_id: sales_order_id.clone(),
-            purchase_order_id: None,
-            warehouse_id: Some(warehouse_id.clone()),
-            tracking_entries: Vec::new(),
-            address_snapshot_encrypted: None,
-            address_snapshot_fingerprint: None,
-        },
-    )?;
-
-    let lines = build_stock_delivery_lines(&delivery_id, reservations, 1)?;
-    db.fulfillment().create_delivery_with_lines(&delivery, &lines, executor).await?;
-
-    ensure_fulfillment_task(db, &ports.task_identity, FulfillmentTaskObject::Delivery(&delivery), executor)
-        .await
-        .map_err(Error::from)
-}
-
-// 向现有仓发草稿追加尚未出现的库存预占行。
-async fn append_stock_delivery_lines(
-    db: &mongodb::Database,
-    delivery: &Delivery,
-    reservations: &[&StockReservation],
-    executor: &mut dyn Executor,
-) -> Result<()> {
-    let delivery_id = DeliveryId::new(delivery.base.id.clone());
-    let existing =
-        db.fulfillment().delivery_lines_by_delivery_ids(std::slice::from_ref(&delivery_id), executor).await?;
-
-    let existing_reservations = existing
-        .iter()
-        .filter_map(|line| line.stock_reservation_id.as_ref().map(ToString::to_string))
-        .collect::<HashSet<_>>();
-    let pending = reservations
-        .iter()
-        .copied()
-        .filter(|reservation| !existing_reservations.contains(&reservation.base.id))
-        .collect::<Vec<_>>();
-    let next_line_no = existing.iter().map(|line| line.line_no).max().unwrap_or(0) + 1;
-
-    for line in build_stock_delivery_lines(&delivery_id, &pending, next_line_no)? {
-        db.delivery_lines().create(&line, executor).await?;
-    }
-    Ok(())
-}
-
-// 创建或补充同仓仓发草稿时，把已经形成的库存预占投影到发货行。
-fn build_stock_delivery_lines(
-    delivery_id: &DeliveryId,
-    reservations: &[&StockReservation],
-    first_line_no: u32,
-) -> Result<Vec<DeliveryLine>> {
-    reservations
-        .iter()
-        .enumerate()
-        .map(|(index, reservation)| {
-            DeliveryLine::new(
-                DeliveryLineId::new(next_id()),
-                DeliveryLineData {
-                    delivery_id: delivery_id.clone(),
-                    line_no: first_line_no + index as u32,
-                    sales_order_line_id: reservation.sales_order_line_id.clone(),
-                    quantity: reservation.reserved_quantity,
-                    stock_reservation_id: Some(reservation.base.id.clone().into()),
-                    purchase_line_sales_allocation_id: None,
-                },
-                DeliveryType::WarehouseShip,
-            )
-            .map_err(Error::Logic)
-        })
-        .collect()
 }
 
 // 写入整批选源创建命令收据。

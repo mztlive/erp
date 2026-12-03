@@ -13,16 +13,8 @@ impl Error {
         Self::BadRequest("请选择产品报价表文件".into())
     }
 
-    pub(crate) fn product_workbook_too_large() -> Self {
-        Self::BadRequest("导入文件不能超过 700 MB".into())
-    }
-
     pub(crate) fn product_workbook_requires_xlsx() -> Self {
         Self::BadRequest("请上传 .xlsx 产品报价表".into())
-    }
-
-    pub(crate) fn invalid_excel_workbook() -> Self {
-        Self::BadRequest("文件不是有效的 Excel 工作簿".into())
     }
 
     pub(crate) fn contract_recognition_interrupted() -> Self {

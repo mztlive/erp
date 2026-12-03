@@ -19,6 +19,7 @@ mod row_manifest;
 mod submit;
 mod supply_input;
 mod views;
+mod workbook;
 
 use std::sync::Arc;
 
@@ -29,13 +30,13 @@ use erp_supply::OfferingAccess;
 use erp_supply::service::supplier_offering::SupplierOfferingService;
 use erp_support::PRODUCT_IMPORT_DOMAIN_JOB_TYPE;
 use mongodb::Database;
+pub use results::{ProductImportResultRow, ProductImportResults};
 use storage::S3Storage;
+pub use workbook::ProductWorkbookUpload;
 
 use self::execute::JobRowSource;
 use crate::background::import_source::ImportSourceCache;
 use crate::repository::import_job_access::ImportJobAccess;
-
-pub use results::{ProductImportResultRow, ProductImportResults};
 
 /// 导入消费的领域服务与附件转换合同，由应用注入实际 Port 提供者。
 #[derive(Clone)]

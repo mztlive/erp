@@ -74,36 +74,47 @@ import type {
     BackendStockReservation,
 } from "@/features/inventory/api/dto"
 
-async function fetchOptionalMetrics(query: InventoryQuery): Promise<{
-    balanceDimensionCount: number
-    pendingAdjustmentCount: number
-}> {
-    const [balanceResult, adjustmentResult] = await Promise.allSettled([
+async function fetchOptionalMetrics(
+    query: InventoryQuery,
+): Promise<InventoryListView["metrics"]> {
+    const paging = { page: 1, page_size: 1, warehouse_id: query.warehouseId }
+    const balanceFilters = {
+        ...paging,
+        sku_id: query.skuId,
+        q: query.view === "balance" ? query.q?.trim() || undefined : undefined,
+        balance_id: query.view === "balance" ? query.balanceId : undefined,
+    }
+    const [balance, reserved, zero, adjustment] = await Promise.allSettled([
+        apiGet<BackendPage<BackendStockBalance>>(
+            "/admin/stock-balances",
+            balanceFilters,
+        ),
         apiGet<BackendPage<BackendStockBalance>>("/admin/stock-balances", {
-            page: 1,
-            page_size: 1,
-            warehouse_id: query.warehouseId,
-            sku_id: query.skuId,
+            ...balanceFilters,
+            availability: "reserved",
+        }),
+        apiGet<BackendPage<BackendStockBalance>>("/admin/stock-balances", {
+            ...balanceFilters,
+            availability: "zero",
         }),
         apiGet<BackendPage<BackendStockAdjustment>>(
             "/admin/stock-adjustments",
             {
-                page: 1,
-                page_size: 1,
-                warehouse_id: query.warehouseId,
+                ...paging,
                 status: "IN_APPROVAL",
             },
         ),
     ])
+    const count = (result: PromiseSettledResult<BackendPage<unknown>>) =>
+        result.status === "fulfilled" &&
+        result.value.empty_reason !== "no_scope"
+            ? result.value.total
+            : null
     return {
-        balanceDimensionCount:
-            balanceResult.status === "fulfilled"
-                ? balanceResult.value.total
-                : 0,
-        pendingAdjustmentCount:
-            adjustmentResult.status === "fulfilled"
-                ? adjustmentResult.value.total
-                : 0,
+        balanceDimensionCount: count(balance),
+        reservedDimensionCount: count(reserved),
+        zeroAvailableDimensionCount: count(zero),
+        pendingAdjustmentCount: count(adjustment),
     }
 }
 
@@ -133,10 +144,10 @@ export async function fetchInventoryList(
     ): InventoryListView => ({
         view: query.view,
         metrics: {
-            balanceDimensionCount: 0,
-            reservedDimensionCount: 0,
-            zeroAvailableDimensionCount: 0,
-            pendingAdjustmentCount: 0,
+            balanceDimensionCount: null,
+            reservedDimensionCount: null,
+            zeroAvailableDimensionCount: null,
+            pendingAdjustmentCount: null,
         },
         balances: [],
         movements: [],
@@ -278,11 +289,7 @@ export async function fetchInventoryList(
         total = res.total
     }
 
-    const { balanceDimensionCount, pendingAdjustmentCount } =
-        await optionalMetrics
-    // reserved/zero metrics require availability filters the backend lacks
-    const reservedDimensionCount = 0
-    const zeroAvailableDimensionCount = 0
+    const metrics = await optionalMetrics
 
     let emptyReason: InventoryListView["emptyReason"]
     if (scopeEmptyReason === "no_scope") {
@@ -311,12 +318,7 @@ export async function fetchInventoryList(
 
     return {
         view: query.view,
-        metrics: {
-            balanceDimensionCount,
-            reservedDimensionCount,
-            zeroAvailableDimensionCount,
-            pendingAdjustmentCount,
-        },
+        metrics,
         balances,
         movements,
         reservations,

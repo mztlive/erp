@@ -9,19 +9,21 @@ use persistence_core::Executor;
 use super::execution::{RuntimeHistoryPage, history_item_from_execution, history_page_from};
 use crate::{BpmExt, Result};
 
-/// 已持久化的最新实例、当前执行及详情首屏历史。
+/// 已持久化的最新实例、当前执行、最近驳回及详情首屏历史。
 pub struct ApprovalRuntimeSummary {
     /// 按主体和既有稳定排序读取的最新实例。
     pub instance: ApprovalProcessInstance,
     /// 当前执行；不存在时保持为空。
     pub current: Option<ApprovalNodeExecution>,
+    /// 同一实例最近一次驳回的原因，与历史分页独立。
+    pub latest_rejection_reason: Option<String>,
     /// 按执行序号升序截断的首屏历史。
     pub history: RuntimeHistoryPage,
 }
 
 /// 按已授权主体读取详情所需的轻量运行事实。
 ///
-/// 主体尚无实例时返回 `None`；否则返回最新实例、可选当前执行与有界历史。
+/// 主体尚无实例时返回 `None`；否则返回最新实例、可选当前执行、最近驳回及有界历史。
 /// 本入口仅读取事实，不核验业务冻结绑定、不补默认实例、不读取办理任务。
 ///
 /// 任一仓储读取失败时保留持久化错误分类，立即停止后续读取。
@@ -51,7 +53,8 @@ async fn summary_from_store(
 
     let rows = store.history(&id, history_limit.saturating_add(1), executor).await?;
     let history = history_page_from(rows.iter().map(history_item_from_execution).collect(), history_limit);
-    Ok(Some(ApprovalRuntimeSummary { instance, current, history }))
+    let latest_rejection_reason = store.latest_rejection_reason(&id, executor).await?;
+    Ok(Some(ApprovalRuntimeSummary { instance, current, latest_rejection_reason, history }))
 }
 
 #[async_trait]
@@ -72,6 +75,11 @@ trait RuntimeSummaryStore: Sync {
         limit: u32,
         executor: &mut dyn Executor,
     ) -> Result<Vec<ApprovalNodeExecution>>;
+    async fn latest_rejection_reason(
+        &self,
+        id: &ApprovalProcessInstanceId,
+        executor: &mut dyn Executor,
+    ) -> Result<Option<String>>;
 }
 
 #[async_trait]
@@ -100,6 +108,18 @@ impl RuntimeSummaryStore for Database {
     ) -> Result<Vec<ApprovalNodeExecution>> {
         Ok(self.bpm_workflow().list_execution_history(id, None, limit, executor).await?)
     }
+
+    async fn latest_rejection_reason(
+        &self,
+        id: &ApprovalProcessInstanceId,
+        executor: &mut dyn Executor,
+    ) -> Result<Option<String>> {
+        Ok(self
+            .bpm_workflow()
+            .find_latest_rejected_execution(id, executor)
+            .await?
+            .and_then(|row| row.decision_reason))
+    }
 }
 
 #[cfg(test)]
@@ -118,6 +138,7 @@ mod tests {
         instance: Option<ApprovalProcessInstance>,
         current: Option<ApprovalNodeExecution>,
         history: Vec<ApprovalNodeExecution>,
+        rejected: Option<ApprovalNodeExecution>,
         fail_at: Option<&'static str>,
         calls: Mutex<Vec<String>>,
     }
@@ -128,6 +149,7 @@ mod tests {
                 instance,
                 current: None,
                 history: Vec::new(),
+                rejected: None,
                 fail_at: None,
                 calls: Mutex::new(Vec::new()),
             }
@@ -170,6 +192,15 @@ mod tests {
         ) -> Result<Vec<ApprovalNodeExecution>> {
             self.record("history", &format!("{}:{limit}", id.as_ref()), executor)?;
             Ok(self.history.clone())
+        }
+
+        async fn latest_rejection_reason(
+            &self,
+            id: &ApprovalProcessInstanceId,
+            executor: &mut dyn Executor,
+        ) -> Result<Option<String>> {
+            self.record("rejection", id.as_ref(), executor)?;
+            Ok(self.rejected.as_ref().and_then(|row| row.decision_reason.clone()))
         }
     }
 
@@ -226,7 +257,33 @@ mod tests {
         assert_eq!(loaded.history.items.iter().map(|item| item.execution_no).collect::<Vec<_>>(), [1, 2]);
         assert!(loaded.history.has_more);
         assert_eq!(loaded.history.next_cursor.as_deref(), Some("2"));
-        assert_eq!(*store.calls.lock().unwrap(), ["latest:order", "current:instance", "history:instance:3"]);
+        assert_eq!(
+            *store.calls.lock().unwrap(),
+            ["latest:order", "current:instance", "history:instance:3", "rejection:instance"]
+        );
+    }
+
+    #[tokio::test]
+    async fn rejection_outside_the_first_page_keeps_its_reason() {
+        let mut store = Store::new(Some(instance()));
+        let mut rejected = execution(9);
+        rejected
+            .record_reject(
+                ParticipantId::new("reviewer").unwrap(),
+                "资料待补",
+                Timestamp::from_unix_secs(20).unwrap(),
+            )
+            .unwrap();
+        store.history = (1..=8).map(execution).chain([rejected.clone()]).collect();
+        store.rejected = Some(rejected);
+
+        let summary = summary_from_store(&store, &instance().subject, 8, &mut TrackingExecutor::default())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(summary.history.items.len(), 8);
+        assert_eq!(summary.history.next_cursor.as_deref(), Some("8"));
+        assert_eq!(summary.latest_rejection_reason.as_deref(), Some("资料待补"));
     }
 
     #[tokio::test]
@@ -244,7 +301,7 @@ mod tests {
 
     #[tokio::test]
     async fn read_errors_preserve_the_error_and_stop_later_reads() {
-        for (stage, count) in [("latest", 1), ("current", 2), ("history", 3)] {
+        for (stage, count) in [("latest", 1), ("current", 2), ("history", 3), ("rejection", 4)] {
             let mut store = Store::new(Some(instance()));
             store.fail_at = Some(stage);
             let result =

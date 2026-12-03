@@ -312,7 +312,9 @@ export function ProductInventoryPreviewSheet({
                 <div className="space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
                         <Badge variant="secondary">自有实物</Badge>
-                        {data?.hasWarehouseScope && selectedSku ? (
+                        {data?.hasWarehouseScope &&
+                        data.metrics.balanceDimensionCount !== null &&
+                        selectedSku ? (
                             <Badge variant="outline">
                                 {data.metrics.balanceDimensionCount} 个仓库组合
                             </Badge>

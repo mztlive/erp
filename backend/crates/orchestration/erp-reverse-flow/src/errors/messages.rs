@@ -719,6 +719,10 @@ pub(crate) mod reverse_flow {
         Error::ValidationError("所选来源发货记录不存在，请刷新后重新选择".into())
     }
 
+    pub(crate) fn shipment_actual_cost_conflict() -> Error {
+        Error::ConflictError("发货明细关联多笔实际成本，请先由财务核对该明细的原始成本".into())
+    }
+
     pub(crate) fn submission_line_disallowed() -> Error {
         Error::ValidationError("一次补发提交中不能重复包含同一条异常明细".into())
     }

@@ -1,10 +1,10 @@
 //! 登记导入文件资产并创建后台任务。
 
-use std::sync::Arc;
-
 use application_core::AuditActor;
 use erp_catalog::entity::catalog::product_import::{collapse_import_text, truncate_import_text};
-use erp_catalog::{PRODUCT_IMPORT_NAME_COLUMN, PRODUCT_IMPORT_SHEET_NAME, ProductImportJobView};
+use erp_catalog::{
+    PRODUCT_IMPORT_NAME_COLUMN, PRODUCT_IMPORT_SHEET_NAME, PRODUCT_IMPORT_XLSX_MIME, ProductImportJobView,
+};
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::internal;
 use erp_support::repository::bulk_job::BackgroundJobInput;
@@ -13,56 +13,90 @@ use erp_support::{
     BackgroundJob, BackgroundJobAggregate, BackgroundJobAggregateData, BackgroundJobId, BackgroundJobItem,
     BackgroundJobItemDraft, BackgroundJobItemId, BackgroundJobRegistration, BulkJobExt, FileAsset,
     FileAssetExt, FileAssetId, JobType, PRODUCT_IMPORT_DOMAIN_JOB_TYPE, RegisterFileAssetRequest,
-    product_import_job_no,
+    RetentionClass, SensitivityClass, content_fingerprint, product_import_job_no,
 };
 use id_generator::next_id;
 use persistence_core::{Error as PersistenceError, Executor, Transactional};
 
 use super::ProductImportProcess;
-use super::parse::{ParsedProductSheet, parse_product_quote_xlsx};
+use super::parse::ParsedProductSheet;
 use super::row_manifest::{build_row_manifest, delete_manifest_objects, prepare_row_manifest};
 use super::views::job_view;
+use super::workbook::{ProductWorkbookUpload, WorkbookFile};
 use crate::{Error, Result};
 
 impl ProductImportProcess {
     /// 表单上传商品报价表后，先证明当前账号有商品创建资格，再解析原模板并按原请求身份登记异步任务。
-    /// 文件须已写入对象存储；仍需原字节来解析和准备行媒体，并用登记请求创建资产事实。
+    /// 工作簿暂存在临时文件中，归档和解析共享同一原文。
     ///
     /// 返回新任务或幂等回放的既有任务。资格不足、文件不是原模板、没有数据行或登记失败时返回错误。
     pub async fn submit(
         &self,
         file_name: String,
-        bytes: Vec<u8>,
-        registration: RegisterFileAssetRequest,
+        upload: ProductWorkbookUpload,
         request_id: String,
         actor: &AuditActor,
     ) -> Result<ProductImportJobView> {
         self.prepare_attachment_upload(actor).await?;
 
-        let shared_bytes = Arc::new(bytes);
-        let for_parse = shared_bytes.clone();
-        let parsed =
-            tokio::task::spawn_blocking(move || parse_product_quote_xlsx(&for_parse)).await.map_err(
-                |_| Error::Internal(crate::errors::messages::product_import::PARSE_IMPORT_FAILED.into()),
-            )??;
-        parsed.ensure_supply_template()?;
-
-        let file_asset = FileAsset::new(FileAssetId::new(next_id()), registration.into_data(actor.id())?)?;
-        self.create_job_from_parsed(file_asset, parsed, file_name, request_id, actor, shared_bytes).await
+        let workbook = upload.finish(None).await?;
+        let object_key = next_id();
+        self.storage
+            .save_file_with_content_type(&object_key, workbook.path(), Some(PRODUCT_IMPORT_XLSX_MIME))
+            .await
+            .map_err(|error| {
+                Error::Internal(crate::errors::formatting::product_import!(
+                    save_workbook_failed,
+                    error = error
+                ))
+            })?;
+        self.register_uploaded_workbook(&object_key, file_name, request_id, actor, workbook).await
     }
 
-    // 表单上传和浏览器直传共用此入口：解析完成后，沿用原请求身份从本次源字节预提各行图片并登记任务。
-    // 源文件须已存入对象存储；小清单随任务原子提交，较大清单存对象存储。返回新任务或原幂等结果。
+    // 两种新提交共用模板检查和对象补偿；历史任务单独解析旧版模板。
+    pub(super) async fn register_uploaded_workbook(
+        &self,
+        object_key: &str,
+        file_name: String,
+        request_id: String,
+        actor: &AuditActor,
+        workbook: WorkbookFile,
+    ) -> Result<ProductImportJobView> {
+        let result = async {
+            let parsed = workbook.parse().await?;
+            parsed.ensure_supply_template()?;
+
+            let registration = RegisterFileAssetRequest {
+                storage_object_key: object_key.to_owned(),
+                file_name: file_name.trim().to_owned(),
+                content_type: PRODUCT_IMPORT_XLSX_MIME.to_owned(),
+                byte_size: workbook.bytes,
+                content_hmac: content_fingerprint(&workbook.digest, &self.secret),
+                sensitivity_class: SensitivityClass::General,
+                retention_class: RetentionClass::LongTerm,
+                expires_at: None,
+            };
+            let asset = FileAsset::new(FileAssetId::new(next_id()), registration.into_data(actor.id())?)?;
+            self.create_job_from_parsed(asset, parsed, file_name, request_id, actor, &workbook).await
+        }
+        .await;
+        if result.as_ref().is_err_and(|error| !matches!(error, Error::OutcomeUnknown(_))) {
+            let _ = self.storage.delete(object_key).await;
+        }
+        result
+    }
+
+    // 小清单随任务原子提交，较大清单存对象存储。返回新任务或原幂等结果。
     //
     // 装配、清单或登记失败按原错误返回；清单或登记失败时尝试删除本次已上传对象，但 `OutcomeUnknown` 不补偿。
-    pub(super) async fn create_job_from_parsed(
+    async fn create_job_from_parsed(
         &self,
         file_asset: FileAsset,
         parsed: ParsedProductSheet,
         file_name: String,
         request_id: String,
         actor: &AuditActor,
-        xlsx: Arc<Vec<u8>>,
+        xlsx: &WorkbookFile,
     ) -> Result<ProductImportJobView> {
         let (job, items) = import_job(&parsed, &file_asset, &request_id, actor)?;
 
@@ -276,6 +310,8 @@ fn import_job(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use erp_core::AccountKind;
     use erp_identity::Error as IdentityError;
     use erp_identity::entity::access_control::ResolvedScope;

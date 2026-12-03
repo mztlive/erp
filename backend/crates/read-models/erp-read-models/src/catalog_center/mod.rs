@@ -3,7 +3,10 @@ use std::sync::Arc;
 
 use application_core::AuditActor;
 use erp_catalog::ports::supply::CatalogSupplyQueryPort;
-use erp_catalog::service::catalog::{prepare_sellable_sku_list, sellable_sku_page_view};
+use erp_catalog::repository::SellableSkuFilter;
+use erp_catalog::service::catalog::{
+    prepare_sellable_sku_export, prepare_sellable_sku_list, sellable_sku_page_view,
+};
 use erp_catalog::{CatalogAccess, Error as CatalogError, PageView, SellableSkuListParams, SellableSkuView};
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::catalog;
@@ -95,9 +98,30 @@ impl CatalogCenterReadService {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<PageView<SellableSkuView>> {
+        self.read_sellable_sku_page(params, actor, executor, prepare_sellable_sku_list).await
+    }
+
+    /// 在原授权快照读取商品池 Excel 的一页，使用工作簿的指定 SKU 上限。
+    pub async fn sellable_sku_export_page_with(
+        &self,
+        params: &SellableSkuListParams,
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> Result<PageView<SellableSkuView>> {
+        self.read_sellable_sku_page(params, actor, executor, prepare_sellable_sku_export).await
+    }
+
+    async fn read_sellable_sku_page(
+        &self,
+        params: &SellableSkuListParams,
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+        prepare: fn(&SellableSkuListParams) -> erp_catalog::Result<SellableSkuFilter>,
+    ) -> Result<PageView<SellableSkuView>> {
         let boundary = require_sellable_read(&self.authorization, actor, executor).await?;
 
-        let (mut view, supplier_ids) = sellable_sku_page(self.query.as_ref(), params, executor).await?;
+        let filter = prepare(params)?;
+        let (mut view, supplier_ids) = sellable_sku_page(self.query.as_ref(), &filter, executor).await?;
         let numbers = self.supplier_numbers(&supplier_ids, executor).await?;
         supplier_codes::apply_supplier_codes(&mut view.items, &supplier_ids, &numbers);
 
@@ -129,13 +153,12 @@ async fn require_sellable_read(
 // 可售商品读取资格确认后，按领域条件查询当前页，并另外返回同序的供应商身份供编号补齐。
 async fn sellable_sku_page(
     query: &dyn CatalogSupplyQueryPort,
-    params: &SellableSkuListParams,
+    filter: &SellableSkuFilter,
     executor: &mut dyn Executor,
 ) -> Result<(PageView<SellableSkuView>, Vec<Vec<String>>)> {
-    let filter = prepare_sellable_sku_list(params)?;
-    let page = query.search_sellable_skus(&filter, executor).await.map_err(CatalogError::from)?;
+    let page = query.search_sellable_skus(filter, executor).await.map_err(CatalogError::from)?;
     let supplier_ids = page.items.iter().map(|row| row.supplier_ids.clone()).collect();
-    Ok((sellable_sku_page_view(page, &filter)?, supplier_ids))
+    Ok((sellable_sku_page_view(page, filter)?, supplier_ids))
 }
 
 #[cfg(test)]

@@ -78,6 +78,19 @@ impl Workers {
             runner.run(runner_stop).await;
         }));
         tasks.push(tokio::spawn(resource_grants::run(state.clone(), receive.clone())));
+        let health = Arc::new(state.supplier_connection_execution_process());
+        tasks.push(tokio::spawn(background_runtime::periodic(
+            receive.clone(),
+            Duration::from_secs(2),
+            move || {
+                let health = health.clone();
+                async move {
+                    if let Err(error) = health.process_due_health_job().await {
+                        tracing::warn!(%error, "供应商健康检查执行失败，保留原任务状态");
+                    }
+                }
+            },
+        )));
         tasks.push(tokio::spawn(data_transfer::run(state.clone(), receive)));
         let orders = supplier_orders::spawn(state.clone());
         let outbox = ApprovalOutboxWorker::start(state.approval_outbox_port());

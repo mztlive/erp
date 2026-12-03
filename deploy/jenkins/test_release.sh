@@ -115,6 +115,7 @@ case "$tool" in
                     '.api.image = $api | .client.image = $web |
                      if $case == "rollback-worker" then .api.backgroundMode = "external" | .worker.enabled = true
                      elif ($case | startswith("rollback-file")) then del(.api.nacos) | .api.configSecret = "erp-api-config"
+                     elif ($case | startswith("rollback-pull")) then .imagePullSecret = "historical-pull"
                      elif $case == "rollback-wrong-namespace" then .api.nacos.namespace = "wrong" else . end' \
                     "deploy/helm/erp/environments/$DEPLOY_ENV.json"
             fi
@@ -156,6 +157,7 @@ case "$tool" in
             [[ "$CASE" != worker-remains && "$CASE" != worker-already-gone ]]
         elif [[ "$args" == *' get secret '* ]]; then
             [[ "$CASE" != missing-secret ]] || exit 1
+            if [[ "$CASE" == rollback-pull-missing && "$args" == *historical-pull* ]]; then exit 1; fi
             if [[ "$CASE" == missing-nacos-username && "$args" == *NACOS_USERNAME* ]]; then exit 0; fi
             if [[ "$CASE" == missing-nacos-password && "$args" == *NACOS_PASSWORD* ]]; then exit 0; fi
             if [[ "$CASE" == rollback-file-missing && "$args" == *config.toml* ]]; then exit 0; fi
@@ -341,6 +343,13 @@ for CASE in rollback-current rollback-missing rollback-failed-status rollback-ba
     run_fail rollback
     check_log 'all(.[]; index("rollback") == null and index("upgrade") == null)'
 done
+export CASE=rollback-pull-missing IMAGE_PULL_SECRET=''
+run_fail rollback
+check_log 'any(.[]; index("historical-pull") != null) and all(.[]; index("rollback") == null)'
+export CASE=rollback-pull-valid IMAGE_PULL_SECRET=unrelated-pull
+run_ok rollback
+check_log 'any(.[]; index("historical-pull") != null) and all(.[]; index("unrelated-pull") == null)'
+export IMAGE_PULL_SECRET=tcr-pull
 export CASE=rollback-failure
 run_fail rollback
 check_log 'any(.[]; index("rollback") != null and index("--history-max") != null)'

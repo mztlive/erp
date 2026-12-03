@@ -47,8 +47,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 storage = { workspace = true }
+tempfile = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["rt", "macros", "time", "sync"] }
+tokio = { workspace = true, features = ["fs", "io-util", "rt", "macros", "time", "sync"] }
 tracing = { workspace = true }
 validator = { workspace = true }
 zip = { workspace = true }

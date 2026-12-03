@@ -82,6 +82,9 @@ impl TransferKind {
                 | Self::PortalBatch
         )
     }
+    pub(crate) fn is_preview(self) -> bool {
+        matches!(self, Self::InquiryPreview | Self::InquiryCreationPreview | Self::SupplierQuotePreview)
+    }
     pub(super) fn allows_shared_result(self) -> bool {
         self.is_export()
             && !matches!(self, Self::WorkbenchInvoiceExecutionExcel | Self::WorkbenchPaymentExecutionExcel)

@@ -1,13 +1,15 @@
 //! 文件任务分类与本人业务恢复信息；业务事实与当前授权均在读取时重新核验。
 use application_core::AuditActor;
 use erp_core::common::time::Instant;
+use erp_core::ids::BackgroundJobId;
 use erp_read_models::sales_center::inquiry::InquiryReadService;
 use erp_sales::repository::extensions::SalesInquiryImportExt;
 use erp_support::{BackgroundJob, BulkJobExt};
 use mongodb::Database;
-use persistence_core::{Executor, Transactional};
+use persistence_core::{Executor, ReadExecutor, Transactional};
 use serde_json::{Value, json};
 
+use super::context_input::PREVIEW_SUMMARY_FORMAT;
 use super::imports::required;
 use super::submit::DOMAIN;
 use super::{
@@ -26,14 +28,30 @@ impl DataTransferProcess {
     ///
     /// 非本人读取导入、历史输入不可恢复或当前授权失效时拒绝；过期上下文返回明确过期状态。
     pub async fn context(&self, id: &str, actor: &AuditActor) -> Result<TransferContext> {
+        self.read_context(id, actor, false).await
+    }
+
+    pub(crate) async fn preview_context(&self, id: &str, actor: &AuditActor) -> Result<TransferContext> {
+        self.read_context(id, actor, true).await
+    }
+
+    async fn read_context(
+        &self,
+        id: &str,
+        actor: &AuditActor,
+        use_preview_summary: bool,
+    ) -> Result<TransferContext> {
         let reader = self.reader_snapshot(id, actor, true).await?;
         let job = &reader.job;
         let mut source = self.reader_context(&reader, actor).await?;
         let expired = source.expires_at <= Instant::now().unix_secs();
         source.input["__context_expires_at"] = json!(source.expires_at);
 
-        let result =
-            if source.kind.is_export() || expired { None } else { self.context_result(job, actor).await? };
+        let result = if source.kind.is_export() || expired {
+            None
+        } else {
+            self.context_result(job, actor, use_preview_summary && source.kind.is_preview()).await?
+        };
         let mut view = self.handler.context(source.kind, &source.input, result.as_ref(), actor).await?;
         if !reader.owned {
             view.retain_classification();
@@ -71,12 +89,29 @@ impl DataTransferProcess {
         Ok(job)
     }
 
-    async fn context_result(&self, job: &BackgroundJob, actor: &AuditActor) -> Result<Option<Value>> {
+    async fn context_result(
+        &self,
+        job: &BackgroundJob,
+        actor: &AuditActor,
+        use_preview_summary: bool,
+    ) -> Result<Option<Value>> {
         let Some(asset) = job.result_file_asset_id.as_ref() else {
             return Ok(None);
         };
         if job.finished_at.is_none() || job.result_expires_at.is_none_or(|at| at <= Instant::now()) {
             return Ok(None);
+        }
+        if use_preview_summary {
+            let mut executor = ReadExecutor::default();
+            let summary = self
+                .db
+                .bulk_job()
+                .job_summary(&BackgroundJobId::new(&job.base.id), PREVIEW_SUMMARY_FORMAT, &mut executor)
+                .await?;
+            if let Some(evidence) = summary.and_then(|bytes| serde_json::from_slice(&bytes).ok()) {
+                self.private_asset(asset.as_ref(), &job.requested_by, &mut executor).await?;
+                return Ok(Some(evidence));
+            }
         }
         let (result, _): (TransferResult, _) = self.reader_private(job, asset.as_ref(), actor).await?;
         if result.content_type != "application/json" {

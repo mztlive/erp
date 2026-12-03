@@ -87,7 +87,12 @@ impl DataTransferProcess {
         self.decrypt_private(&asset).await
     }
 
-    async fn private_asset(&self, id: &str, owner: &str, executor: &mut dyn Executor) -> Result<FileAsset> {
+    pub(super) async fn private_asset(
+        &self,
+        id: &str,
+        owner: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<FileAsset> {
         let asset = self
             .db
             .file_assets()

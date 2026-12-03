@@ -119,6 +119,15 @@ export function classifyPolicyView(
             (item) =>
                 item.resource === business.resource && item.action === action,
         )
+        if (scope?.expression.additive !== undefined) {
+            return {
+                kind: "unconfigured",
+                label: "旧版范围待核对",
+                shortLabel: "待核对",
+                tone: "warning",
+                priority: 10,
+            }
+        }
         const defaultSelf = personHasDefaultSelf(business, action)
         const alternatives = scope?.expression.alternatives ?? []
         const isCompany = alternatives.some((terms) =>

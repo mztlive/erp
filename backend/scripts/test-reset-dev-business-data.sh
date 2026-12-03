@@ -310,4 +310,61 @@ if grep -En 'console\.(log|error)\((uri|process\.env)|\$\{uri\}' "${MONGOSH_SCRI
     fail "mongosh 脚本存在直接输出 URI 的静态风险"
 fi
 
+reset_workspace="${TEST_DIR}/workspace.[test]"
+mkdir -p "${reset_workspace}/scripts" "${reset_workspace}/backend"
+cp "${SCRIPT_DIR}/../../scripts/stop-backend.sh" "${reset_workspace}/scripts/"
+export RESET_STOP_TARGET="${TEST_DIR}/build.[test]"
+export RESET_STOP_WORKSPACE="$(cd "${reset_workspace}" && pwd -P)"
+export RESET_STOP_PROCESSES="${TEST_DIR}/processes" RESET_STOP_SIGNALS="${TEST_DIR}/signals"
+cat >"${TEST_DIR}/bin/cargo" <<'EOF'
+#!/usr/bin/env bash
+printf '{"target_directory":"%s"}\n' "${RESET_STOP_TARGET}"
+EOF
+cat >"${TEST_DIR}/bin/pgrep" <<'EOF'
+#!/usr/bin/env bash
+[[ "${RESET_STOP_QUERY_FAIL:-0}" != 1 ]] || exit 2
+[[ "$1" == -fx && "$2" == -- ]] || exit 2
+pattern="^($3)$"
+found=1
+while read -r pid command; do
+    if [[ "${command}" =~ ${pattern} ]]; then
+        printf '%s\n' "${pid}"
+        found=0
+    fi
+done <"${RESET_STOP_PROCESSES}"
+exit "${found}"
+EOF
+cat >"${TEST_DIR}/bin/lsof" <<'EOF'
+#!/usr/bin/env bash
+case "$3" in
+    104) printf 'n%s/backend\n' "${RESET_STOP_WORKSPACE}" ;;
+    105) printf 'n%s/other/backend\n' "${RESET_STOP_WORKSPACE}" ;;
+    *) exit 1 ;;
+esac
+EOF
+chmod +x "${TEST_DIR}/bin/cargo" "${TEST_DIR}/bin/pgrep" "${TEST_DIR}/bin/lsof"
+cat >"${TEST_DIR}/stop-fake-shell" <<'EOF'
+kill() {
+    printf '%s\n' "$*" >>"${RESET_STOP_SIGNALS}"
+    sed '/^101 /d; /^102 /d; /^104 /d' "${RESET_STOP_PROCESSES}" >"${RESET_STOP_PROCESSES}.next"
+    mv "${RESET_STOP_PROCESSES}.next" "${RESET_STOP_PROCESSES}"
+}
+EOF
+{
+    printf '101 %s/debug/web-api --config-path %s/backend/config.toml\n' "${RESET_STOP_TARGET}" "${reset_workspace}"
+    printf '102 %s/debug/erp-worker --config-path=%s/backend/config.worker.local.toml\n' "${RESET_STOP_TARGET}" "${reset_workspace}"
+    printf '103 %s/debug/erp-worker --config-path /tmp/isolated-worker.toml\n' "${RESET_STOP_TARGET}"
+    printf '104 %s/debug/web-api\n' "${RESET_STOP_TARGET}"
+    printf '105 %s/debug/web-api\n' "${RESET_STOP_TARGET}"
+} >"${RESET_STOP_PROCESSES}"
+stop_script="${reset_workspace}/scripts/stop-backend.sh"
+BASH_ENV="${TEST_DIR}/stop-fake-shell" run_expect_ok "排空本地写入方" "${TEST_DIR}/stop.txt" \
+    bash "${stop_script}" --for-reset
+grep -qx -- '-TERM 101 102 104' "${RESET_STOP_SIGNALS}" || fail "重置没有定向排空开发 API 和 Worker"
+grep -q '^103 ' "${RESET_STOP_PROCESSES}" || fail "重置停止了隔离 Worker"
+grep -q '^105 ' "${RESET_STOP_PROCESSES}" || fail "重置停止了共用构建目录的其他工作区 API"
+RESET_STOP_QUERY_FAIL=1 BASH_ENV="${TEST_DIR}/stop-fake-shell" \
+    run_expect_fail "无法检查进程" "${TEST_DIR}/stop-blocked.txt" "已中止重置" 1 \
+    bash "${stop_script}" --for-reset
+
 echo "reset-dev-business-data 离线合同测试通过。"

@@ -54,7 +54,7 @@ validate() {
 
 preflight() {
     load_environment
-    local context="${KUBE_CONTEXT:-}" ingress clb tls_secret target_values
+    local context="${KUBE_CONTEXT:-}" ingress clb tls_secret target_values pull_secret
     local action="${1:-${ACTION:-deploy}}"
     if [[ ! -f "${KUBECONFIG:-}" ]]; then
         echo '缺少 Jenkins 上传的 kubeconfig 文件，不使用 Agent 默认配置。' >&2
@@ -78,17 +78,20 @@ preflight() {
     # 只校验数据键，不输出 Secret 内容。
     if [[ "$action" == rollback ]]; then
         [[ "${ROLLBACK_REVISION:-}" =~ ^[1-9][0-9]*$ ]] || return 1
-        target_values="$("${helm_target[@]}" get values erp --revision "$ROLLBACK_REVISION" -o json)"
+        target_values="$("${helm_target[@]}" get values erp --revision "$ROLLBACK_REVISION" --all -o json)"
+        pull_secret="$(jq -r '.imagePullSecret // ""' <<< "$target_values")"
     else
         target_values="$(jq --argjson enabled "$worker_enabled" \
             '.api.backgroundMode = "external" | .worker.enabled = $enabled' "$environment_values")"
+        pull_secret="${IMAGE_PULL_SECRET:-}"
     fi
     check_config_secret "$target_values"
     check_worker_cutover "$target_values"
     "${kube[@]}" get secret "$tls_secret" -o go-template='{{if index .data "qcloud_cert_id"}}present{{end}}' | grep -qx present
-    if [[ -n "${IMAGE_PULL_SECRET:-}" ]]; then
-        "${kube[@]}" get secret "$IMAGE_PULL_SECRET" \
-            -o go-template='{{if index .data ".dockerconfigjson"}}present{{end}}' | grep -qx present
+    if [[ -n "$pull_secret" ]] && ! "${kube[@]}" get secret "$pull_secret" \
+        -o go-template='{{if index .data ".dockerconfigjson"}}present{{end}}' | grep -qx present; then
+        printf '镜像拉取 Secret %s 缺少非空键 .dockerconfigjson。\n' "$pull_secret" >&2
+        return 1
     fi
 }
 
@@ -244,7 +247,7 @@ rollback() {
         return 1
     fi
     mkdir -p "$artifacts"
-    "${helm_target[@]}" get values erp --revision "$revision" -o json > "$artifacts/values-release.json"
+    "${helm_target[@]}" get values erp --revision "$revision" --all -o json > "$artifacts/values-release.json"
     if ! jq -e '
         (.api.image | test("^[a-z0-9][a-z0-9.:/-]*@sha256:[0-9a-f]{64}$"))
         and (.client.image | test("^[a-z0-9][a-z0-9.:/-]*@sha256:[0-9a-f]{64}$"))

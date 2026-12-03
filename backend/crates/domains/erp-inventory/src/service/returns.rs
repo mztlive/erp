@@ -370,7 +370,6 @@ mod tests {
     use persistence_core::ReadExecutor;
 
     use super::*;
-    use crate::entity::inventory::reservation_shipment::ReservationFact;
     use crate::{StockReservation, StockReservationEntry};
 
     #[derive(Default)]
@@ -434,19 +433,6 @@ mod tests {
         }
         async fn create_entry(&mut self, _: &StockReservationEntry, _: &mut dyn Executor) -> Result<()> {
             Ok(())
-        }
-        async fn find_reservation(
-            &mut self,
-            _: &str,
-            _: &mut dyn Executor,
-        ) -> Result<Option<ReservationFact>> {
-            Ok(None)
-        }
-        async fn consume_reservation(&mut self, _: &str, _: Quantity, _: &mut dyn Executor) -> Result<bool> {
-            Ok(true)
-        }
-        async fn release_reserved(&mut self, _: &str, _: Quantity, _: &mut dyn Executor) -> Result<bool> {
-            Ok(true)
         }
         async fn deduct_available(
             &mut self,

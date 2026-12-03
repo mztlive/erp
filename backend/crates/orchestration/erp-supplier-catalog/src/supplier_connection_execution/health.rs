@@ -1,11 +1,12 @@
 //! 健康检查启动与结果事务；外部调用位于两个事务之间。
-use std::time::Instant as MonotonicInstant;
+use std::time::{Duration, Instant as MonotonicInstant};
 
 use application_core::AuditActor;
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
+use erp_core::AccountKind;
 use erp_core::common::time::Instant;
-use erp_identity::AccessTarget;
+use erp_identity::{AccessControlExt, AccessTarget};
 use erp_permissions::internal;
 use erp_supply::entity::failure::SupplierFailureClass;
 use erp_supply::entity::supplier_api::{HealthCheckResult, SupplierApiConnection, SupplierHealthCheckRun};
@@ -13,72 +14,126 @@ use erp_supply::ports::supplier_api_gateway::{ClassifiedError, SupplierApiGatewa
 use erp_supply::repository::SupplierApiExt;
 use erp_supply::service::supplier_api::SupplierApiService;
 use erp_supply::service::supplier_api::context::digest;
-use erp_support::{BackgroundJob, BulkJobExt, JobStatus};
+use erp_support::repository::prelude::BackgroundJobRepositoryImportExt;
+use erp_support::{BackgroundJob, BulkJobExt, JobStatus, SUPPLIER_HEALTH_CHECK_JOB_TYPE};
 use mongodb::Database;
-use persistence_core::{Executor, Transactional};
+use persistence_core::{Executor, NoTransaction, Transactional};
 
 use super::SupplierConnectionExecutionProcess;
-use super::execution::{ConnectionJobExecutionPort, execute};
 use super::failure::{persist_health_failure_task, settle_health_failure};
 use crate::Result;
+use crate::errors::messages::supplier_connection_execution as messages;
+
+const HEALTH_CHECK_TIMEOUT: Duration = Duration::from_secs(30);
+
+struct ClaimedHealthJob {
+    connection: SupplierApiConnection,
+    job: BackgroundJob,
+    run: SupplierHealthCheckRun,
+    actor: AuditActor,
+}
 
 impl SupplierConnectionExecutionProcess {
-    // 按启动事务、事务外健康检查、结果事务的顺序执行健康检查任务。
-    //
-    // `job`：已登记的健康检查后台任务；`actor`：结果事务使用的审计操作人。
-    //
-    // 启动与结果事务都成功时返回；网关失败由结果事务登记。
-    //
-    // 启动或结果事务失败时返回错误。
-    pub(super) async fn process_health_job(&self, job: BackgroundJob, actor: &AuditActor) -> Result<()> {
-        execute(&HealthExecution { process: self, actor }, job, actor).await
+    /// 领取一项等待中的检查，或结算失联的原检查。网关调用在事务之外执行。
+    /// 数据库或业务写入失败时返回原错误，后续轮次按持久化状态继续。
+    pub async fn process_due_health_job(&self) -> Result<()> {
+        let Some(candidate) = self
+            .db
+            .background_jobs()
+            .claimable_jobs(
+                SUPPLIER_HEALTH_CHECK_JOB_TYPE,
+                Instant::now().unix_secs() - 120,
+                1,
+                &mut NoTransaction,
+            )
+            .await?
+            .pop()
+        else {
+            return Ok(());
+        };
+        if let Some(claimed) = self.claim_health_job(candidate.base.id).await? {
+            let (outcome, latency_ms) =
+                invoke_health_check(self.gateway.as_ref(), &claimed.connection, &claimed.run).await;
+            self.finish_health_job(claimed, outcome, latency_ms).await?;
+        }
+        Ok(())
     }
 
-    async fn start_health_job(
-        &self,
-        job: BackgroundJob,
-        actor: &AuditActor,
-    ) -> Result<(SupplierApiConnection, BackgroundJob, SupplierHealthCheckRun)> {
-        let (authorization, actor) = (self.authorization.clone(), actor.clone());
+    async fn claim_health_job(&self, job_id: String) -> Result<Option<ClaimedHealthJob>> {
+        let authorization = self.authorization.clone();
         let db = self.db.clone();
         let client = db.client().clone();
         client
             .with_transaction(move |executor| {
                 Box::pin(async move {
-                    authorization
-                        .require(
-                            &actor,
-                            &internal::CONNECTION_HEALTH_CHECK,
-                            AccessTarget::Operation,
+                    let Some(mut job) = db.background_jobs().find_by_id(&job_id, executor).await? else {
+                        return Ok(None);
+                    };
+                    let at = Instant::now();
+                    let pending = job.status == JobStatus::Pending;
+                    if !job.claim_execution(at)? {
+                        return Ok(None);
+                    }
+                    let mut run = db
+                        .supplier_api()
+                        .health_run_for_job(&job.base.id, executor)
+                        .await?
+                        .ok_or_else(messages::record_not_found)?;
+                    if !pending {
+                        settle_without_probe(
+                            &db,
+                            &mut job,
+                            &mut run,
+                            at,
+                            interrupted_health_check(),
                             executor,
                         )
                         .await?;
-
-                    let mut job =
-                        db.background_jobs().find_by_id(&job.base.id, executor).await?.ok_or_else(
-                            crate::errors::messages::supplier_connection_execution::task_not_found,
-                        )?;
-                    if job.status != JobStatus::Pending {
-                        return Err(
-                            crate::errors::messages::supplier_connection_execution::task_start_already_ended(
-                            ),
-                        );
+                        return Ok(None);
                     }
-                    let mut run =
-                        db.supplier_api().health_run_for_job(&job.base.id, executor).await?.ok_or_else(
-                            crate::errors::messages::supplier_connection_execution::record_not_found,
-                        )?;
-                    let connection =
-                        db.supplier_api().connection(&run.connection_id, executor).await?.ok_or_else(
-                            crate::errors::messages::supplier_connection_execution::connection_not_found,
-                        )?;
 
-                    let at = Instant::now();
-                    job.start(at)?;
                     run.start(at)?;
+                    let actor = health_requester(&db, &job.requested_by, executor).await?;
+                    let actor = match actor {
+                        Some(actor) => match authorization
+                            .require(
+                                &actor,
+                                &internal::CONNECTION_HEALTH_CHECK,
+                                AccessTarget::Operation,
+                                executor,
+                            )
+                            .await
+                        {
+                            Ok(_) => Some(actor),
+                            Err(
+                                erp_identity::Error::Forbidden(_) | erp_identity::Error::Unauthenticated(_),
+                            ) => None,
+                            Err(error) => return Err(error.into()),
+                        },
+                        None => None,
+                    };
+                    let Some(actor) = actor else {
+                        let failure = ClassifiedError {
+                            class: SupplierFailureClass::BusinessRejected,
+                            code: "HEALTH_CHECK_AUTHORIZATION_REVOKED".into(),
+                            summary: messages::HEALTH_CHECK_AUTHORIZATION_REVOKED.into(),
+                        };
+                        settle_without_probe(&db, &mut job, &mut run, at, failure, executor).await?;
+                        return Ok(None);
+                    };
+                    let connection = db
+                        .supplier_api()
+                        .connection(&run.connection_id, executor)
+                        .await?
+                        .ok_or_else(messages::connection_not_found)?;
+                    if connection.technical_config_version != run.technical_config_version {
+                        settle_without_probe(&db, &mut job, &mut run, at, changed_health_config(), executor)
+                            .await?;
+                        return Ok(None);
+                    }
                     db.background_jobs().update(&mut job, executor).await?;
                     SupplierApiService::new(db.clone()).persist_health_run(&mut run, executor).await?;
-                    Ok((connection, job, run))
+                    Ok(Some(ClaimedHealthJob { connection, job, run, actor }))
                 })
             })
             .await
@@ -86,20 +141,24 @@ impl SupplierConnectionExecutionProcess {
 
     async fn finish_health_job(
         &self,
-        job: BackgroundJob,
-        _run: SupplierHealthCheckRun,
+        claimed: ClaimedHealthJob,
         outcome: std::result::Result<(), ClassifiedError>,
         latency_ms: u64,
-        actor: &AuditActor,
     ) -> Result<()> {
         let db = self.db.clone();
         let client = db.client().clone();
-        let actor = actor.clone();
         client
             .with_transaction(move |executor| {
                 Box::pin(async move {
-                    let mut job =
-                        db.background_jobs().find_by_id(&job.base.id, executor).await?.ok_or_else(crate::errors::messages::supplier_connection_execution::task_not_found)?;
+                    let ClaimedHealthJob { job: claimed_job, actor, .. } = claimed;
+                    let mut job = db
+                        .background_jobs()
+                        .find_by_id(&claimed_job.base.id, executor)
+                        .await?
+                        .ok_or_else(messages::task_not_found)?;
+                    if !is_current_health_claim(&job, &claimed_job) {
+                        return Ok(());
+                    }
                     let mut run =
                         db.supplier_api().health_run_for_job(&job.base.id, executor).await?.ok_or_else(
                             crate::errors::messages::supplier_connection_execution::record_not_found,
@@ -113,18 +172,16 @@ impl SupplierConnectionExecutionProcess {
                     let config_changed = connection.technical_config_version != run.technical_config_version;
                     let service = SupplierApiService::new(db.clone());
                     if config_changed {
-                        let error = ClassifiedError {
-                            class: SupplierFailureClass::ResultUnknown,
-                            code: "TECHNICAL_CONFIG_CHANGED".to_string(),
-                            summary: crate::errors::messages::supplier_connection_execution::CONNECTION_CHANGED_DURING_HEALTH_CHECK.to_string(),
-                        };
+                        let error = changed_health_config();
                         settle_health_failure(&mut job, &mut run, at, latency_ms, &error)?;
                         persist_health_failure_task(&db, &connection, &job, &error, &actor, executor).await?;
                     } else if let Err(error) = &outcome {
                         settle_health_failure(&mut job, &mut run, at, latency_ms, error)?;
-                        connection.record_health(HealthCheckResult::Failed, at);
-                        connection.stable.touch(actor.id());
-                        service.persist_connection(&mut connection, executor).await?;
+                        if error.class != SupplierFailureClass::ResultUnknown {
+                            connection.record_health(HealthCheckResult::Failed, at);
+                            connection.stable.touch(actor.id());
+                            service.persist_connection(&mut connection, executor).await?;
+                        }
                         persist_health_failure_task(&db, &connection, &job, error, &actor, executor).await?;
                     } else {
                         job.record_progress(1, 0, 0, at)?;
@@ -135,16 +192,67 @@ impl SupplierConnectionExecutionProcess {
                         service.persist_connection(&mut connection, executor).await?;
                     }
 
-                    persist_health_result(&db, connection, &mut job, &mut run, &actor, executor).await
+                    persist_health_result(&db, &mut job, &mut run, &actor, executor).await
                 })
             })
             .await
     }
 }
 
+async fn health_requester(
+    db: &Database,
+    user_id: &str,
+    executor: &mut dyn Executor,
+) -> Result<Option<AuditActor>> {
+    db.accounts()
+        .find_by_id(user_id, executor)
+        .await?
+        .filter(|account| account.is_active_backoffice())
+        .map(|account| {
+            AuditActor::new(account.base.id.clone(), account.secret.account().into(), account.kind)
+                .with_actor_name_snapshot(Some(account.name))
+                .map_err(Into::into)
+        })
+        .transpose()
+}
+
+fn is_current_health_claim(job: &BackgroundJob, claimed: &BackgroundJob) -> bool {
+    job.status == JobStatus::Running && job.finished_at.is_none() && job.base.version == claimed.base.version
+}
+
+fn changed_health_config() -> ClassifiedError {
+    ClassifiedError {
+        class: SupplierFailureClass::ResultUnknown,
+        code: "TECHNICAL_CONFIG_CHANGED".into(),
+        summary: messages::CONNECTION_CHANGED_DURING_HEALTH_CHECK.into(),
+    }
+}
+
+fn interrupted_health_check() -> ClassifiedError {
+    ClassifiedError {
+        class: SupplierFailureClass::ResultUnknown,
+        code: "HEALTH_CHECK_INTERRUPTED".into(),
+        summary: messages::HEALTH_CHECK_INTERRUPTED.into(),
+    }
+}
+
+// 失联检查可能已调用外部接口。登记原任务结果未知并保留最后确认的连接健康状态。
+async fn settle_without_probe(
+    db: &Database,
+    job: &mut BackgroundJob,
+    run: &mut SupplierHealthCheckRun,
+    at: Instant,
+    failure: ClassifiedError,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    settle_health_failure(job, run, at, 0, &failure)?;
+    let worker = "system:supplier-health-check";
+    let actor = AuditActor::new(worker.into(), worker.into(), AccountKind::Admin);
+    persist_health_result(db, job, run, &actor, executor).await
+}
+
 async fn persist_health_result(
     db: &Database,
-    connection: SupplierApiConnection,
     job: &mut BackgroundJob,
     run: &mut SupplierHealthCheckRun,
     actor: &AuditActor,
@@ -157,39 +265,29 @@ async fn persist_health_result(
         format!("w20-health-audit-{}", digest(&[&job.base.id])),
         "supplier_api_connection.health_check.settle",
         "supplier_api_connection",
-        connection.base.id,
+        run.connection_id.to_string(),
         Some(format!("job_id={};status={}", job.base.id, job.status.as_str())),
     )?;
     persist_log(db, &audit, executor).await?;
     Ok(())
 }
 
-/// 生产适配器：start/finish 各自完成根事务，invoke 只持有已提交事实。
-struct HealthExecution<'a> {
-    process: &'a SupplierConnectionExecutionProcess,
-    actor: &'a AuditActor,
-}
-impl ConnectionJobExecutionPort for HealthExecution<'_> {
-    type Job = BackgroundJob;
-    type Started = (SupplierApiConnection, BackgroundJob, SupplierHealthCheckRun);
-    type Outcome = (std::result::Result<(), ClassifiedError>, u64);
-    async fn start(&self, job: Self::Job) -> Result<Self::Started> {
-        self.process.start_health_job(job, self.actor).await
-    }
-    async fn invoke(&self, started: &Self::Started) -> Self::Outcome {
-        invoke_health_check(self.process.gateway.as_ref(), started).await
-    }
-    async fn finish(&self, started: Self::Started, outcome: Self::Outcome, actor: &AuditActor) -> Result<()> {
-        self.process.finish_health_job(started.1, started.2, outcome.0, outcome.1, actor).await
-    }
-}
-
 async fn invoke_health_check(
     gateway: &dyn SupplierApiGateway,
-    started: &(SupplierApiConnection, BackgroundJob, SupplierHealthCheckRun),
+    connection: &SupplierApiConnection,
+    run: &SupplierHealthCheckRun,
 ) -> (std::result::Result<(), ClassifiedError>, u64) {
     let started_at = MonotonicInstant::now();
-    let outcome = gateway.health_check(&started.0, started.2.check_type).await;
+    let outcome =
+        tokio::time::timeout(HEALTH_CHECK_TIMEOUT, gateway.health_check(connection, run.check_type))
+            .await
+            .unwrap_or_else(|_| {
+                Err(ClassifiedError {
+                    class: SupplierFailureClass::ResultUnknown,
+                    code: "HEALTH_CHECK_TIMEOUT".into(),
+                    summary: messages::HEALTH_CHECK_TIMEOUT.into(),
+                })
+            });
     let latency_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
     (outcome, latency_ms)
 }
@@ -284,7 +382,7 @@ mod tests {
             SupplierHealthCheckType::CapabilityMetadata,
         ] {
             let mut started = started(check_type);
-            let (outcome, latency_ms) = invoke_health_check(&gateway, &started).await;
+            let (outcome, latency_ms) = invoke_health_check(&gateway, &started.0, &started.2).await;
             if check_type == SupplierHealthCheckType::CapabilityMetadata {
                 let error = outcome.unwrap_err();
                 assert_eq!(error.class, SupplierFailureClass::CapabilityGap);
@@ -307,5 +405,25 @@ mod tests {
                 ("conn-1".into(), SupplierHealthCheckType::CapabilityMetadata),
             ]
         );
+    }
+
+    #[test]
+    fn recovering_an_expired_probe_marks_the_original_unknown_and_fences_its_result() {
+        let (_, mut job, mut run) = started(SupplierHealthCheckType::Authentication);
+        let initial = job.last_progress_at.unwrap().unix_secs();
+        let original_claim = job.clone();
+        assert!(!job.claim_execution(Instant::from_unix_secs(initial + 119)).unwrap());
+        assert!(is_current_health_claim(&job, &original_claim));
+        let mut superseded = job.clone();
+        superseded.base.version += 1;
+        assert!(!is_current_health_claim(&superseded, &original_claim));
+
+        let recovered_at = Instant::from_unix_secs(initial + 120);
+        assert!(job.claim_execution(recovered_at).unwrap());
+        settle_health_failure(&mut job, &mut run, recovered_at, 0, &interrupted_health_check()).unwrap();
+        assert_eq!(job.base.id, original_claim.base.id);
+        assert_eq!(job.status, JobStatus::Failed);
+        assert_eq!(run.status, SupplierHealthCheckStatus::Unknown);
+        assert!(!is_current_health_claim(&job, &original_claim));
     }
 }

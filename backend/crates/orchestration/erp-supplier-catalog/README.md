@@ -31,7 +31,9 @@
 
 ### 连接同步、回调与消息补查
 
-1. [连接治理](src/supply_governance/supplier_api/jobs.rs)同事务登记后台任务、运行记录和命令回执，HTTP 不等待网关。连接执行的 [`start → invoke → finish`](src/supplier_connection_execution/execution.rs) 先提交启动事务，再执行网关调用，最后以独立事务登记结果。以[目录同步](src/supplier_connection_execution/catalog.rs)为例，启动重验采集权限，将任务由 `Pending` 置为 `Running`；收尾登记 `Succeeded` 或 `Failed` 及审计，普通采集失败按分类登记错误任务，停机中断单独记录续跑标记。
+健康检查由 HTTP 登记，Worker 领取等待任务并复验申请人权限及连接配置。网关调用限时 30 秒，结果事务须核对领取版本。失联满 120 秒的原检查登记为结果未知，保留最近一次已确认的连接健康状态。需要再次检查时，由有权限的账号提交新命令。
+
+1. [连接治理](src/supply_governance/supplier_api/jobs.rs)同事务登记后台任务、运行记录和命令回执，HTTP 不等待网关。[目录同步](src/supplier_connection_execution/catalog.rs)启动时重验采集权限，将任务由 `Pending` 置为 `Running`。启动事务提交后调用网关，再以独立事务登记 `Succeeded` 或 `Failed` 及审计。普通采集失败按分类登记错误任务，停机中断单独记录续跑标记。
 2. [分页采集](src/supplier_connection_execution/catalog_scan.rs)按运行记录的扫描窗口和游标，在事务外调用 `catalog_page`、整理来源观察与撤回项。每页事务重新校验采集权限、技术配置、任务状态和检查点版本，一起写入目录观察、已关联的正式供给和公司资料、适用的目录池证据、下一游标及心跳。当前页失败不会撤销已提交页面；[恢复](src/supply_governance/supplier_api/catalog_recovery.rs)只沿用兼容的未完成检查点。[目录池缺项核对](src/supplier_connection_execution/catalog_membership.rs)要求完整且经事务外重验的范围证据，范围不确定时保留观察，不按缺项撤回。
 3. 商品回调在事务外[补查当前事实](src/supplier_catalog_callbacks/query.rs)，[结果事务](src/supplier_catalog_callbacks/store.rs)重验采集授权、配置和租约，把来源更新和逐规格检查点一并提交。另一条消息补查链路由订单编排声明 [`SupplierMessageCatalog`](../erp-supplier-orders/src/supplier_messages/catalog.rs)，[应用](../../../apps/erp-server/src/wiring/application/supplier_operations.rs)将它接到 [`CatalogMessageWriter`](src/supplier_connection_execution/message_writer.rs)：先找回原采集授权的有效操作人，补查后用原连接快照在结果事务重验配置及授权，再复用目录观察写入。该写入器不领取或确认原消息，也不写订单状态。
 

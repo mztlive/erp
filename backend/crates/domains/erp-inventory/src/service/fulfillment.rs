@@ -13,7 +13,6 @@ use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::entity::inventory::reservation_shipment::ReservationFact;
 use crate::entity::inventory::zero_quantity;
 use crate::repository::prelude::*;
 use crate::{
@@ -21,7 +20,7 @@ use crate::{
     StockBalance, StockBalanceData, StockMovement, StockMovementData, StockReservation, StockReservationData,
     StockReservationEntry, StockReservationEntryData, StockReservationSourceType,
 };
-/// 收货与仓发共用的库存写入仓储边界；事实构造与数量规则由库存服务唯一持有。
+/// 收货与退货共用的库存写入仓储边界；事实构造与数量规则由库存服务唯一持有。
 #[async_trait]
 pub(crate) trait InventoryWriteStore: Send {
     // 按仓库与 SKU 查找未删除余额主键。
@@ -81,30 +80,6 @@ pub(crate) trait InventoryWriteStore: Send {
     // `entry` 为已构造的预占流水；沿用调用方执行器 `ex`。
     // 传播写入错误。
     async fn create_entry(&mut self, entry: &StockReservationEntry, ex: &mut dyn Executor) -> Result<()>;
-
-    // 按主键读取预占消费事实。
-    // 命中时返回预占事实；不存在时返回 `None`。
-    // `id` 为预占主键；沿用调用方执行器 `ex`。
-    // 查询失败时返回对应错误。
-    async fn find_reservation(&mut self, id: &str, ex: &mut dyn Executor) -> Result<Option<ReservationFact>>;
-
-    // 原子消耗预占。
-    // 预占充足且状态可操作时返回 `true`；否则返回 `false` 且不改文档。
-    // `id` 为预占主键，`quantity` 为消耗数量，沿用调用方执行器 `ex`。
-    // 传播写入错误。
-    async fn consume_reservation(
-        &mut self,
-        id: &str,
-        quantity: Quantity,
-        ex: &mut dyn Executor,
-    ) -> Result<bool>;
-
-    // 原子释放余额上的预占。
-    // 预占充足且命中时返回 `true`；不足或余额不存在时返回 `false`。
-    // `id` 为余额主键，`quantity` 为释放数量，沿用调用方执行器 `ex`。
-    // 传播写入错误。
-    async fn release_reserved(&mut self, id: &str, quantity: Quantity, ex: &mut dyn Executor)
-    -> Result<bool>;
 
     // 原子扣减账面现存与可用量。
     // 可用量充足且命中时返回 `true`；不足或余额不存在时返回 `false`。
@@ -184,31 +159,6 @@ impl InventoryWriteStore for MongoInventoryStore<'_> {
     async fn create_entry(&mut self, entry: &StockReservationEntry, ex: &mut dyn Executor) -> Result<()> {
         self.0.stock_reservation_entries().create(entry, ex).await?;
         Ok(())
-    }
-    async fn find_reservation(&mut self, id: &str, ex: &mut dyn Executor) -> Result<Option<ReservationFact>> {
-        Ok(self.0.stock_reservations().find_by_id(id, ex).await?.map(|reservation| ReservationFact {
-            id: reservation.base.id,
-            sales_order_line_id: reservation.sales_order_line_id,
-            reserved_quantity: reservation.reserved_quantity,
-            warehouse_id: reservation.warehouse_id,
-            sku_id: reservation.sku_id,
-        }))
-    }
-    async fn consume_reservation(
-        &mut self,
-        id: &str,
-        quantity: Quantity,
-        ex: &mut dyn Executor,
-    ) -> Result<bool> {
-        Ok(self.0.stock_reservations().consume_quantity(id, quantity, ex).await?)
-    }
-    async fn release_reserved(
-        &mut self,
-        id: &str,
-        quantity: Quantity,
-        ex: &mut dyn Executor,
-    ) -> Result<bool> {
-        Ok(self.0.stock_balances().release_reserved(id, quantity, ex).await?)
     }
     async fn deduct_available(
         &mut self,
@@ -528,32 +478,6 @@ mod receipt_store_tests {
             self.visit("entry", ex)?;
             self.entry = Some(entry.clone());
             Ok(())
-        }
-        async fn find_reservation(
-            &mut self,
-            _id: &str,
-            ex: &mut dyn Executor,
-        ) -> Result<Option<ReservationFact>> {
-            self.visit("find_reservation", ex)?;
-            Ok(None)
-        }
-        async fn consume_reservation(
-            &mut self,
-            _id: &str,
-            _quantity: Quantity,
-            ex: &mut dyn Executor,
-        ) -> Result<bool> {
-            self.visit("consume_reservation", ex)?;
-            Ok(false)
-        }
-        async fn release_reserved(
-            &mut self,
-            _id: &str,
-            _quantity: Quantity,
-            ex: &mut dyn Executor,
-        ) -> Result<bool> {
-            self.visit("release_reserved", ex)?;
-            Ok(false)
         }
         async fn deduct_available(
             &mut self,

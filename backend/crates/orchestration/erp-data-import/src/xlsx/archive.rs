@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Seek};
 
 use zip::ZipArchive;
 
@@ -21,21 +21,27 @@ impl ArchiveLimits {
         Self { expanded_bytes: 1024 * 1024 * 1024, entry_bytes: 700 * 1024 * 1024 };
 }
 
-pub(crate) struct Archive<'a> {
-    archive: ZipArchive<Cursor<&'a [u8]>>,
+pub(crate) struct Archive<R: Read + Seek> {
+    archive: ZipArchive<R>,
 }
 
-impl<'a> Archive<'a> {
+impl<'a> Archive<Cursor<&'a [u8]>> {
+    pub(crate) fn open(bytes: &'a [u8], limits: ArchiveLimits) -> Result<Self> {
+        Self::from_reader(Cursor::new(bytes), limits)
+    }
+}
+
+impl<R: Read + Seek> Archive<R> {
     // 校验 ZIP 条目与展开边界后创建读取器。
     //
-    // `bytes` 为工作簿字节，`limits` 为调用场景的展开限制。
+    // `reader` 为可定位的工作簿来源，`limits` 为调用场景的展开限制。
     //
     // 可按安全路径读取 XML 的工作簿。
     //
     // ZIP 损坏、路径不安全、宏、外部链接或展开超限时拒绝。
-    pub(crate) fn open(bytes: &'a [u8], limits: ArchiveLimits) -> Result<Self> {
-        let mut archive = ZipArchive::new(Cursor::new(bytes))
-            .map_err(|_| invalid(crate::errors::messages::xlsx::OPEN_INVALID))?;
+    pub(crate) fn from_reader(reader: R, limits: ArchiveLimits) -> Result<Self> {
+        let mut archive =
+            ZipArchive::new(reader).map_err(|_| invalid(crate::errors::messages::xlsx::OPEN_INVALID))?;
         check_archive(&mut archive, limits)?;
         Ok(Self { archive })
     }
@@ -112,7 +118,7 @@ impl<'a> Archive<'a> {
     }
 }
 
-fn check_archive(archive: &mut ZipArchive<Cursor<&[u8]>>, limits: ArchiveLimits) -> Result<()> {
+fn check_archive(archive: &mut ZipArchive<impl Read + Seek>, limits: ArchiveLimits) -> Result<()> {
     if archive.len() > 4096 {
         return Err(invalid(crate::errors::messages::xlsx::ARCHIVE_LEN_INVALID));
     }

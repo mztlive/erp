@@ -17,6 +17,7 @@ mod purchase_context;
 pub use purchase_context::{ensure_po_fulfillable, ensure_prepay_gate};
 mod purchase_receipt;
 mod purchase_receipt_posting;
+pub use purchase_receipt_posting::ensure_warehouse_ship_draft;
 mod service_confirm;
 mod service_confirm_audit;
 pub(crate) mod service_crypto;

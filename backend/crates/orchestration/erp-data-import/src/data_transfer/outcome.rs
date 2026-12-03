@@ -10,7 +10,7 @@ pub(super) fn apply(
     job: &mut BackgroundJob,
     items: &mut [BackgroundJobItem],
     result: &TransferResult,
-) -> Result<()> {
+) -> Result<Option<Value>> {
     let decoded = if result.content_type == "application/json" {
         Some(
             serde_json::from_slice::<Value>(&result.bytes()?)
@@ -63,7 +63,7 @@ pub(super) fn apply(
         return Err(crate::errors::messages::data_transfer::task_result_mismatch());
     }
     job.record_import_result_batch(success, 0, failed, true, Instant::now())?;
-    Ok(())
+    Ok(decoded)
 }
 
 fn message(ok: bool, unknown: bool) -> &'static str {
@@ -96,14 +96,8 @@ mod tests {
     fn mixed_result_keeps_failure_and_unknown_recovery_marker() {
         let (mut job, mut items) = test_batch();
         job.start(Instant::now()).unwrap();
-        apply(
-            &mut job,
-            &mut items,
-            &result(
-                json!({"rows":[{"row_id":"r1","status":"SUCCEEDED"},{"row_id":"r2","status":"UNKNOWN"}]}),
-            ),
-        )
-        .unwrap();
+        let reply = json!({"rows":[{"row_id":"r1","status":"SUCCEEDED"},{"row_id":"r2","status":"UNKNOWN"}]});
+        assert_eq!(apply(&mut job, &mut items, &result(reply.clone())).unwrap(), Some(reply));
         assert_eq!(job.status, JobStatus::PartiallySucceeded);
         assert_eq!((job.success_count, job.failed_count, job.processed_count), (1, 1, 2));
         assert!(job.finished_at.is_some());

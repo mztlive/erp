@@ -211,7 +211,16 @@ async fn persisted_command_view_with_executor(
         None => None,
     };
 
-    Ok(map_command_view(&instance, current.as_ref(), None, None, next_open_task, commit, replay))
+    let latest_rejection = db.bpm_workflow().find_latest_rejected_execution(&instance_id, executor).await?;
+    Ok(map_command_view(
+        &instance,
+        current.as_ref(),
+        latest_rejection.and_then(|row| row.decision_reason),
+        None,
+        next_open_task,
+        commit,
+        replay,
+    ))
 }
 
 // 先用当前 V3 作用域查找命令收据，再观察已知的精确历史候选；不能用宽松查找混淆不同命令身份。
@@ -440,7 +449,7 @@ mod tests {
         .expect("快照")
     }
 
-    fn active_execution(execution_id: &str, instance_id: &str) -> ApprovalNodeExecution {
+    pub(super) fn active_execution(execution_id: &str, instance_id: &str) -> ApprovalNodeExecution {
         ApprovalNodeExecution::new_active(NewNodeExecution {
             id: ApprovalNodeExecutionId::new(execution_id),
             process_instance_id: ApprovalProcessInstanceId::new(instance_id),

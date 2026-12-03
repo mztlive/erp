@@ -53,6 +53,8 @@ fn cost_entry_indexes() -> Vec<IndexModel> {
         named_index("idx_cost_entries_profit", doc! { "cost_scope": 1, "cost_stage": 1 }),
         named_index("idx_cost_entries_stage_time", doc! { "cost_stage": 1, "occurred_at": 1 }),
         named_index("idx_cost_entries_supplier", doc! { "supplier_id": 1, "cost_stage": 1 }),
+        named_index("idx_cost_entries_source_version", doc! { "source_fact_type": 1, "source_version": 1 }),
+        named_index("idx_cost_entries_adjusts", doc! { "adjusts_cost_entry_id": 1, "cost_stage": 1 }),
     ]
 }
 

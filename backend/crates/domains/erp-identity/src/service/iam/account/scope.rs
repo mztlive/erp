@@ -20,15 +20,13 @@ pub(crate) async fn seed_company(db: &Database, user: &str, executor: &mut dyn E
             user_id: user.into(),
             resource: spec.permission().resource().into(),
             action: spec.permission().action().into(),
-            expression: PersonScopeExpression {
-                alternatives: vec![vec![PersonScopeTerm {
-                    scope_type: DataScopeType::Company,
-                    target_dimension: spec.dimensions()[0],
-                    target_mode: None,
-                    include_descendants: None,
-                    scope_targets: vec![],
-                }]],
-            },
+            expression: PersonScopeExpression::additive(vec![vec![PersonScopeTerm {
+                scope_type: DataScopeType::Company,
+                target_dimension: spec.dimensions()[0],
+                target_mode: None,
+                include_descendants: None,
+                scope_targets: vec![],
+            }]]),
         };
         db.person_data_scopes().create(&scope, executor).await?;
     }

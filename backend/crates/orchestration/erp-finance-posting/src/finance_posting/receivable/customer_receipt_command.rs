@@ -65,20 +65,6 @@ pub(super) async fn replay_receipt_command<P: ReceiptReplayPort>(
     port.current_result(&id, executor).await.map(Some)
 }
 
-// 合并原事务错误与当前授权快照的查证结果，未知提交查证失败保留首次错误。
-//
-// `probe` 为当前快照核对回执、当前资格及结果后的查证结果；`original_error` 为事务首次错误。查证成功时返回原结果。
-//
-// 无命中时返回原错误；未知提交查证失败时保留原未知错误。
-pub(super) fn recover_receipt_command<T>(probe: Result<Option<T>>, original_error: Error) -> Result<T> {
-    match probe {
-        Ok(Some(result)) => Ok(result),
-        Ok(None) => Err(original_error),
-        Err(_) if matches!(original_error, Error::OutcomeUnknown(_)) => Err(original_error),
-        Err(error) => Err(error),
-    }
-}
-
 // 原单提交回执只能关联请求中的原单。
 //
 // `id` 为财务回执记录的结果资源；`expected_resource` 为原请求资源，可为空。资源一致或不限制资源时返回成功。关联其他原单时返回冲突。
@@ -232,6 +218,7 @@ fn receipt_action(command: &CommandReceipt) -> Result<AuditAction> {
 mod tests {
     use std::sync::Mutex;
 
+    use erp_audit::execution::recover_command;
     use erp_core::AccountKind;
     use erp_core::common::time::Instant;
     use erp_core::ids::{CustomerReceiptId, PartyId};
@@ -439,7 +426,7 @@ mod tests {
 
             let request = command(if case == 4 { 50 } else { 100 });
             let result = replay_receipt_command(&probe, &request, None, &mut executor).await;
-            let error = recover_receipt_command(result, unknown_error()).unwrap_err();
+            let error = recover_command(unknown_error(), result).unwrap_err();
 
             assert_original_unknown(error);
             assert!(probe.written_receipts.lock().unwrap().is_empty());
@@ -452,7 +439,7 @@ mod tests {
         let mut executor = NoTransaction;
         let probe = Probe::new(&mut executor);
         let result = replay_receipt_command(&probe, &command(100), None, &mut executor).await;
-        assert_eq!(recover_receipt_command(result, unknown_error()).unwrap(), 42);
+        assert_eq!(recover_command(unknown_error(), result).unwrap(), 42);
         assert_eq!(*probe.calls.lock().unwrap(), ["read_receipt", "current_result"]);
     }
 
@@ -463,13 +450,11 @@ mod tests {
             Error::RepositoryError(PersistenceError::EntityMetadataOutOfRange("snapshot unavailable")),
             Error::Forbidden("当前提交资格已撤销".into()),
         ] {
-            assert_original_unknown(
-                recover_receipt_command::<()>(Err(failure), unknown_error()).unwrap_err(),
-            );
+            assert_original_unknown(recover_command::<(), _>(unknown_error(), Err(failure)).unwrap_err());
         }
-        let error = recover_receipt_command::<()>(
-            Err(Error::Forbidden("当前提交资格已撤销".into())),
+        let error = recover_command::<(), _>(
             Error::ConflictError("原写入冲突".into()),
+            Err(Error::Forbidden("当前提交资格已撤销".into())),
         )
         .unwrap_err();
         assert!(matches!(error, Error::Forbidden(message) if message == "当前提交资格已撤销"));

@@ -25,7 +25,7 @@
 
 1. [本域入库步骤](src/service/purchase_receipt_posting.rs)核对草稿状态、期望版本和已冻结的仓库，并读取明细。[入库实体](src/entity/fulfillment/purchase_receipt.rs)要求实收、合格和拒收数量均非负，合格与拒收之和不得超过实收；过账时以此前累计合格量加本行合格与拒收量检查当前采购行上限。
 2. [入库过账 Process](../../orchestration/erp-fulfillment-execution/src/fulfillment_execution/purchase_receipt_posting.rs)开启根事务，在事务内核对办理资格并读取[采购领域](../erp-procurement/README.md)的生效版本，把跨版本累计合格收货归并到当前版本行。实际收货不因尚未付款而受阻；只有合格数量交给[库存履约服务](../erp-inventory/src/service/fulfillment.rs)登记入库流水、更新库存余额，并在有采购销售分配时建立销售预占及预占流水。拒收留在收货事实中，不入库存账。
-3. 同一 `Executor` 下，本域标记入库已过账，Process 推进任务和采购履约进度，并按销售单与仓库新建或补充仓发草稿。仓发明细只引用库存预占及其数量，预占仍由 [erp-inventory](../erp-inventory/README.md) 管理。后续[发货过账](../../orchestration/erp-fulfillment-execution/src/fulfillment_execution/delivery_posting.rs)中，仓发调用库存服务处理扣减；供应商直发核验采购来源资格，不扣本仓库存。
+3. 同一 `Executor` 下，本域标记入库已过账，Process 推进任务和采购履约进度，并按销售单与仓库新建或补充尚未分配地址、装箱或录入运单的普通仓发草稿。已编辑的草稿独立继续办理。仓发明细只引用库存预占及其数量，预占仍由 [erp-inventory](../erp-inventory/README.md) 管理。后续[发货过账](../../orchestration/erp-fulfillment-execution/src/fulfillment_execution/delivery_posting.rs)中，仓发调用库存服务处理扣减；供应商直发核验采购来源资格，不扣本仓库存。
 
 ### 客户验收：履约数量、签收凭证和命令回执各有归属
 

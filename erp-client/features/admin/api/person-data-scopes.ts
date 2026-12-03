@@ -10,12 +10,15 @@ export type PersonScopeTerm = {
         | "collaborative"
         | "team"
     target_dimension: ScopeDimension
-    target_mode: "explicit" | "own_org" | null
+    target_mode: "explicit" | "own_org" | "managed_orgs" | null
     include_descendants: boolean | null
     scope_targets: string[]
 }
 export type PersonScopeExpression = {
     alternatives: PersonScopeTerm[][]
+    additive?: boolean
+    history_read?: boolean
+    condition?: PersonScopeTerm[] | null
 }
 export type PersonDataScope = {
     created_at: number
@@ -62,6 +65,7 @@ export type PersonScopeInput = {
     resource: string
     actions: string[]
     grants: PersonScopeGrant[]
+    replace_legacy: boolean
     editor: PersonGrantEditorInput | null
 }
 const path = (userId: string) =>
@@ -102,6 +106,7 @@ export const savePersonScope = (
         resource: value.resource,
         actions: value.actions,
         grants: value.grants.map(({ actions, terms }) => ({ actions, terms })),
+        ...(value.replace_legacy ? { replace_legacy: true } : {}),
         expected_policy_version: version,
     })
 
@@ -135,6 +140,8 @@ export function personTermsDescription(
             description = "协作参与的数据"
         else if (term.target_mode === "own_org")
             description = `所属部门${term.include_descendants ? "及下级" : ""}的数据`
+        else if (term.target_mode === "managed_orgs")
+            description = "旧版管理部门范围"
         else {
             const dimension =
                 term.target_dimension === "warehouse"
@@ -216,6 +223,20 @@ export function personEffectiveDescription(
         (scope && !business.configurable_actions.includes(scope.action))
     )
         return business.policy_description
+    if (scope?.expression.additive !== undefined) {
+        const { additive, alternatives, history_read, condition } =
+            scope.expression
+        if (additive) return "旧版规则无法执行，请重新设置范围"
+        if (condition?.length === 0) return "旧版规则：无数据访问范围"
+        const descriptions = alternatives.map((terms) =>
+            personTermsDescription(terms, labels),
+        )
+        if (history_read) descriptions.push("曾参与经办的历史单据")
+        const union = descriptions.join("；或 ") || "无数据访问范围"
+        return condition
+            ? `旧版规则：（${union}），且须满足${personTermsDescription(condition, labels)}`
+            : `旧版规则：${union}`
+    }
     const defaultSelf = action
         ? personHasDefaultSelf(business, action)
         : business.default_self
@@ -244,7 +265,8 @@ export function personScopeDefaults(
     for (const row of data.items.filter(
         (item) =>
             item.resource === resource &&
-            business?.configurable_actions.includes(item.action),
+            business?.configurable_actions.includes(item.action) &&
+            item.expression.additive === undefined,
     )) {
         for (const terms of row.expression.alternatives) {
             if (
@@ -266,6 +288,7 @@ export function personScopeDefaults(
         resource,
         actions: business?.configurable_actions ?? [],
         grants: [...grants.values()],
+        replace_legacy: false,
         editor: null,
     }
 }

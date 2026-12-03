@@ -407,19 +407,16 @@ async fn persist_open_decision(
     rbac.append_assignment_grants(&prepared.writes, executor).await?;
     persist_copies(identity_service, db, &prepared.writes.instance, &prepared.writes.events, executor)
         .await?;
-    Ok(decision_outcome(prepared, command))
+    Ok(decision_outcome(prepared))
 }
 
 // 将已持久化的决定计划转换成命令响应与受阻标记，此步不再读取对象或选择授权规则。
-fn decision_outcome(
-    prepared: &PreparedOpenDecision,
-    command: &RuntimeDecisionCommand,
-) -> RuntimeDecisionOutcome {
+fn decision_outcome(prepared: &PreparedOpenDecision) -> RuntimeDecisionOutcome {
     let blocked = prepared.writes.commit == CommitRequired::Blocked;
     let view = map_command_view(
         &prepared.writes.instance,
         prepared.writes.created_executions.last(),
-        command.reason.clone(),
+        prepared.list_projection.latest_rejection_summary.clone(),
         None,
         first_open_task(&prepared.writes, &prepared.new_task_ids),
         prepared.writes.commit,

@@ -23,10 +23,6 @@ pub(crate) mod fulfillment {
         Error::BusinessLogicError("库存余额不存在，无法发货".into())
     }
 
-    pub(crate) fn inventory_shipment_unavailable() -> Error {
-        Error::BusinessLogicError("可用库存不足，无法发货".into())
-    }
-
     pub(crate) fn inventory_unavailable() -> Error {
         Error::BusinessLogicError("可用库存不足，无法建立销售预占".into())
     }

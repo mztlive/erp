@@ -26,7 +26,7 @@ export function LedgerMetricStrip({
                         id="inventory-ledger-metric-combos"
                         label="在库品项数"
                         emphasis="terms"
-                        value={metrics.balanceDimensionCount}
+                        value={metrics.balanceDimensionCount ?? "暂不可用"}
                         formulaTooltip="按仓库与 SKU 组合统计"
                         formulaTooltipId="inventory-ledger-metric-combos-formula"
                     />
@@ -34,13 +34,15 @@ export function LedgerMetricStrip({
                         id="inventory-ledger-metric-reserved"
                         label="有预留品项"
                         emphasis="terms"
-                        value={metrics.reservedDimensionCount}
+                        value={metrics.reservedDimensionCount ?? "暂不可用"}
                     />
                     <DecisionKpiCell
                         id="inventory-ledger-metric-zero"
                         label="缺货/零可用品项"
                         emphasis="terms"
-                        value={metrics.zeroAvailableDimensionCount}
+                        value={
+                            metrics.zeroAvailableDimensionCount ?? "暂不可用"
+                        }
                         formulaTooltip="可用数量为 0"
                         formulaTooltipId="inventory-ledger-metric-zero-formula"
                         fillThreeColMidRow={columns === 3}
@@ -52,7 +54,7 @@ export function LedgerMetricStrip({
                     id="inventory-ledger-metric-pending"
                     label="待处理调整"
                     emphasis="terms"
-                    value={metrics.pendingAdjustmentCount}
+                    value={metrics.pendingAdjustmentCount ?? "暂不可用"}
                 />
             ) : null}
         </DecisionKpiBar>

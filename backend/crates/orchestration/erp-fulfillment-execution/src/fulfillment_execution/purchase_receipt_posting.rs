@@ -13,6 +13,7 @@ use erp_core::ids::{
 };
 use erp_core::money::Quantity;
 use erp_fulfillment::dto::{PostPurchaseReceiptRequest, PurchaseReceiptView};
+use erp_fulfillment::entity::facts::ReceiptReservationLineFact;
 use erp_fulfillment::entity::fulfillment::{PurchaseReceipt, PurchaseReceiptLine};
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_fulfillment::service::FulfillmentService;
@@ -527,7 +528,7 @@ async fn create_warehouse_ship_drafts(
     }
 
     for ((order_id, warehouse_id), reservations) in by_order_warehouse {
-        ensure_receipt_stock_delivery(
+        ensure_warehouse_ship_draft(
             db,
             task_identity,
             &SalesOrderId::new(order_id),
@@ -540,8 +541,9 @@ async fn create_warehouse_ship_drafts(
     Ok(())
 }
 
-// 将本次采购入库预占合并到同销售单同仓库的仓发草稿。
-async fn ensure_receipt_stock_delivery(
+/// 在原事务内为已建立的销售预占写入同仓仓发草稿并维护执行任务。
+/// 仅追加到可复用草稿。原执行器用于表头、行和任务的全部读写，失败时由调用方回滚。
+pub async fn ensure_warehouse_ship_draft(
     db: &Database,
     task_identity: &Arc<AuthorizationService>,
     sales_order_id: &SalesOrderId,
@@ -549,55 +551,30 @@ async fn ensure_receipt_stock_delivery(
     reservations: &[&StockReservation],
     session: &mut dyn Executor,
 ) -> Result<()> {
-    let domain = erp_fulfillment::service::FulfillmentService::new(db.clone());
+    let domain = FulfillmentService::new(db.clone());
     let existing = domain.draft_warehouse_delivery(sales_order_id, warehouse_id, session).await?;
-    if let Some(delivery) = existing {
-        domain
-            .append_receipt_stock_delivery_lines(&delivery, &reservation_line_facts(reservations), session)
-            .await?;
-        super::task::ensure_fulfillment_task(
-            db,
-            task_identity,
-            super::task::FulfillmentTaskObject::Delivery(&delivery),
-            session,
-        )
-        .await?;
-        return Ok(());
-    }
-
-    let delivery = domain
-        .create_receipt_stock_delivery(
-            sales_order_id,
-            warehouse_id,
-            &reservation_line_facts(reservations),
-            session,
-        )
-        .await?;
+    let reservations = reservations
+        .iter()
+        .map(|reservation| ReceiptReservationLineFact {
+            reservation_id: reservation.base.id.clone().into(),
+            sales_order_line_id: reservation.sales_order_line_id.clone(),
+            reserved_quantity: reservation.reserved_quantity,
+        })
+        .collect::<Vec<_>>();
+    let delivery = if let Some(mut delivery) = existing {
+        domain.append_receipt_stock_delivery_lines(&mut delivery, &reservations, session).await?;
+        delivery
+    } else {
+        domain.create_receipt_stock_delivery(sales_order_id, warehouse_id, &reservations, session).await?
+    };
     super::task::ensure_fulfillment_task(
         db,
         task_identity,
         super::task::FulfillmentTaskObject::Delivery(&delivery),
         session,
     )
-    .await?;
-    Ok(())
+    .await
 }
-
-// 在原仓发构造位置按库存预占顺序投影消费事实。
-fn reservation_line_facts(
-    reservations: &[&StockReservation],
-) -> Vec<erp_fulfillment::entity::facts::ReceiptReservationLineFact> {
-    reservations
-        .iter()
-        .map(|reservation| erp_fulfillment::entity::facts::ReceiptReservationLineFact {
-            reservation_id: reservation.base.id.clone().into(),
-            sales_order_line_id: reservation.sales_order_line_id.clone(),
-            reserved_quantity: reservation.reserved_quantity,
-        })
-        .collect()
-}
-
-// 入库预占到仓发行字段映射归实体批量工厂（FUL-E01）；旧 Service 编号 helper 已删除。
 
 #[cfg(test)]
 mod posting_contract_tests {

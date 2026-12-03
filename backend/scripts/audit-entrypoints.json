@@ -25,50 +25,6 @@
   },
   "entries": [
     {
-      "path": "apps/cli/src/adapters/audit_conversion.rs",
-      "function": "to_log",
-      "policy": "Audited",
-      "stage": "MetadataFactory",
-      "boundaries": [
-        "AuditLog::new",
-        "prepare_business_log"
-      ],
-      "call_counts": {
-        "AuditLog::new": 1,
-        "prepare_business_log": 1
-      },
-      "location_count": 1,
-      "reason": "领域审计快照由统一转换宏实现 PreparedAudit::to_log，经 AuditLog::new、prepare_business_log 校验安全事件，并保留原 ID、版本、时间、操作人姓名、请求编号与事件序号；本步骤只构造审计实体，不读取当前人员资料、不持久化或开启事务。正式事件由所属用例的同 Executor 审计适配器记录。 CLI 仅装配身份治理审计，继续沿用原身份及安全投影合同。"
-    },
-    {
-      "path": "apps/cli/src/adapters/identity_audit.rs",
-      "function": "persist",
-      "policy": "Audited",
-      "stage": "PersistenceAdapter",
-      "boundaries": [
-        "persist_log"
-      ],
-      "call_counts": {
-        "persist_log": 1
-      },
-      "location_count": 1,
-      "reason": "组合层适配器以 persist_log 接入审计；接收并复用调用方 Executor，不开启事务，不自行恢复命令或生成第二次业务成功结果。同名 impl 的调用次数按本登记合计。 CLI 仅装配身份治理审计，继续沿用原身份及安全投影合同。"
-    },
-    {
-      "path": "apps/cli/src/adapters/identity_audit.rs",
-      "function": "resource_log",
-      "policy": "Audited",
-      "stage": "MetadataFactory",
-      "boundaries": [
-        ".resource_log"
-      ],
-      "call_counts": {
-        ".resource_log": 1
-      },
-      "location_count": 1,
-      "reason": "元数据工厂/准备步骤 resource_log 通过 .resource_log 构造或验证审计上下文；本登记只证明该元数据调用被登记，不把构造上下文视为已执行正式业务或已持久化事件。实际记录由所属用例事务/审计 Port 委托。 CLI 仅装配身份治理审计，继续沿用原身份及安全投影合同。"
-    },
-    {
       "path": "apps/erp-server/src/http/handler/auth/login.rs",
       "function": "handle_login_failure",
       "policy": "Audited",
@@ -254,34 +210,6 @@
     },
     {
       "path": "apps/erp-server/src/wiring/customer.rs",
-      "function": "resource_log",
-      "policy": "Audited",
-      "stage": "MetadataFactory",
-      "boundaries": [
-        ".resource_log"
-      ],
-      "call_counts": {
-        ".resource_log": 1
-      },
-      "location_count": 1,
-      "reason": "元数据工厂/准备步骤 resource_log 通过 .resource_log 构造或验证审计上下文；本登记只证明该元数据调用被登记，不把构造上下文视为已执行正式业务或已持久化事件。实际记录由所属用例事务/审计 Port 委托。"
-    },
-    {
-      "path": "apps/erp-server/src/wiring/identity_audit.rs",
-      "function": "persist",
-      "policy": "Audited",
-      "stage": "PersistenceAdapter",
-      "boundaries": [
-        "persist_log"
-      ],
-      "call_counts": {
-        "persist_log": 1
-      },
-      "location_count": 1,
-      "reason": "组合层适配器以 persist_log 接入审计；接收并复用调用方 Executor，不开启事务，不自行恢复命令或生成第二次业务成功结果。同名 impl 的调用次数按本登记合计。"
-    },
-    {
-      "path": "apps/erp-server/src/wiring/identity_audit.rs",
       "function": "resource_log",
       "policy": "Audited",
       "stage": "MetadataFactory",
@@ -641,6 +569,50 @@
       },
       "location_count": 1,
       "reason": "直接等待原数据库的一次业务事务，事务返回后调用 finish_attempt；成功不记尝试，失败、拒绝和未知提交沿独立 NoTransaction 记录，尝试写入失败不覆盖原错误。"
+    },
+    {
+      "path": "crates/domains/erp-audit/src/identity.rs",
+      "function": "persist",
+      "policy": "Audited",
+      "stage": "PersistenceAdapter",
+      "boundaries": [
+        "persist_log"
+      ],
+      "call_counts": {
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "HTTP 和 CLI 复用同一身份审计 Port。写入使用业务调用方提供的 Executor。"
+    },
+    {
+      "path": "crates/domains/erp-audit/src/identity.rs",
+      "function": "resource_log",
+      "policy": "Audited",
+      "stage": "MetadataFactory",
+      "boundaries": [
+        ".resource_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1
+      },
+      "location_count": 1,
+      "reason": "HTTP 和 CLI 复用身份审计的资源动作和安全上下文构造。"
+    },
+    {
+      "path": "crates/domains/erp-audit/src/identity.rs",
+      "function": "to_log",
+      "policy": "Audited",
+      "stage": "MetadataFactory",
+      "boundaries": [
+        "AuditLog::new",
+        "prepare_business_log"
+      ],
+      "call_counts": {
+        "AuditLog::new": 1,
+        "prepare_business_log": 1
+      },
+      "location_count": 1,
+      "reason": "还原身份审计快照时，保留原事件身份和时间，重新校验安全字段。"
     },
     {
       "path": "crates/domains/erp-audit/src/service.rs",
@@ -3531,32 +3503,20 @@
       "reason": "用例 create_receivable_account 在自身事务或已声明 run_audited 边界通过 .resource_log、persist_log 构造/委托审计；事务内业务和审计沿原 Executor 执行，原命令重放由拥有领域控制，不在此登记推断真实回滚或并发结果。"
     },
     {
-      "path": "crates/orchestration/erp-finance-posting/src/finance_posting/receivable/cancel_approval.rs",
-      "function": "persist_customer_receipt_cancel",
-      "policy": "Audited",
-      "stage": "Transaction",
-      "boundaries": [
-        "persist_log"
-      ],
-      "call_counts": {
-        "persist_log": 1
-      },
-      "location_count": 1,
-      "reason": "用例 persist_customer_receipt_cancel 在自身事务或已声明 run_audited 边界通过 persist_log 构造/委托审计；事务内业务和审计沿原 Executor 执行，原命令重放由拥有领域控制，不在此登记推断真实回滚或并发结果。"
-    },
-    {
       "path": "crates/orchestration/erp-finance-posting/src/finance_posting/receivable/customer_receipt.rs",
       "function": "persist_cancelled_customer_receipt",
       "policy": "Audited",
-      "stage": "MetadataFactory",
+      "stage": "Transaction",
       "boundaries": [
-        ".resource_log"
+        ".resource_log",
+        "persist_log"
       ],
       "call_counts": {
-        ".resource_log": 1
+        ".resource_log": 1,
+        "persist_log": 1
       },
       "location_count": 1,
-      "reason": "元数据工厂/准备步骤 persist_cancelled_customer_receipt 通过 .resource_log 构造或验证审计上下文；本登记只证明该元数据调用被登记，不把构造上下文视为已执行正式业务或已持久化事件。实际记录由所属用例事务/审计 Port 委托。"
+      "reason": "首次撤回在调用方事务内构造并写入成功审计，审批事实、开放任务关闭、回款单和财务回执均使用同一 Executor。原命令重试只核对回执并回读当前授权结果。"
     },
     {
       "path": "crates/orchestration/erp-finance-posting/src/finance_posting/receivable/customer_receipt_command.rs",

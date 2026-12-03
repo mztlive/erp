@@ -99,6 +99,9 @@ impl PolicyFacts {
                 continue;
             }
             self.ensure_scope_qualification(scope)?;
+            if scope.requires_scope_replacement() {
+                return Err(scope.scope_replacement_required());
+            }
             let expression = &scope.expression;
 
             document.data_scopes.push(PolicyScope {

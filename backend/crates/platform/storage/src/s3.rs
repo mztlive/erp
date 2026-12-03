@@ -182,12 +182,26 @@ impl S3Storage {
         content: Vec<u8>,
         content_type: Option<&str>,
     ) -> Result<()> {
-        let key = self.object_key(path.as_ref())?;
+        self.save_stream(path.as_ref(), ByteStream::from(content), content_type).await
+    }
+
+    /// 流式上传本地文件。文件必须在请求结束前保持存在且内容不变，供 SDK 在重试时重新打开。
+    pub async fn save_file_with_content_type(
+        &self,
+        path: impl AsRef<Path>,
+        file: impl AsRef<Path>,
+        content_type: Option<&str>,
+    ) -> Result<()> {
+        let body = ByteStream::from_path(file).await.map_err(s3_error)?;
+        self.save_stream(path.as_ref(), body, content_type).await
+    }
+
+    async fn save_stream(&self, path: &Path, body: ByteStream, content_type: Option<&str>) -> Result<()> {
+        let key = self.object_key(path)?;
         self.invalidate_content(&key);
 
         let started = Instant::now();
-        let mut request =
-            self.client.put_object().bucket(&self.bucket).key(&key).body(ByteStream::from(content));
+        let mut request = self.client.put_object().bucket(&self.bucket).key(&key).body(body);
         if let Some(content_type) = content_type {
             request = request.content_type(content_type);
         }

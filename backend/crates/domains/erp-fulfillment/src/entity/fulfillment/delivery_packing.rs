@@ -107,7 +107,15 @@ impl DeliveryPacking {
         if self.source_version != source.source_version {
             return Err(Error::from(crate::error::messages::fulfillment::SOURCE_CHANGED));
         }
-        if self.dispatch.len() > MAX_PACKING_ADDRESSES {
+        let pending = source
+            .destinations
+            .iter()
+            .filter(|row| row.pending_address)
+            .map(|row| row.key.as_str())
+            .collect::<HashSet<_>>();
+        let shipping_address_count =
+            self.dispatch.iter().filter(|row| !pending.contains(row.destination_key.as_str())).count();
+        if shipping_address_count > MAX_PACKING_ADDRESSES {
             return Err(Error::from(crate::error::messages::fulfillment::SHIPMENT_SHIPPING_ADDRESS_INVALID));
         }
         if self.packages.len() > MAX_PACKING_PACKAGES {
@@ -119,7 +127,7 @@ impl DeliveryPacking {
 
         source.ensure_lines(lines)?;
         let allowed = source.quantities()?;
-        let dispatched = dispatch_quantities(&self.dispatch, &allowed)?;
+        let dispatched = dispatch_quantities(&self.dispatch, &allowed, &pending)?;
         if dispatched.len() != allowed.len() {
             return Err(Error::from(crate::error::messages::fulfillment::SHIPMENT_ADDRESS_INVALID));
         }
@@ -259,11 +267,18 @@ impl DeliveryAddressSnapshot {
     }
 }
 
-fn dispatch_quantities(dispatch: &[DeliveryDispatch], allowed: &Quantities) -> Result<Quantities> {
+fn dispatch_quantities(
+    dispatch: &[DeliveryDispatch],
+    allowed: &Quantities,
+    pending: &HashSet<&str>,
+) -> Result<Quantities> {
     let mut values = BTreeMap::new();
     let mut addresses = HashSet::new();
     for row in dispatch {
-        if !addresses.insert(&row.destination_key) || row.items.len() > MAX_PACKING_ITEMS_PER_GROUP {
+        if !addresses.insert(&row.destination_key)
+            || (!pending.contains(row.destination_key.as_str())
+                && row.items.len() > MAX_PACKING_ITEMS_PER_GROUP)
+        {
             return Err(Error::from(crate::error::messages::fulfillment::SHIPPING_ADDRESS_ADDRESS_DUPLICATE));
         }
         for item in &row.items {

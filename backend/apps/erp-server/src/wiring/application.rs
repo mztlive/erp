@@ -255,7 +255,7 @@ impl Application {
 
     /// 返回身份域使用的共享审计端口，供认证与账号用例在同一事务写入业务审计。
     pub fn identity_audit(&self) -> Arc<dyn IdentityAuditPort> {
-        crate::wiring::identity_audit::MongoIdentityAudit::shared(self.db())
+        erp_audit::identity_audit(self.db())
     }
 
     /// 装配询价命令及当前授权依赖。

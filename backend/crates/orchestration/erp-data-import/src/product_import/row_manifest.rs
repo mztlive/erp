@@ -2,7 +2,6 @@
 //! 执行优先读取私有输入，旧任务或损坏清单按对象清单、源文件顺序回退。
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use async_trait::async_trait;
 use erp_core::ids::FileAssetId;
@@ -18,6 +17,7 @@ use super::images::RowMedia;
 use super::legacy;
 use super::media::{PreparedImage, RowImageRole, WorkbookMedia, row_media_targets};
 use super::parse::ParsedProductSheet;
+use super::workbook::WorkbookFile;
 use crate::errors::messages::product_import as feedback;
 use crate::{Error, Result};
 
@@ -101,7 +101,7 @@ pub(super) fn manifest_object_key(request_id: &str) -> Result<String> {
 // - `secret`：内容指纹密钥
 // - `request_id`：幂等请求身份（推导清单与图片对象键）
 // - `parsed`：已解析报价表
-// - `xlsx`：源文件字节（仅本次读取，执行阶段不再需要）
+// - `xlsx`：源工作簿（仅本次读取，执行阶段不再需要）
 //
 // 返回行级清单与已上传对象键（调用方负责写清单与失败补偿）。
 //
@@ -111,7 +111,7 @@ pub(super) async fn build_row_manifest(
     secret: &[u8],
     request_id: &str,
     parsed: &ParsedProductSheet,
-    xlsx: Arc<Vec<u8>>,
+    xlsx: &WorkbookFile,
 ) -> Result<BuiltRowManifest> {
     validate_manifest_request_id(request_id)?;
     let mut reader = WorkbookMedia::open(xlsx).await?;
@@ -161,7 +161,7 @@ pub(super) async fn prepare_row_manifest(
         ManifestPayload::Input(input) => Ok((Some(input), None)),
         ManifestPayload::Object(bytes) => {
             let key = manifest_object_key(&manifest.request_id)?;
-            storage.save_with_content_type(&key, &bytes, Some("application/json")).await.map_err(
+            storage.save_owned_with_content_type(&key, bytes, Some("application/json")).await.map_err(
                 |error| {
                     Error::Internal(crate::errors::formatting::product_import!(write_failed, error = error))
                 },
@@ -310,14 +310,12 @@ struct StoredManifestImages<'a> {
 impl ManifestImageWriter for StoredManifestImages<'_> {
     // 上传独立对象；主图和轮播首图保留各自对象键和登记命令。
     //
-    // `row_number`：工作表行号，写入对象键；`slot`：图片槽位，写入对象键与待登记引用；`image`：已准备的图片字节、扩展名、内容类型和摘要。
+    // `row_number`：工作表行号；`slot`：图片槽位；`image`：已准备的临时图片文件与登记元数据。
     //
     // 返回待登记引用、文件登记命令和对象键。
     //
     // 对象存储保存失败时返回 `Internal`。
     //
-    // 触发 panic 的条件：
-    // 图片字节数无法表示为 `u64` 时 panic；正常图片长度不会触发。
     async fn put(
         &self,
         row_number: u32,
@@ -327,7 +325,7 @@ impl ManifestImageWriter for StoredManifestImages<'_> {
         let ext = image.extension;
         let object_key = format!("{ROW_IMAGE_KEY_PREFIX}/{}/{row_number}/{slot}.{ext}", self.request_id);
         self.storage
-            .save_with_content_type(&object_key, &image.bytes, Some(image.content_type))
+            .save_file_with_content_type(&object_key, image.file.path(), Some(image.content_type))
             .await
             .map_err(|error| {
                 Error::Internal(crate::errors::formatting::product_import!(save_image_failed, error = error))
@@ -337,7 +335,7 @@ impl ManifestImageWriter for StoredManifestImages<'_> {
             storage_object_key: object_key.clone(),
             file_name: format!("product-import.{ext}"),
             content_type: image.content_type.to_string(),
-            byte_size: u64::try_from(image.bytes.len()).expect("图片字节数不超过 u64 范围"),
+            byte_size: image.byte_size,
             content_hmac: content_fingerprint(&image.digest, self.secret),
             sensitivity_class: SensitivityClass::General,
             retention_class: RetentionClass::LongTerm,
@@ -411,7 +409,7 @@ fn record_manifest_upload(
 #[cfg(test)]
 mod tests {
     use std::io::{Cursor, Write};
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     use async_trait::async_trait;
     use erp_support::{RegisterFileAssetRequest, RetentionClass, SensitivityClass};
@@ -709,8 +707,8 @@ mod tests {
             archive.start_file(&path, SimpleFileOptions::default()).unwrap();
             archive.write_all(b"GIF89apayload").unwrap();
         }
-        let bytes = Arc::new(archive.finish().unwrap().into_inner());
-        WorkbookMedia::open(bytes).await.unwrap()
+        let workbook = super::super::workbook::test_workbook(&archive.finish().unwrap().into_inner()).await;
+        WorkbookMedia::open(&workbook).await.unwrap()
     }
 
     /// 按模板三列构造独立媒体路径，以检测是否提前提取后续图片。

@@ -1,4 +1,4 @@
-//! 发货过账根事务：逐行库存或采购门槛、发货状态、任务与审计。
+//! 发货过账根事务：批量库存或采购门槛、发货状态、任务与审计。
 
 use std::sync::Arc;
 
@@ -15,7 +15,7 @@ use erp_fulfillment::repository::FulfillmentExt;
 use erp_fulfillment::service::FulfillmentService;
 use erp_fulfillment::service::delivery_posting::supplier_purchase_source;
 use erp_identity::AuthorizationService;
-use erp_inventory::service::fulfillment::delivery::{WarehouseShipmentLine, post_warehouse_ship_line};
+use erp_inventory::service::fulfillment::delivery::{WarehouseShipmentLine, post_warehouse_ship_lines};
 use erp_procurement::entity::purchase_order::{ProgressStatus, PurchaseLineType};
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
@@ -116,7 +116,6 @@ impl DeliveryPostingCommand {
             .await?;
 
         let delivery_type = delivery.delivery_type;
-        let line_count = lines.len();
         let mut posting = DeliveryPosting {
             db: &self.db,
             task_identity: &self.task_identity,
@@ -127,15 +126,15 @@ impl DeliveryPostingCommand {
             actor: self.actor,
             source_shipped_at: None,
         };
-        execute_posting(&mut posting, delivery_type, line_count, executor).await?;
+        execute_posting(&mut posting, delivery_type, executor).await?;
         Ok(posting.delivery)
     }
 }
 
-/// 发货写段的实际边界；仓发行保持逐行进入，不提前检查下一行。
+/// 发货写入顺序；仓发一次提交全部库存变更。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PostingStep {
-    WarehouseLine(usize),
+    WarehouseInventory,
     SupplierGate,
     Delivery,
     Task,
@@ -149,19 +148,14 @@ trait PostingSteps: Send {
     async fn apply(&mut self, step: PostingStep, executor: &mut dyn Executor) -> Result<()>;
 }
 
-// 实际生产顺序：当前行库存完成后才推进下一行，之后推进履约和任务。
+// 库存或采购门槛通过后再推进履约和任务。
 async fn execute_posting(
     steps: &mut impl PostingSteps,
     delivery_type: DeliveryType,
-    line_count: usize,
     executor: &mut dyn Executor,
 ) -> Result<()> {
     match delivery_type {
-        DeliveryType::WarehouseShip => {
-            for index in 0..line_count {
-                steps.apply(PostingStep::WarehouseLine(index), executor).await?;
-            }
-        },
+        DeliveryType::WarehouseShip => steps.apply(PostingStep::WarehouseInventory, executor).await?,
         DeliveryType::SupplierDirect => steps.apply(PostingStep::SupplierGate, executor).await?,
     }
 
@@ -186,8 +180,8 @@ struct DeliveryPosting<'a> {
 impl PostingSteps for DeliveryPosting<'_> {
     async fn apply(&mut self, step: PostingStep, executor: &mut dyn Executor) -> Result<()> {
         match step {
-            PostingStep::WarehouseLine(index) => {
-                self.post_warehouse_line(index, executor).await?;
+            PostingStep::WarehouseInventory => {
+                self.post_warehouse_inventory(executor).await?;
             },
             PostingStep::SupplierGate => {
                 self.ensure_supplier_gate(executor).await?;
@@ -257,7 +251,6 @@ pub async fn post_observed_supplier_delivery(
     }
     guard_sources(db, &delivery, executor).await?;
     ensure_tracking_sources(db, &delivery, &lines, executor).await?;
-    let count = lines.len();
     let mut posting = DeliveryPosting {
         db,
         task_identity,
@@ -268,7 +261,7 @@ pub async fn post_observed_supplier_delivery(
         actor,
         source_shipped_at: Some(source_shipped_at),
     };
-    execute_posting(&mut posting, DeliveryType::SupplierDirect, count, executor).await
+    execute_posting(&mut posting, DeliveryType::SupplierDirect, executor).await
 }
 
 impl DeliveryPosting<'_> {
@@ -291,23 +284,20 @@ impl DeliveryPosting<'_> {
         Ok(())
     }
 
-    async fn post_warehouse_line(&self, index: usize, executor: &mut dyn Executor) -> Result<()> {
-        let line = &self.lines[index];
-        post_warehouse_ship_line(
-            self.db,
-            executor,
-            &WarehouseShipmentLine {
+    async fn post_warehouse_inventory(&self, executor: &mut dyn Executor) -> Result<()> {
+        let lines = self
+            .lines
+            .iter()
+            .map(|line| WarehouseShipmentLine {
                 delivery_id: self.delivery.base.id.clone(),
                 line_id: line.base.id.clone(),
                 sales_order_line_id: line.sales_order_line_id.clone(),
                 stock_reservation_id: line.stock_reservation_id.clone(),
                 warehouse_id: self.delivery.warehouse_id.clone(),
                 quantity: line.quantity,
-            },
-            self.occurred_at,
-            self.actor.id(),
-        )
-        .await?;
+            })
+            .collect::<Vec<_>>();
+        post_warehouse_ship_lines(self.db, executor, &lines, self.occurred_at, self.actor.id()).await?;
         Ok(())
     }
 
@@ -431,17 +421,16 @@ mod tests {
         RecordingSteps { executor: executor as *mut TestExecutor as usize, calls: vec![], fail_at: None }
     }
 
-    // 生产入口先逐行完成仓发库存，再写发货状态、执行任务、验收任务与审计。
+    // 生产入口完成整个仓发库存批次后，再写发货状态、执行任务、验收任务与审计。
     #[tokio::test]
-    async fn warehouse_posting_preserves_each_line_and_following_task_order() {
+    async fn warehouse_posting_finishes_inventory_batch_before_following_task_steps() {
         let mut executor = TestExecutor::default();
         let mut steps = recording(&mut executor);
-        execute_posting(&mut steps, DeliveryType::WarehouseShip, 2, &mut executor).await.unwrap();
+        execute_posting(&mut steps, DeliveryType::WarehouseShip, &mut executor).await.unwrap();
         assert_eq!(
             steps.calls,
             [
-                PostingStep::WarehouseLine(0),
-                PostingStep::WarehouseLine(1),
+                PostingStep::WarehouseInventory,
                 PostingStep::Delivery,
                 PostingStep::Task,
                 PostingStep::AcceptanceTask,
@@ -455,7 +444,7 @@ mod tests {
     async fn supplier_direct_posting_checks_purchase_before_delivery_without_stock() {
         let mut executor = TestExecutor::default();
         let mut steps = recording(&mut executor);
-        execute_posting(&mut steps, DeliveryType::SupplierDirect, 2, &mut executor).await.unwrap();
+        execute_posting(&mut steps, DeliveryType::SupplierDirect, &mut executor).await.unwrap();
         assert_eq!(
             steps.calls,
             [
@@ -468,16 +457,14 @@ mod tests {
         );
     }
 
-    // 任一当前行或后续步骤失败，保留原错，不访问下一行，不推进后续任务与审计。
+    // 任一写入步骤失败都保留原错，由根事务回滚，不推进后续任务与审计。
     #[tokio::test]
-    async fn posting_failure_stops_before_next_line_and_later_domains() {
+    async fn posting_failure_stops_before_later_domains() {
         for (delivery_type, expected) in [
             (
                 DeliveryType::WarehouseShip,
                 vec![
-                    PostingStep::WarehouseLine(0),
-                    PostingStep::WarehouseLine(1),
-                    PostingStep::WarehouseLine(2),
+                    PostingStep::WarehouseInventory,
                     PostingStep::Delivery,
                     PostingStep::Task,
                     PostingStep::AcceptanceTask,
@@ -500,7 +487,7 @@ mod tests {
                 let mut steps = recording(&mut executor);
                 steps.fail_at = Some(step);
 
-                let error = execute_posting(&mut steps, delivery_type, 3, &mut executor).await.unwrap_err();
+                let error = execute_posting(&mut steps, delivery_type, &mut executor).await.unwrap_err();
                 assert!(matches!(error, Error::BusinessLogicError(message) if message == "原发货步骤失败"));
                 assert_eq!(steps.calls, expected[..=index]);
             }

@@ -58,6 +58,8 @@ import {
     resolvePoolSourceKind,
 } from "@/features/sales-selection/lib/pool-source"
 
+const MAX_POOL_EXPORT_ITEMS = 2_000
+
 export function SellableItemsListPage() {
     const router = useRouter()
     const { searchInputRef, resultsHeadingRef, lastFocusedRowId } =
@@ -88,12 +90,15 @@ export function SellableItemsListPage() {
     const exportsSelection = isGallery || selection.selectedCount > 0
     const exportPending = excelExport.pending
     const listActionsBlocked = listLoadFailed || state.list.isPlaceholderData
+    const exportCount = exportsSelection
+        ? selection.selectedCount
+        : state.list.total
+    const exportOverLimit = exportCount > MAX_POOL_EXPORT_ITEMS
     const exportDisabled =
         listActionsBlocked ||
         exportPending ||
-        (exportsSelection
-            ? selection.selectedCount === 0
-            : state.list.total === 0)
+        exportCount === 0 ||
+        exportOverLimit
 
     const [selectionLaunchOpen, setSelectionLaunchOpen] = React.useState(false)
     const launchButtonRef = React.useRef<HTMLSpanElement>(null)
@@ -122,22 +127,12 @@ export function SellableItemsListPage() {
 
     const handleExport = React.useCallback(
         (mode: SellableExcelExportMode) => {
-            if (exportsSelection && selection.selectedCount === 0) return
+            if (exportDisabled) return
             const request = exportsSelection
                 ? {
                       mode,
                       query: {
-                          resource: "sellable-items" as const,
-                          q: filters.q.trim() || undefined,
-                          productKind: filters.productKind,
-                          productCategoryId: filters.productCategoryId,
-                          productBrandId: filters.productBrandId,
-                          deliveryRegion: filters.deliveryRegion,
-                          deliveryExtent: filters.deliveryExtent,
-                          includeFreightExtra: filters.includeFreightExtra,
-                          productPriceKind: filters.productPriceKind,
-                          productSalesPriceMin: filters.productSalesPriceMin,
-                          productSalesPriceMax: filters.productSalesPriceMax,
+                          ...state.filterQuery,
                           // 只按勾选的商品复核，不重新取回全部结果。
                           skuIds: [...selection.selectedIds],
                       },
@@ -149,11 +144,11 @@ export function SellableItemsListPage() {
         },
         [
             excelExport,
+            exportDisabled,
             exportsSelection,
-            filters,
-            selection.selectedCount,
             selection.selectedIds,
             state.exportQuery,
+            state.filterQuery,
         ],
     )
 
@@ -185,9 +180,13 @@ export function SellableItemsListPage() {
                                 ? "请重试当前查询"
                                 : state.list.isPlaceholderData
                                   ? "请等待当前查询完成"
-                                  : isGallery && !hasSelection
-                                    ? "请先勾选要导出的商品"
-                                    : undefined
+                                  : exportOverLimit
+                                    ? exportsSelection
+                                        ? "请减少勾选的商品后再导出"
+                                        : "请缩小筛选范围后再导出"
+                                    : isGallery && !hasSelection
+                                      ? "请先勾选要导出的商品"
+                                      : undefined
                         }
                     />
                 }
@@ -197,9 +196,11 @@ export function SellableItemsListPage() {
                 ) : null}
                 {exportPending
                     ? "导出中…"
-                    : exportsSelection
-                      ? `${masterDataCopy.sellableExportSelected}${selection.selectedCount > 0 ? ` ${selection.selectedCount}` : ""}`
-                      : "导出当前结果"}
+                    : exportOverLimit && !listActionsBlocked
+                      ? `每次最多导出 ${MAX_POOL_EXPORT_ITEMS.toLocaleString("zh-CN")} 件`
+                      : exportsSelection
+                        ? `${masterDataCopy.sellableExportSelected}${selection.selectedCount > 0 ? ` ${selection.selectedCount}` : ""}`
+                        : "导出当前结果"}
                 {!exportPending ? (
                     <ChevronDownIcon
                         data-icon="inline-end"
@@ -333,7 +334,9 @@ export function SellableItemsListPage() {
                         {canExport ? (
                             <p className="text-body-compact text-muted-foreground">
                                 表格和卡片均可勾选商品，导出对外版（已剔除内部参考价与供应商）或对内版
-                                Excel，并附精简配送需求填写页。表格未勾选时导出当前筛选结果。
+                                Excel，并附精简配送需求填写页。表格未勾选时导出当前筛选结果。每次最多导出
+                                {MAX_POOL_EXPORT_ITEMS.toLocaleString("zh-CN")}
+                                件。
                             </p>
                         ) : null}
                         {canLaunchSelection ? (

@@ -227,7 +227,10 @@ fn resource_for_command(action: &str, resource_type: &str, id: String) -> Result
             FinanceCommandResource::CostEntry(CostEntryId::new(id))
         },
         (
-            "customer_receipt.commit" | "customer_receipt.submit" | "customer_receipt.save_draft",
+            "customer_receipt.commit"
+            | "customer_receipt.submit"
+            | "customer_receipt.save_draft"
+            | "customer_receipt.cancel_approval",
             "customer_receipt",
         ) => FinanceCommandResource::CustomerReceipt(CustomerReceiptId::new(id)),
         ("invoice.commit" | "invoice.red_issue", "invoice") => {

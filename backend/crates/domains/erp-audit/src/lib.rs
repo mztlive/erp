@@ -5,6 +5,7 @@ mod dto;
 pub mod entity;
 mod error;
 pub mod execution;
+mod identity;
 pub mod indexes;
 mod read;
 pub mod repository;
@@ -19,6 +20,7 @@ pub use entity::{
     BusinessEventResult,
 };
 pub use error::{Error, Result};
+pub use identity::identity_audit;
 pub use read::AuditLogReadService;
 pub use repository::{AuditAttemptExt, AuditExt, AuditLogFilter, AuditLogRepository, AuditLogRepositoryExt};
 pub use service::{AuditActorLogs, AuditLogService, attempt_context, prepare_business_log};

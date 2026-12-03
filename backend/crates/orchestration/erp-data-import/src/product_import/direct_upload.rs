@@ -3,7 +3,6 @@
 //! 大文件不再经过网关内存：初始化接口在对象存储创建分片上传，
 //! 浏览器逐片 PUT 到预签名地址，合并接口完成分片后复用既有解析与落库链路。
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use application_core::AuditActor;
@@ -12,16 +11,10 @@ use erp_catalog::{
     PRODUCT_IMPORT_XLSX_MIME, ProductImportDirectUploadCompleteRequest, ProductImportDirectUploadInitRequest,
     ProductImportDirectUploadInitView, ProductImportJobView,
 };
-use erp_support::{
-    FileAsset, FileAssetId, RegisterFileAssetRequest, RetentionClass, SensitivityClass, content_fingerprint,
-};
-use id_generator::next_id;
-use sha2::{Digest, Sha256};
 use storage::UploadedPart;
 use validator::Validate;
 
 use super::ProductImportProcess;
-use super::parse::{ParsedProductSheet, parse_product_quote_xlsx};
 use crate::{Error, Result};
 
 /// 直传对象键前缀（与表单上传的随机键区分，便于排查与生命周期管理）。
@@ -136,13 +129,14 @@ impl ProductImportProcess {
             ))
         })?;
 
-        let result = self.register_merged_object(&req, actor).await;
-        if let Err(error) = &result
-            && !matches!(error, Error::OutcomeUnknown(_))
-        {
-            let _ = self.storage.delete(&req.object_key).await;
-        }
-        result
+        let workbook = match self.download_workbook(&req.object_key, Some(req.byte_size)).await {
+            Ok(workbook) => workbook,
+            Err(error) => {
+                let _ = self.storage.delete(&req.object_key).await;
+                return Err(error);
+            },
+        };
+        self.register_uploaded_workbook(&req.object_key, req.file_name, req.request_id, actor, workbook).await
     }
 
     /// 取消分片上传并清理对象存储侧已上传的分片。
@@ -171,92 +165,6 @@ impl ProductImportProcess {
                 error = error
             ))),
         }
-    }
-
-    // 读取合并对象并沿用共享源字节完成解析、媒体预提与任务登记。
-    async fn register_merged_object(
-        &self,
-        req: &ProductImportDirectUploadCompleteRequest,
-        actor: &AuditActor,
-    ) -> Result<ProductImportJobView> {
-        let shared_bytes = self.read_merged_workbook(req).await?;
-        let byte_len = u64::try_from(shared_bytes.len()).expect("上传文件不超过 700 MB");
-        let (parsed, digest) = self.parse_merged_workbook(req, shared_bytes.clone()).await?;
-
-        let registration = RegisterFileAssetRequest {
-            storage_object_key: req.object_key.clone(),
-            file_name: req.file_name.trim().to_string(),
-            content_type: PRODUCT_IMPORT_XLSX_MIME.to_string(),
-            byte_size: byte_len,
-            content_hmac: content_fingerprint(&digest, &self.secret),
-            sensitivity_class: SensitivityClass::General,
-            retention_class: RetentionClass::LongTerm,
-            expires_at: None,
-        };
-        let file_asset = FileAsset::new(FileAssetId::new(next_id()), registration.into_data(actor.id())?)?;
-
-        self.create_job_from_parsed(
-            file_asset,
-            parsed,
-            req.file_name.clone(),
-            req.request_id.clone(),
-            actor,
-            shared_bytes,
-        )
-        .await
-    }
-
-    // 校验合并对象的大小与 ZIP 标记，共享源字节且不复制工作簿。
-    async fn read_merged_workbook(
-        &self,
-        req: &ProductImportDirectUploadCompleteRequest,
-    ) -> Result<Arc<Vec<u8>>> {
-        let bytes = match self.storage.read(&req.object_key).await {
-            Ok(bytes) => bytes,
-            Err(storage::Error::NotFound) => {
-                return Err(crate::errors::messages::product_import::file_not_found());
-            },
-            Err(error) => {
-                return Err(Error::Internal(crate::errors::formatting::product_import!(
-                    read_file_failed,
-                    error = error
-                )));
-            },
-        };
-
-        if bytes.len() as u64 != req.byte_size || bytes.len() as u64 > MAX_PRODUCT_IMPORT_FILE_BYTES {
-            let _ = self.storage.delete(&req.object_key).await;
-            return Err(crate::errors::messages::product_import::file_mismatch());
-        }
-        if bytes.len() < 4 || &bytes[..2] != b"PK" {
-            let _ = self.storage.delete(&req.object_key).await;
-            return Err(crate::errors::messages::product_import::read_unreadable());
-        }
-        Ok(Arc::new(bytes))
-    }
-
-    // 将模板解析与源文件摘要放在同一阻塞任务，保留解析失败清理合同。
-    async fn parse_merged_workbook(
-        &self,
-        req: &ProductImportDirectUploadCompleteRequest,
-        for_parse: Arc<Vec<u8>>,
-    ) -> Result<(ParsedProductSheet, String)> {
-        let parsed = match tokio::task::spawn_blocking(move || {
-            let parsed = parse_product_quote_xlsx(&for_parse)?;
-            let digest = hex::encode(Sha256::digest(for_parse.as_slice()));
-            Ok::<_, Error>((parsed, digest))
-        })
-        .await
-        .map_err(|_| crate::errors::messages::product_import::parse_import_file_failed())
-        {
-            Ok(Ok(parsed)) => parsed,
-            Ok(Err(error)) => {
-                let _ = self.storage.delete(&req.object_key).await;
-                return Err(error);
-            },
-            Err(error) => return Err(error),
-        };
-        Ok(parsed)
     }
 }
 

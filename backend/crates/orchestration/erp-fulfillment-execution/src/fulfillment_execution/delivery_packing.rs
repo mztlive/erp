@@ -40,7 +40,7 @@ impl PackingContext {
             return Err(crate::errors::messages::fulfillment_execution::address_conflict());
         }
         let packing = self.input.clone().or_else(|| delivery.packing.clone());
-        let Some(packing) = packing else {
+        let Some(mut packing) = packing else {
             if posting && !external_delivery(db, delivery, executor).await? {
                 return Err(
                     crate::errors::messages::fulfillment_execution::shipping_address_shipment_invalid(),
@@ -50,9 +50,14 @@ impl PackingContext {
         };
 
         guard_sources(db, delivery, executor).await?;
-        let source = address_source(db, &self.codec, &self.key, delivery, lines, executor)
-            .await?
-            .ok_or_else(crate::errors::messages::fulfillment_execution::receiving_missing)?;
+        let (source, recovered_packing) =
+            address_source(db, &self.codec, &self.key, delivery, lines, executor).await?;
+        let source = source.ok_or_else(crate::errors::messages::fulfillment_execution::receiving_missing)?;
+        if self.input.is_none()
+            && let Some(recovered) = recovered_packing
+        {
+            packing = recovered;
+        }
         packing.validate(&source, lines, posting)?;
 
         delivery.tracking_entries = packing.tracking(lines)?;
@@ -103,12 +108,14 @@ impl PackingContext {
         let (shipped, remaining, current_source, rest_source, current_packing) =
             packing.partition(delivery, &rest, original, &source, next_id)?;
 
-        for line in original {
-            db.delivery_lines().soft_delete(&mut line.clone(), executor).await?;
-        }
-        for line in &shipped {
-            db.delivery_lines().create(line, executor).await?;
-        }
+        db.fulfillment()
+            .replace_delivery_lines_for_packing(
+                &DeliveryId::new(delivery.base.id.clone()),
+                original,
+                &shipped,
+                executor,
+            )
+            .await?;
         delivery.tracking_entries = delivery.packing.insert(current_packing).tracking(&shipped)?;
         freeze_addresses(&self.codec, delivery, &current_source)?;
 

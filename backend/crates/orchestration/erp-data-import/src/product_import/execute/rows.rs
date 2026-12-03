@@ -111,6 +111,7 @@ mod tests {
     use crate::background::import_source::ImportSourceCache;
     use crate::product_import::execute::JobRowSource;
     use crate::product_import::parse::{ParsedProductRow, ParsedProductSheet};
+    use crate::product_import::workbook::test_workbook;
 
     fn row_budget(rows: usize) -> ExecutionBudget {
         ExecutionBudget::new(rows, Duration::from_secs(3600))
@@ -303,7 +304,7 @@ mod tests {
                 .get_or_load(&job, || async {
                     loads += 1;
                     let source = JobRowSource::Legacy {
-                        bytes: Arc::new(vec![1, 2, 3]),
+                        file: test_workbook(b"PKtest").await,
                         parsed: ParsedProductSheet {
                             rows: (1..=1000)
                                 .map(|row_number| ParsedProductRow {

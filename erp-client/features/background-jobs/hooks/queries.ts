@@ -137,6 +137,7 @@ export function useTaskCenterActiveCountQuery(enabled = true) {
                 page: 1,
                 page_size: 1,
                 active_only: true,
+                counts_only: true,
             }),
         enabled,
         select: (data) => ({

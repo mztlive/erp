@@ -68,7 +68,9 @@ use validator::Validate;
 use super::ReturnsProcess;
 use super::reship_completion::{reship_accepted, sync_reship_return_completion};
 use super::return_closure::{guard_sales_order, refresh_sales_money_progress};
-use super::return_cost::{record_return_or_reship_cost, resolve_sales_line_unit_cost};
+use super::return_cost::{
+    record_return_or_reship_cost, record_warehouse_return_cost, resolve_sales_line_unit_cost,
+};
 use super::return_posting::{post_sales_credit, sync_posted_sales_credit};
 use super::return_tasks::{
     assign_purchase_return_arrange_tasks, assign_sales_return_finance_tasks, close_voided_sales_return_tasks,
@@ -644,6 +646,9 @@ impl ReturnsProcess {
                     let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
 
                     let applied_lines = apply_warehouse_inspect_inputs(&mut lines, &req)?;
+                    if applied_lines.iter().any(|line| line.restockable_quantity > zero) {
+                        guard_sales_order(&db, &case.sales_order_id, actor.id(), executor).await?;
+                    }
                     for applied in &applied_lines {
                         let line = &lines[applied.index];
                         if applied.received_quantity > zero
@@ -671,42 +676,20 @@ impl ReturnsProcess {
                                 actor.id(),
                             )
                             .await?;
-                            if applied.restockable_quantity > zero
-                                && let Some((unit_cost, rate, supplier_id)) = resolve_sales_line_unit_cost(
+                            if applied.restockable_quantity > zero {
+                                record_warehouse_return_cost(
                                     &db,
-                                    &case.sales_order_id,
-                                    &line.sales_order_line_id,
-                                    executor,
-                                )
-                                .await?
-                            {
-                                let cost_line_id = if applied.batch_seq > 1 {
-                                    format!("{}:parcel-{}", line.base.id, applied.batch_seq)
-                                } else {
-                                    line.base.id.clone()
-                                };
-                                record_return_or_reship_cost(
-                                    &db,
-                                    CostStage::Reduction,
-                                    supplier_id,
-                                    &case.sales_order_id,
-                                    Some(&line.sales_order_line_id),
-                                    unit_cost,
+                                    &case,
+                                    line,
                                     applied.restockable_quantity,
-                                    rate,
+                                    applied.batch_seq,
                                     now,
-                                    "sales_return_in",
-                                    &case.base.id,
-                                    &cost_line_id,
-                                    Some(format!("销售退货入仓成本冲减（{}）", case.return_no)),
                                     executor,
                                 )
                                 .await?;
                             }
                         }
-                    }
 
-                    for applied in &applied_lines {
                         if applied.mutated {
                             db.sales_return_lines().update(&mut lines[applied.index], executor).await?;
                         }
@@ -1745,6 +1728,69 @@ mod tests {
             },
         )
         .unwrap()
+    }
+
+    #[test]
+    fn warehouse_restock_reverses_exact_original_supplier_and_frozen_amounts() {
+        use erp_core::ids::{CostEntryId, SupplierAccountId};
+        use erp_finance::entity::cost::{CostEntry, CostEntryData, CostScope, CostStage, CostType};
+        use erp_finance::service::cost::fulfillment_actual::{CostAmounts, cumulative_cost_delta};
+
+        let case = sample_case(ResolutionMode::ReturnRefund, ReturnRoute::CompanyWarehouse);
+        let line = sample_line("sales-return-line", "3");
+        let quantity = "3".parse().unwrap();
+        let now = Instant::from_unix_secs(100);
+        for (id, supplier, gross, net, expected_tail_gross, expected_tail_net) in [
+            ("cost-1", "supplier-a", "60.01", "50.00", "20.01", "16.67"),
+            ("cost-2", "supplier-b", "90.00", "80.00", "30.00", "26.67"),
+        ] {
+            let total = CostAmounts { gross: gross.parse().unwrap(), net: net.parse().unwrap() };
+            let original = CostEntry::new(
+                CostEntryId::new(id),
+                CostEntryData {
+                    cost_type: CostType::Product,
+                    cost_stage: CostStage::Actual,
+                    cost_scope: CostScope::NonVoucherFulfillment,
+                    cost_basis: None,
+                    supplier_id: Some(SupplierAccountId::new(supplier)),
+                    gross_amount: total.gross,
+                    net_amount: total.net,
+                    tax_amount: total.gross.checked_sub(total.net),
+                    tax_inclusion: true,
+                    input_tax_rate: "0.13".parse().unwrap(),
+                    occurred_at: now,
+                    source_fact_type: "purchase_fulfillment".into(),
+                    source_document_id: "po-1".into(),
+                    source_line_id: "allocation-1".into(),
+                    source_version: "dv:source-1".into(),
+                    adjusts_cost_entry_id: None,
+                    evidence_attachment_id: None,
+                    description: None,
+                },
+            )
+            .unwrap();
+            let prior =
+                cumulative_cost_delta(quantity, "2".parse().unwrap(), total, CostAmounts::default()).unwrap();
+            let tail = cumulative_cost_delta(quantity, quantity, total, prior).unwrap();
+            let reduction = crate::reverse_flow::return_cost::prepare_warehouse_reduction(
+                &original,
+                tail,
+                &case,
+                &line,
+                "sales-return-line:parcel-2".into(),
+                now,
+            )
+            .unwrap();
+
+            assert_eq!(reduction.entry.adjusts_cost_entry_id.as_ref().unwrap().as_ref(), id);
+            assert_eq!(reduction.entry.supplier_id.as_ref().unwrap().as_ref(), supplier);
+            assert_eq!(reduction.entry.gross_amount, expected_tail_gross.parse().unwrap());
+            assert_eq!(reduction.entry.net_amount, expected_tail_net.parse().unwrap());
+            assert_eq!(
+                reduction.allocations[0].sales_order_line_id.as_ref(),
+                Some(&line.sales_order_line_id)
+            );
+        }
     }
 
     fn sample_direct_purchase_return(status: PurchaseReturnStatus) -> PurchaseReturnOrder {

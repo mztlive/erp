@@ -182,7 +182,8 @@ async fn sellable_query_keeps_normalized_filters_explicit_date_and_default_page(
             .unwrap();
     let mut executor = SnapshotExecutor::default();
     let boundary = executor.boundary().unwrap();
-    let (page, supplier_ids) = sellable_sku_page(query.as_ref(), &params, &mut executor).await.unwrap();
+    let filter = prepare_sellable_sku_list(&params).unwrap();
+    let (page, supplier_ids) = sellable_sku_page(query.as_ref(), &filter, &mut executor).await.unwrap();
 
     assert!(supplier_ids.is_empty());
     assert!(boundary.is_current(&executor));
@@ -236,8 +237,8 @@ async fn sellable_snapshot_stops_before_business_reading_when_authorization_fail
 #[tokio::test]
 async fn sellable_page_propagates_business_query_failure() {
     let query = RecordingQuery { fail: true, ..Default::default() };
-    let result =
-        sellable_sku_page(&query, &SellableSkuListParams::default(), &mut SnapshotExecutor::default()).await;
+    let filter = prepare_sellable_sku_list(&SellableSkuListParams::default()).unwrap();
+    let result = sellable_sku_page(&query, &filter, &mut SnapshotExecutor::default()).await;
     assert!(
         matches!(result, Err(Error::ConflictError(reason)) if reason == "当前资料已有更新版本，请刷新核对后再试")
     );

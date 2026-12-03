@@ -15,11 +15,12 @@ use mongodb::bson::{Bson, Decimal128, Document, doc};
 use persistence_core::{Executor, Result, aggregate};
 use serde::Deserialize;
 
-use crate::entity::receivable::{EntryDirection, ReceivableAccount};
+use crate::entity::receivable::{AllocationAction, EntryDirection, ReceivableAccount};
 use crate::repository::extensions::ReceivableExt;
 
 const RECEIVABLE_ENTRIES: &str = <Database as ReceivableExt>::RECEIVABLE_ENTRIES;
 const RECEIVABLE_ENTRY_OFFSETS: &str = <Database as ReceivableExt>::RECEIVABLE_ENTRY_OFFSETS;
+const RECEIPT_ALLOCATIONS: &str = <Database as ReceivableExt>::RECEIPT_ALLOCATIONS;
 
 /// 客户中心应收汇总行；金额保持定点数值。
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -35,8 +36,7 @@ pub trait ReceivableAccountCustomerCenterExt {
     /// 查询指定客户的应收跨账户汇总。
     /// 返回余额、逾期和可开票汇总；无账户时返回全零汇总。
     /// 传播数据库聚合或定点数值反序列化失败。
-    /// 调用边界：仅查询本域拥有的 `receivable_accounts`、`receivable_entries` 与
-    /// `receivable_entry_offsets` 集合，不访问客户集合；调用方负责客户及子账授权。
+    /// 调用边界：仅查询本域的应收子账、分录、抵销和实际回款核销集合；调用方负责客户及子账授权。
     ///
     /// 输入约定：
     /// - `customer_id`：已授权客户 ID
@@ -99,15 +99,18 @@ fn receivable_pipeline(customer_id: &str, account_ids: &[String], today: &str) -
     ]
 }
 
-// 计算客户逾期金额时，只展开有未结余额子账的到期增加分录，扣除已抵销部分后按单子账 open_total 封顶，
-// 避免未逐笔抵销的销售退货红字虚增逾期额或把已归零子账计入最早逾期日。
+// 按到期增加分录扣减抵销和已核销净额，排除已结清分录后再按子账 open_total 封顶。
 fn overdue_pipeline(today: &str, zero: &Bson) -> Vec<Document> {
     vec![
         doc! { "$match": { "open_total": { "$gt": zero } } },
         overdue_entries(today),
         doc! { "$unwind": "$_overdue_entries" },
         overdue_offsets(),
-        doc! { "$set": { "_outstanding": { "$subtract": ["$_overdue_entries.amount", { "$ifNull": [{ "$arrayElemAt": ["$_offsets.offset_total", 0] }, zero] }] } } },
+        overdue_receipt_allocations(),
+        doc! { "$set": { "_outstanding": { "$subtract": ["$_overdue_entries.amount", { "$add": [
+            { "$ifNull": [{ "$arrayElemAt": ["$_offsets.offset_total", 0] }, zero] },
+            { "$ifNull": [{ "$arrayElemAt": ["$_receipt_allocations.net_allocated", 0] }, zero] },
+        ] }] } } },
         doc! { "$match": { "_outstanding": { "$gt": zero } } },
         doc! { "$group": {
             "_id": "$id",
@@ -145,9 +148,25 @@ fn overdue_offsets() -> Document {
     } }
 }
 
+fn overdue_receipt_allocations() -> Document {
+    doc! { "$lookup": { "from": RECEIPT_ALLOCATIONS,
+        "localField": "_overdue_entries.id", "foreignField": "receivable_entry_id", "as": "_receipt_allocations",
+        "pipeline": [
+            { "$match": { "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                "allocation_action": { "$in": [AllocationAction::Apply.as_str(), AllocationAction::Reverse.as_str()] },
+            } },
+            { "$group": { "_id": null, "net_allocated": { "$sum": { "$cond": [
+                { "$eq": ["$allocation_action", AllocationAction::Apply.as_str()] },
+                "$allocated_amount",
+                { "$multiply": ["$allocated_amount", -1] },
+            ] } } } },
+        ]
+    } }
+}
+
 #[cfg(test)]
 mod tests {
-    use mongodb::bson::Bson;
+    use mongodb::bson::{Bson, doc};
 
     use super::{overdue_offsets, receivable_pipeline, zero_decimal};
 
@@ -177,19 +196,19 @@ mod tests {
         let open_match = overdue_stages[0].as_document().unwrap().get_document("$match").unwrap();
         assert!(open_match.get_document("open_total").unwrap().contains_key("$gt"));
         // 2. 逐子账汇总并按 account_open_total 封顶，避免未抵销红字虚增逾期。
-        let per_account_group = overdue_stages[6].as_document().unwrap().get_document("$group").unwrap();
+        let per_account_group = overdue_stages[7].as_document().unwrap().get_document("$group").unwrap();
         assert_eq!(per_account_group.get_str("_id").unwrap(), "$id");
         assert_eq!(
             per_account_group.get_document("account_open_total").unwrap().get_str("$first").unwrap(),
             "$open_total"
         );
-        let cap_stage = overdue_stages[7].as_document().unwrap().get_document("$set").unwrap();
+        let cap_stage = overdue_stages[8].as_document().unwrap().get_document("$set").unwrap();
         let min_args = cap_stage.get_document("account_overdue").unwrap().get_array("$min").unwrap();
         assert_eq!(
             min_args,
             &vec![Bson::String("$account_overdue_raw".into()), Bson::String("$account_open_total".into())]
         );
-        let final_group = overdue_stages[9].as_document().unwrap().get_document("$group").unwrap();
+        let final_group = overdue_stages[10].as_document().unwrap().get_document("$group").unwrap();
         assert_eq!(
             final_group.get_document("overdue_amount").unwrap().get_str("$sum").unwrap(),
             "$account_overdue"
@@ -197,6 +216,45 @@ mod tests {
         assert_eq!(
             final_group.get_document("earliest_overdue_date").unwrap().get_str("$min").unwrap(),
             "$earliest_overdue_date"
+        );
+    }
+
+    #[test]
+    fn overdue_pipeline_excludes_paid_entries_and_restores_reversed_allocations() {
+        let zero = zero_decimal();
+        let stages = super::overdue_pipeline("2026-08-30", &zero);
+        let lookup = stages[4].get_document("$lookup").unwrap();
+        assert_eq!(lookup.get_str("from").unwrap(), "receipt_allocations");
+        assert_eq!(lookup.get_str("localField").unwrap(), "_overdue_entries.id");
+        assert_eq!(lookup.get_str("foreignField").unwrap(), "receivable_entry_id");
+        let allocation_stages = lookup.get_array("pipeline").unwrap();
+        assert_eq!(
+            allocation_stages[0],
+            Bson::Document(doc! { "$match": {
+                "deleted_at": super::NOT_DELETED_TIMESTAMP_BSON,
+                "allocation_action": { "$in": ["apply", "reverse"] },
+            } })
+        );
+        assert_eq!(
+            allocation_stages[1],
+            Bson::Document(doc! { "$group": { "_id": null,
+                "net_allocated": { "$sum": { "$cond": [
+                    { "$eq": ["$allocation_action", "apply"] }, "$allocated_amount",
+                    { "$multiply": ["$allocated_amount", -1] },
+                ] } },
+            } })
+        );
+        assert_eq!(
+            stages[5],
+            doc! { "$set": { "_outstanding": { "$subtract": ["$_overdue_entries.amount", { "$add": [
+                { "$ifNull": [{ "$arrayElemAt": ["$_offsets.offset_total", 0] }, &zero] },
+                { "$ifNull": [{ "$arrayElemAt": ["$_receipt_allocations.net_allocated", 0] }, &zero] },
+            ] }] } } }
+        );
+        assert_eq!(stages[6], doc! { "$match": { "_outstanding": { "$gt": zero } } });
+        assert_eq!(
+            stages[7].get_document("$group").unwrap().get_document("earliest_overdue_date").unwrap(),
+            &doc! { "$min": "$_overdue_entries.due_date" }
         );
     }
 }

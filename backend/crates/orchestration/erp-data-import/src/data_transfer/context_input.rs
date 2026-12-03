@@ -6,7 +6,7 @@ use erp_support::repository::bulk_job::BackgroundJobInput;
 use erp_support::{BackgroundJob, BulkJobExt, FileAssetExt};
 use persistence_core::{Executor, ReadExecutor};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::access::ReaderJob;
 use super::types::Envelope;
@@ -14,6 +14,7 @@ use super::{DataTransferProcess, TransferContext, TransferKind};
 use crate::Result;
 
 pub(crate) const CONTEXT_FORMAT: &str = "data_transfer_context_v1";
+pub(super) const PREVIEW_SUMMARY_FORMAT: &str = "data_transfer_preview_summary_v1";
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -109,6 +110,42 @@ impl DataTransferProcess {
     }
 }
 
+// 仅保留续办判断需要的标识和状态，原工作簿、报价条款和失败明细仍在受控结果文件中。
+pub(super) fn preview_result_summary(kind: TransferKind, result: &Value) -> Option<BackgroundJobInput> {
+    let summary = compact_preview_result(kind, result)?;
+    // 超出私有上下文容量的结果保留原文件读取链路。
+    BackgroundJobInput::new(PREVIEW_SUMMARY_FORMAT, summary.to_string().into_bytes()).ok()
+}
+
+fn compact_preview_result(kind: TransferKind, result: &Value) -> Option<Value> {
+    match kind {
+        TransferKind::InquiryPreview | TransferKind::InquiryCreationPreview => {
+            Some(json!({ "preview_id": result["preview_id"] }))
+        },
+        TransferKind::SupplierQuotePreview => {
+            let issues = result["issues"].as_array().is_some_and(|issues| !issues.is_empty());
+            let rows: Vec<_> = result["rows"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|row| {
+                    let imported = row["status"] == "已导入";
+                    let evidence = if imported { &row["previous"] } else { &row["quote"] };
+                    let evidence = json!({ "quote_id": evidence["quote_id"], "revision_no": evidence["revision_no"],
+                        "line_id": evidence["line_id"], "supplier_id": evidence["supplier_id"] });
+                    if imported {
+                        json!({ "status": "已导入", "previous": evidence })
+                    } else {
+                        json!({ "quote": evidence })
+                    }
+                })
+                .collect();
+            Some(json!({ "rows": rows, "issues": if issues { vec![Value::Null] } else { vec![] } }))
+        },
+        _ => None,
+    }
+}
+
 pub(crate) fn decode_context(bytes: &[u8]) -> Result<ContextInput> {
     let input: ContextInput = serde_json::from_slice(bytes)
         .map_err(|_| crate::errors::messages::data_transfer::task_context_corrupt())?;
@@ -121,9 +158,32 @@ pub(crate) fn decode_context(bytes: &[u8]) -> Result<ContextInput> {
 #[cfg(test)]
 mod tests {
     use erp_core::AccountKind;
-    use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn preview_summary_preserves_only_resume_evidence() {
+        let reply = json!({
+            "issues": [{"message": "private error details"}],
+            "rows": [{"status":"已导入", "previous": {"quote_id":"q1", "revision_no":2,
+                "line_id":"l1", "supplier_id":"s1", "terms": {"price":"private"}},
+                "quote":{"quote_id":"not-yet-written"}},
+                {"status":"新增", "quote":{"quote_id":"q2", "revision_no":1,
+                    "line_id":"l2", "supplier_id":"s2", "internal_note":"private"}}]
+        });
+        let summary = compact_preview_result(TransferKind::SupplierQuotePreview, &reply).unwrap();
+        assert_eq!(
+            summary,
+            json!({"issues":[null], "rows":[
+                {"status":"已导入", "previous":{"quote_id":"q1", "revision_no":2, "line_id":"l1", "supplier_id":"s1"}},
+                {"quote":{"quote_id":"q2", "revision_no":1, "line_id":"l2", "supplier_id":"s2"}}
+            ]})
+        );
+        assert_eq!(
+            compact_preview_result(TransferKind::InquiryPreview, &json!({"preview_id":"id", "rows":[1]})),
+            Some(json!({"preview_id": "id"})),
+        );
+    }
 
     #[test]
     fn compact_context_retains_private_portal_binding_without_file_or_command_content() {

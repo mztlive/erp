@@ -397,11 +397,24 @@ export function FulfillmentPackingTable({
             (dest) => !dest.pending_address && dest.items.length > 1,
         )
         if (!targets.length) return
-        let next = withMaterializedDestinations(targets.map((d) => d.key))
-        for (const dest of targets) {
-            next = mergeDestinationPackages(next, dest.key)
+        setBatchActionError(null)
+        let addressLabel = ""
+        try {
+            let next = withMaterializedDestinations(targets.map((d) => d.key))
+            for (const dest of targets) {
+                addressLabel = [dest.recipient, dest.address]
+                    .filter(Boolean)
+                    .join(" · ")
+                next = mergeDestinationPackages(next, dest.key)
+            }
+            applyPacking(next)
+        } catch (error) {
+            const message =
+                error instanceof Error ? error.message : "批量合并包裹失败"
+            setBatchActionError(
+                addressLabel ? `「${addressLabel}」${message}` : message,
+            )
         }
-        applyPacking(next)
     }
 
     function applyBatchSplitByItems(dests: readonly DeliveryDestination[]) {

@@ -59,6 +59,9 @@ pub struct TaskCenterListParams {
     pub active_only: bool,
     pub attention_only: Option<bool>,
     pub family: Option<TaskCenterFamily>,
+    /// 角标或页签只读取计数，保留筛选后的 `total`，不返回任务明细。
+    #[serde(default)]
+    pub counts_only: bool,
 }
 
 impl TaskCenterListParams {

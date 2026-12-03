@@ -89,7 +89,7 @@ pub struct QualityTotals {
 }
 
 /// 当前口径行：客户行或现任分组行，二者永不混排。
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CurrentQualityRow {
     pub row_id: String,

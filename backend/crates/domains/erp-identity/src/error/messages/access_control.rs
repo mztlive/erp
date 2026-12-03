@@ -29,6 +29,16 @@ pub(crate) fn file_changed() -> Error {
     Error::ConflictError("审核文件或目标事实已变化，请重新预览".into())
 }
 
+pub(crate) fn legacy_scope_invalid() -> Error {
+    Error::ValidationError("旧版数据范围无法执行，请联系权限管理员重新配置该操作的范围".into())
+}
+
+pub(crate) fn legacy_scope_replacement_required(user: &str, resource: &str, action: &str) -> Error {
+    Error::ValidationError(format!(
+        "人员 {user} 的 {resource}/{action} 仍使用旧版数据范围，请在人员资料中核对并确认替换"
+    ))
+}
+
 pub(crate) const MODE_IDS_INVALID: &str = "显式模式必须指定目标，动态模式不得混入静态目标";
 pub(crate) const NAME_REQUIRED: &str = "操作者名称不能为空";
 pub(crate) const NAME_TOO_LONG: &str = "操作者名称过长";

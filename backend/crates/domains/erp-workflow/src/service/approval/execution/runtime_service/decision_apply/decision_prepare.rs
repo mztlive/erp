@@ -305,7 +305,8 @@ pub(super) async fn prepare_open_decision(
         plan_open_decision(actor, command, loaded, graph, current_eligibility, next_eligibility, now)?;
     let runtime_admin_ids =
         blocked_runtime_admin_ids(authorization, identity_service, loaded, &writes, executor).await?;
-    finish_prepared_open_decision(actor, command, loaded, writes, now, runtime_admin_ids)
+    let list_projection = list_projection_from_writes(services.db, &writes, now, executor).await?;
+    finish_prepared_open_decision(actor, command, loaded, writes, now, runtime_admin_ids, list_projection)
 }
 
 // 应用决定计划之前重验当前审批人与下一节点审批人的资格。无法找到定义或目标节点时不继续推进。
@@ -479,6 +480,7 @@ fn finish_prepared_open_decision(
     writes: PlannedWrites,
     now: Instant,
     runtime_admin_ids: Vec<String>,
+    list_projection: ApprovalInstanceListProjection,
 ) -> Result<PreparedOpenDecision> {
     let actor_id = actor.id().to_string();
     let owner_role = loaded.spec.owner_role.as_str().to_string();
@@ -492,8 +494,6 @@ fn finish_prepared_open_decision(
         decision_action_context(command, loaded, &actor_id, &business_object_id, &subject_version)?;
 
     let new_task_ids: Vec<String> = writes.create_tasks.iter().map(|_| next_id()).collect();
-    let list_projection =
-        list_projection_from_writes(&writes, loaded.execution_id.as_ref(), command.reason.clone(), now);
     let audit = decision_audit(actor, command, &loaded.instance_id)?;
 
     Ok(PreparedOpenDecision {

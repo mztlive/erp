@@ -77,16 +77,6 @@ pub(crate) fn row_cancellation_allowed(row: &BackgroundJobRow) -> bool {
             && row.status != JobStatus::Pending)
 }
 
-/// 判断行是否为 `DATA_TRANSFER` 预览类导入，便于提前按需加载续办上下文。
-pub(crate) fn is_preview_transfer_kind(kind: TransferKind) -> bool {
-    matches!(
-        kind,
-        TransferKind::InquiryPreview
-            | TransferKind::InquiryCreationPreview
-            | TransferKind::SupplierQuotePreview
-    )
-}
-
 pub(crate) fn resolve_transfer_kind(
     row: &BackgroundJobRow,
     context: Option<&ContextInput>,
@@ -420,7 +410,7 @@ fn classify_family(
     if domain_job_type == DATA_TRANSFER_DOMAIN_JOB_TYPE {
         return match transfer_kind {
             Some(kind) if kind.is_export() => TaskCenterFamily::Export,
-            Some(kind) if is_preview_transfer_kind(kind) => TaskCenterFamily::PreviewImport,
+            Some(kind) if kind.is_preview() => TaskCenterFamily::PreviewImport,
             Some(_) => TaskCenterFamily::BatchWrite,
             None => match row.job_type {
                 JobType::Export => TaskCenterFamily::Export,

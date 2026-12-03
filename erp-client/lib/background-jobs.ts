@@ -147,6 +147,7 @@ export type TaskCenterListParams = {
     active_only?: boolean
     attention_only?: boolean
     family?: TaskCenterFamily
+    counts_only?: boolean
 }
 
 export const taskCenterKeys = {

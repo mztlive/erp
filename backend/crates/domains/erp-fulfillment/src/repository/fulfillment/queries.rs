@@ -8,7 +8,7 @@ use erp_core::ids::{
     SalesOrderLineId, WarehouseId,
 };
 use mongodb::Database;
-use mongodb::bson::doc;
+use mongodb::bson::{Bson, doc};
 use mongodb::options::FindOptions;
 use persistence_core::repository::find_active_by_field_in;
 use persistence_core::{Executor, Result, mongo_ops};
@@ -204,8 +204,8 @@ impl FulfillmentRepository<'_> {
         .await
     }
 
-    /// 查询销售单与仓库维度的现有仓发草稿。
-    /// 返回匹配的未删除仓发草稿；不存在时返回 `None`。
+    /// 查询销售单与仓库维度尚未登记装箱或运单的普通仓发草稿。
+    /// 已分配收件数量或已录入物流的草稿保持其明细边界。
     /// `sales_order_id` 为销售单主键；`warehouse_id` 为发货仓库主键。
     /// 沿用调用方执行器 `executor`。
     /// 传播 MongoDB 查询错误。
@@ -232,6 +232,10 @@ impl FulfillmentRepository<'_> {
                 "warehouse_id": warehouse_id.to_string(),
                 "delivery_type": DeliveryType::WarehouseShip.as_str(),
                 "status": DeliveryState::Draft.as_str(),
+                "packing": Bson::Null,
+                "packing_addresses_encrypted": Bson::Null,
+                "reship_return_case_id": Bson::Null,
+                "tracking_entries.0": { "$exists": false },
                 "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
             },
             executor,

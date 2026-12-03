@@ -2,7 +2,7 @@
 # ERP 开发数据库重置与种子填充入口。
 #
 # 默认执行合同：
-#   1. 停止 web-api，禁止清理期间继续写入；
+#   1. 排空开发 API 和 Worker，所有自定义写入方须提前停止；
 #   2. 复用 backend/scripts/reset-dev-business-data.sh 完成 preview/execute；
 #   3. 启动 web-api，必要时用 CLI init-admin 修复超级管理员；
 #   4. 按 §11 创建全部岗位账号，再写仓库、财务责任、客户与合同；
@@ -147,8 +147,8 @@ fi
 if [[ "${RESET_ONLY}" == "1" ]]; then
     echo "-- 跳过停止 web-api（E2E 快路径：清空集合并保留索引） --"
 else
-    echo "-- 停止 web-api（停写） --"
-    bash "${SCRIPT_DIR}/stop-backend.sh"
+    echo "-- 排空开发 API 和 Worker（停写） --"
+    bash "${SCRIPT_DIR}/stop-backend.sh" --for-reset
 fi
 
 # 2) execute：清理业务数据（远程库走 --allow-remote + 精确主机白名单）

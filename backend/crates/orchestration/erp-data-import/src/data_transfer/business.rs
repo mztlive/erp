@@ -457,6 +457,7 @@ impl TransferHandler for BusinessTransfers {
         }
         if kind == TransferKind::ProductPoolExcel {
             super::workbook::parse_pool_export_mode(&input)?;
+            input["query"] = super::workbook_access::pool_export_query(&input)?.0;
         }
         if !kind.is_export() {
             return self.prepare_import(kind, input, actor).await;

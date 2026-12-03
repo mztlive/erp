@@ -1,69 +1,28 @@
-//! 实际执行策略：启动事务返回后调用网关，再提交结果事务。
+//! 启动事务提交后调用网关，再单独结算网关结果。
 
 use std::future::Future;
 
-use application_core::AuditActor;
-
 use crate::Result;
 
-/// 启动/结束方法拥有各自根事务；网关方法只消费已提交的事实，不接 Executor。
-pub(super) trait ConnectionJobExecutionPort: Sync {
-    type Job: Send;
-    type Started: Send + Sync;
-    type Outcome: Send;
-
-    // 待处理连接任务必须先提交独立启动事务，网关只消费该事务已提交的事实。
-    //
-    // `job`：待启动的任务。
-    //
-    // 返回实现方定义的已提交启动结果。
-    //
-    // 启动事务失败时返回错误，调用方不得继续调用网关。
-    fn start(&self, job: Self::Job) -> impl Future<Output = Result<Self::Started>> + Send;
-
-    // 启动成功后在事务之外调用网关；远端失败分类放入 `Outcome`，交给结果事务登记。
-    //
-    // `started`：`start` 返回的已提交事实。
-    //
-    // 返回实现方定义的网关结果，包括已分类失败。
-    fn invoke(&self, started: &Self::Started) -> impl Future<Output = Self::Outcome> + Send;
-
-    // 网关调用结束后，用独立事务和原审计操作人登记结果，无论网关成功还是失败都走此步骤。
-    //
-    // `started`：`start` 返回的已提交事实；`outcome`：`invoke` 返回的网关结果；`actor`：结果事务使用的审计操作人。
-    //
-    // 结果事务提交成功时返回。
-    //
-    // 结果落库失败时返回错误。
-    fn finish(
-        &self,
-        started: Self::Started,
-        outcome: Self::Outcome,
-        actor: &AuditActor,
-    ) -> impl Future<Output = Result<()>> + Send;
-}
-
-// 连接 worker 执行任务时，以启动提交隔开网关调用与结果事务；网关失败也必须进入 `finish`。
-//
-// `port`：启动、调用与收尾实现；`job`：待执行任务；`actor`：结果事务使用的审计操作人。
-//
-// 启动与收尾都成功时返回。
-//
-// `start` 或 `finish` 失败时返回对应错误。`invoke` 的失败不在此处短路。
-pub(super) async fn execute<P: ConnectionJobExecutionPort>(
-    port: &P,
-    job: P::Job,
-    actor: &AuditActor,
-) -> Result<()> {
-    let started = port.start(job).await?;
-    let outcome = port.invoke(&started).await;
-    port.finish(started, outcome, actor).await
+// 网关的结果作为结算入参，网关失败也须记录。
+pub(super) async fn execute<S, O, I, F>(
+    start: impl Future<Output = Result<S>>,
+    invoke: impl FnOnce(S) -> I,
+    finish: impl FnOnce(S, O) -> F,
+) -> Result<()>
+where
+    I: Future<Output = (S, O)>,
+    F: Future<Output = Result<()>>,
+{
+    let (started, outcome) = invoke(start.await?).await;
+    finish(started, outcome).await
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
 
+    use application_core::AuditActor;
     use erp_core::AccountKind;
     use erp_supply::entity::failure::SupplierFailureClass;
     use erp_supply::ports::supplier_api_gateway::ClassifiedError;
@@ -84,12 +43,17 @@ mod tests {
         outcome: std::result::Result<(), ClassifiedError>,
     }
 
-    impl ConnectionJobExecutionPort for RecordingExecution {
-        type Job = u32;
-        type Started = u32;
-        type Outcome = std::result::Result<(), ClassifiedError>;
+    impl RecordingExecution {
+        async fn run(&self, actor: &AuditActor) -> Result<()> {
+            execute(
+                self.start(),
+                |started| self.invoke(started),
+                |started, outcome| self.finish(started, outcome, actor),
+            )
+            .await
+        }
 
-        async fn start(&self, job: Self::Job) -> Result<Self::Started> {
+        async fn start(&self) -> Result<u32> {
             let mut trace = self.trace.lock().unwrap();
             assert!(!trace.transaction_active);
             trace.transaction_active = true;
@@ -101,22 +65,22 @@ mod tests {
             }
             trace.calls.push("start.commit");
             trace.transaction_active = false;
-            Ok(job + 1)
+            Ok(42)
         }
 
-        async fn invoke(&self, started: &Self::Started) -> Self::Outcome {
+        async fn invoke(&self, started: u32) -> (u32, std::result::Result<(), ClassifiedError>) {
             let mut trace = self.trace.lock().unwrap();
-            assert_eq!(*started, 42);
+            assert_eq!(started, 42);
             assert!(!trace.transaction_active, "网关不能持有启动或结果事务");
             assert_eq!(trace.calls.last(), Some(&"start.commit"));
             trace.calls.push("gateway");
-            self.outcome.clone()
+            (started, self.outcome.clone())
         }
 
         async fn finish(
             &self,
-            started: Self::Started,
-            outcome: Self::Outcome,
+            started: u32,
+            outcome: std::result::Result<(), ClassifiedError>,
             actor: &AuditActor,
         ) -> Result<()> {
             let mut trace = self.trace.lock().unwrap();
@@ -154,7 +118,7 @@ mod tests {
     async fn gateway_is_between_committed_start_and_new_result_transaction() {
         let port = port(None, Ok(()));
 
-        execute(&port, 41, &actor()).await.unwrap();
+        port.run(&actor()).await.unwrap();
         let trace = port.trace.lock().unwrap();
         assert_eq!(trace.calls, ["start.begin", "start.commit", "gateway", "finish.begin", "finish.commit"]);
         assert_eq!(trace.settled, Some(Ok(())));
@@ -170,7 +134,7 @@ mod tests {
         };
         let port = port(None, Err(failure.clone()));
 
-        execute(&port, 41, &actor()).await.unwrap();
+        port.run(&actor()).await.unwrap();
         let trace = port.trace.lock().unwrap();
         assert_eq!(trace.settled, Some(Err(failure)));
         assert_eq!(trace.calls, ["start.begin", "start.commit", "gateway", "finish.begin", "finish.commit"]);
@@ -183,7 +147,7 @@ mod tests {
             ("finish", vec!["start.begin", "start.commit", "gateway", "finish.begin", "finish.abort"]),
         ] {
             let port = port(Some(failure), Ok(()));
-            let error = execute(&port, 41, &actor()).await.unwrap_err();
+            let error = port.run(&actor()).await.unwrap_err();
             assert!(
                 matches!(error, Error::ConflictError(message) if message == format!("{failure} rejected"))
             );

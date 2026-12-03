@@ -4,6 +4,8 @@
 //! 有效供给组合为销售只读投影。资格判定由 catalog Repository 的同一条聚合
 //! 管道执行，销售单提交也复用该仓储判定。
 
+use std::collections::HashSet;
+
 use application_core::normalized_text;
 use erp_core::common::time::BusinessDate;
 use erp_core::delivery_coverage::{DeliveryCoverageQuery, DeliveryExtent};
@@ -48,7 +50,7 @@ pub struct SellableSkuListParams {
     pub delivery_extent: Option<DeliveryExtent>,
     /// 是否把集采运费另计算作可送；默认否。
     pub include_freight_extra: Option<bool>,
-    /// 只查这些 SKU，逗号分隔，最多 500 个；用于勾选导出与复核。
+    /// 只查这些 SKU，逗号分隔。普通查询最多 500 个，商品池 Excel 导出最多 2,000 个。
     pub sku_ids: Option<String>,
     /// 排序字段；默认 SKU 编号。
     pub sort_by: Option<SellableSortField>,
@@ -166,6 +168,18 @@ pub fn sellable_sku_invalid_error(sku_ids: &[String]) -> Error {
 /// 返回规范化筛选；未传 `eligibility_as_of` 时使用 `BusinessDate::today`。分页、供应商数量上限等请求校验失败，或销售价为负、
 /// 下限高于上限时返回 `ValidationError`。
 pub fn prepare_sellable_sku_list(params: &SellableSkuListParams) -> Result<SellableSkuFilter> {
+    prepare_sellable_skus(params, MAX_REQUESTED_SKUS)
+}
+
+/// 商品池 Excel 的筛选结果和勾选结果共用的 SKU 数量上限。
+pub const MAX_POOL_EXPORT_SKUS: usize = 2_000;
+
+/// 使用 Excel 导出上限校验指定 SKU，复用商品池查询的其余规则。
+pub fn prepare_sellable_sku_export(params: &SellableSkuListParams) -> Result<SellableSkuFilter> {
+    prepare_sellable_skus(params, MAX_POOL_EXPORT_SKUS)
+}
+
+fn prepare_sellable_skus(params: &SellableSkuListParams, max_skus: usize) -> Result<SellableSkuFilter> {
     use application_core::{page_or_default, page_size_or_default};
 
     params.validate()?;
@@ -185,7 +199,7 @@ pub fn prepare_sellable_sku_list(params: &SellableSkuListParams) -> Result<Sella
         sales_price_min: params.sales_price_min,
         sales_price_max: params.sales_price_max,
         delivery: delivery_query(params)?,
-        sku_ids: requested_sku_ids(params.sku_ids.as_deref())?,
+        sku_ids: requested_sku_ids(params.sku_ids.as_deref(), max_skus)?,
         sort: SellableSort {
             field: params.sort_by.unwrap_or_default(),
             descending: sort_descending(params.sort_dir.as_deref())?,
@@ -201,19 +215,21 @@ const MAX_REQUESTED_SKUS: usize = 500;
 
 // 解析逗号分隔的 SKU；空白项忽略并去重。
 //
-// 未传或全为空白时返回 `None`。超过 500 个时返回校验错误。
-fn requested_sku_ids(raw: Option<&str>) -> Result<Option<Vec<String>>> {
+// 未传或全为空白时返回 `None`。超过查询上限时返回校验错误。
+fn requested_sku_ids(raw: Option<&str>, max_skus: usize) -> Result<Option<Vec<String>>> {
+    let mut seen = HashSet::new();
     let mut ids: Vec<String> = Vec::new();
     for id in raw.unwrap_or_default().split(',').map(str::trim).filter(|id| !id.is_empty()) {
-        if !ids.iter().any(|existing| existing == id) {
-            ids.push(id.to_string());
+        if !seen.insert(id) {
+            continue;
         }
-    }
-    if ids.len() > MAX_REQUESTED_SKUS {
-        return Err(Error::ValidationError(crate::error::formatting::catalog!(
-            sku_query_invalid,
-            MAX_REQUESTED_SKUS = MAX_REQUESTED_SKUS
-        )));
+        if ids.len() == max_skus {
+            return Err(Error::ValidationError(crate::error::formatting::catalog!(
+                sku_query_invalid,
+                MAX_REQUESTED_SKUS = max_skus
+            )));
+        }
+        ids.push(id.to_string());
     }
     Ok((!ids.is_empty()).then_some(ids))
 }
@@ -367,7 +383,7 @@ mod tests {
 
     #[test]
     fn sort_and_requested_skus_are_parsed_and_bounded() {
-        use super::prepare_sellable_sku_list;
+        use super::{MAX_POOL_EXPORT_SKUS, prepare_sellable_sku_export, prepare_sellable_sku_list};
         use crate::repository::catalog::SellableSortField;
 
         let params: SellableSkuListParams = serde_json::from_value(json!({
@@ -390,6 +406,14 @@ mod tests {
         let many = (0..501).map(|index| format!("sku-{index}")).collect::<Vec<_>>().join(",");
         let params: SellableSkuListParams = serde_json::from_value(json!({ "sku_ids": many })).unwrap();
         assert!(prepare_sellable_sku_list(&params).is_err());
+        assert_eq!(prepare_sellable_sku_export(&params).unwrap().sku_ids.unwrap().len(), 501);
+        let params = SellableSkuListParams {
+            sku_ids: Some(
+                (0..=MAX_POOL_EXPORT_SKUS).map(|index| format!("sku-{index}")).collect::<Vec<_>>().join(","),
+            ),
+            ..Default::default()
+        };
+        assert!(prepare_sellable_sku_export(&params).is_err());
         assert!(serde_json::from_value::<SellableSkuListParams>(json!({ "sort_by": "name" })).is_err());
     }
 

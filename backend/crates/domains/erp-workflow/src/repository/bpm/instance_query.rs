@@ -1,7 +1,9 @@
+use std::collections::HashMap;
+
 use bpm::SubjectRef;
-use bpm::ids::ApprovalProcessInstanceId;
+use bpm::ids::{ApprovalNodeExecutionId, ApprovalProcessInstanceId};
 use bpm::model::ApprovalProcessInstance;
-use bpm::model::types::ApprovalProcessInstanceStatus;
+use bpm::model::types::{ApprovalNodeExecutionStatus, ApprovalProcessInstanceStatus};
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use mongodb::bson::{Document, doc};
 use mongodb::options::FindOptions;
@@ -151,7 +153,7 @@ impl<'a> BpmWorkflowRepository<'a> {
         }
         let ids = instance_ids.iter().map(ToString::to_string).collect::<Vec<_>>();
         let options = FindOptions::builder().projection(instance_summary_projection()).build();
-        mongo_ops::find_many(
+        let mut rows = mongo_ops::find_many(
             &self.db.collection::<ApprovalInstanceSummary>(INSTANCES),
             doc! {
                 "id": { "$in": ids },
@@ -160,7 +162,39 @@ impl<'a> BpmWorkflowRepository<'a> {
             options,
             executor,
         )
-        .await
+        .await?;
+        self.verify_list_rejections(rows.iter_mut(), executor).await?;
+        Ok(rows)
+    }
+
+    // 旧投影可能把通过意见写为驳回。按现有指针批量核实，避免逐实例扫描历史。
+    pub(crate) async fn verify_list_rejections<'row>(
+        &self,
+        rows: impl Iterator<Item = &'row mut ApprovalInstanceSummary> + Send,
+        executor: &mut dyn Executor,
+    ) -> Result<()> {
+        let rows = rows.collect::<Vec<_>>();
+        let execution_ids = rows
+            .iter()
+            .filter_map(|row| row.latest_rejected_execution_id.as_deref().map(ApprovalNodeExecutionId::new))
+            .collect::<Vec<_>>();
+        let rejected_by_id = self
+            .list_executions_by_ids(&execution_ids, executor)
+            .await?
+            .into_iter()
+            .filter(|execution| execution.status == ApprovalNodeExecutionStatus::Rejected)
+            .map(|execution| (execution.base.id.clone(), execution))
+            .collect::<HashMap<_, _>>();
+        for row in rows {
+            let rejected = row
+                .latest_rejected_execution_id
+                .as_ref()
+                .and_then(|id| rejected_by_id.get(id))
+                .filter(|execution| execution.process_instance_id.as_ref() == row.id.as_str());
+            row.latest_rejected_execution_id = rejected.map(|execution| execution.base.id.clone());
+            row.latest_rejection_summary = rejected.and_then(|execution| execution.decision_reason.clone());
+        }
+        Ok(())
     }
 }
 

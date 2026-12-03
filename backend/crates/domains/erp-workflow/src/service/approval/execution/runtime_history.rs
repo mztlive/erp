@@ -2,7 +2,6 @@
 //!
 //! HTTP 历史接口与单据详情 `recent_history` 共用同一映射，禁止再复用列表行形状。
 
-use bpm::model::types::ApprovalNodeExecutionStatus;
 use bpm::model::{ApprovalNodeExecution, ApprovalProcessInstance};
 use serde::{Deserialize, Serialize};
 
@@ -126,18 +125,6 @@ pub fn history_page_from(mut items: Vec<RuntimeHistoryItem>, limit: u32) -> Runt
     RuntimeHistoryPage { items, next_cursor, has_more, route: None, observed_instance_version: None }
 }
 
-/// 从已排序历史中取最近一次驳回原因。
-/// 最后一条 `REJECTED` 的决定原因；没有驳回，或该条没有决定原因时返回 `None`。
-///
-/// `items`：按 `execution_no` 升序的历史项。
-pub fn latest_rejection_reason(items: &[RuntimeHistoryItem]) -> Option<String> {
-    items
-        .iter()
-        .rev()
-        .find(|item| item.result == ApprovalNodeExecutionStatus::Rejected.as_str())
-        .and_then(|item| item.decision_reason.clone())
-}
-
 // 去掉空白显示名，空快照不得上屏。
 // 非空文本；空白返回 `None`。
 //
@@ -156,10 +143,7 @@ mod tests {
         ProcessKind, SubjectRef, Timestamp,
     };
 
-    use super::{
-        ExecutionHistoryOrder, RuntimeHistoryItem, history_item_from_execution, history_page_from,
-        latest_rejection_reason,
-    };
+    use super::{ExecutionHistoryOrder, RuntimeHistoryItem, history_item_from_execution, history_page_from};
 
     #[test]
     fn read_confirmation_requires_latest_page_and_initiator() {
@@ -263,7 +247,7 @@ mod tests {
         assert_eq!(page.items.len(), 2);
         assert!(page.has_more);
         assert_eq!(page.next_cursor.as_deref(), Some("2"));
-        assert_eq!(latest_rejection_reason(&page.items).as_deref(), Some("价格过高"));
+        assert_eq!(page.items[0].decision_reason.as_deref(), Some("价格过高"));
     }
 
     // 验证：恰好一页时不得伪造 has_more。
@@ -272,7 +256,6 @@ mod tests {
         let page = history_page_from(vec![history_item(1, "ACTIVE", None)], 8);
         assert!(!page.has_more);
         assert!(page.next_cursor.is_none());
-        assert!(latest_rejection_reason(&page.items).is_none());
     }
 
     #[test]

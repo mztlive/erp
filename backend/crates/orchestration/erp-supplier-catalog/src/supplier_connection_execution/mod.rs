@@ -9,7 +9,7 @@ use erp_supply::entity::failure::SupplierFailureClass;
 use erp_supply::entity::supplier_api::{SupplierApiConnection, SupplierConnectorType};
 use erp_supply::ports::catalog_sync::CatalogSyncPolicy;
 use erp_supply::ports::supplier_api_gateway::{ClassifiedError, SupplierApiGateway};
-use erp_support::{BulkJobExt, SUPPLIER_CATALOG_SYNC_JOB_TYPE, SUPPLIER_HEALTH_CHECK_JOB_TYPE};
+use erp_support::{BulkJobExt, SUPPLIER_CATALOG_SYNC_JOB_TYPE};
 use mongodb::Database;
 use persistence_core::NoTransaction;
 
@@ -109,13 +109,13 @@ impl SupplierConnectionExecutionProcess {
         self
     }
 
-    /// 按任务类型执行已登记的连接后台任务；已经终态则直接返回。
+    /// 执行已登记的连接目录同步任务；已经终态则直接返回。
     ///
     /// 供后台调度器调用，不得在创建任务的 HTTP 请求内等待。
     ///
     /// `job_id`：后台任务主键；`actor`：结果事务使用的审计操作人。
     ///
-    /// 任务已终态，或健康检查、目录同步执行完成时返回。
+    /// 任务已终态或目录同步执行完成时返回。
     ///
     /// 任务不存在、任务类型不属于连接治理，或对应执行的启动与结果事务失败时返回错误。
     pub async fn process_connection_job(&self, job_id: &str, actor: &AuditActor) -> Result<()> {
@@ -128,7 +128,6 @@ impl SupplierConnectionExecutionProcess {
         }
 
         match job.domain_job_type.as_deref() {
-            Some(SUPPLIER_HEALTH_CHECK_JOB_TYPE) => self.process_health_job(job, actor).await,
             Some(SUPPLIER_CATALOG_SYNC_JOB_TYPE) => self.process_catalog_job(job, actor).await,
             _ => Err(crate::errors::messages::supplier_connection_execution::task_supplier_blocked()),
         }

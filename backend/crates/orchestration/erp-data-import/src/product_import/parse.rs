@@ -1,17 +1,18 @@
 //! 解释产品报价模板和 DISPIMG；ZIP、XML 与单元格读取复用 XLSX 技术边界。
 
 use std::collections::{BTreeMap, HashMap};
+use std::io::{Read, Seek};
 
 use erp_catalog::entity::catalog::product_import::{dispimg_id, is_import_blank};
-use erp_catalog::{
-    MAX_PRODUCT_IMPORT_FILE_BYTES, PRODUCT_IMPORT_HEADERS, PRODUCT_IMPORT_SHEET_NAME,
-    ensure_product_import_headers,
-};
+use erp_catalog::{PRODUCT_IMPORT_HEADERS, PRODUCT_IMPORT_SHEET_NAME, ensure_product_import_headers};
 
 use super::identity::explicit_product_code;
 use super::legacy;
 use crate::xlsx::{self, Archive, ArchiveLimits, Cell, MergeRange, SheetLimits};
 use crate::{Error, Result};
+
+// 工作表与共享文本各允许 16 MiB 的源 XML，限制字符串引用、合并单元格展开后的复制量。
+const EXPANDED_TEXT_BYTES: usize = 32 * 1024 * 1024;
 
 /// 解析后的报价表。
 #[derive(Debug, Clone)]
@@ -50,14 +51,19 @@ pub struct ParsedProductRow {
 /// 「对内」工作表数据行与图片映射。
 ///
 /// ZIP/XML 损坏、解压超限、模板缺失或表头不匹配时返回校验错误。
-pub fn parse_product_quote_xlsx(bytes: &[u8]) -> Result<ParsedProductSheet> {
+#[cfg(test)]
+fn parse_product_quote_xlsx(bytes: &[u8]) -> Result<ParsedProductSheet> {
     if bytes.is_empty()
-        || u64::try_from(bytes.len()).map_or(true, |size| size > MAX_PRODUCT_IMPORT_FILE_BYTES)
+        || u64::try_from(bytes.len()).map_or(true, |size| size > erp_catalog::MAX_PRODUCT_IMPORT_FILE_BYTES)
     {
         return Err(invalid(crate::errors::messages::product_import::XLSX_FILE_EXCEEDED));
     }
 
-    let mut archive = Archive::open(bytes, ArchiveLimits::PRODUCT)?;
+    parse_product_quote_reader(std::io::Cursor::new(bytes))
+}
+
+pub(super) fn parse_product_quote_reader(reader: impl Read + Seek) -> Result<ParsedProductSheet> {
+    let mut archive = Archive::from_reader(reader, ArchiveLimits::PRODUCT)?;
     let shared = archive.shared_strings()?;
     let sheet_path = xlsx::sheet_paths(&mut archive)?
         .into_iter()
@@ -151,7 +157,12 @@ fn template_width(headers: &[String]) -> Result<usize> {
 
 // 模板后的附加列继续忽略；DISPIMG 保留公式，其余单元格使用缓存值。
 fn parse_sheet_rows(xml: &str, shared: &[String]) -> Result<Vec<ParsedProductRow>> {
-    let limits = SheetLimits { columns: 16_384, rows: 10_000, retained_columns: legacy::HEADERS.len() };
+    let limits = SheetLimits {
+        columns: 16_384,
+        rows: 10_000,
+        retained_columns: legacy::HEADERS.len(),
+        expanded_text_bytes: Some(EXPANDED_TEXT_BYTES),
+    };
     let sheet = xlsx::rows(xml, shared, limits)?;
     let mut rows = BTreeMap::new();
     for row in sheet.rows {
@@ -162,7 +173,7 @@ fn parse_sheet_rows(xml: &str, shared: &[String]) -> Result<Vec<ParsedProductRow
         }
     }
 
-    fill_merged_cells(&mut rows, &sheet.merges);
+    fill_merged_cells(&mut rows, &sheet.merges)?;
     Ok(rows
         .into_iter()
         .map(|(row_number, cells)| ParsedProductRow { row_number, cells, shared_main_image: None })
@@ -182,8 +193,9 @@ fn product_cell(cell: Cell) -> String {
     }
 }
 
-fn fill_merged_cells(rows: &mut BTreeMap<u32, Vec<String>>, merges: &[MergeRange]) {
+fn fill_merged_cells(rows: &mut BTreeMap<u32, Vec<String>>, merges: &[MergeRange]) -> Result<()> {
     let width = legacy::HEADERS.len();
+    let mut text_left = EXPANDED_TEXT_BYTES.saturating_sub(rows.values().flatten().map(String::len).sum());
     for range in merges {
         let origin = rows.get(&range.start_row).and_then(|row| row.get(range.start_column)).cloned();
         let Some(value) = origin.filter(|value| !value.trim().is_empty()) else {
@@ -193,14 +205,18 @@ fn fill_merged_cells(rows: &mut BTreeMap<u32, Vec<String>>, merges: &[MergeRange
             let row = rows.entry(number).or_insert_with(|| vec![String::new(); width]);
             for cell in row.iter_mut().take((range.end_column + 1).min(width)).skip(range.start_column) {
                 if cell.trim().is_empty() {
+                    text_left = text_left
+                        .checked_sub(value.len())
+                        .ok_or_else(|| invalid(crate::errors::messages::xlsx::WORKSHEET_TEXT_EXCEEDED))?;
                     *cell = value.clone();
                 }
             }
         }
     }
+    Ok(())
 }
 
-fn parse_image_targets(archive: &mut Archive<'_>) -> Result<HashMap<String, String>> {
+fn parse_image_targets(archive: &mut Archive<impl Read + Seek>) -> Result<HashMap<String, String>> {
     let Some(xml) = archive.optional_xml("xl/cellimages.xml")? else {
         return Ok(HashMap::new());
     };
@@ -542,16 +558,14 @@ mod tests {
     }
 
     // 验证：旧文件可恢复既有任务，但不能作为新的联合导入提交。
-    #[test]
-    fn historical_templates_are_recovery_only() {
+    #[tokio::test]
+    async fn historical_templates_are_recovery_only() {
         for headers in [super::legacy::HEADERS, super::legacy::COMPACT_HEADERS, &PRODUCT_IMPORT_HEADERS[..16]]
         {
-            let parsed = super::parse_product_quote_xlsx(&workbook_with_cells(
-                headers,
-                r#"<c r="A2" t="inlineStr"><is><t>old</t></is></c>"#,
-                None,
-            ))
-            .unwrap();
+            let bytes =
+                workbook_with_cells(headers, r#"<c r="A2" t="inlineStr"><is><t>old</t></is></c>"#, None);
+            let workbook = super::super::workbook::test_workbook(&bytes).await;
+            let parsed = workbook.parse().await.unwrap();
             assert_eq!(parsed.rows[0].cells.len(), if headers.len() == 16 { 16 } else { 13 });
             assert!(
                 matches!(parsed.ensure_supply_template(), Err(crate::Error::ValidationError(message)) if message.contains("19 列"))

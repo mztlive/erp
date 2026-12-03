@@ -91,6 +91,7 @@ impl AccessControlService {
         let mut existing =
             self.db.person_data_scopes().for_person(user, Some(&req.resource), None, executor).await?;
 
+        ensure_scope_replacements(&existing, &req.actions, req.replace_legacy)?;
         for action in &req.actions {
             let expression = req.expression(action);
             if let Some(scope) = existing.iter_mut().find(|s| s.action == *action) {
@@ -109,6 +110,20 @@ impl AccessControlService {
         }
         Ok(())
     }
+}
+
+fn ensure_scope_replacements(
+    existing: &[PersonDataScope],
+    actions: &[String],
+    confirmed: bool,
+) -> Result<()> {
+    if !confirmed
+        && let Some(scope) =
+            existing.iter().find(|row| row.requires_scope_replacement() && actions.contains(&row.action))
+    {
+        return Err(scope.scope_replacement_required());
+    }
+    Ok(())
 }
 
 // `granted` 只包含同一业务的公共动作，保留无业务资格与部分动作缺失的错误区别。
@@ -132,6 +147,19 @@ mod tests {
 
     use super::*;
     use crate::Error;
+
+    #[test]
+    fn saves_require_confirmation_only_for_selected_old_complete_actions() {
+        let row: PersonDataScope = serde_json::from_value(serde_json::json!({
+            "id": "legacy", "version": 1, "created_at": 10, "updated_at": 10, "deleted_at": 0,
+            "user_id": "alice", "resource": "sales_order", "action": "detail",
+            "expression": {"additive": false, "history_read": false, "condition": null, "alternatives": [[]]},
+        }))
+        .unwrap();
+        assert!(ensure_scope_replacements(std::slice::from_ref(&row), &["list".into()], false).is_ok());
+        assert!(ensure_scope_replacements(std::slice::from_ref(&row), &["detail".into()], false).is_err());
+        assert!(ensure_scope_replacements(&[row], &["detail".into()], true).is_ok());
+    }
 
     #[test]
     fn save_checks_granted_configurable_actions() {

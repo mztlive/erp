@@ -253,6 +253,9 @@ impl PolicyPlan {
             }
 
             let current = existing().find(|s| s.resource == scope.resource && s.action == *action);
+            if let Some(row) = current.filter(|row| row.requires_scope_replacement()) {
+                return Err(row.scope_replacement_required());
+            }
             let expression = scope.expression(action)?;
             let previous =
                 current.map(|s| scope.canonical_existing_expression(action, &s.expression)).transpose()?;

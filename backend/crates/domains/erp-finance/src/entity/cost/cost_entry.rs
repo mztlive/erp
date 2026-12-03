@@ -8,6 +8,7 @@ use erp_core::money::{Amount, Rate};
 use erp_core::validation::{normalize_optional_text, normalize_required_text};
 use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 /// 来源事实类型最大长度。
 const FACT_TYPE_MAX_LEN: usize = 64;
@@ -19,6 +20,40 @@ const LINE_ID_MAX_LEN: usize = 128;
 const VERSION_MAX_LEN: usize = 64;
 /// 费用说明最大长度。
 pub const DESCRIPTION_MAX_LEN: usize = 200;
+
+/// 采购发货成本的版本键。长的供应商包裹行身份按完整内容生成版本。
+pub fn delivery_cost_version(line_id: &str) -> String {
+    let version = format!("dv:{line_id}");
+    if version.chars().count() <= VERSION_MAX_LEN {
+        version
+    } else {
+        let hash = hex::encode(Sha256::digest(line_id));
+        format!("dv2:{}", &hash[..VERSION_MAX_LEN - "dv2:".len()])
+    }
+}
+
+/// 读取既有成本时兼容原先直接截断的版本键。
+pub fn delivery_cost_versions(line_id: &str) -> Vec<String> {
+    let current = delivery_cost_version(line_id);
+    if current.starts_with("dv2:") {
+        let legacy = format!("dv:{line_id}").chars().take(VERSION_MAX_LEN).collect();
+        vec![current, legacy]
+    } else {
+        vec![current]
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn purchase_cost_version_distinguishes_long_supplier_package_line_ids() {
+    let package = format!("draft-package-{}", "a".repeat(64));
+    let first = delivery_cost_versions(&format!("{package}-item-a"));
+    let second = delivery_cost_versions(&format!("{package}-item-b"));
+    assert_ne!(first[0], second[0]);
+    assert_eq!(first[0].len(), VERSION_MAX_LEN);
+    assert_eq!(first[1], second[1]);
+    assert_eq!(delivery_cost_versions("warehouse-line"), ["dv:warehouse-line"]);
+}
 
 /// 成本类型（数据模型 §6.10：商品、物流、印刷、仓储、配送、平台技术、线下服务、
 /// 返点、其他）。

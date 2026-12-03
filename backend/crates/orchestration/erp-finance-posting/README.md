@@ -34,6 +34,7 @@ Process 建立业务写事务；若由审批决策触发，则沿用审批原事
 
 - **采购付款。** [提交付款申请](src/finance_posting/payable/payment_request/submit.rs) 时，核对采购来源，冻结生效版本、账户与逐采购金额，占用应付余额，并在同一事务保存本轮提交快照、启动审批和记录审计。最终批准只授予冻结额度并[派发指定出纳的执行任务](src/finance_posting/payable/payment_request/execution.rs)，不产生付款。出纳办理时，事务重新核对申请、任务、冻结收款账户与来源，先扣减申请占用，再[核销应付、写入付款分配和过账审计](src/finance_posting/payable/posting.rs)，并同步任务进度。
 - **客户回款。** [提交回款](src/finance_posting/receivable/customer_receipt_submit.rs) 时按已绑定的审批定义冻结本次提交材料；只有[审批最终通过](src/finance_posting/receivable/customer_receipt_posting.rs)才在审批事务内核销应收、写成功审计并刷新相关销售单的回款进度。相比之下，[开票申请批准](src/finance_posting/receivable/invoice_request/execution.rs)只授予开票额度并派发任务，额度在实际开票时消耗。
+- **撤回客户回款。** [普通撤回](src/finance_posting/receivable/customer_receipt.rs)须在同一事务关闭审批、回写草稿并保存财务回执与成功审计。重试须沿用原操作人、回款单、期望版本、原因和幂等键。按当前撤回资格验证回执。同载荷命中时读取原单的当前视图，同键异载荷返回冲突。提交结果未知且查证未成功时，保留原未知结果。
 
 ### 幂等、查证与审计
 

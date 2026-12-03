@@ -15,7 +15,7 @@ use erp_support::{BackgroundJob, BulkJobExt, JobStatus};
 use persistence_core::Transactional;
 
 use super::SupplierConnectionExecutionProcess;
-use super::execution::{ConnectionJobExecutionPort, execute};
+use super::execution::execute;
 use super::failure::persist_health_failure_task;
 use crate::Result;
 
@@ -23,7 +23,15 @@ impl SupplierConnectionExecutionProcess {
     // 连接目录任务在启动事务重验采集权限、加载连接并标记开始；提交后才访问网关，再用独立事务记录结果。
     // 缺连接 ID、加载失败或启动、结果事务失败时返回错误；网关失败交给结果事务登记。
     pub(super) async fn process_catalog_job(&self, job: BackgroundJob, actor: &AuditActor) -> Result<()> {
-        execute(&CatalogExecution { process: self, actor }, job, actor).await
+        execute(
+            self.start_background_job(job, actor),
+            |(connection, job)| async move {
+                let outcome = self.scan_catalog(&connection, &job, actor).await;
+                ((connection, job), outcome)
+            },
+            |(connection, job), outcome| self.finish_catalog_job(job, connection, outcome, actor),
+        )
+        .await
     }
 
     async fn start_background_job(
@@ -122,25 +130,5 @@ impl SupplierConnectionExecutionProcess {
                 })
             })
             .await
-    }
-}
-
-/// 生产适配器：启动事务授权并读取连接，结果事务保留外呼结果证据。
-struct CatalogExecution<'a> {
-    process: &'a SupplierConnectionExecutionProcess,
-    actor: &'a AuditActor,
-}
-impl ConnectionJobExecutionPort for CatalogExecution<'_> {
-    type Job = BackgroundJob;
-    type Started = (SupplierApiConnection, BackgroundJob);
-    type Outcome = std::result::Result<(), ClassifiedError>;
-    async fn start(&self, job: Self::Job) -> Result<Self::Started> {
-        self.process.start_background_job(job, self.actor).await
-    }
-    async fn invoke(&self, started: &Self::Started) -> Self::Outcome {
-        self.process.scan_catalog(&started.0, &started.1, self.actor).await
-    }
-    async fn finish(&self, started: Self::Started, outcome: Self::Outcome, actor: &AuditActor) -> Result<()> {
-        self.process.finish_catalog_job(started.1, started.0, outcome, actor).await
     }
 }

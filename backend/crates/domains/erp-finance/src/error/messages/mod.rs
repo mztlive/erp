@@ -47,10 +47,6 @@ pub(crate) mod cost {
         Error::ValidationError("成本候选授权模型不匹配".into())
     }
 
-    pub(crate) fn proportional_allocation_amounts_shipment_overflow() -> Error {
-        Error::BusinessLogicError("发货实际含税成本计算溢出".into())
-    }
-
     pub(crate) const READ_HANDLE_UNREADABLE: &str = "当前无法读取一致的成本处理结果，请刷新后重试";
     pub(crate) const SALES_ORDER_REQUIRED: &str = "成本分配必须落到销售单";
     pub(crate) const SCOPE_BLOCKED: &str = "商城消费成本范围已停用";

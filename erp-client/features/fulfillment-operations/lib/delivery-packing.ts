@@ -102,9 +102,6 @@ export function packingIssues(
         if (packing.source_version !== source.source_version) {
             add("来源交付安排已变化，请刷新后核对")
         }
-        if (packing.dispatch.length > MAX_PACKING_ADDRESSES) {
-            add(`一次发货最多 ${MAX_PACKING_ADDRESSES} 个收货地址`)
-        }
         if (packing.packages.length > MAX_PACKING_PACKAGES) {
             add(`一次发货最多登记 ${MAX_PACKING_PACKAGES} 个包裹`)
         }
@@ -132,6 +129,12 @@ export function packingIssues(
                     item.quantity,
                 )
             }
+        }
+        const shippingAddressCount = packing.dispatch.filter(
+            (row) => !destMap.get(row.destination_key)?.pending_address,
+        ).length
+        if (shippingAddressCount > MAX_PACKING_ADDRESSES) {
+            add(`一次发货最多 ${MAX_PACKING_ADDRESSES} 个收货地址`)
         }
 
         const packedListMap = new Map<string, string[]>()
@@ -193,14 +196,17 @@ export function packingIssues(
         const parcelSetByDest = new Set(firstParcelByDest.keys())
         let positive = false
         for (const row of packing.dispatch) {
-            if (row.items.length > MAX_PACKING_ITEMS_PER_GROUP) {
+            const destination = destMap.get(row.destination_key)
+            if (
+                !destination?.pending_address &&
+                row.items.length > MAX_PACKING_ITEMS_PER_GROUP
+            ) {
                 add(
                     `单个地址最多包含 ${MAX_PACKING_ITEMS_PER_GROUP} 项商品明细`,
                     `fulfillment-packing-address-${toAutomationIdSegment(row.destination_key)}-logistics`,
                 )
             }
             const addressId = `fulfillment-packing-address-${toAutomationIdSegment(row.destination_key)}`
-            const destination = destMap.get(row.destination_key)
             if (
                 destination?.pending_address &&
                 (row.items.some(

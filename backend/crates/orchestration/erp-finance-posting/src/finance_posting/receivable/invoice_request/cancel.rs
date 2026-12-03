@@ -90,14 +90,7 @@ impl ReceivableProcess {
 
         let now = Instant::now();
         let key = normalize_idempotency_key(&req.idempotency_key)?;
-        let prepared = prepare_cancel(cancel_approval::build_customer_receipt_cancel_input(
-            &runtime,
-            &req.reason,
-            actor.id(),
-            &key,
-            None,
-            now,
-        )?)?;
+        let prepared = prepare_cancel(runtime.cancel_input(&req.reason, actor.id(), &key, None, now)?)?;
         let PreparedExecution::Apply(writes) = prepared else {
             return Ok(None);
         };

@@ -105,11 +105,11 @@ impl FulfillmentService {
         self.db.fulfillment().create_delivery_with_lines(&delivery, &lines, session).await?;
         Ok(delivery)
     }
-    /// 复用仓发草稿时沿原事务读取已有关联，从最大行号之后逐行追加还未引用的入库预占。
+    /// 复用未装箱仓发草稿时比较表头版本，再批量追加尚未引用的预占。
     /// 无新增预占时不写入；传播读取及写入错误，明细构造失败映射为 `Logic`。
     pub async fn append_receipt_stock_delivery_lines(
         &self,
-        delivery: &Delivery,
+        delivery: &mut Delivery,
         reservations: &[ReceiptReservationLineFact],
         session: &mut dyn Executor,
     ) -> Result<()> {
@@ -130,17 +130,21 @@ impl FulfillmentService {
             .cloned()
             .collect::<Vec<_>>();
 
+        if pending.is_empty() {
+            return Ok(());
+        }
+
         let next_line_no = existing.iter().map(|line| line.line_no).max().unwrap_or(0) + 1;
-        for line in DeliveryLineBatch::build(
+        let lines = DeliveryLineBatch::build(
             delivery_id,
             DeliveryType::WarehouseShip,
             next_line_no,
             receipt_reservation_specs(&pending),
         )
-        .map_err(Error::Logic)?
-        {
-            self.db.delivery_lines().create(&line, session).await?;
-        }
+        .map_err(Error::Logic)?;
+        // 与保存装箱、安排地址和确认发货竞争同一表头版本。
+        self.db.deliveries().update(delivery, session).await?;
+        self.db.fulfillment().create_delivery_lines(&lines, session).await?;
         Ok(())
     }
 }

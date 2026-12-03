@@ -1,5 +1,6 @@
 //! 人员按资源动作保存一份完整范围表达式，不引用角色身份。
 mod compile;
+mod storage;
 use compile::ScopeCompiler;
 use entity_core::BaseModel;
 use entity_macros::{Entity, id_type};
@@ -36,6 +37,9 @@ pub struct PersonScopeTerm {
 pub struct PersonScopeExpression {
     /// 任选其一的正向附加范围分支；解析时只保留独立满足必需维度的非空组。
     pub alternatives: Vec<Vec<PersonScopeTerm>>,
+    // 仅持久化记录可带旧版规则。新表达式和授权文件按当前格式解释。
+    #[serde(skip)]
+    legacy: Option<storage::LegacyScopeRules>,
 }
 
 /// 按账号、业务资源和动作唯一保存的人员配置；本人基础由动作政策提供。
@@ -51,10 +55,15 @@ pub struct PersonDataScope {
     /// 资源下的单一动作标识，决定必需维度和历史读取政策。
     pub action: String,
     /// 保存的附加授权表达式。
+    #[serde(with = "storage")]
     pub expression: PersonScopeExpression,
 }
 
 impl PersonScopeExpression {
+    pub(crate) fn additive(alternatives: Vec<Vec<PersonScopeTerm>>) -> Self {
+        Self { alternatives, legacy: None }
+    }
+
     /// 按登记的资源动作判断是否有本人基础；动作须有明确的负责人语义且不要求其他身份维度。
     /// 工作项只有 `list` 和 `detail` 默认本人，`manage` 须显式配置；未登记规格时返回 `false`。
     pub fn default_self(resource: &str, action: &str) -> bool {
@@ -64,7 +73,7 @@ impl PersonScopeExpression {
     // 编译附加授权时按动作政策追加本人负责分支。
     fn branches(&self, resource: &str, action: &str) -> Vec<Vec<PersonScopeTerm>> {
         let mut branches = self.alternatives.clone();
-        if Self::default_self(resource, action) {
+        if self.legacy.as_ref().is_none_or(|rules| rules.additive) && Self::default_self(resource, action) {
             branches.push(vec![PersonScopeTerm {
                 scope_type: DataScopeType::SelfOwned,
                 target_dimension: ScopeDimension::InternalOrg,
@@ -78,10 +87,14 @@ impl PersonScopeExpression {
 
     // 仅在动作支持历史读取时，用内部组织维度的授予并集限制历史补权。
     fn read_limit(
+        &self,
         branches: &[Vec<PersonScopeTerm>],
         dimensions: &[ScopeDimension],
         allows_history: bool,
     ) -> Result<Option<Vec<PersonScopeTerm>>> {
+        if let Some(rules) = &self.legacy {
+            return rules.read_limit(branches, allows_history);
+        }
         if !allows_history {
             return Ok(None);
         }
@@ -112,7 +125,7 @@ impl PersonDataScope {
         at: Instant,
     ) -> Result<ResolvedScope> {
         let branches = self.expression.branches(&self.resource, &self.action);
-        let condition = PersonScopeExpression::read_limit(&branches, dimensions, allows_history)?;
+        let condition = self.expression.read_limit(&branches, dimensions, allows_history)?;
 
         let tree = OrgTree::new(&state.units)?;
         let compiler =
@@ -145,6 +158,19 @@ impl PersonDataScope {
     /// 缺少配置且无默认范围时，以空分支和显式空上限关闭普通及历史路径。
     pub fn denied() -> ResolvedScope {
         ResolvedScope { role_clauses: vec![], user_limit: Some(ScopeClause::default()) }
+    }
+
+    /// 旧完整范围须由管理员明确确认才能换为附加授权。
+    pub(crate) fn requires_scope_replacement(&self) -> bool {
+        self.expression.legacy.is_some()
+    }
+
+    pub(crate) fn scope_replacement_required(&self) -> crate::Error {
+        crate::error::messages::access_control::legacy_scope_replacement_required(
+            &self.user_id,
+            &self.resource,
+            &self.action,
+        )
     }
 }
 
@@ -208,6 +234,67 @@ mod tests {
             scope_targets: vec![id.into()],
             ..term(DataScopeType::Organization)
         }
+    }
+
+    #[test]
+    fn stored_complete_scope_keeps_read_limits_and_never_adds_the_current_self_baseline() {
+        let expected = config(vec![department("one")]);
+        let mut stored = serde_json::to_value(&expected).unwrap();
+        stored["expression"] = serde_json::json!({
+            "history_read": false,
+            "alternatives": expected.expression.alternatives,
+            "condition": null,
+        });
+        let mut policy: PersonDataScope = serde_json::from_value(stored.clone()).unwrap();
+        assert!(policy.requires_scope_replacement());
+
+        let at = Instant::from_unix_secs(10);
+        let mut target = object(true, true);
+        target.org_unit_id = Some("two");
+        let scope = policy.resolve(&departments(), at).unwrap();
+        assert!(!scope.allows(&target, true));
+        target.org_unit_id = Some("one");
+        assert!(scope.allows(&target, true));
+
+        stored["expression"] = serde_json::json!({
+            "additive": false,
+            "history_read": true,
+            "alternatives": [[term(DataScopeType::Company)]],
+            "condition": [department("one")],
+        });
+        policy = serde_json::from_value(stored).unwrap();
+        let scope = policy.resolve(&departments(), at).unwrap();
+        assert!(scope.allows(&target, true));
+        target.org_unit_id = Some("two");
+        assert!(!scope.allows(&target, true));
+        let encoded = serde_json::to_value(&policy).unwrap();
+        let roundtrip: PersonDataScope = serde_json::from_value(encoded).unwrap();
+        assert_eq!(roundtrip.expression, policy.expression);
+    }
+
+    #[test]
+    fn stored_unsupported_scope_can_be_inspected_but_cannot_authorize_any_records() {
+        let policy = config(vec![term(DataScopeType::Company)]);
+        let mut stored = serde_json::to_value(&policy).unwrap();
+        stored["expression"] = serde_json::json!({
+            "additive": true,
+            "history_read": false,
+            "condition": null,
+            "alternatives": [[{
+                "scope_type": "team",
+                "target_dimension": "internal_org",
+                "target_mode": "managed_orgs",
+                "include_descendants": false,
+                "scope_targets": [],
+            }]],
+        });
+        let legacy: PersonDataScope = serde_json::from_value(stored).unwrap();
+        assert!(legacy.requires_scope_replacement());
+        assert!(legacy.resolve(&departments(), Instant::from_unix_secs(10)).is_err());
+
+        let view = serde_json::to_value(&legacy).unwrap();
+        assert_eq!(view["expression"]["additive"], true);
+        assert!(serde_json::from_value::<PersonScopeExpression>(view["expression"].clone()).is_err());
     }
 
     // 验证非法目标被拒绝；显式拒绝关闭两条路径；公司范围须单独授予。

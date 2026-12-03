@@ -277,14 +277,7 @@ async fn prepare_withdraw(
     let now = Instant::now();
     let key = normalize_idempotency_key(&req.idempotency_key)?;
     let PreparedExecution::Apply(writes) =
-        prepare_cancel(runtime_cancel::build_customer_receipt_cancel_input(
-            &runtime,
-            &req.reason,
-            actor.id(),
-            &key,
-            None,
-            now,
-        )?)?
+        prepare_cancel(runtime.cancel_input(&req.reason, actor.id(), &key, None, now)?)?
     else {
         return Ok(None);
     };

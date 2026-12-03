@@ -79,9 +79,6 @@ macro_rules! product_import {
     (read_failed, $($args:tt)*) => {
         ::std::format!("读取行清单失败: {error}", $($args)*)
     };
-    (read_file_failed, $($args:tt)*) => {
-        ::std::format!("读取直传文件失败: {error}", $($args)*)
-    };
     (read_import_failed, $($args:tt)*) => {
         ::std::format!("读取导入文件失败: {error}", $($args)*)
     };
@@ -94,6 +91,9 @@ macro_rules! product_import {
     (submit_direct_upload_failed, $($args:tt)*) => {
         ::std::format!("合并直传分片失败，请重试: {error}", $($args)*)
     };
+    (save_workbook_failed, $($args:tt)*) => {
+        ::std::format!("保存导入工作簿失败: {error}", $($args)*)
+    };
     (supplier_number_invalid, $($args:tt)*) => {
         ::std::format!("供应商编号「{}」未录入，请先建立供应商资料", $($args)*)
     };
@@ -102,6 +102,9 @@ macro_rules! product_import {
     };
     (write_failed, $($args:tt)*) => {
         ::std::format!("写入行清单失败: {error}", $($args)*)
+    };
+    (temporary_file_failed, $($args:tt)*) => {
+        ::std::format!("读取或写入导入临时文件失败: {error}", $($args)*)
     };
 }
 

@@ -1,7 +1,6 @@
 //! 领取并执行商品导入后台任务。
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
 
 use application_core::{AuditActor, ValidationIssues};
 use async_trait::async_trait;
@@ -18,12 +17,13 @@ use persistence_core::{ReadExecutor, Transactional};
 
 use super::ProductImportProcess;
 use super::images::RowMediaSource;
-use super::parse::{ParsedProductRow, ParsedProductSheet, parse_product_quote_xlsx};
+use super::parse::{ParsedProductRow, ParsedProductSheet};
 use super::resolve::ImportDictionaryCache;
 use super::row_manifest::{
     ROW_MANIFEST_INPUT_FORMAT, RowManifest, RowManifestRow, decode_row_manifest, read_row_manifest,
     row_entries_by_number, row_media_from_entry,
 };
+use super::workbook::WorkbookFile;
 use crate::background::import_budget::import_budget;
 use crate::errors::messages::product_import as feedback;
 use crate::{Error, Result};
@@ -154,8 +154,8 @@ impl ProductImportProcess {
                 manifest_entries = row_entries_by_number(m);
                 (Some(&manifest_entries), None)
             },
-            JobRowSource::Legacy { bytes, parsed } => {
-                legacy_workbook = (bytes, parsed);
+            JobRowSource::Legacy { file, parsed } => {
+                legacy_workbook = (file, parsed);
                 (None, Some(&legacy_workbook))
             },
         };
@@ -168,27 +168,27 @@ impl ProductImportProcess {
 
     // 执行单行的业务写入并转为可持久化结果。
     //
-    // `entries`：清单行映射；`workbook`：源文件字节与解析结果；`workbook_rows`：源文件行号到解析行的预建映射。
+    // `entries`：清单行映射；`workbook`：源文件与解析结果；`workbook_rows`：源文件行号到解析行的预建映射。
     //
     // 返回明细状态、原因码与结果对象。
     async fn import_single_row(
         &self,
         row_number: u32,
         entries: Option<&HashMap<u32, &RowManifestRow>>,
-        workbook: Option<&(&Arc<Vec<u8>>, &ParsedProductSheet)>,
+        workbook: Option<&(&WorkbookFile, &ParsedProductSheet)>,
         workbook_rows: &Option<HashMap<u32, &ParsedProductRow>>,
         actor: &AuditActor,
         cache: &mut ImportDictionaryCache,
     ) -> RecordedOutcome {
         match (entries, workbook) {
             (Some(map), _) => self.import_manifest_row(row_number, map, actor, cache).await,
-            (_, Some((bytes, parsed))) => {
+            (_, Some((file, parsed))) => {
                 let Some(row) = workbook_rows.as_ref().and_then(|rows| rows.get(&row_number).copied()) else {
                     return record_row_outcome(Err(
                         crate::errors::messages::product_import::import_single_row_name_required(),
                     ));
                 };
-                let media = RowMediaSource::Workbook { xlsx: bytes, sheet: parsed, row };
+                let media = RowMediaSource::Workbook { xlsx: file, sheet: parsed, row };
                 record_row_outcome(self.import_row(row_number, &row.cells, &media, actor, cache).await)
             },
             (None, None) => unreachable!("行来源必为清单或源文件之一"),
@@ -226,8 +226,8 @@ impl ProductImportProcess {
                     error = %error,
                     "行清单不可用，回退到源文件链路",
                 );
-                let (bytes, parsed) = self.load_source(job).await?;
-                Ok(JobRowSource::Legacy { bytes, parsed })
+                let (file, parsed) = self.load_source(job).await?;
+                Ok(JobRowSource::Legacy { file, parsed })
             },
         }
     }
@@ -269,10 +269,10 @@ impl ProductImportProcess {
 
     // 加载任务源文件并解析报价表（老任务回退链路）。
     //
-    // 返回源文件字节与解析后的工作表。
+    // 返回暂存的源文件与解析后的工作表。
     //
     // 源文件缺失、读取失败或解析失败时返回错误。
-    async fn load_source(&self, job: &BackgroundJob) -> Result<(Arc<Vec<u8>>, ParsedProductSheet)> {
+    async fn load_source(&self, job: &BackgroundJob) -> Result<(WorkbookFile, ParsedProductSheet)> {
         let file_id = job
             .input_file_asset_id
             .as_ref()
@@ -284,16 +284,9 @@ impl ProductImportProcess {
             .await?
             .ok_or_else(crate::errors::messages::product_import::import_file_not_found)?;
 
-        let bytes = self.storage.read(&asset.storage_object_key).await.map_err(|error| {
-            Error::Internal(crate::errors::formatting::product_import!(read_import_failed, error = error))
-        })?;
-
-        let bytes = Arc::new(bytes);
-        let parse_bytes = bytes.clone();
-        let parsed = tokio::task::spawn_blocking(move || parse_product_quote_xlsx(&parse_bytes))
-            .await
-            .map_err(|_| crate::errors::messages::product_import::parse_import_file_failed())??;
-        Ok((bytes, parsed))
+        let file = self.download_workbook(&asset.storage_object_key, None).await?;
+        let parsed = file.parse().await?;
+        Ok((file, parsed))
     }
 
     // 在同一事务内保存单行结果和任务进度，返回已推进版本的任务。
@@ -332,10 +325,9 @@ struct RecordedOutcome {
 pub(super) enum JobRowSource {
     /// 行级清单（含单元格与已上传图片引用）。
     Manifest(RowManifest),
-    /// 源文件字节与解析结果（老任务回退）。
+    /// 暂存的源文件与解析结果（老任务回退）。
     Legacy {
-        /// 源文件字节。
-        bytes: Arc<Vec<u8>>,
+        file: WorkbookFile,
         /// 解析后的工作表。
         parsed: ParsedProductSheet,
     },
@@ -348,7 +340,7 @@ impl JobRowSource {
             Self::Manifest(manifest) => serde_json::to_vec(manifest)
                 .map(|bytes| bytes.len())
                 .map_err(|_| crate::errors::messages::product_import::input_bytes_serialization_failed()),
-            Self::Legacy { bytes, parsed } => Ok(bytes.len()
+            Self::Legacy { file, parsed } => Ok(file.bytes as usize
                 + parsed.rows.iter().flat_map(|row| &row.cells).map(String::len).sum::<usize>()
                 + parsed.image_targets.iter().map(|(key, value)| key.len() + value.len()).sum::<usize>()),
         }
@@ -485,7 +477,7 @@ struct ProductImportRows<'a> {
     actor: &'a AuditActor,
     cache: &'a mut ImportDictionaryCache,
     entries: Option<&'a HashMap<u32, &'a RowManifestRow>>,
-    workbook: Option<&'a (&'a Arc<Vec<u8>>, &'a ParsedProductSheet)>,
+    workbook: Option<&'a (&'a WorkbookFile, &'a ParsedProductSheet)>,
     workbook_rows: Option<HashMap<u32, &'a ParsedProductRow>>,
 }
 

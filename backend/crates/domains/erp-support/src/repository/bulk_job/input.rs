@@ -41,12 +41,7 @@ impl BulkJobRepository<'_> {
         format: &str,
         executor: &mut dyn Executor,
     ) -> Result<Option<Vec<u8>>> {
-        let record = mongo_ops::find_one(
-            &self.db.collection::<Document>(<Database as BulkJobExt>::BACKGROUND_JOB_INPUTS),
-            doc! { "_id": job_id.as_ref() },
-            executor,
-        )
-        .await?;
+        let record = self.job_input_fields(job_id, doc! { "format": 1, "payload": 1 }, executor).await?;
         record
             .map(|record| {
                 input_bytes(record, format).ok_or_else(crate::error::messages::bulk_job::read_task_unreadable)
@@ -71,6 +66,38 @@ impl BulkJobRepository<'_> {
         .await
     }
 
+    /// 保存仅内部读取的结果摘要，与任务终态共用事务；老版本任务输入原样保留。
+    pub async fn record_job_summary(
+        &self,
+        job_id: &BackgroundJobId,
+        input: &BackgroundJobInput,
+        executor: &mut dyn Executor,
+    ) -> RepositoryResult<()> {
+        mongo_ops::update_one(
+            &self.db.collection::<Document>(<Database as BulkJobExt>::BACKGROUND_JOB_INPUTS),
+            doc! { "_id": job_id.as_ref() },
+            doc! { "$set": { "result_summary": { "format": &input.format, "payload": input_payload(input) } } },
+            false,
+            executor,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// 返回有界结果摘要，旧任务或损坏摘要返回空，由调用端读取原文件。
+    pub async fn job_summary(
+        &self,
+        job_id: &BackgroundJobId,
+        format: &str,
+        executor: &mut dyn Executor,
+    ) -> RepositoryResult<Option<Vec<u8>>> {
+        let record = self.job_input_fields(job_id, doc! { "result_summary": 1 }, executor).await?;
+        Ok(record.and_then(|mut record| match record.remove("result_summary") {
+            Some(Bson::Document(summary)) => input_bytes(summary, format),
+            _ => None,
+        }))
+    }
+
     /// 有兼容存储链路的任务恢复时，按任务 ID 和预期格式读取私有字节，不向列表、详情、明细或导出返回。
     /// 无记录或记录损坏返回 `None` 供旧链路回退；数据库读取失败原样传播，不能视为缺记录。
     pub async fn job_input(
@@ -79,13 +106,24 @@ impl BulkJobRepository<'_> {
         format: &str,
         executor: &mut dyn Executor,
     ) -> RepositoryResult<Option<Vec<u8>>> {
-        let record = mongo_ops::find_one(
+        let record = self.job_input_fields(job_id, doc! { "format": 1, "payload": 1 }, executor).await?;
+        Ok(record.and_then(|record| input_bytes(record, format)))
+    }
+
+    async fn job_input_fields(
+        &self,
+        job_id: &BackgroundJobId,
+        projection: Document,
+        executor: &mut dyn Executor,
+    ) -> RepositoryResult<Option<Document>> {
+        let mut records = mongo_ops::find_many(
             &self.db.collection::<Document>(<Database as BulkJobExt>::BACKGROUND_JOB_INPUTS),
             doc! { "_id": job_id.as_ref() },
+            FindOptions::builder().limit(1).projection(projection).build(),
             executor,
         )
         .await?;
-        Ok(record.and_then(|record| input_bytes(record, format)))
+        Ok(records.pop())
     }
 
     /// 批量读取指定任务集合中符合预期格式的私有输入载荷；缺失或损坏记录会被忽略。
@@ -102,7 +140,7 @@ impl BulkJobRepository<'_> {
         let records = mongo_ops::find_many(
             &self.db.collection::<Document>(<Database as BulkJobExt>::BACKGROUND_JOB_INPUTS),
             doc! { "_id": { "$in": ids }, "format": format },
-            FindOptions::default(),
+            FindOptions::builder().projection(doc! { "format": 1, "payload": 1 }).build(),
             executor,
         )
         .await?;
@@ -118,8 +156,11 @@ fn decode_job_input_entry(record: Document, format: &str) -> Option<(String, Vec
 
 // 登记私有输入时用任务 ID 作物理主键、用 Generic BSON Binary 保存有效载荷，避免把字节编码成普通数组。
 fn input_document(job_id: &BackgroundJobId, input: &BackgroundJobInput) -> Document {
-    doc! { "_id": job_id.as_ref(), "format": &input.format,
-    "payload": Bson::Binary(Binary { subtype: BinarySubtype::Generic, bytes: input.bytes.clone() }) }
+    doc! { "_id": job_id.as_ref(), "format": &input.format, "payload": input_payload(input) }
+}
+
+fn input_payload(input: &BackgroundJobInput) -> Bson {
+    Bson::Binary(Binary { subtype: BinarySubtype::Generic, bytes: input.bytes.clone() })
 }
 
 // 解包私有输入时核对版本格式、BSON 二进制类型和容量；任一不匹配即返回 `None`，由对应读取入口决定报错或回退。

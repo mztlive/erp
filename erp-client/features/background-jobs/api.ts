@@ -126,6 +126,7 @@ export async function fetchTaskCenter(
         active_only: params.active_only ?? false,
         attention_only: params.attention_only ?? false,
         family: params.family,
+        counts_only: params.counts_only,
     })
 }
 

@@ -149,10 +149,10 @@ export type StockAdjustmentRow = Readonly<{
 }>
 
 type InventoryMetrics = Readonly<{
-    balanceDimensionCount: number
-    reservedDimensionCount: number
-    zeroAvailableDimensionCount: number
-    pendingAdjustmentCount: number
+    balanceDimensionCount: number | null
+    reservedDimensionCount: number | null
+    zeroAvailableDimensionCount: number | null
+    pendingAdjustmentCount: number | null
 }>
 
 type InventoryEmptyReason =

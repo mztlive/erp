@@ -172,6 +172,7 @@ export function useSellableListState(
 
     return {
         filters,
+        filterQuery,
         /** 筛选条件标识；变化时清空勾选。 */
         selectionResetKey: JSON.stringify(filterQuery),
         list,

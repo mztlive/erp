@@ -11,8 +11,9 @@ use application_core::AuditActor;
 use bpm::engine::TaskIntent;
 use bpm::ids::{ApprovalNodeExecutionId, ApprovalProcessInstanceId};
 use bpm::model::ApprovalNodeExecution;
-use bpm::model::types::ApprovalProcessInstanceStatus;
+use bpm::model::types::{ApprovalNodeExecutionStatus, ApprovalProcessInstanceStatus};
 use erp_core::common::time::Instant;
+use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 use serde::{Deserialize, Serialize};
 
@@ -603,26 +604,63 @@ pub(super) fn item_from_runtime_read_row(
     item_from_summary(row.instance, row.snapshot.as_ref())
 }
 
-// 由决定后的写入构造实例列表投影。
-// 当前节点取最后一条新建执行；有驳回原因时记录刚结束的执行。
-//
-// `ended_execution_id`：刚结束的执行 ID；`reject_reason`：驳回原因；通过时为空。
-pub(super) fn list_projection_from_writes(
+// 当前节点取最后一条新建执行；最近驳回只取真实驳回执行。
+pub(super) async fn list_projection_from_writes(
+    db: &Database,
     writes: &PlannedWrites,
-    ended_execution_id: &str,
-    reject_reason: Option<String>,
     now: Instant,
-) -> ApprovalInstanceListProjection {
+    executor: &mut dyn Executor,
+) -> Result<ApprovalInstanceListProjection> {
+    let prior_rejection;
+    let rejected = match newly_rejected_execution(&writes.updated_executions) {
+        Some(rejected) => Some(rejected),
+        None => {
+            let instance_id = ApprovalProcessInstanceId::new(&writes.instance.base.id);
+            prior_rejection =
+                db.bpm_workflow().find_latest_rejected_execution(&instance_id, executor).await?;
+            prior_rejection.as_ref()
+        },
+    };
     let current = writes.created_executions.last();
-    ApprovalInstanceListProjection {
+    Ok(ApprovalInstanceListProjection {
         current_node_key: current.map(|item| item.node_key.clone()),
         current_node_name: current.map(|item| item.node_name.clone()),
         current_assignee_participant_id: current
             .map(|item| item.assignee_participant_id.as_str().to_string()),
         current_assignee_name: current.map(|item| item.assignee_display_name()),
-        latest_rejected_execution_id: reject_reason.as_ref().map(|_| ended_execution_id.to_string()),
-        latest_rejection_summary: reject_reason,
+        latest_rejected_execution_id: rejected.map(|row| row.base.id.clone()),
+        latest_rejection_summary: rejected.and_then(|row| row.decision_reason.clone()),
         last_status_changed_at: Some(now.unix_secs()),
+    })
+}
+
+fn newly_rejected_execution(rows: &[ApprovalNodeExecution]) -> Option<&ApprovalNodeExecution> {
+    rows.iter()
+        .filter(|row| row.status == ApprovalNodeExecutionStatus::Rejected)
+        .max_by_key(|row| row.execution_no)
+}
+
+#[cfg(test)]
+mod rejection_projection_tests {
+    use bpm::model::Timestamp;
+
+    use super::super::tests::active_execution;
+    use super::*;
+
+    #[test]
+    fn approval_comment_remains_a_decision_reason_and_never_replaces_a_rejection() {
+        let at = Timestamp::from_unix_secs(20).unwrap();
+        let mut approved = active_execution("exec-2", "instance");
+        approved.execution_no = 2;
+        let reviewer = approved.assignee_participant_id.clone();
+        approved.record_approve(reviewer.clone(), Some("同意".into()), at).unwrap();
+        assert_eq!(approved.decision_reason.as_deref(), Some("同意"));
+        assert!(newly_rejected_execution(std::slice::from_ref(&approved)).is_none());
+
+        let mut rejected = active_execution("exec-1", "instance");
+        rejected.record_reject(reviewer, "资料待补", at).unwrap();
+        let history = [rejected, approved];
+        assert_eq!(newly_rejected_execution(&history).unwrap().decision_reason.as_deref(), Some("资料待补"));
     }
 }
 

@@ -222,6 +222,7 @@ export function PersonalBusinessPermissions({
                             name={name}
                             data={query.data}
                             units={units}
+                            labels={labels}
                             draft={draft}
                             onDraftChange={onDraftChange}
                             onDone={() => {

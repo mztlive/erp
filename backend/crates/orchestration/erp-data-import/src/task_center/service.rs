@@ -1,4 +1,4 @@
-//! 统一任务中心聚合服务：并行查询四类本人数据源并批量补全摘要，不引入 N+1 访问。
+//! 统一任务中心聚合四类本人任务，先统计和分页，再补齐当页展示资料。
 
 use std::collections::{HashMap, HashSet};
 
@@ -28,8 +28,7 @@ use validator::Validate;
 use super::dto::{TaskCenterItemView, TaskCenterListParams, TaskCenterPageView, TaskCenterSource};
 use super::mapper_tier_a::{
     BRAND_IMPORT_DOMAIN_JOB_TYPE, DATA_TRANSFER_DOMAIN_JOB_TYPE, LivePreviewResume,
-    SUPPLIER_IMPORT_DOMAIN_JOB_TYPE, TierAEnrichment, is_preview_transfer_kind, job_to_row, map_tier_a,
-    resolve_transfer_kind,
+    SUPPLIER_IMPORT_DOMAIN_JOB_TYPE, TierAEnrichment, job_to_row, map_tier_a, resolve_transfer_kind,
 };
 use super::mapper_tier_b::{map_catalog_adoption_batch, map_contract_import, map_sales_selection_prepare};
 use crate::Result;
@@ -42,6 +41,25 @@ use crate::data_transfer::{
 pub struct TaskCenterService {
     db: Database,
     data_transfer: DataTransferProcess,
+}
+
+struct TierAState {
+    contexts: HashMap<String, ContextInput>,
+    live_resumes: HashMap<String, LivePreviewResume>,
+    unknown_counts: HashMap<String, u64>,
+    now_secs: i64,
+}
+
+impl TierAState {
+    fn enrichment(&self, row: &BackgroundJobRow) -> TierAEnrichment<'_> {
+        TierAEnrichment {
+            context: self.contexts.get(&row.id),
+            live_resume: self.live_resumes.get(&row.id),
+            unknown_count: self.unknown_counts.get(&row.id).copied().unwrap_or(0),
+            now_secs: self.now_secs,
+            ..Default::default()
+        }
+    }
 }
 
 impl TaskCenterService {
@@ -68,43 +86,81 @@ impl TaskCenterService {
             fetch_prepare_tasks(&self.db, owner),
         )?;
 
-        let mut tier_a_items = self.enrich_and_map_tier_a(&jobs, actor).await?;
         let batch_ids: Vec<&str> = adoption_batches.iter().map(|b| b.base.id.as_str()).collect();
-        let connection_ids: Vec<&str> = adoption_batches
-            .iter()
-            .map(|b| b.connection_id.as_str())
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
-        let booklet_ids: Vec<&str> =
-            prepare_tasks.iter().map(|t| t.booklet_id.as_ref()).collect::<HashSet<_>>().into_iter().collect();
-
-        let (batch_counts, connection_codes, booklets) = tokio::try_join!(
-            fetch_batch_counts(&self.db, &batch_ids),
-            fetch_connection_codes(&self.db, &connection_ids),
-            fetch_booklets(&self.db, &booklet_ids),
-        )?;
-
-        let booklet_map: HashMap<&str, &SalesSelectionBooklet> =
-            booklets.iter().map(|b| (b.base.id.as_str(), b)).collect();
+        let (tier_a, batch_counts) =
+            tokio::try_join!(self.tier_a_state(&jobs, actor), fetch_batch_counts(&self.db, &batch_ids),)?;
         let empty_counts = BatchCounts::default();
 
         let mut all_items = Vec::with_capacity(
-            tier_a_items.len() + contract_rows.len() + adoption_batches.len() + prepare_tasks.len(),
+            jobs.len() + contract_rows.len() + adoption_batches.len() + prepare_tasks.len(),
         );
-        all_items.append(&mut tier_a_items);
+        all_items.extend(jobs.iter().map(|row| map_tier_a(row, &tier_a.enrichment(row))));
         all_items.extend(contract_rows.iter().map(map_contract_import));
         all_items.extend(adoption_batches.iter().map(|batch| {
             let counts = batch_counts.get(&batch.base.id).unwrap_or(&empty_counts);
-            let conn_code = connection_codes.get(&batch.connection_id).map(String::as_str);
-            map_catalog_adoption_batch(batch, counts, conn_code)
+            map_catalog_adoption_batch(batch, counts, None)
         }));
-        all_items.extend(prepare_tasks.iter().map(|task| {
-            let booklet = booklet_map.get(task.booklet_id.as_ref()).copied();
-            map_sales_selection_prepare(task, booklet)
-        }));
+        all_items.extend(prepare_tasks.iter().map(|task| map_sales_selection_prepare(task, None)));
 
-        Ok(assemble_page(all_items, params, page, page_size))
+        let mut page = assemble_page(all_items, params, page, page_size);
+        if page.items.is_empty() {
+            return Ok(page);
+        }
+
+        let visible: HashSet<_> = page.items.iter().map(|item| (item.source, item.id.as_str())).collect();
+        let jobs: Vec<_> = jobs
+            .iter()
+            .filter(|job| visible.contains(&(TaskCenterSource::BackgroundJob, job.id.as_str())))
+            .collect();
+        let batches: HashMap<_, _> = adoption_batches
+            .iter()
+            .filter(|batch| {
+                visible.contains(&(TaskCenterSource::CatalogAdoptionBatch, batch.base.id.as_str()))
+            })
+            .map(|batch| (batch.base.id.as_str(), batch))
+            .collect();
+        let tasks: HashMap<_, _> = prepare_tasks
+            .iter()
+            .filter(|task| {
+                visible.contains(&(TaskCenterSource::SalesSelectionPrepare, task.base.id.as_str()))
+            })
+            .map(|task| (task.base.id.as_str(), task))
+            .collect();
+        let connection_ids: Vec<_> = batches.values().map(|b| b.connection_id.as_str()).collect();
+        let booklet_ids: Vec<_> = tasks.values().map(|t| t.booklet_id.as_ref()).collect();
+
+        let (job_views, connection_codes, booklets) = tokio::try_join!(
+            self.enrich_and_map_tier_a(&jobs, &tier_a),
+            fetch_connection_codes(&self.db, &connection_ids),
+            fetch_booklets(&self.db, &booklet_ids),
+        )?;
+        let mut job_views: HashMap<_, _> =
+            job_views.into_iter().map(|view| (view.id.clone(), view)).collect();
+        let booklet_map: HashMap<_, _> = booklets.iter().map(|b| (b.base.id.as_str(), b)).collect();
+
+        for item in &mut page.items {
+            match item.source {
+                TaskCenterSource::BackgroundJob => {
+                    if let Some(view) = job_views.remove(&item.id) {
+                        *item = view;
+                    }
+                },
+                TaskCenterSource::CatalogAdoptionBatch => {
+                    let batch = batches[item.id.as_str()];
+                    let counts = batch_counts.get(&item.id).unwrap_or(&empty_counts);
+                    let code = connection_codes.get(&batch.connection_id).map(String::as_str);
+                    *item = map_catalog_adoption_batch(batch, counts, code);
+                },
+                TaskCenterSource::SalesSelectionPrepare => {
+                    let task = tasks[item.id.as_str()];
+                    let booklet = booklet_map.get(task.booklet_id.as_ref()).copied();
+                    *item = map_sales_selection_prepare(task, booklet);
+                },
+                TaskCenterSource::ContractImport => {},
+            }
+        }
+
+        Ok(page)
     }
 
     /// 按来源与主键读取单条属于当前认证账号的任务视图；缺失或非本人统一返回 `NotFound`。
@@ -123,8 +179,9 @@ impl TaskCenterService {
                 if job.requested_by != owner {
                     return Err(crate::errors::messages::shared::task_not_found());
                 }
-                let rows = vec![job_to_row(job)];
-                let mut mapped = self.enrich_and_map_tier_a(&rows, actor).await?;
+                let rows = [job_to_row(job)];
+                let state = self.tier_a_state(&rows, actor).await?;
+                let mut mapped = self.enrich_and_map_tier_a(&[&rows[0]], &state).await?;
                 mapped.pop().ok_or_else(crate::errors::messages::shared::task_not_found)
             },
             TaskCenterSource::ContractImport => {
@@ -162,14 +219,7 @@ impl TaskCenterService {
         }
     }
 
-    async fn enrich_and_map_tier_a(
-        &self,
-        jobs: &[BackgroundJobRow],
-        actor: &AuditActor,
-    ) -> Result<Vec<TaskCenterItemView>> {
-        if jobs.is_empty() {
-            return Ok(Vec::new());
-        }
+    async fn tier_a_state(&self, jobs: &[BackgroundJobRow], actor: &AuditActor) -> Result<TierAState> {
         let now_secs = Instant::now().unix_secs();
 
         let data_transfer_ids: Vec<BackgroundJobId> = jobs
@@ -177,6 +227,51 @@ impl TaskCenterService {
             .filter(|j| j.domain_job_type.as_deref() == Some(DATA_TRANSFER_DOMAIN_JOB_TYPE))
             .map(|j| BackgroundJobId::new(j.id.clone()))
             .collect();
+        let unknown_job_ids: Vec<BackgroundJobId> = jobs
+            .iter()
+            .filter(|j| j.job_type != JobType::Export)
+            .map(|j| BackgroundJobId::new(j.id.clone()))
+            .collect();
+        let (raw_inputs, unknown_counts) = tokio::try_join!(
+            fetch_job_inputs(&self.db, &data_transfer_ids),
+            fetch_unknown_counts(&self.db, &unknown_job_ids),
+        )?;
+        let contexts: HashMap<String, ContextInput> = raw_inputs
+            .into_iter()
+            .filter_map(|(id, bytes)| decode_context(&bytes).ok().map(|ctx| (id, ctx)))
+            .collect();
+
+        // 待处理计数需要实时续办状态；新任务以事务内保存的轻量结果摘要核验。
+        let preview_candidates: Vec<_> = jobs
+            .iter()
+            .filter(|row| {
+                let kind = resolve_transfer_kind(row, contexts.get(&row.id));
+                kind.is_some_and(|kind| kind.is_preview())
+                    && row.finished_at.is_some()
+                    && matches!(row.status, JobStatus::Succeeded | JobStatus::PartiallySucceeded)
+                    && row.result_expires_at.is_none_or(|exp| now_secs < 0 || exp > now_secs as u64)
+            })
+            .map(|row| (row.id.clone(), row.result_expires_at))
+            .collect();
+        let live_resumes = stream::iter(preview_candidates)
+            .map(|(id, expires_at)| {
+                resolve_preview_resume(self.data_transfer.clone(), id, expires_at, actor.clone(), now_secs)
+            })
+            .buffer_unordered(8)
+            .collect()
+            .await;
+
+        Ok(TierAState { contexts, live_resumes, unknown_counts, now_secs })
+    }
+
+    async fn enrich_and_map_tier_a(
+        &self,
+        jobs: &[&BackgroundJobRow],
+        state: &TierAState,
+    ) -> Result<Vec<TaskCenterItemView>> {
+        if jobs.is_empty() {
+            return Ok(Vec::new());
+        }
         let file_asset_ids: Vec<FileAssetId> = jobs
             .iter()
             .filter(|j| {
@@ -184,11 +279,6 @@ impl TaskCenterService {
                     || j.domain_job_type.is_none()
             })
             .filter_map(|j| j.input_file_asset_id.as_ref().map(|id| FileAssetId::new(id.clone())))
-            .collect();
-        let unknown_job_ids: Vec<BackgroundJobId> = jobs
-            .iter()
-            .filter(|j| j.job_type != JobType::Export)
-            .map(|j| BackgroundJobId::new(j.id.clone()))
             .collect();
         let worksheet_job_ids: Vec<BackgroundJobId> = jobs
             .iter()
@@ -213,63 +303,30 @@ impl TaskCenterService {
             .into_iter()
             .collect();
 
-        let (raw_inputs, file_assets, unknown_counts, first_worksheets, connection_codes) = tokio::try_join!(
-            fetch_job_inputs(&self.db, &data_transfer_ids),
+        let (file_assets, first_worksheets, connection_codes) = tokio::try_join!(
             fetch_file_assets(&self.db, &file_asset_ids),
-            fetch_unknown_counts(&self.db, &unknown_job_ids),
             fetch_first_worksheets(&self.db, &worksheet_job_ids),
             fetch_connection_codes(&self.db, &connection_ids),
         )?;
-
-        let contexts: HashMap<String, ContextInput> = raw_inputs
-            .into_iter()
-            .filter_map(|(id, bytes)| decode_context(&bytes).ok().map(|ctx| (id, ctx)))
-            .collect();
         let file_name_map: HashMap<String, String> =
             file_assets.into_iter().map(|asset| (asset.base.id, asset.file_name)).collect();
-
-        // 对终态且尚未过期的预览导入并发解析实时续办状态；单个过期/无权限任务降级，不拖垮整页列表。
-        let preview_candidates: Vec<(String, Option<u64>)> = jobs
-            .iter()
-            .filter(|row| {
-                let kind = resolve_transfer_kind(row, contexts.get(&row.id));
-                kind.is_some_and(is_preview_transfer_kind)
-                    && row.finished_at.is_some()
-                    && matches!(row.status, JobStatus::Succeeded | JobStatus::PartiallySucceeded)
-                    && row.result_expires_at.is_none_or(|exp| now_secs < 0 || exp > now_secs as u64)
-            })
-            .map(|row| (row.id.clone(), row.result_expires_at))
-            .collect();
-
-        let live_resumes: HashMap<String, LivePreviewResume> = stream::iter(preview_candidates)
-            .map(|(row_id, result_expires_at)| {
-                let data_transfer = self.data_transfer.clone();
-                let actor = actor.clone();
-                resolve_preview_resume(data_transfer, row_id, result_expires_at, actor, now_secs)
-            })
-            .buffer_unordered(8)
-            .collect()
-            .await;
 
         Ok(jobs
             .iter()
             .map(|row| {
                 let enrichment = TierAEnrichment {
-                    context: contexts.get(&row.id),
-                    live_resume: live_resumes.get(&row.id),
                     input_file_name: row
                         .input_file_asset_id
                         .as_ref()
                         .and_then(|id| file_name_map.get(id))
                         .map(String::as_str),
                     first_worksheet: first_worksheets.get(&row.id).map(String::as_str),
-                    unknown_count: unknown_counts.get(&row.id).copied().unwrap_or(0),
                     connection_code: row
                         .domain_job_id
                         .as_ref()
                         .and_then(|id| connection_codes.get(id))
                         .map(String::as_str),
-                    now_secs,
+                    ..state.enrichment(row)
                 };
                 map_tier_a(row, &enrichment)
             })
@@ -348,7 +405,7 @@ async fn resolve_preview_resume(
     actor: AuditActor,
     now_secs: i64,
 ) -> (String, LivePreviewResume) {
-    let resume = match data_transfer.context(&row_id, &actor).await {
+    let resume = match data_transfer.preview_context(&row_id, &actor).await {
         Ok(ctx) => LivePreviewResume {
             resume_state: ctx.resume_state,
             resume_reason: ctx.resume_reason,
@@ -393,13 +450,24 @@ pub(crate) fn assemble_page(
     let attention_count =
         all_items.iter().filter(|item| !item.is_active && item.needs_attention).count() as u64;
 
-    let mut filtered: Vec<TaskCenterItemView> = all_items
+    let filtered = all_items
         .into_iter()
         .filter(|item| !params.active_only || item.is_active)
         .filter(|item| !params.attention_only.unwrap_or(false) || (!item.is_active && item.needs_attention))
-        .filter(|item| params.family.is_none_or(|family| item.task_family == family))
-        .collect();
+        .filter(|item| params.family.is_none_or(|family| item.task_family == family));
+    if params.counts_only {
+        let total = i64::try_from(filtered.count()).unwrap_or(i64::MAX);
+        return TaskCenterPageView {
+            items: Vec::new(),
+            total,
+            page,
+            page_size,
+            active_count,
+            attention_count,
+        };
+    }
 
+    let mut filtered: Vec<_> = filtered.collect();
     filtered.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| b.id.cmp(&a.id)));
 
     let total = i64::try_from(filtered.len()).unwrap_or(i64::MAX);
@@ -486,6 +554,7 @@ mod tests {
                 active_only: true,
                 attention_only: None,
                 family: None,
+                counts_only: false,
             },
             1,
             2,
@@ -542,6 +611,7 @@ mod tests {
                 active_only: true,
                 attention_only: None,
                 family: None,
+                counts_only: false,
             },
             1,
             2,
@@ -562,6 +632,7 @@ mod tests {
                 active_only: false,
                 attention_only: Some(true),
                 family: None,
+                counts_only: false,
             },
             1,
             2,
@@ -582,6 +653,7 @@ mod tests {
                 active_only: false,
                 attention_only: None,
                 family: Some(TaskCenterFamily::BatchWrite),
+                counts_only: false,
             },
             1,
             10,
@@ -597,5 +669,18 @@ mod tests {
         let page_2 = assemble_page(items, &TaskCenterListParams::default(), 2, 2);
         assert_eq!(page_2.total, 7);
         assert_eq!(page_2.items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), vec!["z-done-1", "sel-4"]);
+    }
+
+    #[test]
+    fn counts_only_keeps_global_and_filtered_totals_without_a_display_page() {
+        let items = vec![
+            sample_item("active", 100, TaskCenterFamily::Export, true, false),
+            sample_item("attention", 200, TaskCenterFamily::PreviewImport, false, true),
+        ];
+        let params = TaskCenterListParams { active_only: true, counts_only: true, ..Default::default() };
+        let counts = assemble_page(items, &params, 1, 1);
+
+        assert_eq!((counts.total, counts.active_count, counts.attention_count), (1, 1, 1));
+        assert!(counts.items.is_empty());
     }
 }
