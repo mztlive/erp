@@ -9,15 +9,10 @@ use bpm::model::{
     ApprovalCommandReceipt, ApprovalProcessInstance, IdempotencyKey, ParticipantId, SubjectRef, Timestamp,
 };
 use erp_core::common::time::Instant;
-use erp_core::ids::StockAdjustmentId;
 use erp_identity::repository::prelude::*;
 use erp_identity::{AccessControlExt, AccountCore, AuthorizationService};
 use erp_inventory::authorization::require_submit;
-use erp_inventory::entity::inventory::stock_adjustment::StockAdjustmentBalanceVersions;
-use erp_inventory::{
-    ExpectedStockBalanceVersion, InventoryExt, StockAdjustment, StockAdjustmentApprovalSnapshot,
-    StockAdjustmentLine, StockAdjustmentState, SubmitStockAdjustmentRequest,
-};
+use erp_inventory::{InventoryExt, StockAdjustment, SubmitStockAdjustmentRequest};
 use erp_permissions::approval_instance;
 use erp_read_models::inventory_center::load_approval_binding;
 use erp_workflow::entity::approval_integration::ApprovalSubjectSnapshot;
@@ -26,7 +21,7 @@ use erp_workflow::entity::document_registry::business_document::ApprovalDefiniti
 use erp_workflow::repository::prelude::*;
 use erp_workflow::service::approval::business_adapter::ensure_separation_of_duties;
 use erp_workflow::service::approval::execution::idempotency::{
-    ReceiptBranch, StartIdentityParams, normalize_idempotency_key, payload_conflict_error, start_identity,
+    ReceiptBranch, normalize_idempotency_key, payload_conflict_error,
 };
 use erp_workflow::service::approval::execution::start_input::{
     StartInputContext, assemble_start_input, start_bindings,
@@ -41,10 +36,9 @@ use erp_workflow::{ApprovalIntegrationExt, BpmExt};
 use mongodb::Database;
 use persistence_core::Executor;
 
-use super::adapter::{require_frozen_binding, workflow_snapshot_from_inventory};
+use super::adapter::require_frozen_binding;
 use super::mapping::{
-    build_adjustment_line_updates, is_supported_start_receipt_identity, stock_adjustment_start_identity,
-    stock_adjustment_start_scopes,
+    is_supported_start_receipt_identity, stock_adjustment_start_identity, stock_adjustment_start_scopes,
 };
 use crate::errors::messages::inventory_adjustment::APPROVAL_DEFINITION_MISSING;
 use crate::workflow::FulfillmentWorkflow;
@@ -128,7 +122,7 @@ pub async fn reconcile_stock_adjustment_start_receipt(
         return Err(crate::errors::messages::inventory_adjustment::submission_inventory_mismatch());
     }
 
-    let (instance, snapshot, binding) =
+    let (_instance, _snapshot, binding) =
         load_start_receipt_facts(db, &receipt, adjustment_id, req, actor, executor).await?;
     let identity = stock_adjustment_start_identity(
         adjustment_id,
@@ -141,8 +135,6 @@ pub async fn reconcile_stock_adjustment_start_receipt(
         return Err(payload_conflict_error().into());
     }
 
-    let weak_legacy_receipt =
-        legacy_standard_receipt_matches(adjustment_id, req, actor.id(), &binding, &receipt)?;
     let adjustment = db
         .inventory()
         .stock_adjustment(adjustment_id, executor)
@@ -151,36 +143,9 @@ pub async fn reconcile_stock_adjustment_start_receipt(
     if adjustment.approval_subject_version < req.expected_subject_version {
         return Err(crate::errors::messages::inventory_adjustment::inventory_update_conflict());
     }
-    if weak_legacy_receipt
-        && !legacy_start_payload_matches_result(db, &adjustment, &snapshot, req, actor, executor).await?
-    {
-        return Err(payload_conflict_error().into());
-    }
 
     rbac.authorize_stock_adjustment_submit(&adjustment, actor, executor).await?;
-    Ok(Some(instance.base.id))
-}
-
-// 核对旧通用身份；带重提说明的请求不得退回缺少说明的历史载荷。
-fn legacy_standard_receipt_matches(
-    adjustment_id: &str,
-    req: &SubmitStockAdjustmentRequest,
-    actor_id: &str,
-    binding: &ApprovalDefinitionBinding,
-    receipt: &ApprovalCommandReceipt,
-) -> Result<bool> {
-    let identity = start_identity(StartIdentityParams {
-        resubmission_reason: req.resubmission_reason.as_deref(),
-        idempotency_key: normalize_idempotency_key(&req.idempotency_key)?,
-        process_kind: process_kind_of(DocumentType::StockAdjustment).as_str(),
-        subject_kind: DocumentType::StockAdjustment.as_str(),
-        subject_id: adjustment_id,
-        subject_version: req.expected_subject_version,
-        binding_id: binding.approval_process_definition_id.as_ref(),
-        definition_version: binding.approval_definition_version,
-        actor_participant_id: actor_id,
-    })?;
-    Ok(matches!(identity.classify(Some(receipt)), ReceiptBranch::SamePayload(_)))
+    Ok(Some(receipt.result_ref))
 }
 
 // 在收据身份校验后，按原顺序读取实例、冻结快照和绑定。
@@ -332,80 +297,6 @@ async fn validate_start_result_snapshot(
         return Err(crate::errors::messages::inventory_adjustment::validate_start_result_snapshot_inventory_submission_conflict());
     }
     Ok(())
-}
-
-// 对无版本前缀的历史收据，从未再修改的成功结果重建完整提交载荷。
-//
-// 历史 generic digest 不含库存草稿、明细和余额版本；只有业务版本恰好推进一次、
-// 当前仍为该次审批结果，且所有可重建事实逐字段相等时才允许只读兼容回放。
-async fn legacy_start_payload_matches_result(
-    db: &Database,
-    adjustment: &StockAdjustment,
-    snapshot: &ApprovalSubjectSnapshot,
-    req: &SubmitStockAdjustmentRequest,
-    actor: &AuditActor,
-    executor: &mut dyn Executor,
-) -> Result<bool> {
-    let expected_persisted_version = req.expected_version.checked_add(1);
-    let expected_note = match req.note.trim() {
-        "" => None,
-        value => Some(value),
-    };
-    // 历史正式 caller 始终显式发送方向；`None` 与 `Some(当前方向)` 会得到同一
-    // 持久化结果但属于不同 V1 载荷，因此弱 legacy 收据只能接受唯一旧 wire。
-    if req.lines.iter().any(|line| line.direction.is_none())
-        || expected_persisted_version != Some(adjustment.base.version)
-        || adjustment.status != StockAdjustmentState::InApproval
-        || adjustment.approval_subject_version != req.expected_subject_version
-        || adjustment.reason_type != req.reason_type
-        || adjustment.note.as_deref() != expected_note
-        || adjustment.occurred_at != Some(Instant::from_unix_secs(req.occurred_at))
-        || adjustment.prepared_by != actor.id()
-    {
-        return Ok(false);
-    }
-
-    let persisted_lines = db
-        .inventory()
-        .adjustment_lines_by_adjustment_ids(&[StockAdjustmentId::new(adjustment.base.id.clone())], executor)
-        .await?;
-    let updates = match build_adjustment_line_updates(&req.lines) {
-        Ok(updates) => updates,
-        Err(_) => return Ok(false),
-    };
-    let mut requested_result = persisted_lines.clone();
-    if adjustment.apply_line_updates(&mut requested_result, &updates, true).is_err()
-        || requested_result != persisted_lines
-    {
-        return Ok(false);
-    }
-
-    let reconstructed_snapshot = workflow_snapshot_from_inventory(StockAdjustmentApprovalSnapshot::build(
-        adjustment,
-        &persisted_lines,
-        actor.id(),
-        snapshot.payload.submitted_at,
-    )?);
-    if reconstructed_snapshot != snapshot.payload {
-        return Ok(false);
-    }
-
-    legacy_balance_versions_match(db, adjustment, &persisted_lines, &req.balances, executor).await
-}
-
-// 历史回放只在余额版本仍与原命令完全相等且一一覆盖明细维度时成立。
-async fn legacy_balance_versions_match(
-    db: &Database,
-    adjustment: &StockAdjustment,
-    lines: &[StockAdjustmentLine],
-    expected: &[ExpectedStockBalanceVersion],
-    executor: &mut dyn Executor,
-) -> Result<bool> {
-    let ids = expected.iter().map(|item| item.balance_id.clone()).collect::<Vec<_>>();
-    let balances = db.inventory().stock_balances_by_ids(&ids, executor).await?;
-    let expected =
-        expected.iter().map(|item| (item.balance_id.as_str(), item.expected_version)).collect::<Vec<_>>();
-    Ok(StockAdjustmentBalanceVersions::new(&balances).matches_legacy_result(adjustment, lines, &expected))
 }
 
 // 在原快照事务中检查库存调整提交的固定资格及当前对象。

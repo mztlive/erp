@@ -437,26 +437,25 @@ mod tests {
         let document = filter.to_doc();
         assert_eq!(document.get_str("product_id").unwrap(), "product-1");
         assert_eq!(document.get_str("status").unwrap(), "active");
-        let listing = document.get_document("listing_status").unwrap();
-        assert_eq!(listing.get_array("$in").unwrap().len(), 2);
+        assert_eq!(document.get_str("listing_status").unwrap(), "listed");
     }
 
     #[test]
-    fn legacy_sku_row_without_listing_status_is_treated_as_listed() {
-        let row: SkuRow = mongodb::bson::deserialize_from_document(doc! {
-            "id": "sku-1",
-            "sku_no": "SKU-001",
-            "product_id": "product-1",
-            "base_unit_id": "unit-1",
-            "specification_signature": "",
-            "status": "active",
-            "current_revision_id": "sku-revision-1",
-            "version": 1_i64,
-            "created_at": 1_i64,
-        })
-        .unwrap();
-
-        assert_eq!(row.listing_status, ListingStatus::Listed);
+    fn sku_row_without_listing_status_is_rejected() {
+        assert!(
+            mongodb::bson::deserialize_from_document::<SkuRow>(doc! {
+                "id": "sku-1",
+                "sku_no": "SKU-001",
+                "product_id": "product-1",
+                "base_unit_id": "unit-1",
+                "specification_signature": "",
+                "status": "active",
+                "current_revision_id": "sku-revision-1",
+                "version": 1_i64,
+                "created_at": 1_i64,
+            })
+            .is_err()
+        );
     }
 
     #[test]

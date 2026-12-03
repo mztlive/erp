@@ -1,19 +1,18 @@
-//! 启动命令的当前 V3 身份与历史无前缀候选。
+//! 启动命令的当前 V3 身份。
 
 use bpm::model::types::ApprovalCommandKind;
 use bpm::model::{CanonicalCommandPayload, CommandPayloadField, CommandScope, IdempotencyKey};
 
-use super::identity::{LegacyReceiptIdentity, PreparedCommandIdentity, current_identity};
-use super::legacy::{legacy_start_digest, legacy_start_scope};
+use super::identity::{PreparedCommandIdentity, current_identity};
 use crate::error::Result;
 
 const START_DOMAIN: &str = "APPROVAL_EXECUTION_START";
 
-/// 返回启动命令的当前 V3 scope 与历史无前缀 scope。
+/// 返回启动命令的当前 V3 scope。
 ///
 /// 此函数供必须先查 receipt、尚未加载定义绑定与 digest 字段的业务端口使用。
 ///
-/// 返回当前 V3 scope 在前、历史无前缀 scope 在后的两段候选。
+/// 返回仅含当前 V3 scope 的列表。
 ///
 /// V3 scope 编码失败时返回校验错误。
 ///
@@ -30,8 +29,7 @@ pub fn start_scope_candidates(
         &start_scope_payload(process_kind, subject_kind, subject_id, subject_version),
     )
     .map_err(super::identity::map_submission_error)?;
-    let legacy = legacy_start_scope(process_kind, subject_kind, subject_id, subject_version);
-    Ok(vec![current.as_str().to_string(), legacy])
+    Ok(vec![current.as_str().to_string()])
 }
 
 /// 通用启动命令身份参数。
@@ -72,12 +70,12 @@ pub struct StartIdentityParams<'a> {
     pub actor_participant_id: &'a str,
 }
 
-/// 形成启动命令的当前 V3 身份与历史无前缀身份。
+/// 形成启动命令的当前 V3 身份。
 /// 专属启动命令应走 [`specialized_start_identity`]，不得复用 STANDARD digest。
 ///
-/// 构造通用 Start 命令的 V3 身份并登记历史 STANDARD writer 候选。
+/// 构造通用 Start 命令的 V3 身份。
 ///
-/// 当前 V3 身份与精确 legacy 候选。
+/// 返回当前 V3 身份。
 ///
 /// 幂等键或载荷字段非法时返回校验错误。
 ///
@@ -104,7 +102,7 @@ pub fn start_identity(params: StartIdentityParams<'_>) -> Result<PreparedCommand
     if let Some(reason) = reason {
         fields.push(CommandPayloadField::Text(reason));
     }
-    let current = specialized_start_identity(
+    specialized_start_identity(
         idempotency_key,
         process_kind,
         subject_kind,
@@ -112,29 +110,15 @@ pub fn start_identity(params: StartIdentityParams<'_>) -> Result<PreparedCommand
         subject_version,
         if reason.is_some() { "STANDARD_RESUBMISSION" } else { "STANDARD" },
         fields,
-    )?;
-
-    if reason.is_some() {
-        return Ok(current);
-    }
-    Ok(current.with_legacy(legacy_standard_start_receipt_identity(
-        process_kind,
-        subject_kind,
-        subject_id,
-        subject_version,
-        binding_id,
-        definition_version,
-        actor_participant_id,
-    )))
+    )
 }
 
 /// 形成带显式变体与 typed 字段序列的启动命令 V3 身份。
 ///
 /// 业务域专属启动命令必须固定 `variant` 和字段顺序；本函数统一复用 Start
-/// scope 协议，避免专属 digest 破坏 receipt-first 查询。历史 writer 必须由
-/// 调用方显式追加精确成对候选。
+/// scope 协议，避免专属 digest 破坏 receipt-first 查询。
 ///
-/// 返回只含当前 V3 身份、不含历史候选的命令身份。
+/// 返回当前 V3 身份。
 ///
 /// 变体空白，或幂等键与载荷字段非法时返回校验错误。
 ///
@@ -162,46 +146,7 @@ pub fn specialized_start_identity<'a>(
         start_scope_payload(process_kind, subject_kind, subject_id, subject_version),
         digest_payload,
     )?;
-    Ok(PreparedCommandIdentity::new(current, Vec::new()))
-}
-
-/// 为已知历史启动 writer 形成 scope/digest 精确候选。
-/// 返回旧 scope 与给定摘要成对的候选。
-///
-/// `subject_version`：冻结主体版本；`legacy_digest`：调用方已按该历史 writer 算出的摘要。
-pub fn legacy_start_receipt_identity(
-    process_kind: &str,
-    subject_kind: &str,
-    subject_id: &str,
-    subject_version: u32,
-    legacy_digest: impl Into<String>,
-) -> LegacyReceiptIdentity {
-    LegacyReceiptIdentity::exact(
-        legacy_start_scope(process_kind, subject_kind, subject_id, subject_version),
-        legacy_digest,
-    )
-}
-
-/// 为历史通用 Start writer 形成旧 scope 与旧 digest 的精确成对候选。
-/// 返回历史无前缀 scope 与 STANDARD digest 成对的候选。
-///
-/// `subject_version`：冻结主体版本；`definition_version`：定义版本。
-pub fn legacy_standard_start_receipt_identity(
-    process_kind: &str,
-    subject_kind: &str,
-    subject_id: &str,
-    subject_version: u32,
-    binding_id: &str,
-    definition_version: u32,
-    actor_participant_id: &str,
-) -> LegacyReceiptIdentity {
-    legacy_start_receipt_identity(
-        process_kind,
-        subject_kind,
-        subject_id,
-        subject_version,
-        legacy_start_digest(binding_id, definition_version, subject_version, actor_participant_id),
-    )
+    Ok(PreparedCommandIdentity::new(current))
 }
 
 fn start_scope_payload(

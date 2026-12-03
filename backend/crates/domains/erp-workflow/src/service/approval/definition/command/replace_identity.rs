@@ -72,7 +72,7 @@ pub(in crate::service::approval::definition) fn replace_nodes_identity(
         payload.field(CommandPayloadField::Text(actor_id)),
     )
     .map_err(map_identity_error)?;
-    Ok(PreparedDefinitionIdentity { current, legacy: None })
+    Ok(PreparedDefinitionIdentity { current })
 }
 
 #[cfg(test)]

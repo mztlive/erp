@@ -75,7 +75,6 @@ use super::cancel_approval::{
     PurchaseReturnOrderCancelPersistInput, build_purchase_return_order_cancel_input, load_cancel_receipt,
     load_cancel_runtime, persist_purchase_return_order_cancel,
 };
-use super::legacy_direct_completion::guard_legacy_direct_completion;
 use super::purchase_return_capacity::ensure_no_physical_capacity;
 use super::return_closure::{
     approved_warehouse_purchase_return, guard_sales_order, refresh_sales_money_progress,
@@ -890,20 +889,9 @@ impl ReturnsProcess {
                             crate::errors::messages::reverse_flow::PURCHASE_RETURN_BLOCKED.into(),
                         ));
                     }
-                    if order.return_mode == ReturnMode::DirectToSupplier {
-                        guard_legacy_direct_completion(
-                            &db,
-                            &order,
-                            req.expected_version,
-                            actor.id(),
-                            executor,
-                        )
-                        .await?;
-                    } else {
-                        order
-                            .ensure_completable(req.expected_version)
-                            .map_err(|err| Error::ConflictError(err.to_string()))?;
-                    }
+                    order
+                        .ensure_completable(req.expected_version)
+                        .map_err(|err| Error::ConflictError(err.to_string()))?;
 
                     if find_open_for_purchase(&db, order.purchase_order_id.as_ref(), executor)
                         .await?

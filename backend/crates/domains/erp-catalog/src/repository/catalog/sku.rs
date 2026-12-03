@@ -24,8 +24,7 @@ pub struct SkuRow {
     pub specification_signature: String,
     /// 启停状态。
     pub status: EnableStatus,
-    /// 上架状态；旧文档缺失值按原有可售行为兼容为已上架。
-    #[serde(default = "crate::entity::catalog::sku::legacy_listing_status")]
+    /// 上架状态。
     pub listing_status: ListingStatus,
     /// 当前 SKU 修订 ID。
     pub current_revision_id: Option<String>,
@@ -83,8 +82,7 @@ impl QueryFilter for SkuFilter {
     // 将SKU筛选条件编译为 MongoDB 查询，排除软删除记录。
     //
     // 始终写入未删除的 `deleted_at`。`sku_no` 有值时按字面量正则匹配；`ids` 为 `Some` 时写入 `id` 的 `$in`（空数组也写入）
-    // ；`product_id` 有值时精确匹配；`status` 有值时按稳定代码精确匹配。`listing_status` 为 `Listed` 时匹配
-    // `listed` 或 `null`，为 `Unlisted` 时只精确匹配 `unlisted`。分页与排序字段不进入条件。
+    // ；`product_id` 有值时精确匹配；`status` 有值时按稳定代码精确匹配；`listing_status` 有值时精确匹配。分页与排序字段不进入条件。
     fn to_doc(&self) -> Document {
         let mut filter = doc! { "deleted_at": NOT_DELETED_TIMESTAMP_BSON };
         insert_literal_regex_filter(&mut filter, "sku_no", self.sku_no.as_deref());
@@ -98,11 +96,7 @@ impl QueryFilter for SkuFilter {
             filter.insert("status", status.as_str());
         }
         if let Some(listing_status) = self.listing_status {
-            let value = match listing_status {
-                ListingStatus::Listed => doc! { "$in": [ListingStatus::Listed.as_str(), null] },
-                ListingStatus::Unlisted => doc! { "$eq": ListingStatus::Unlisted.as_str() },
-            };
-            filter.insert("listing_status", value);
+            filter.insert("listing_status", listing_status.as_str());
         }
         filter
     }

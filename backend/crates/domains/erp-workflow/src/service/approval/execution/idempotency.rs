@@ -1,8 +1,7 @@
-//! 审批运行命令的统一幂等身份、当前 V3 协议与历史精确候选。
+//! 审批运行命令的统一幂等身份与当前 V3 协议。
 
 mod commands;
 mod identity;
-mod legacy;
 mod start;
 
 pub use commands::{
@@ -10,14 +9,10 @@ pub use commands::{
     cancel_identity, decision_identity, document_cancel_identity, resume_identity, upgrade_binding_identity,
 };
 pub use identity::{
-    LegacyReceiptIdentity, PreparedCommandIdentity, ReceiptBranch, command_may_have_committed,
-    command_recovery_delay, map_receipt_first_write_error, normalize_idempotency_key, payload_conflict_error,
+    PreparedCommandIdentity, ReceiptBranch, command_may_have_committed, command_recovery_delay,
+    map_receipt_first_write_error, normalize_idempotency_key, payload_conflict_error,
 };
-pub use legacy::legacy_payload_digest;
-pub use start::{
-    StartIdentityParams, legacy_standard_start_receipt_identity, legacy_start_receipt_identity,
-    specialized_start_identity, start_identity, start_scope_candidates,
-};
+pub use start::{StartIdentityParams, specialized_start_identity, start_identity, start_scope_candidates};
 
 #[cfg(test)]
 mod tests {
@@ -45,11 +40,21 @@ mod tests {
         .unwrap()
     }
 
-    fn assert_legacy_replay(identity: &super::PreparedCommandIdentity, scope: &str, digest: String) {
-        let mut legacy = receipt(identity);
-        legacy.scope_id = scope.to_string();
-        legacy.payload_digest = digest;
-        assert!(matches!(identity.classify(Some(&legacy)), ReceiptBranch::SamePayload(_)));
+    #[test]
+    fn non_v3_or_mismatched_receipt_is_rejected_as_payload_conflict() {
+        let identity = decision_identity(key(), "exec-1", "wi-1", "APPROVE", Some("同意"), 3, "u1").unwrap();
+        assert!(matches!(identity.classify(None), ReceiptBranch::Fresh));
+
+        let same = receipt(&identity);
+        assert!(matches!(identity.classify(Some(&same)), ReceiptBranch::SamePayload(_)));
+
+        let mut downgraded = receipt(&identity);
+        downgraded.payload_digest = format!("v2:{}", "a".repeat(64));
+        assert_eq!(identity.classify(Some(&downgraded)), ReceiptBranch::PayloadConflict);
+
+        let mut legacy_scope = receipt(&identity);
+        legacy_scope.scope_id = "exec-1".to_string();
+        assert_eq!(identity.classify(Some(&legacy_scope)), ReceiptBranch::PayloadConflict);
     }
 
     #[test]
@@ -77,90 +82,7 @@ mod tests {
         assert_ne!(literal_null.current().digest(), empty.current().digest());
     }
 
-    #[test]
-    fn current_v3_receipt_cannot_downgrade_to_legacy_digest() {
-        let identity = decision_identity(key(), "exec-1", "wi-1", "APPROVE", Some("同意"), 3, "u1").unwrap();
-        let mut receipt = receipt(&identity);
-        receipt.payload_digest =
-            super::legacy::legacy_decision_digest_v2("wi-1", "APPROVE", Some("同意"), 3, "u1");
-        assert_eq!(identity.classify(Some(&receipt)), ReceiptBranch::PayloadConflict);
-    }
 
-    #[test]
-    fn unknown_v3_identity_cannot_be_registered_as_legacy() {
-        let rogue_scope = format!("v3:{}", "a".repeat(64));
-        let rogue_digest = format!("v3:{}", "b".repeat(64));
-        let identity = decision_identity(key(), "exec-1", "wi-1", "APPROVE", None, 3, "u1")
-            .unwrap()
-            .with_legacy(super::LegacyReceiptIdentity::exact(&rogue_scope, &rogue_digest));
-        let mut receipt = receipt(&identity);
-        receipt.scope_id = rogue_scope;
-        receipt.payload_digest = rogue_digest;
-        assert_eq!(identity.classify(Some(&receipt)), ReceiptBranch::PayloadConflict);
-    }
-
-    #[test]
-    fn legacy_scope_and_digest_are_only_accepted_as_exact_pairs() {
-        let identity = decision_identity(key(), "exec-1", "wi-1", "APPROVE", None, 3, "u1").unwrap();
-        let mut receipt = receipt(&identity);
-        receipt.scope_id = "exec-1".to_string();
-        receipt.payload_digest = super::legacy::legacy_decision_digest_v2("wi-1", "APPROVE", None, 3, "u1");
-        assert!(matches!(identity.classify(Some(&receipt)), ReceiptBranch::SamePayload(_)));
-
-        receipt.scope_id = identity.current().scope().as_str().to_string();
-        assert_eq!(identity.classify(Some(&receipt)), ReceiptBranch::PayloadConflict);
-    }
-
-    #[test]
-    fn known_legacy_execution_formats_remain_stable() {
-        assert_eq!(
-            super::legacy::legacy_start_scope("stock_adjustment", "STOCK_ADJUSTMENT", "adj-1", 3),
-            "stock_adjustment\u{1f}STOCK_ADJUSTMENT\u{1f}adj-1\u{1f}3"
-        );
-        assert_eq!(
-            super::legacy::legacy_start_digest("def-1", 7, 3, "u1"),
-            "bc0d394485a1923f96cf171776c20eaa1c048cfb1849fe4c2972afc59e599202"
-        );
-
-        assert_eq!(
-            super::legacy::legacy_decision_digest("wi-1", "REJECT", Some("资料不全"), 5, "u1"),
-            "17eed8c1056c213f4ba7f4413ee94a96569c0ac7d28d9ddacbeb74466b386fe2"
-        );
-        assert_eq!(
-            super::legacy::legacy_decision_digest_v2("wi-1", "REJECT", Some("资料不全"), 5, "u1"),
-            "v2:033257875c9f5c66821f5806a7b0368294ea231a50e6835b1c3dcd3dfb679487"
-        );
-
-        assert_eq!(
-            super::legacy::legacy_cancel_digest(3, 11, 13, Some(17), "撤回", "u1"),
-            "c870d2579b4a9c9a017d8e30577b9c34b24f55a8e408a8ac21a473754c904f4a"
-        );
-        assert_eq!(
-            super::legacy::legacy_document_cancel_digest(3, 7, 11, 13, Some(17), "撤回", "u1"),
-            "acb3b94957c7c60ff44e8c54ef57d354ddb09061e8a05332253ebb0d7245954e"
-        );
-
-        assert_eq!(
-            super::legacy::legacy_resume_digest(11, 13, 17, Some(19), "admin"),
-            "bb6ce99d9f5c838095e8809fcf7567ada07a99b3af28287154e6c107385d053b"
-        );
-
-        assert_eq!(
-            super::legacy::legacy_cancel_blocked_digest("GRAPH_CORRUPTED", 11, 13, None, "人工终止", "admin",),
-            "18876a51ff88dc5bcd565918c78ed06240011f3cf5b56acedb745f354fe8da08"
-        );
-        assert_eq!(
-            super::legacy::legacy_cancel_blocked_digest_v2(
-                "GRAPH_CORRUPTED",
-                11,
-                13,
-                None,
-                "人工终止",
-                "admin",
-            ),
-            "v2:8e3b49b55055600500771e00fd72e19630e49e4c3090e9e5ae967465d57ba9e8"
-        );
-    }
 
     #[test]
     fn resubmission_explanation_changes_payload_without_changing_scope() {
@@ -189,108 +111,10 @@ mod tests {
     }
 
     #[test]
-    fn each_known_legacy_writer_is_read_as_an_exact_pair() {
-        let start = start_identity(StartIdentityParams {
-            resubmission_reason: None,
-            idempotency_key: key(),
-            process_kind: "stock_adjustment",
-            subject_kind: "STOCK_ADJUSTMENT",
-            subject_id: "adj-1",
-            subject_version: 3,
-            binding_id: "def-1",
-            definition_version: 7,
-            actor_participant_id: "u1",
-        })
-        .unwrap();
-        assert_legacy_replay(
-            &start,
-            "stock_adjustment\u{1f}STOCK_ADJUSTMENT\u{1f}adj-1\u{1f}3",
-            super::legacy::legacy_start_digest("def-1", 7, 3, "u1"),
-        );
-
-        let decision =
-            decision_identity(key(), "exec-1", "wi-1", "REJECT", Some("资料不全"), 5, "u1").unwrap();
-        assert_legacy_replay(
-            &decision,
-            "exec-1",
-            super::legacy::legacy_decision_digest_v2("wi-1", "REJECT", Some("资料不全"), 5, "u1"),
-        );
-        assert_legacy_replay(
-            &decision,
-            "exec-1",
-            super::legacy::legacy_decision_digest("wi-1", "REJECT", Some("资料不全"), 5, "u1"),
-        );
-
-        let cancel = cancel_identity(CancelIdentityParams {
-            idempotency_key: key(),
-            instance_id: "inst-1",
-            subject_version: 3,
-            expected_instance_version: 11,
-            expected_execution_version: 13,
-            expected_task_version: Some(17),
-            reason: "撤回",
-            actor_id: "u1",
-        })
-        .unwrap();
-        assert_legacy_replay(
-            &cancel,
-            "inst-1",
-            super::legacy::legacy_cancel_digest(3, 11, 13, Some(17), "撤回", "u1"),
-        );
-
-        let document_cancel = document_cancel_identity(DocumentCancelIdentityParams {
-            idempotency_key: key(),
-            instance_id: "inst-1",
-            subject_version: 3,
-            expected_document_version: 7,
-            expected_instance_version: 11,
-            expected_execution_version: 13,
-            expected_task_version: Some(17),
-            reason: "撤回",
-            actor_id: "u1",
-        })
-        .unwrap();
-        assert_legacy_replay(
-            &document_cancel,
-            "inst-1",
-            super::legacy::legacy_document_cancel_digest(3, 7, 11, 13, Some(17), "撤回", "u1"),
-        );
-
-        let resume = resume_identity(key(), "inst-1", 11, 13, 17, Some(19), "admin").unwrap();
-        assert_legacy_replay(
-            &resume,
-            "inst-1",
-            super::legacy::legacy_resume_digest(11, 13, 17, Some(19), "admin"),
-        );
-
-        let blocked = cancel_blocked_identity(CancelBlockedIdentityParams {
-            idempotency_key: key(),
-            instance_id: "inst-1",
-            blocker: "GRAPH_CORRUPTED",
-            expected_instance_version: 11,
-            expected_execution_version: 13,
-            expected_task_version: None,
-            reason: "人工终止",
-            actor_id: "admin",
-        })
-        .unwrap();
-        assert_legacy_replay(
-            &blocked,
-            "inst-1",
-            super::legacy::legacy_cancel_blocked_digest_v2(
-                "GRAPH_CORRUPTED",
-                11,
-                13,
-                None,
-                "人工终止",
-                "admin",
-            ),
-        );
-        assert_legacy_replay(
-            &blocked,
-            "inst-1",
-            super::legacy::legacy_cancel_blocked_digest("GRAPH_CORRUPTED", 11, 13, None, "人工终止", "admin"),
-        );
+    fn start_scope_candidates_returns_current_v3_scope_only() {
+        let scopes = start_scope_candidates("stock_adjustment", "STOCK_ADJUSTMENT", "adj-1", 3).unwrap();
+        assert_eq!(scopes.len(), 1);
+        assert!(scopes[0].starts_with("v3:"));
     }
 
     #[test]
@@ -383,13 +207,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn start_scope_candidates_pair_current_and_exact_legacy_scope() {
-        let scopes = start_scope_candidates("stock_adjustment", "STOCK_ADJUSTMENT", "adj-1", 3).unwrap();
-        assert_eq!(scopes.len(), 2);
-        assert!(scopes[0].starts_with("v3:"));
-        assert_eq!(scopes[1], "stock_adjustment\u{1f}STOCK_ADJUSTMENT\u{1f}adj-1\u{1f}3");
-    }
+
 
     #[test]
     fn upgrade_binding_is_v3_only_and_collision_free() {

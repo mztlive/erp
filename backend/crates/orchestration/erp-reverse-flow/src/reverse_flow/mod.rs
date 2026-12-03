@@ -14,7 +14,6 @@ mod commit_access;
 mod customer_refund;
 mod direct_return;
 mod draft_update;
-mod legacy_direct_completion;
 mod payment_posting;
 mod payment_reversal;
 mod purchase_return;

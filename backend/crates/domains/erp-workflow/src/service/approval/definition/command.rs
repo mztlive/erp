@@ -4,7 +4,7 @@ use std::time::Duration;
 use application_core::AuditActor;
 use bpm::graph::DefinitionGraph;
 use bpm::ids::{ApprovalCommandReceiptId, ApprovalProcessDefinitionId};
-use bpm::model::types::{ApprovalCommandKind, ApprovalDefinitionStatus, ModelError};
+use bpm::model::types::{ApprovalCommandKind, ModelError};
 use bpm::model::{
     ApprovalCommandIdentity, ApprovalCommandReceipt, ApprovalNodeDefinition, ApprovalProcessDefinition,
     CanonicalCommandPayload, CommandPayloadField, IdempotencyKey,
@@ -18,7 +18,6 @@ use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 pub(super) use replace_identity::replace_nodes_identity;
-use sha2::{Digest, Sha256};
 
 #[cfg(test)]
 use super::super::definition_dto::DefinitionNodeRequest;
@@ -40,31 +39,10 @@ pub(super) const RETIRE_DEFINITION_COMMAND_DOMAIN: &str = "approval.definition.r
 const DEFINITION_RESULT_REF_PREFIX: &str = "definition-v1:";
 const DEFINITION_COMMAND_RECOVERY_ATTEMPTS: usize = 8;
 
-/// 当前 v3 命令身份与唯一允许查询的旧格式候选。
+/// 当前 v3 命令身份。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PreparedDefinitionIdentity {
     pub(super) current: ApprovalCommandIdentity,
-    pub(super) legacy: Option<LegacyDefinitionIdentity>,
-}
-
-/// 历史定义命令的精确 scope/digest 配对与结果证明方式。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct LegacyDefinitionIdentity {
-    command_kind: ApprovalCommandKind,
-    scope_id: String,
-    payload_digest: String,
-    proof: LegacyDefinitionProof,
-}
-
-/// 旧收据只有能由结果中的不可变事实证明完整载荷时才可回放。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum LegacyDefinitionProof {
-    /// 创建来源不是不可变结果事实，必须失败关闭。
-    Unprovable,
-    /// 发布结果可由定义身份、发布人、状态和锁版本证明。
-    Published { definition_id: String, expected_lock: u64, actor_id: String },
-    /// 退役结果可由定义身份、退役人、状态和锁版本证明。
-    Retired { definition_id: String, expected_lock: u64, actor_id: String },
 }
 
 /// v3 收据中版本化、可校验的定义结果引用。
@@ -247,52 +225,20 @@ async fn replay_current_receipt(
 
 // 单一回放策略表（当前 V3 → 已登记历史候选），各命令入口共用。
 //
-// 事务内先读取 v3 收据；仅在 v3 不存在时读取命令声明的精确旧格式候选。
-// 当前格式一旦存在即由 `reconcile_identity` 决定回放或冲突，不得降级至旧格式。
+// 事务内读取当前 v3 收据；由 `reconcile_identity` 决定回放或冲突。
 //
 // 同载荷收据回读详情；无收据返回 `None`。
 //
 // 仓储读取失败、收据身份冲突或结果无法证明时返回错误。
 //
-// `identity`：当前 V3 身份与唯一历史候选；`expectation`：回放结果仍属原始资源的期望约束。
+// `identity`：当前 V3 身份；`expectation`：回放结果仍属原始资源的期望约束。
 pub(super) async fn replay_prepared_definition_receipt(
     db: &Database,
     identity: &PreparedDefinitionIdentity,
     expectation: &DefinitionResultExpectation,
     session: &mut dyn Executor,
 ) -> Result<Option<DefinitionDetailView>> {
-    if let Some(view) = replay_current_receipt(db, &identity.current, expectation, session).await? {
-        return Ok(Some(view));
-    }
-
-    let Some(legacy) = identity.legacy.as_ref() else {
-        return Ok(None);
-    };
-    replay_legacy_receipt(db, identity.current.idempotency_key(), legacy, session).await
-}
-
-// 按精确身份读取一个旧 scope/digest 候选，并以不可变结果事实证明完整载荷。
-async fn replay_legacy_receipt(
-    db: &Database,
-    key: &IdempotencyKey,
-    legacy: &LegacyDefinitionIdentity,
-    session: &mut dyn Executor,
-) -> Result<Option<DefinitionDetailView>> {
-    let Some(receipt) =
-        db.bpm_workflow().find_command_receipt(legacy.command_kind, &legacy.scope_id, key, session).await?
-    else {
-        return Ok(None);
-    };
-
-    receipt.reconcile(&legacy.payload_digest).map_err(map_model_error)?;
-
-    let graph = db
-        .bpm_workflow()
-        .load_definition_graph(&ApprovalProcessDefinitionId::new(receipt.result_ref.clone()), session)
-        .await?
-        .ok_or_else(idempotency_payload_conflict)?;
-    ensure_legacy_result(&receipt, &graph, &legacy.proof)?;
-    Ok(Some(detail_with_copies(db, &graph, session).await?))
+    replay_current_receipt(db, &identity.current, expectation, session).await
 }
 
 // 写入命令收据。
@@ -412,8 +358,8 @@ pub(super) fn parse_idempotency_key(raw: &str) -> Result<IdempotencyKey> {
     })
 }
 
-// 创建草稿的 v3 身份与唯一旧格式候选。
-// 返回当前 V3 身份，以及不可证明的旧格式候选。
+// 创建草稿的 v3 身份。
+// 返回当前 V3 身份。
 //
 // 身份构造失败时返回内部错误。
 //
@@ -438,24 +384,11 @@ pub(super) fn create_draft_identity(
             .field(CommandPayloadField::Text(actor_id)),
     )
     .map_err(map_identity_error)?;
-    Ok(PreparedDefinitionIdentity {
-        current,
-        legacy: Some(LegacyDefinitionIdentity {
-            command_kind: ApprovalCommandKind::DefinitionWrite,
-            scope_id: process_kind.as_str().to_string(),
-            payload_digest: legacy_payload_digest(&[
-                document_type.as_str(),
-                name,
-                draft_source.as_str(),
-                actor_id,
-            ]),
-            proof: LegacyDefinitionProof::Unprovable,
-        }),
-    })
+    Ok(PreparedDefinitionIdentity { current })
 }
 
-// 发布或退役的 v3 身份与可证明旧格式候选。
-// 返回当前 V3 身份及对应发布或退役证明。
+// 发布或退役的 v3 身份。
+// 返回当前 V3 身份。
 //
 // 命令种类不是发布或退役，或身份构造失败时返回内部错误。
 //
@@ -468,6 +401,9 @@ pub(super) fn lock_command_identity(
     expected_lock: u64,
     actor_id: &str,
 ) -> Result<PreparedDefinitionIdentity> {
+    if !matches!(command_kind, ApprovalCommandKind::PublishDefinition | ApprovalCommandKind::RetireDefinition) {
+        return Err(Error::Internal(crate::error::messages::approval::COMMAND_PUBLISH_FAILED.to_string()));
+    }
     let current = ApprovalCommandIdentity::new(
         command_kind,
         domain,
@@ -479,45 +415,7 @@ pub(super) fn lock_command_identity(
             .field(CommandPayloadField::Text(actor_id)),
     )
     .map_err(map_identity_error)?;
-
-    let proof = match command_kind {
-        ApprovalCommandKind::PublishDefinition => LegacyDefinitionProof::Published {
-            definition_id: definition_id.to_string(),
-            expected_lock,
-            actor_id: actor_id.to_string(),
-        },
-        ApprovalCommandKind::RetireDefinition => LegacyDefinitionProof::Retired {
-            definition_id: definition_id.to_string(),
-            expected_lock,
-            actor_id: actor_id.to_string(),
-        },
-        _ => {
-            return Err(Error::Internal(
-                crate::error::messages::approval::COMMAND_PUBLISH_FAILED.to_string(),
-            ));
-        },
-    };
-    Ok(PreparedDefinitionIdentity {
-        current,
-        legacy: Some(LegacyDefinitionIdentity {
-            command_kind,
-            scope_id: definition_id.to_string(),
-            payload_digest: legacy_payload_digest(&[&expected_lock.to_string(), actor_id]),
-            proof,
-        }),
-    })
-}
-
-// 为旧定义收据候选重建以 U+001F 拼接的历史摘要，只用于精确回读，不为新命令签名。
-fn legacy_payload_digest(parts: &[&str]) -> String {
-    let mut hasher = Sha256::new();
-    for (index, part) in parts.iter().enumerate() {
-        if index > 0 {
-            hasher.update([0x1f]);
-        }
-        hasher.update(part.as_bytes());
-    }
-    hex::encode(hasher.finalize())
+    Ok(PreparedDefinitionIdentity { current })
 }
 
 impl DefinitionCommandResultRef {
@@ -644,53 +542,6 @@ fn idempotency_payload_conflict() -> Error {
     Error::from_approval_code(ErrorCode::ApprovalIdempotencyPayloadConflict)
 }
 
-// 证明旧收据结果完整对应历史载荷；不可证明时不得降级回放。
-// 定义身份、状态、操作人与锁版本都吻合时无返回值。
-//
-// 无法证明时返回 `ApprovalIdempotencyPayloadConflict`。
-//
-// `proof`：发布或退役的历史证明；`Unprovable` 不能通过。
-pub(super) fn ensure_legacy_result(
-    receipt: &ApprovalCommandReceipt,
-    graph: &DefinitionGraph,
-    proof: &LegacyDefinitionProof,
-) -> Result<()> {
-    let definition = &graph.definition;
-    let proven = match proof {
-        LegacyDefinitionProof::Unprovable => false,
-        LegacyDefinitionProof::Published { definition_id, expected_lock, actor_id } => {
-            let published_lock = expected_lock.checked_add(2);
-            let retired_lock = expected_lock.checked_add(3);
-            let lock_matches = match definition.status {
-                ApprovalDefinitionStatus::Published => {
-                    published_lock == Some(definition.definition_lock_version())
-                },
-                ApprovalDefinitionStatus::Retired => {
-                    retired_lock == Some(definition.definition_lock_version())
-                },
-                ApprovalDefinitionStatus::Draft => false,
-            };
-            receipt.result_ref == *definition_id
-                && definition.base.id == *definition_id
-                && definition.published_by.as_ref().is_some_and(|actor| actor.as_str() == actor_id)
-                && definition.published_at.is_some()
-                && lock_matches
-        },
-        LegacyDefinitionProof::Retired { definition_id, expected_lock, actor_id } => {
-            receipt.result_ref == *definition_id
-                && definition.base.id == *definition_id
-                && definition.status == ApprovalDefinitionStatus::Retired
-                && expected_lock.checked_add(1) == Some(definition.definition_lock_version())
-                && definition.retired_by.as_ref().is_some_and(|actor| actor.as_str() == actor_id)
-                && definition.retired_at.is_some()
-        },
-    };
-    if proven {
-        return Ok(());
-    }
-    Err(idempotency_payload_conflict())
-}
-
 // 使用统一入口检查固定动作及真实单据类型的管理资格。
 // 回放与 Fresh 必须共用本检查，禁止用账号级 Casbin 判定绕过停用角色。
 //
@@ -767,7 +618,7 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
     use serde_json::json;
 
-    use super::super::replace::{next_transition_ids, prepare_definition_nodes};
+    use super::super::replace::prepare_definition_nodes;
     use super::super::test_support::{two_node_publish_graph, unavailable_service};
     use super::*;
 
@@ -1043,80 +894,4 @@ mod tests {
         );
     }
 
-    // 验证：旧收据只按精确候选读取；发布/退役可由不可变事实证明，创建来源不可证明。
-    #[test]
-    fn legacy_definition_receipts_require_complete_immutable_proof() {
-        let key = IdempotencyKey::parse("key-legacy").unwrap();
-        let identity = lock_command_identity(
-            key,
-            ApprovalCommandKind::PublishDefinition,
-            PUBLISH_DEFINITION_COMMAND_DOMAIN,
-            "def-1",
-            2,
-            "admin",
-        )
-        .unwrap();
-        let mut receipt = ApprovalCommandReceipt::new(
-            ApprovalCommandReceiptId::new("receipt-legacy"),
-            &identity.current,
-            "def-1",
-            Timestamp::from_unix_secs(1).unwrap(),
-        )
-        .unwrap();
-        receipt.scope_id = "def-1".to_string();
-        receipt.payload_digest = legacy_payload_digest(&["2", "admin"]);
-
-        let draft = two_node_publish_graph();
-        let refreshed = DefinitionGraph::rebuild_draft(
-            &draft.definition,
-            draft.nodes,
-            next_transition_ids(2),
-            Timestamp::from_unix_secs(2).unwrap(),
-        )
-        .unwrap();
-        let mut published = refreshed;
-        published
-            .definition
-            .publish(ParticipantId::new("admin").unwrap(), Timestamp::from_unix_secs(3).unwrap())
-            .unwrap();
-        ensure_legacy_result(
-            &receipt,
-            &published,
-            &LegacyDefinitionProof::Published {
-                definition_id: "def-1".to_string(),
-                expected_lock: 2,
-                actor_id: "admin".to_string(),
-            },
-        )
-        .expect("发布旧结果可证明");
-        assert!(
-            ensure_legacy_result(
-                &receipt,
-                &published,
-                &LegacyDefinitionProof::Published {
-                    definition_id: "def-1".to_string(),
-                    expected_lock: 2,
-                    actor_id: "other".to_string(),
-                },
-            )
-            .is_err()
-        );
-        assert!(ensure_legacy_result(&receipt, &published, &LegacyDefinitionProof::Unprovable,).is_err());
-
-        let retire_expected = published.definition.definition_lock_version();
-        published
-            .definition
-            .retire(ParticipantId::new("admin").unwrap(), Timestamp::from_unix_secs(4).unwrap())
-            .unwrap();
-        ensure_legacy_result(
-            &receipt,
-            &published,
-            &LegacyDefinitionProof::Retired {
-                definition_id: "def-1".to_string(),
-                expected_lock: retire_expected,
-                actor_id: "admin".to_string(),
-            },
-        )
-        .expect("退役旧结果可证明");
-    }
 }

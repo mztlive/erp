@@ -347,12 +347,6 @@ pub(crate) mod reverse_flow {
         Error::ValidationError("至少提供一个售后拆单组".into())
     }
 
-    pub(crate) fn procurement_blocked() -> Error {
-        Error::BusinessLogicError(
-            "历史直退单的原采购减量或款票结清依据不足，请核对原采购版本及财务记录".into(),
-        )
-    }
-
     pub(crate) const PROCUREMENT_CUSTOMER_BLOCKED: &str = "采购直退须关联客户直退供应商的退货退款售后单";
     pub(crate) fn procurement_disallowed() -> Error {
         Error::BusinessLogicError("当前售后单已发生红字过账或采购/留仓处置，不能执行采购退回".into())
@@ -481,9 +475,6 @@ pub(crate) mod reverse_flow {
     pub(crate) const PURCHASE_RETURN_RETURN_DISALLOWED: &str = "关联售后单的采购退货不能更换退货方式";
     pub(crate) const PURCHASE_RETURN_RETURN_REFUND_BLOCKED: &str =
         "无实物采购退货须关联无实物退回的退货退款售后单";
-    pub(crate) fn purchase_return_revision_changed() -> Error {
-        Error::ConflictError("采购退货单版本已变化，请刷新后重试".into())
-    }
 
     pub(crate) fn purchase_return_settlement_missing() -> Error {
         Error::ValidationError("采购退货单缺少结算主体，请补充后再提交".into())

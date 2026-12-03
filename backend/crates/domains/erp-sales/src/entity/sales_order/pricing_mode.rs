@@ -1,6 +1,6 @@
-//! 销售成交单价的编辑方式；历史行保留手工成交价。
+//! 销售成交单价的编辑方式；缺省保留手工成交价。
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 /// 销售草稿成交价采用数量参考价或用户手工价格。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 pub enum SalesPricingMode {
     /// 根据精确 SKU 修订和销售数量匹配含税参考价。
     Auto,
-    /// 保留用户录入的成交单价；缺省历史行使用该模式。
+    /// 保留用户录入的成交单价；缺省行使用该模式。
     #[default]
     Manual,
 }
@@ -18,19 +18,6 @@ impl SalesPricingMode {
     /// 结果：手工模式返回 `true`。
     pub fn is_manual(&self) -> bool {
         *self == Self::Manual
-    }
-
-    // 读出旧单据时统一使用手工模式，保留已记录的成交单价和金额。
-    pub(crate) fn deserialize_stored<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(remote = "SalesPricingMode", rename_all = "SCREAMING_SNAKE_CASE")]
-        enum StoredPricingMode {
-            Auto,
-            #[serde(alias = "GIFT")]
-            Manual,
-        }
-
-        StoredPricingMode::deserialize(deserializer)
     }
 }
 
@@ -54,7 +41,7 @@ mod tests {
     }
 
     #[test]
-    fn legacy_mode_is_read_from_stored_lines_and_rejected_in_requests() {
+    fn legacy_gift_mode_is_rejected_in_stored_lines_and_requests() {
         use crate::entity::sales_order::{
             SalesOrderWorkingCopyId, SalesOrderWorkingCopyLine, SalesOrderWorkingCopyLineId,
         };
@@ -71,10 +58,7 @@ mod tests {
         let mut stored = bson::serialize_to_document(&line).unwrap();
         stored.insert("pricing_mode", "GIFT");
 
-        let restored: SalesOrderWorkingCopyLine = bson::deserialize_from_document(stored).unwrap();
-        assert_eq!(restored, line);
-        assert_eq!(restored.pricing_mode, SalesPricingMode::Manual);
-        assert_eq!(restored.unit_price_gross, Some(zero));
+        assert!(bson::deserialize_from_document::<SalesOrderWorkingCopyLine>(stored).is_err());
         assert!(serde_json::from_value::<SalesPricingMode>(serde_json::json!("GIFT")).is_err());
     }
 }

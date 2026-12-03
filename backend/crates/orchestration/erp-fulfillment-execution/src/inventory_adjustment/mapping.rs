@@ -4,20 +4,17 @@ use erp_inventory::{
 };
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::service::approval::execution::idempotency::{
-    PreparedCommandIdentity, legacy_payload_digest, legacy_standard_start_receipt_identity,
-    legacy_start_receipt_identity, normalize_idempotency_key, specialized_start_identity,
-    start_scope_candidates,
+    PreparedCommandIdentity, normalize_idempotency_key, specialized_start_identity, start_scope_candidates,
 };
 use erp_workflow::service::approval::process_kind::process_kind_of;
 
 use crate::{Error, Result};
 
-const STOCK_ADJUSTMENT_START_DIGEST_VERSION: &str = "STOCK_ADJUSTMENT_START_V1";
 const STOCK_ADJUSTMENT_START_VARIANT: &str = "STOCK_ADJUSTMENT_SUBMISSION";
 
-// 返回库存调整启动命令的当前 V3 与历史无前缀作用域。
+// 返回库存调整启动命令的当前 V3 作用域。
 //
-// `adjustment_id` 为库存调整单主键；`target_subject_version` 为本次启动冻结的主题版本。返回作用域候选，当前作用域在前。
+// `adjustment_id` 为库存调整单主键；`target_subject_version` 为本次启动冻结的主题版本。返回仅含当前 V3 作用域的列表。
 //
 // 作用域构造失败时返回下层对应错误。
 pub(super) fn stock_adjustment_start_scopes(
@@ -34,59 +31,10 @@ pub(super) fn stock_adjustment_start_scopes(
     .map_err(Error::from)
 }
 
-// 对完整规范化库存调整提交载荷计算版本化摘要。
-//
-// `req` 为库存调整提交载荷；`actor_id` 为提交人标识。返回带 `v1:` 前缀的载荷摘要。
-//
-// 明细行主键或数量非法时返回 `ValidationError`；摘要序列化失败时返回 `Internal`。
-pub(super) fn stock_adjustment_start_digest(
-    req: &SubmitStockAdjustmentRequest,
-    actor_id: &str,
-) -> Result<String> {
-    let mut lines = build_adjustment_line_updates(&req.lines)?
-        .into_iter()
-        .map(|line| {
-            (
-                line.line_id,
-                line.quantity.to_decimal().normalize().to_string(),
-                line.direction.map(|value| value.as_str()).unwrap_or("").to_string(),
-            )
-        })
-        .collect::<Vec<_>>();
-    lines.sort();
-    let mut balances = req
-        .balances
-        .iter()
-        .map(|balance| (balance.balance_id.clone(), balance.expected_version.to_string()))
-        .collect::<Vec<_>>();
-    balances.sort();
-
-    // 固定顺序 JSON tuple 负责字符串转义与字段边界。不得复用 U+001F/NULL
-    // 拼接格式：note、ID 等外部文本可合法包含这些字符，拼接会产生碰撞。
-    let canonical = serde_json::to_string(&(
-        STOCK_ADJUSTMENT_START_DIGEST_VERSION,
-        req.expected_version.to_string(),
-        req.expected_subject_version.to_string(),
-        req.reason_type.as_str(),
-        lines,
-        balances,
-        req.note.trim(),
-        req.occurred_at.to_string(),
-        actor_id,
-    ))
-    .map_err(|error| {
-        Error::Internal(crate::errors::formatting::inventory_adjustment!(
-            inventory_submission_failed,
-            error = error
-        ))
-    })?;
-    Ok(format!("v1:{}", legacy_payload_digest(&canonical)))
-}
-
-// 构造库存调整完整提交载荷的当前 V3 身份，并登记两代精确历史候选。
+// 构造库存调整完整提交载荷的当前 V3 身份。
 //
 // `adjustment_id` 为库存调整单主键；`req` 为库存调整提交载荷；`actor_id` 为提交人标识；`binding_id` 为冻结的审批定义标识；`definition_version`
-// 为冻结的定义版本。返回当前身份，并附带两代历史身份候选。幂等键非法、明细无法规范化，或身份构造失败时返回对应错误。
+// 为冻结的定义版本。返回当前 V3 身份。幂等键非法、明细无法规范化，或身份构造失败时返回对应错误。
 pub(super) fn stock_adjustment_start_identity(
     adjustment_id: &str,
     req: &SubmitStockAdjustmentRequest,
@@ -97,7 +45,7 @@ pub(super) fn stock_adjustment_start_identity(
     let key = normalize_idempotency_key(&req.idempotency_key)?;
     let process_kind = process_kind_of(DocumentType::StockAdjustment);
     let payload = StartPayload::new(req)?;
-    let identity = specialized_start_identity(
+    specialized_start_identity(
         key,
         process_kind.as_str(),
         DocumentType::StockAdjustment.as_str(),
@@ -105,29 +53,8 @@ pub(super) fn stock_adjustment_start_identity(
         req.expected_subject_version,
         STOCK_ADJUSTMENT_START_VARIANT,
         payload.fields(req, actor_id, binding_id, definition_version),
-    )?;
-    if req.resubmission_reason.is_some() {
-        return Ok(identity);
-    }
-
-    let identity = identity
-        .with_legacy(legacy_start_receipt_identity(
-            process_kind.as_str(),
-            DocumentType::StockAdjustment.as_str(),
-            adjustment_id,
-            req.expected_subject_version,
-            stock_adjustment_start_digest(req, actor_id)?,
-        ))
-        .with_legacy(legacy_standard_start_receipt_identity(
-            process_kind.as_str(),
-            DocumentType::StockAdjustment.as_str(),
-            adjustment_id,
-            req.expected_subject_version,
-            binding_id,
-            definition_version,
-            actor_id,
-        ));
-    Ok(identity)
+    )
+    .map_err(Error::from)
 }
 
 /// 规范化启动摘要所需的拥有数据；字段视图只负责序列化，不改变领域校验。
@@ -208,26 +135,20 @@ impl StartPayload {
     }
 }
 
-// 未知结果查询仅接受作用域与摘要版本的精确历史配对。
+// 未知结果查询仅接受当前 V3 作用域与 `v3:` 摘要配对。
 //
-// `scope_id` 为收据上的作用域；`payload_digest` 为收据上的载荷摘要；`scopes` 为当前与历史作用域；长度不是 2 时一律拒绝。
+// `scope_id` 为收据上的作用域；`payload_digest` 为收据上的载荷摘要；`scopes` 为当前 V3 作用域列表；长度不是 1 时一律拒绝。
 //
-// 当前作用域配 `v3:` 摘要，或历史作用域配 `v1:` 或裸 SHA-256 摘要时返回 `true`。
+// 当前作用域配 `v3:` 摘要时返回 `true`。
 pub(super) fn is_supported_start_receipt_identity(
     scope_id: &str,
     payload_digest: &str,
     scopes: &[String],
 ) -> bool {
-    let [current_scope, legacy_scope] = scopes else {
+    let [current_scope] = scopes else {
         return false;
     };
-    if scope_id == current_scope {
-        return has_versioned_sha256(payload_digest, "v3:");
-    }
-    if scope_id == legacy_scope {
-        return has_versioned_sha256(payload_digest, "v1:") || has_bare_sha256(payload_digest);
-    }
-    false
+    scope_id == current_scope && has_versioned_sha256(payload_digest, "v3:")
 }
 
 fn has_versioned_sha256(value: &str, prefix: &str) -> bool {

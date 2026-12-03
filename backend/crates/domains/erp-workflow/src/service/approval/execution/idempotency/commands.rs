@@ -3,11 +3,7 @@
 use bpm::model::types::ApprovalCommandKind;
 use bpm::model::{CanonicalCommandPayload, CommandPayloadField, IdempotencyKey};
 
-use super::identity::{LegacyReceiptIdentity, PreparedCommandIdentity, current_identity};
-use super::legacy::{
-    legacy_cancel_blocked_digest, legacy_cancel_blocked_digest_v2, legacy_cancel_digest,
-    legacy_decision_digest, legacy_decision_digest_v2, legacy_document_cancel_digest, legacy_resume_digest,
-};
+use super::identity::{PreparedCommandIdentity, current_identity};
 use crate::error::Result;
 
 const DECISION_DOMAIN: &str = "APPROVAL_EXECUTION_DECISION";
@@ -48,20 +44,7 @@ pub fn decision_identity(
         digest_payload,
     )?;
 
-    let legacy_scope = execution_id.to_string();
-    Ok(PreparedCommandIdentity::new(
-        current,
-        vec![
-            LegacyReceiptIdentity::exact(
-                legacy_scope.clone(),
-                legacy_decision_digest_v2(work_item_id, decision, reason, expected_task_version, actor_id),
-            ),
-            LegacyReceiptIdentity::exact(
-                legacy_scope,
-                legacy_decision_digest(work_item_id, decision, reason, expected_task_version, actor_id),
-            ),
-        ],
-    ))
+    Ok(PreparedCommandIdentity::new(current))
 }
 
 /// 通用审批取消命令身份参数。
@@ -136,20 +119,7 @@ pub fn cancel_identity(params: CancelIdentityParams<'_>) -> Result<PreparedComma
         ),
     )?;
 
-    Ok(PreparedCommandIdentity::new(
-        current,
-        vec![LegacyReceiptIdentity::exact(
-            instance_id,
-            legacy_cancel_digest(
-                subject_version,
-                expected_instance_version,
-                expected_execution_version,
-                expected_task_version,
-                reason,
-                actor_id,
-            ),
-        )],
-    ))
+    Ok(PreparedCommandIdentity::new(current))
 }
 
 /// 业务单据普通撤回命令身份参数。
@@ -228,21 +198,7 @@ pub fn document_cancel_identity(params: DocumentCancelIdentityParams<'_>) -> Res
         digest_payload,
     )?;
 
-    Ok(PreparedCommandIdentity::new(
-        current,
-        vec![LegacyReceiptIdentity::exact(
-            instance_id,
-            legacy_document_cancel_digest(
-                subject_version,
-                expected_document_version,
-                expected_instance_version,
-                expected_execution_version,
-                expected_task_version,
-                reason,
-                actor_id,
-            ),
-        )],
-    ))
+    Ok(PreparedCommandIdentity::new(current))
 }
 
 /// 形成原审批人恢复的 V3 身份与无前缀历史身份。
@@ -276,19 +232,7 @@ pub fn resume_identity(
         digest_payload,
     )?;
 
-    Ok(PreparedCommandIdentity::new(
-        current,
-        vec![LegacyReceiptIdentity::exact(
-            instance_id,
-            legacy_resume_digest(
-                expected_instance_version,
-                expected_execution_version,
-                expected_assignment_version,
-                expected_closed_task_version,
-                actor_id,
-            ),
-        )],
-    ))
+    Ok(PreparedCommandIdentity::new(current))
 }
 
 /// 受阻取消命令身份参数。
@@ -363,33 +307,7 @@ pub fn cancel_blocked_identity(params: CancelBlockedIdentityParams<'_>) -> Resul
         digest_payload,
     )?;
 
-    Ok(PreparedCommandIdentity::new(
-        current,
-        vec![
-            LegacyReceiptIdentity::exact(
-                instance_id,
-                legacy_cancel_blocked_digest_v2(
-                    blocker,
-                    expected_instance_version,
-                    expected_execution_version,
-                    expected_task_version,
-                    reason,
-                    actor_id,
-                ),
-            ),
-            LegacyReceiptIdentity::exact(
-                instance_id,
-                legacy_cancel_blocked_digest(
-                    blocker,
-                    expected_instance_version,
-                    expected_execution_version,
-                    expected_task_version,
-                    reason,
-                    actor_id,
-                ),
-            ),
-        ],
-    ))
+    Ok(PreparedCommandIdentity::new(current))
 }
 
 /// 形成未提交业务单据绑定升级的唯一 V3 命令身份。
@@ -430,7 +348,7 @@ pub fn upgrade_binding_identity(
         scope_payload,
         digest_payload,
     )?;
-    Ok(PreparedCommandIdentity::new(current, Vec::new()))
+    Ok(PreparedCommandIdentity::new(current))
 }
 
 fn instance_scope_payload(instance_id: &str) -> CanonicalCommandPayload {

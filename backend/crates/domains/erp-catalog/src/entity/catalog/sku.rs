@@ -19,15 +19,6 @@ use crate::entity::catalog::status::{EnableStatus, ListingStatus};
 /// SKU 编号最大长度。
 const SKU_NO_MAX_LEN: usize = 64;
 
-// 上架概念引入前的 SKU 均视为延续原有可售行为，读取时兼容为已上架。
-//
-// 仓储投影的 `serde default` 引用同一口径（erp-catalog-007）。
-//
-// 返回 [`ListingStatus::Listed`]。
-pub(crate) fn legacy_listing_status() -> ListingStatus {
-    ListingStatus::Listed
-}
-
 /// SKU 创建数据。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SkuData {
@@ -133,8 +124,7 @@ pub struct Sku {
     pub base_unit_id: UnitOfMeasureId,
     /// 规范化规格签名（创建后不可变）。
     pub specification_signature: String,
-    /// 上架状态；旧数据缺少字段时按原有可售行为兼容为已上架。
-    #[serde(default = "legacy_listing_status")]
+    /// 上架状态。
     pub listing_status: ListingStatus,
 }
 
@@ -413,16 +403,14 @@ mod tests {
         assert!(Sku::new(SkuId::new("sku-1"), invalid, "admin-1").is_err());
     }
 
-    // 上架概念引入前的旧文档缺字段时保持原有可售行为。
+    // 缺少上架状态字段时按严格模式拒绝反序列化。
     #[test]
-    fn legacy_document_without_listing_status_is_treated_as_listed() {
+    fn document_without_listing_status_is_rejected() {
         let sku = Sku::new(SkuId::new("sku-1"), data(), "admin-1").unwrap();
         let mut value = serde_json::to_value(sku).unwrap();
         value.as_object_mut().unwrap().remove("listing_status");
 
-        let restored: Sku = serde_json::from_value(value).unwrap();
-
-        assert_eq!(restored.listing_status, ListingStatus::Listed);
+        assert!(serde_json::from_value::<Sku>(value).is_err());
     }
 
     // 新规格不得猜测既有身份，既有 SKU 按状态和意图分类编辑动作。

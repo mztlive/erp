@@ -66,15 +66,12 @@ impl<'a> CatalogRepository<'a> {
 
 /// 当前启用 SKU 是否上架的聚合表达式。
 ///
-/// 与商品列表管道共用：缺失 `listing_status` 视为已上架，保持旧文档可售语义。
+/// 与商品列表管道共用：精确比对 `listing_status` 为已上架。
 ///
-/// 返回 `$eq`/`$ifNull` 表达式文档。
+/// 返回 `$eq` 表达式文档。
 pub fn sku_is_listed_expr() -> Document {
     doc! {
-        "$eq": [
-            { "$ifNull": ["$listing_status", ListingStatus::Listed.as_str()] },
-            ListingStatus::Listed.as_str(),
-        ]
+        "$eq": ["$listing_status", ListingStatus::Listed.as_str()]
     }
 }
 
@@ -177,7 +174,7 @@ mod tests {
         ProductListingSummary::new(product_id, listed_sku_count, sku_count)
     }
 
-    // 上架汇总管道固定一次 `$in` 聚合，并与列表管道共用缺失 `listing_status` 口径。
+    // 上架汇总管道固定一次 `$in` 聚合，并与列表管道共用精确 `listing_status` 匹配口径。
     #[test]
     fn listing_summary_pipeline_is_bounded_and_shares_listed_expr() {
         let pipeline = listing_summary_pipeline(&["product-1".to_string(), "product-2".to_string()]);
@@ -192,10 +189,10 @@ mod tests {
         assert!(json.contains("deleted_at"));
         assert!(json.contains("listed_sku_count"));
 
-        assert!(listed.contains("$ifNull"));
+        assert!(!listed.contains("$ifNull"));
         assert!(listed.contains("listing_status"));
         assert!(listed.contains("listed"));
-        assert!(json.contains(&listed[1..listed.len().saturating_sub(1)]) || json.contains("$ifNull"));
+        assert!(json.contains(&listed[1..listed.len().saturating_sub(1)]));
     }
 
     // 空输入不产生管道访问；零 SKU 与全部停用均归为零计数。

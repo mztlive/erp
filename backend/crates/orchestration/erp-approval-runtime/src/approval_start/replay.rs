@@ -122,9 +122,7 @@ mod tests {
     use erp_core::common::time::Instant;
     use erp_workflow::ErrorCode;
     use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
-    use erp_workflow::service::approval::execution::idempotency::{
-        PreparedCommandIdentity, legacy_payload_digest,
-    };
+    use erp_workflow::service::approval::execution::idempotency::PreparedCommandIdentity;
     use persistence_core::NoTransaction;
 
     use super::*;
@@ -183,10 +181,10 @@ mod tests {
             .unwrap()
         }
 
-        fn legacy_receipt(&self) -> ApprovalCommandReceipt {
+        fn non_v3_receipt(&self) -> ApprovalCommandReceipt {
             let mut receipt = self.receipt();
-            receipt.scope_id = self.identity().scope_candidates()[1].to_string();
-            receipt.payload_digest = legacy_payload_digest("definition-1\u{1f}2\u{1f}3\u{1f}actor-1");
+            receipt.scope_id = "sales_order\u{1f}sales_order\u{1f}order-1\u{1f}3".to_string();
+            receipt.payload_digest = "legacy-digest".to_string();
             receipt
         }
 
@@ -265,7 +263,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn missing_receipt_queries_v3_then_legacy_and_never_reads_an_instance() {
+    async fn missing_receipt_queries_v3_and_never_reads_an_instance() {
         let fixture = Fixture::new();
         let store = RecordingStore::new(Vec::new(), Some(fixture.instance()));
 
@@ -275,21 +273,16 @@ mod tests {
         assert_eq!(result, None);
         assert_eq!(
             store.calls.lock().unwrap().iter().map(|(call, _)| call.clone()).collect::<Vec<_>>(),
-            fixture
-                .identity()
-                .scope_candidates()
-                .iter()
-                .map(|scope| format!("receipt:{scope}"))
-                .collect::<Vec<_>>()
+            vec![format!("receipt:{}", fixture.identity().scope_candidates()[0])]
         );
     }
 
     #[tokio::test]
     async fn current_receipt_wins_and_reads_its_exact_instance_with_the_same_executor() {
         let fixture = Fixture::new();
-        let mut legacy = fixture.legacy_receipt();
-        legacy.result_ref = "another-instance".into();
-        let store = RecordingStore::new(vec![fixture.receipt(), legacy], Some(fixture.instance()));
+        let mut non_v3 = fixture.non_v3_receipt();
+        non_v3.result_ref = "another-instance".into();
+        let store = RecordingStore::new(vec![fixture.receipt(), non_v3], Some(fixture.instance()));
         let mut executor = NoTransaction;
         let executor_id = &mut executor as *mut NoTransaction as usize;
 
@@ -306,22 +299,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn legacy_receipt_replays_when_current_scope_is_absent() {
-        let fixture = Fixture::new();
-        let store = RecordingStore::new(vec![fixture.legacy_receipt()], Some(fixture.instance()));
-        let result = replay_from_store(&store, fixture.expected(), "key-1", errors(), &mut NoTransaction)
-            .await
-            .unwrap();
-        assert_eq!(result.as_deref(), Some("original-instance"));
-        assert_eq!(store.calls.lock().unwrap().len(), 3);
-    }
-
-    #[tokio::test]
-    async fn conflicting_current_receipt_does_not_fall_back_to_matching_legacy() {
+    async fn conflicting_current_receipt_fails_with_payload_conflict() {
         let fixture = Fixture::new();
         let mut current = fixture.receipt();
         current.payload_digest = "different-payload".into();
-        let store = RecordingStore::new(vec![current, fixture.legacy_receipt()], Some(fixture.instance()));
+        let store = RecordingStore::new(vec![current, fixture.non_v3_receipt()], Some(fixture.instance()));
 
         let error = replay_from_store(&store, fixture.expected(), "key-1", errors(), &mut NoTransaction)
             .await

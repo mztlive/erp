@@ -36,10 +36,9 @@ pub use cancel::{
 };
 pub use decision::{DecisionExecutionInput, prepare_decision};
 pub use idempotency::{
-    LegacyReceiptIdentity, PreparedCommandIdentity, ReceiptBranch, command_may_have_committed,
-    command_recovery_delay, legacy_payload_digest, legacy_standard_start_receipt_identity,
-    legacy_start_receipt_identity, map_receipt_first_write_error, payload_conflict_error,
-    specialized_start_identity, upgrade_binding_identity,
+    PreparedCommandIdentity, ReceiptBranch, command_may_have_committed, command_recovery_delay,
+    map_receipt_first_write_error, payload_conflict_error, specialized_start_identity,
+    upgrade_binding_identity,
 };
 pub use notification_worker::ApprovalNotificationOutboxPort;
 pub use resume::{ResumeExecutionInput, prepare_resume};
