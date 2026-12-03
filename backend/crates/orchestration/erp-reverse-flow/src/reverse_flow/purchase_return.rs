@@ -9,13 +9,12 @@ use erp_core::common::time::Instant;
 use erp_core::ids::{PurchaseOrderId, PurchaseReturnLineId, PurchaseReturnOrderId, SalesReturnCaseId};
 use erp_core::money::{Amount, Quantity, Rate};
 use erp_finance::entity::cost::CostStage;
-use erp_finance::repository::{
-    CostExt, PayableExt,
-    prelude::{CostEntryRepositoryExt, PayableAccountRepositoryExt},
-};
+use erp_finance::repository::prelude::{CostEntryRepositoryExt, PayableAccountRepositoryExt};
+use erp_finance::repository::{CostExt, PayableExt};
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::AccessTarget;
-use erp_inventory::repository::{InventoryExt, prelude::StockBalanceRepositoryExt};
+use erp_inventory::repository::InventoryExt;
+use erp_inventory::repository::prelude::StockBalanceRepositoryExt;
 use erp_inventory::service::returns::{PurchaseReturnOutLine, post_purchase_return_out_line};
 use erp_permissions::{internal, purchase_order, returns};
 use erp_procure_to_pay::procure_to_pay::return_finance::sync_return_finance;
@@ -675,6 +674,10 @@ impl ReturnsProcess {
                             crate::errors::messages::reverse_flow::PURCHASE_RETURN_LINE_MISSING_UNAVAILABLE
                                 .to_string(),
                         ));
+                    }
+                    if order.return_mode == ReturnMode::CompanyWarehouseToSupplier {
+                        validate_warehouse_return_capacity(&db, &po, &lines, Some(&order.base.id), executor)
+                            .await?;
                     }
 
                     // 校验每一处出库仓库的数据范围
@@ -1841,6 +1844,25 @@ async fn validate_warehouse_return_capacity(
         *prior_by_key.entry(key).or_insert(zero) += pl.return_quantity.to_decimal();
     }
 
+    let receipt_mappings = db.fulfillment().posted_receipt_line_mappings(&po_id_typed, executor).await?;
+    let po_line_of_receipt_line: HashMap<String, String> = receipt_mappings
+        .iter()
+        .map(|(receipt_line_id, po_rev_line_id)| (receipt_line_id.to_string(), po_rev_line_id.to_string()))
+        .collect();
+    let receipt_line_ids: Vec<_> =
+        receipt_mappings.into_iter().map(|(receipt_line_id, _)| receipt_line_id).collect();
+    let active_reservations =
+        db.inventory().operable_reservations_for_purchase_receipt_lines(&receipt_line_ids, executor).await?;
+    let mut reserved_by_key = HashMap::new();
+    for reservation in active_reservations {
+        if let Some(source_receipt_line_id) = reservation.source_receipt_line_id
+            && let Some(po_line_id) = po_line_of_receipt_line.get(source_receipt_line_id.as_ref())
+        {
+            let key = sales_line_of_po_line.get(po_line_id).cloned().unwrap_or_else(|| po_line_id.clone());
+            *reserved_by_key.entry(key).or_insert(zero) += reservation.reserved_quantity.to_decimal();
+        }
+    }
+
     let mut requested_by_key = HashMap::new();
     for line in lines {
         let key = sales_line_of_po_line
@@ -1851,15 +1873,38 @@ async fn validate_warehouse_return_capacity(
             .entry(key.clone())
             .and_modify(|v| *v += line.return_quantity.to_decimal())
             .or_insert_with(|| line.return_quantity.to_decimal());
-        let max_allowed = received_by_key.get(&key).copied().unwrap_or(zero)
-            - prior_by_key.get(&key).copied().unwrap_or(zero);
-        if total_req > max_allowed {
-            return Err(Error::ValidationError(crate::errors::formatting::reverse_flow!(
-                purchase_return_quantity_exceeded,
-                max_allowed.max(zero),
-                total_req = total_req
-            )));
+        check_unreserved_return_capacity(
+            Quantity::try_from(total_req)?,
+            Quantity::try_from(received_by_key.get(&key).copied().unwrap_or(zero))?,
+            Quantity::try_from(prior_by_key.get(&key).copied().unwrap_or(zero))?,
+            Quantity::try_from(reserved_by_key.get(&key).copied().unwrap_or(zero))?,
+        )?;
+    }
+    Ok(())
+}
+
+fn check_unreserved_return_capacity(
+    total_req: Quantity,
+    received: Quantity,
+    prior: Quantity,
+    reserved: Quantity,
+) -> Result<()> {
+    let zero = Quantity::from_str("0")?.to_decimal();
+    let total_req = total_req.to_decimal();
+    let reserved = reserved.to_decimal();
+    let raw_available = (received.to_decimal() - prior.to_decimal()).max(zero);
+    let max_allowed = (raw_available - reserved).max(zero);
+    if total_req > max_allowed {
+        if reserved > zero && total_req <= raw_available {
+            return Err(Error::BusinessLogicError(
+                "该采购入库库存仍被销售预占，请先释放对应预占后再发起或过账采购退货".to_string(),
+            ));
         }
+        return Err(Error::ValidationError(crate::errors::formatting::reverse_flow!(
+            purchase_return_quantity_exceeded,
+            max_allowed,
+            total_req = total_req
+        )));
     }
     Ok(())
 }
@@ -2644,5 +2689,13 @@ mod creation_authorization_tests {
             build_outbound_pr_command_receipt("pro-1", &out_1, &actor).unwrap(),
             build_outbound_pr_command_receipt("pro-1", &out_2, &actor).unwrap()
         );
+    }
+
+    #[test]
+    fn warehouse_return_capacity_blocks_reserved_po_receipt_stock() {
+        let q = |s: &str| Quantity::from_str(s).unwrap();
+        assert!(check_unreserved_return_capacity(q("5"), q("10"), q("2"), q("3")).is_ok());
+        let err = check_unreserved_return_capacity(q("6"), q("10"), q("2"), q("3")).unwrap_err();
+        assert!(matches!(err, Error::BusinessLogicError(msg) if msg.contains("预占")));
     }
 }

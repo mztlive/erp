@@ -118,6 +118,7 @@ impl CatalogService {
             sku_no: query.sku_no,
             ids: None,
             product_id: query.product_id,
+            product_ids: query.product_ids,
             status: query.status,
             listing_status: query.listing_status,
             page: query.paging.page,
@@ -174,6 +175,7 @@ impl CatalogService {
         params.validate()?;
         let query = params.normalized()?;
         let filter = SkuRevisionFilter {
+            ids: query.ids,
             sku_id: query.sku_id,
             name: query.name,
             barcode: query.barcode,

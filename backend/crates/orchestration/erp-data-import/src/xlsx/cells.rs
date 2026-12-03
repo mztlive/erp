@@ -31,7 +31,7 @@ pub(crate) struct SheetLimits {
 
 impl SheetLimits {
     pub(crate) const CUSTOMER: Self =
-        Self { columns: 64, rows: 10_000, retained_columns: 64, expanded_text_bytes: None };
+        Self { columns: 64, rows: 10_000, retained_columns: 64, expanded_text_bytes: Some(8 * 1024 * 1024) };
 }
 
 pub(crate) struct MergeRange {

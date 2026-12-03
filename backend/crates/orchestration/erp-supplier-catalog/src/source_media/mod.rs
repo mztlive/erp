@@ -185,16 +185,12 @@ fn archived_asset_id(image: &CatalogImage) -> Option<FileAssetId> {
 fn retain_without_download(
     source: &CatalogImage,
     position: usize,
-    only_missing: bool,
     sources: &mut Vec<CatalogImage>,
     media: &mut Vec<ProductMediaInput>,
 ) -> bool {
     if source.source_valid == Some(false) {
         sources.push(source.clone());
         return true;
-    }
-    if !only_missing {
-        return false;
     }
     let Some(file_asset_id) = archived_asset_id(source) else { return false };
     let reference = ProductMediaInput {
@@ -220,8 +216,6 @@ struct MediaPreparation<'a> {
     requests: Vec<PendingFileAssetRequest>,
     verification_errors: Vec<String>,
     deadline: Instant,
-    tolerate_unverified: bool,
-    only_missing: bool,
     cleanup: SourceMediaCleanup,
 }
 
@@ -255,37 +249,6 @@ impl SourceMediaPreparer {
         Ok(Self { transport, store, secret: secret.into() })
     }
 
-    /// 下载并准备一条来源目录的两组图片。
-    ///
-    /// `item` 是受授权目录观察，`actor` 用于资产审计；调用方须在事务外执行。
-    ///
-    /// 临时商品媒体、真实来源资产身份、内容摘要及事务内待提交批次。
-    ///
-    /// 超过一百张、任一下载/核验/上传失败或资产准备失败时拒绝，不清空原图片。
-    pub async fn prepare_source_media(
-        &self,
-        item: &SupplierCatalogItem,
-        actor: &AuditActor,
-    ) -> Result<PreparedSourceMedia> {
-        self.prepare(item, Some(item), actor, false, false).await
-    }
-
-    /// 核验持续同步图片；单图失败保留未核验来源，其他文字及图片仍可更新。
-    ///
-    /// 新观察、此前已归档目录及审计操作人；此前资料只用于按真实内容复用资产。
-    ///
-    /// 带待核验说明的准备结果；失败图片不携带资产或内容证明。
-    ///
-    /// 超出图片数量上限或文件批次无法准备时返回错误。
-    pub async fn prepare_observation_media(
-        &self,
-        item: &SupplierCatalogItem,
-        previous: Option<&SupplierCatalogItem>,
-        actor: &AuditActor,
-    ) -> Result<PreparedSourceMedia> {
-        self.prepare(item, previous, actor, true, false).await
-    }
-
     /// 仅处理尚未归档的图片，避免重试时重复下载已成功的图片。
     ///
     /// 当前目录观察及其已核验图片和原同步操作人。
@@ -298,34 +261,22 @@ impl SourceMediaPreparer {
         item: &SupplierCatalogItem,
         actor: &AuditActor,
     ) -> Result<PreparedSourceMedia> {
-        self.prepare(item, Some(item), actor, true, true).await
+        self.prepare(item, actor).await
     }
 
-    async fn prepare(
-        &self,
-        item: &SupplierCatalogItem,
-        previous: Option<&SupplierCatalogItem>,
-        actor: &AuditActor,
-        tolerate_unverified: bool,
-        only_missing: bool,
-    ) -> Result<PreparedSourceMedia> {
+    async fn prepare(&self, item: &SupplierCatalogItem, actor: &AuditActor) -> Result<PreparedSourceMedia> {
         let count =
             item.images.as_ref().map_or(0, Vec::len) + item.detail_images.as_ref().map_or(0, Vec::len);
         if count > MAX_SOURCE_IMAGES {
             return Err(crate::errors::messages::source_media::supplier_product_image_exceeded());
         }
 
-        let previous = previous
-            .into_iter()
-            .flat_map(|item| item.images.iter().chain(item.detail_images.iter()).flatten())
-            .collect::<Vec<_>>();
+        let previous = item.images.iter().chain(item.detail_images.iter()).flatten().collect::<Vec<_>>();
         let mut preparation = MediaPreparation {
             previous,
             requests: Vec::new(),
             verification_errors: Vec::new(),
             deadline: Instant::now() + MEDIA_PREPARATION_TIMEOUT,
-            tolerate_unverified,
-            only_missing,
             cleanup: SourceMediaCleanup::new(self.store.clone()),
         };
 
@@ -373,7 +324,7 @@ impl SourceMediaPreparer {
         let mut sources = Vec::with_capacity(images.len());
         let mut media = Vec::with_capacity(images.len());
         for (position, source) in images.iter().enumerate() {
-            if retain_without_download(source, position, preparation.only_missing, &mut sources, &mut media) {
+            if retain_without_download(source, position, &mut sources, &mut media) {
                 continue;
             }
 
@@ -392,7 +343,7 @@ impl SourceMediaPreparer {
             .and_then(|result| result);
             let (source, reference) = match result {
                 Ok(prepared) => prepared,
-                Err(error) if preparation.tolerate_unverified => {
+                Err(error) => {
                     preparation.cleanup.discard_since(checkpoint).await;
                     preparation.verification_errors.push(format!("{label}第 {} 张：{error}", position + 1));
                     sources.push(CatalogImage {
@@ -402,7 +353,6 @@ impl SourceMediaPreparer {
                     });
                     continue;
                 },
-                Err(error) => return Err(error),
             };
 
             sources.push(source);

@@ -75,8 +75,6 @@ lopdf = { version = "=0.45.0", default-features = false }
 zune-core = { version = "=0.5.3", default-features = false, features = ["std"] }
 zune-jpeg = { version = "=0.5.15", default-features = false, features = ["std"] }
 # Workspace crates
-# 应用
-erp-server = { path = "apps/erp-server" }
 # 领域
 erp-audit = { path = "crates/domains/erp-audit" }
 erp-catalog = { path = "crates/domains/erp-catalog" }

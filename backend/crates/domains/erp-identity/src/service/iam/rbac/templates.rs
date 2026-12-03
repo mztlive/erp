@@ -7,7 +7,7 @@ use erp_permissions::admin;
 use persistence_core::Executor;
 
 use super::RbacService;
-use super::policy::{permission_pairs, permissions_for_actor, role_key};
+use super::policy::{permission_pairs, permissions_for_account_enabled_roles, role_key};
 use crate::dto::{BuiltinRoleCatalog, BuiltinRoleOption, GenerateBuiltinRolesRequest, GeneratedBuiltinRole};
 use crate::entity::role_template::{BuiltinRoleState, BuiltinRoleTemplate};
 use crate::entity::role_workbench::RoleWorkbench;
@@ -40,9 +40,18 @@ impl RbacService {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<BuiltinRoleCatalog> {
+        let enabled_role_ids = self.role_ids_with_executor(actor.kind(), actor.id(), executor).await?;
         let (permissions, policy_version) = {
             let snapshot = self.fresh_snapshot().await?.read().await;
-            (permissions_for_actor(&snapshot, actor)?, self.loaded_policy_revision.load(Ordering::Acquire))
+            (
+                permissions_for_account_enabled_roles(
+                    &snapshot,
+                    actor.kind(),
+                    actor.id(),
+                    &enabled_role_ids,
+                )?,
+                self.loaded_policy_revision.load(Ordering::Acquire),
+            )
         };
         let can_create = permissions.covers_one(&admin::ROLE_CREATE_ROLE);
 

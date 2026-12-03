@@ -15,6 +15,7 @@ use storage::UploadedPart;
 use validator::Validate;
 
 use super::ProductImportProcess;
+use super::row_manifest::scoped_request_key;
 use crate::{Error, Result};
 
 /// 直传对象键前缀（与表单上传的随机键区分，便于排查与生命周期管理）。
@@ -38,7 +39,7 @@ impl ProductImportProcess {
         validate_xlsx_file_name(&req.file_name)?;
         validate_byte_size(req.byte_size)?;
 
-        let object_key = direct_object_key(&req.request_id)?;
+        let object_key = direct_object_key(actor.id(), &req.request_id)?;
         let upload_id =
             self.storage.create_multipart_upload(&object_key, Some(PRODUCT_IMPORT_XLSX_MIME)).await.map_err(
                 |error| {
@@ -77,7 +78,7 @@ impl ProductImportProcess {
         actor: &AuditActor,
     ) -> Result<String> {
         self.prepare_attachment_upload(actor).await?;
-        require_bound_object_key(object_key, request_id)?;
+        require_bound_object_key(object_key, actor.id(), request_id)?;
         if !(1..=10_000).contains(&part_number) {
             return Err(crate::errors::messages::product_import::file_unavailable());
         }
@@ -112,7 +113,7 @@ impl ProductImportProcess {
         req.validate()?;
         validate_xlsx_file_name(&req.file_name)?;
         validate_byte_size(req.byte_size)?;
-        require_bound_object_key(&req.object_key, &req.request_id)?;
+        require_bound_object_key(&req.object_key, actor.id(), &req.request_id)?;
         if upload_id.trim().is_empty() {
             return Err(crate::errors::messages::product_import::upload_id_trim_invalid());
         }
@@ -156,7 +157,7 @@ impl ProductImportProcess {
         actor: &AuditActor,
     ) -> Result<()> {
         self.prepare_attachment_upload(actor).await?;
-        require_bound_object_key(object_key, request_id)?;
+        require_bound_object_key(object_key, actor.id(), request_id)?;
         match self.storage.abort_multipart_upload(object_key, upload_id).await {
             Ok(()) => Ok(()),
             Err(storage::Error::NotFound) => Ok(()),
@@ -168,20 +169,15 @@ impl ProductImportProcess {
     }
 }
 
-// 由请求身份推导直传对象键；请求身份限定为 URL 安全字符。
-fn direct_object_key(request_id: &str) -> Result<String> {
-    if request_id.is_empty()
-        || request_id.len() > 64
-        || !request_id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
-    {
-        return Err(crate::errors::messages::product_import::direct_object_key_invalid());
-    }
-    Ok(format!("{DIRECT_OBJECT_KEY_PREFIX}/{request_id}.xlsx"))
+// 由提交人与请求身份联合推导直传对象键，隔离不同操作人的直传路径。
+fn direct_object_key(actor_id: &str, request_id: &str) -> Result<String> {
+    let scoped = scoped_request_key(actor_id, request_id)?;
+    Ok(format!("{DIRECT_OBJECT_KEY_PREFIX}/{scoped}.xlsx"))
 }
 
-// 校验对象键确由请求身份推导，防止操作他人直传对象。
-fn require_bound_object_key(object_key: &str, request_id: &str) -> Result<()> {
-    if object_key != direct_object_key(request_id)? {
+// 校验对象键确由当前操作人与请求身份联合推导，防止操作他人直传对象。
+fn require_bound_object_key(object_key: &str, actor_id: &str, request_id: &str) -> Result<()> {
+    if object_key != direct_object_key(actor_id, request_id)? {
         return Err(crate::errors::messages::product_import::file_import_invalid());
     }
     Ok(())
@@ -214,19 +210,22 @@ mod tests {
 
     #[test]
     fn direct_object_key_rejects_unsafe_request_id() {
-        assert!(direct_object_key("a1B-_").is_ok());
-        assert!(direct_object_key("").is_err());
-        assert!(direct_object_key("../escape").is_err());
-        assert!(direct_object_key("a/b").is_err());
-        assert!(direct_object_key(&"a".repeat(65)).is_err());
+        assert!(direct_object_key("actor-1", "a1B-_").is_ok());
+        assert!(direct_object_key("actor-1", "").is_err());
+        assert!(direct_object_key("actor-1", "../escape").is_err());
+        assert!(direct_object_key("actor-1", "a/b").is_err());
+        assert!(direct_object_key("actor-1", &"a".repeat(65)).is_err());
     }
 
     #[test]
-    fn bound_object_key_must_match_request_id() {
-        let key = direct_object_key("req-1").unwrap();
-        assert!(require_bound_object_key(&key, "req-1").is_ok());
-        assert!(require_bound_object_key(&key, "req-2").is_err());
-        assert!(require_bound_object_key("product-import-direct/other.xlsx", "req-1").is_err());
+    fn bound_object_key_must_match_actor_and_request_id() {
+        let key_a = direct_object_key("actor-a", "req-1").unwrap();
+        let key_b = direct_object_key("actor-b", "req-1").unwrap();
+        assert_ne!(key_a, key_b);
+        assert!(require_bound_object_key(&key_a, "actor-a", "req-1").is_ok());
+        assert!(require_bound_object_key(&key_a, "actor-b", "req-1").is_err());
+        assert!(require_bound_object_key(&key_a, "actor-a", "req-2").is_err());
+        assert!(require_bound_object_key("product-import-direct/other.xlsx", "actor-a", "req-1").is_err());
     }
 
     #[test]

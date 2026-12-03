@@ -134,6 +134,9 @@ fn validate_item_service_line(fields: &PurchaseLineFields, allow_zero_quantity: 
     if tax_rate.to_decimal() < rust_decimal::Decimal::ZERO {
         return Err(Error::from(crate::error::messages::purchase_order::TAX_RATE_DISALLOWED));
     }
+    if tax_rate.to_decimal() > rust_decimal::Decimal::ONE {
+        return Err(Error::validation("input_tax_rate", "进项税率不能大于 1"));
+    }
 
     let expected = line_amounts(unit_cost, quantity, tax_rate);
     if (fields.gross_amount, fields.net_amount, fields.tax_amount) != expected {
@@ -168,6 +171,9 @@ fn validate_logistics_fee_line(fields: &PurchaseLineFields) -> Result<()> {
     if tax_rate.to_decimal() < rust_decimal::Decimal::ZERO {
         return Err(Error::from(crate::error::messages::purchase_order::TAX_RATE_DISALLOWED));
     }
+    if tax_rate.to_decimal() > rust_decimal::Decimal::ONE {
+        return Err(Error::validation("input_tax_rate", "进项税率不能大于 1"));
+    }
     if fields.gross_amount.to_decimal() < rust_decimal::Decimal::ZERO
         || fields.net_amount.to_decimal() < rust_decimal::Decimal::ZERO
         || fields.tax_amount.to_decimal() < rust_decimal::Decimal::ZERO
@@ -181,4 +187,58 @@ fn validate_logistics_fee_line(fields: &PurchaseLineFields) -> Result<()> {
         return Err(Error::from(crate::error::messages::purchase_order::FEE_AMOUNT_INVALID));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr;
+
+    use erp_core::ids::{ProcurementConfirmationLineId, SkuId};
+
+    use super::*;
+
+    fn dec<T: FromStr>(s: &str) -> T
+    where
+        T::Err: std::fmt::Debug,
+    {
+        T::from_str(s).unwrap()
+    }
+
+    #[test]
+    fn validates_tax_rate_upper_and_lower_bounds() {
+        let mut item = PurchaseLineFields {
+            line_type: PurchaseLineType::ItemService,
+            procurement_confirmation_line_id: Some(ProcurementConfirmationLineId::new("pcl-1")),
+            sku_id: Some(SkuId::new("sku-1")),
+            product_name_snapshot: Some("商品".to_string()),
+            specification_snapshot: None,
+            quantity: Some(dec("1")),
+            base_unit_code: Some("件".to_string()),
+            unit_cost_gross: Some(dec("10.0000")),
+            gross_amount: dec("10.00"),
+            net_amount: dec("8.85"),
+            tax_amount: dec("1.15"),
+            input_tax_rate: Some(dec("1.010000")),
+        };
+        assert!(item.normalize_and_validate(1, false).is_err());
+
+        item.input_tax_rate = Some(dec("-0.010000"));
+        assert!(item.normalize_and_validate(1, false).is_err());
+
+        let mut fee = PurchaseLineFields {
+            line_type: PurchaseLineType::LogisticsFee,
+            procurement_confirmation_line_id: None,
+            sku_id: None,
+            product_name_snapshot: None,
+            specification_snapshot: None,
+            quantity: None,
+            base_unit_code: None,
+            unit_cost_gross: None,
+            gross_amount: dec("10.00"),
+            net_amount: dec("8.70"),
+            tax_amount: dec("1.30"),
+            input_tax_rate: Some(dec("1.500000")),
+        };
+        assert!(fee.normalize_and_validate(1, false).is_err());
+    }
 }

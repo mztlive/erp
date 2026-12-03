@@ -182,6 +182,28 @@ mod tests {
     }
 
     #[test]
+    fn batch_id_csv_params_dedup_and_reject_empty_or_oversized_lists() {
+        let ok: super::SkuListParams = serde_json::from_value(serde_json::json!({
+            "product_ids": " p1, p2 , p1 ",
+        }))
+        .unwrap();
+        assert_eq!(ok.normalized().unwrap().product_ids, Some(vec!["p1".to_string(), "p2".to_string()]));
+
+        let empty_token: super::SkuRevisionListParams = serde_json::from_value(serde_json::json!({
+            "ids": "r1,,r2",
+        }))
+        .unwrap();
+        assert!(empty_token.normalized().is_err());
+
+        let too_many = (0..101).map(|i| format!("r-{i}")).collect::<Vec<_>>().join(",");
+        let over_limit: super::SkuRevisionListParams = serde_json::from_value(serde_json::json!({
+            "ids": too_many,
+        }))
+        .unwrap();
+        assert!(over_limit.normalized().is_err());
+    }
+
+    #[test]
     fn create_product_request_rejects_empty_skus() {
         let request: super::CreateProductRequest = serde_json::from_value(serde_json::json!({
             "product_no": "P-1",

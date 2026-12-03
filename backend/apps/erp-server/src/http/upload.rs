@@ -48,12 +48,29 @@ const MAX_UPLOADS_PER_WINDOW: usize = 10;
 const MAX_GLOBAL_UPLOADS_PER_WINDOW: usize = 100;
 const UPLOAD_WINDOW: Duration = Duration::from_secs(60);
 const MAX_CONCURRENT_UPLOADS: usize = 4;
+const MAX_GLOBAL_DATA_TRANSFERS_PER_WINDOW: usize = 60;
+const MAX_CONCURRENT_DATA_TRANSFERS: usize = 2;
 
 // 创建上传路由使用的进程内准入控制器。
 // 返回每主体 10 次/60 秒、全局 100 次/60 秒、并发 4 个请求的限流器。
 pub(crate) fn limiter() -> RateLimiter {
     static SHARED_LIMITER: OnceLock<RateLimiter> = OnceLock::new();
     SHARED_LIMITER.get_or_init(new_limiter).clone()
+}
+
+// 为 76 MiB 异步传输提交入口提供共享准入控制器，限制单进程并发数不超过 2 个，防止多路大包同时进入内存。
+pub(crate) fn data_transfer_limiter() -> RateLimiter {
+    static DATA_TRANSFER_LIMITER: OnceLock<RateLimiter> = OnceLock::new();
+    DATA_TRANSFER_LIMITER.get_or_init(new_data_transfer_limiter).clone()
+}
+
+fn new_data_transfer_limiter() -> RateLimiter {
+    RateLimiter::new(
+        MAX_UPLOADS_PER_WINDOW,
+        MAX_GLOBAL_DATA_TRANSFERS_PER_WINDOW,
+        UPLOAD_WINDOW,
+        MAX_CONCURRENT_DATA_TRANSFERS,
+    )
 }
 
 // 为单个 multipart 方法安装共享上传准入和显式请求体上限。
@@ -180,6 +197,7 @@ pub(crate) struct ValidatedImage {
     content_type: &'static str,
 }
 
+#[cfg(test)]
 impl ValidatedImage {
     // 上传经验证后提供原始图片字节，供对象存储保存。
     pub(crate) fn content(&self) -> &[u8] {
@@ -259,7 +277,10 @@ mod tests {
     use axum::extract::Request;
     use erp_identity::{PortalActor, PortalRole};
 
-    use super::{Error, FormFile, MAX_UPLOAD_FILE_BYTES, limiter, new_limiter, upload_subject};
+    use super::{
+        Error, FormFile, MAX_UPLOAD_FILE_BYTES, limiter, new_data_transfer_limiter, new_limiter,
+        upload_subject,
+    };
     use crate::http::errors;
     use crate::http::middleware::RbacSubject;
     use crate::http::rate_limit::Error as RateLimitError;
@@ -437,5 +458,13 @@ mod tests {
         });
         assert_eq!(upload_subject(&request).as_deref(), Some("supplier_portal:supplier-account-1"));
         assert!(request.extensions().get::<RbacSubject>().is_none());
+    }
+
+    #[test]
+    fn data_transfer_limiter_rejects_third_concurrent_admission() {
+        let limiter = new_data_transfer_limiter();
+        let _p1 = limiter.admit("user:admin:1").unwrap();
+        let _p2 = limiter.admit("user:admin:2").unwrap();
+        assert!(matches!(limiter.admit("user:admin:3"), Err(RateLimitError::ConcurrencyExceeded)));
     }
 }

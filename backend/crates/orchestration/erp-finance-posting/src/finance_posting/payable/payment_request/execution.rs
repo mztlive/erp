@@ -315,6 +315,44 @@ fn allocations_by_account(
         .collect())
 }
 
+/// 按申请剩余待付金额与状态同步出纳执行任务；若因退回押金导致已完毕/已关闭任务重新产生待付余额，则重新打开任务。
+pub async fn sync_or_reopen_task(
+    db: &Database,
+    rbac: &FinancePostingPorts,
+    id: &str,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let mut request = load(db, id, executor).await?;
+    let should_reopen = if let Some(task_id) = request.work_item_id.as_ref()
+        && let Some(task) = db.work_items().find_by_id(task_id, executor).await?
+    {
+        needs_task_reopen(request.status, request.remaining(), task.status)
+    } else {
+        request.remaining() > Amount::zero()
+            && matches!(
+                request.status,
+                PurchasePaymentRequestStatus::Approved | PurchasePaymentRequestStatus::PartiallyPaid
+            )
+    };
+    if should_reopen {
+        return reopen_task(db, rbac, &mut request, executor).await;
+    }
+    sync_task(db, id, executor).await
+}
+
+fn needs_task_reopen(
+    status: PurchasePaymentRequestStatus,
+    remaining: Amount,
+    task_status: WorkItemStatus,
+) -> bool {
+    remaining > Amount::zero()
+        && matches!(
+            status,
+            PurchasePaymentRequestStatus::Approved | PurchasePaymentRequestStatus::PartiallyPaid
+        )
+        && task_status != WorkItemStatus::Open
+}
+
 /// 同步原批准付款申请的指定执行任务，不创建或重放付款。
 ///
 /// `db` 为原付款申请与工作项数据库；`id` 为已持久化的原申请身份；`executor` 为调用方资金调查或执行事务的同一执行器。
@@ -760,5 +798,34 @@ mod tests {
             allocations_by_account(&[entry("authorized", "account-1")], &[allocation("unrelated", "1.00")])
                 .unwrap_err();
         assert!(matches!(error,Error::ConflictError(message) if message.contains("不在批准申请采购范围")));
+    }
+
+    #[test]
+    fn needs_task_reopen_only_when_payable_request_has_remaining_balance_and_non_open_task() {
+        assert!(needs_task_reopen(
+            PurchasePaymentRequestStatus::Approved,
+            Amount::from_str("10.00").unwrap(),
+            WorkItemStatus::Completed,
+        ));
+        assert!(needs_task_reopen(
+            PurchasePaymentRequestStatus::PartiallyPaid,
+            Amount::from_str("5.00").unwrap(),
+            WorkItemStatus::Closed,
+        ));
+        assert!(!needs_task_reopen(
+            PurchasePaymentRequestStatus::Approved,
+            Amount::from_str("10.00").unwrap(),
+            WorkItemStatus::Open,
+        ));
+        assert!(!needs_task_reopen(
+            PurchasePaymentRequestStatus::Paid,
+            Amount::zero(),
+            WorkItemStatus::Completed,
+        ));
+        assert!(!needs_task_reopen(
+            PurchasePaymentRequestStatus::Closed,
+            Amount::from_str("10.00").unwrap(),
+            WorkItemStatus::Closed,
+        ));
     }
 }

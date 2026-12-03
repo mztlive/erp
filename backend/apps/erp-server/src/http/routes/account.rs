@@ -9,6 +9,7 @@ use crate::http::handler::{auth, bulk_job, data_transfer as transfers, notificat
 use crate::http::middleware::authenticate;
 use crate::http::rate_limit::RateLimiter;
 use crate::http::state::HttpState;
+use crate::http::upload;
 
 const PASSWORD_CHANGE_ATTEMPTS_PER_ACCOUNT: usize = 10;
 const EMERGENCY_GLOBAL_PASSWORD_CHANGE_ATTEMPTS: usize = 600;
@@ -52,9 +53,15 @@ fn authenticated_routes() -> Router<HttpState> {
         .route("/task-center/{source}/{id}", get(task_center::detail))
         .route("/background-jobs/{id}/cancel", post(bulk_job::own_background_job_cancel))
         .route("/background-jobs/{id}/items", get(bulk_job::own_background_job_item_list))
+        .route("/data-transfers", get(transfers::list))
         .route(
             "/data-transfers",
-            get(transfers::list).post(transfers::submit).layer(DefaultBodyLimit::max(76 * 1024 * 1024)),
+            post(transfers::submit)
+                .route_layer(middleware::from_fn_with_state(
+                    upload::data_transfer_limiter(),
+                    upload::enforce_admission,
+                ))
+                .layer(DefaultBodyLimit::max(76 * 1024 * 1024)),
         )
         .route("/data-transfers/{id}", get(transfers::status))
         .route("/data-transfers/{id}/context", get(transfers::context))

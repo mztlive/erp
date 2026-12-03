@@ -171,3 +171,15 @@ fn discarded_columns_do_not_consume_retained_text_budget() {
     assert_eq!(sheet.rows[0].cells[0].value, "keep");
     assert!(rows(xml, &shared, SheetLimits { retained_columns: 2, ..limits }).is_err());
 }
+
+#[test]
+fn customer_sheet_limits_reject_shared_string_bomb_over_8mib() {
+    assert_eq!(SheetLimits::CUSTOMER.expanded_text_bytes, Some(8 * 1024 * 1024));
+    let chunk = "x".repeat(128 * 1024);
+    let mut xml = String::from("<worksheet>");
+    for row in 1..=70 {
+        xml.push_str(&format!("<c r='A{row}' t='s'><v>0</v></c>"));
+    }
+    xml.push_str("</worksheet>");
+    assert!(rows(&xml, &[chunk], SheetLimits::CUSTOMER).is_err());
+}

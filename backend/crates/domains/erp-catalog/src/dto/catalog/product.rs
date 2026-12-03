@@ -7,7 +7,7 @@ use erp_core::money::{Amount, Quantity};
 use serde::{Deserialize, Serialize};
 use validator::Validate;
 
-use super::common::{PageParams, non_blank, paging_params};
+use super::common::{PageParams, non_blank, paging_params, parse_batch_id_csv};
 use crate::entity::catalog::product_revision_media::{MediaRole, ProductRevisionMedia};
 use crate::entity::catalog::{
     EnableStatus, ListingStatus, ProductKind, ProductListingStatus, ProductRevision, Sku, SkuNoSequence,
@@ -599,6 +599,9 @@ pub struct SkuListParams {
     pub sku_no: Option<String>,
     /// 所属 SPU 筛选。
     pub product_id: Option<ProductId>,
+    /// 所属 SPU 批量筛选（逗号分隔，最多 100 个）。
+    #[serde(default)]
+    pub product_ids: Option<String>,
     /// 启停状态筛选。
     pub status: Option<EnableStatus>,
     /// 上架状态筛选。
@@ -624,6 +627,8 @@ pub(crate) struct SkuListQuery {
     pub sku_no: Option<String>,
     /// 所属 SPU 筛选。
     pub product_id: Option<String>,
+    /// 所属 SPU 批量筛选。
+    pub product_ids: Option<Vec<String>>,
     /// 启停状态筛选。
     pub status: Option<EnableStatus>,
     /// 上架状态筛选。
@@ -643,6 +648,7 @@ impl SkuListParams {
             q: normalized_text(self.q.as_deref()),
             sku_no: normalized_text(self.sku_no.as_deref()),
             product_id: self.product_id.as_ref().map(|id| id.to_string()),
+            product_ids: parse_batch_id_csv(self.product_ids.as_deref(), "product_ids")?,
             status: self.status,
             listing_status: self.listing_status,
             paging: paging_params(self.page, self.page_size, &self.sort_by, &self.sort_dir, SKU_SORT_FIELDS)?,

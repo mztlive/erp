@@ -441,6 +441,21 @@ mod tests {
     }
 
     #[test]
+    fn sku_and_revision_filters_apply_batch_id_lists() {
+        let rev_doc = SkuRevisionFilter {
+            ids: Some(vec!["rev-1".to_string(), "rev-2".to_string()]),
+            ..Default::default()
+        }
+        .to_doc();
+        assert_eq!(rev_doc.get_document("id").unwrap(), &doc! { "$in": ["rev-1", "rev-2"] });
+
+        let sku_doc =
+            SkuFilter { product_ids: Some(vec!["p-1".to_string(), "p-2".to_string()]), ..Default::default() }
+                .to_doc();
+        assert_eq!(sku_doc.get_document("product_id").unwrap(), &doc! { "$in": ["p-1", "p-2"] });
+    }
+
+    #[test]
     fn sku_row_without_listing_status_is_rejected() {
         assert!(
             mongodb::bson::deserialize_from_document::<SkuRow>(doc! {

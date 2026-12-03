@@ -255,12 +255,8 @@ pub async fn sales_return_case_procurement_return(
     .procurement_return_sales_return_case(&id, req, &actor)
     .await?;
 
-    crate::wiring::notification::notify_sales_return_procurement_return(
-        state.application(),
-        &view,
-        &actor,
-    )
-    .await;
+    crate::wiring::notification::notify_sales_return_procurement_return(state.application(), &view, &actor)
+        .await;
 
     Ok(ApiResponse::ok_with_data(view))
 }

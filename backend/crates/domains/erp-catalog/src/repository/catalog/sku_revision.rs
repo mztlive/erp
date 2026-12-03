@@ -9,7 +9,9 @@ use mongodb::options::FindOptions;
 use persistence_core::{Executor, PageResult, Pagination, QueryFilter, Result, insert_literal_regex_filter};
 use serde::{Deserialize, Serialize};
 
-use super::shared::{batch_ids_filter, default_paging, select_current_revision, sort_doc, whitelisted_sort};
+use super::shared::{
+    batch_ids_filter, default_paging, in_filter, select_current_revision, sort_doc, whitelisted_sort,
+};
 use crate::dto::catalog::SKU_REVISION_SORT_FIELDS;
 use crate::entity::catalog::{EnableStatus, Sku, SkuRevision};
 use crate::repository::CatalogExt;
@@ -66,6 +68,8 @@ pub struct SkuRevisionRow {
 /// SKU 修订列表筛选条件（修订表追加写入；查询仍排除已软删除修订）。
 #[derive(Debug, Clone)]
 pub struct SkuRevisionFilter {
+    /// 主键批量筛选；`None` 表示不筛选。
+    pub ids: Option<Vec<String>>,
     /// 所属稳定 SKU；`None` 表示不筛选。
     pub sku_id: Option<String>,
     /// 名称字面量正则（忽略大小写）；`None` 表示不筛选。
@@ -89,6 +93,7 @@ impl Default for SkuRevisionFilter {
     fn default() -> Self {
         let (page, page_size, sort_by, sort_ascending) = default_paging();
         Self {
+            ids: None,
             sku_id: None,
             name: None,
             barcode: None,
@@ -108,6 +113,9 @@ impl QueryFilter for SkuRevisionFilter {
     // 有值时按稳定代码精确匹配。分页与排序字段不进入条件。
     fn to_doc(&self) -> Document {
         let mut filter = doc! { "deleted_at": NOT_DELETED_TIMESTAMP_BSON };
+        if let Some(ids) = &self.ids {
+            filter.extend(in_filter("id", ids.iter().cloned()));
+        }
         if let Some(sku_id) = &self.sku_id {
             filter.insert("sku_id", sku_id);
         }

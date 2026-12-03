@@ -42,6 +42,7 @@ impl DataTransferProcess {
         let encoded = serde_json::to_string(&request)
             .map_err(|_| crate::errors::messages::data_transfer::task_parameter_unavailable())?;
         let digest = content_fingerprint(&encoded, self.codec.fingerprint_key());
+        drop(encoded);
         let identity = CommandFingerprint::from_parts([actor.id().into(), request.request_id.clone()]);
         let request_id = format!("transfer:{}", identity.digest_hex());
         let mut envelope = Envelope {
@@ -60,8 +61,15 @@ impl DataTransferProcess {
         let source =
             self.save_private(&format!("data-transfer/{id}/source.enc"), &envelope, actor.id()).await?;
 
-        let (job, items) =
-            build_job(id, request_id, digest, source.base.id.clone(), request.kind, &envelope.input, actor)?;
+        let (job, items) = build_job(
+            id,
+            request_id,
+            digest.clone(),
+            source.base.id.clone(),
+            request.kind,
+            &envelope.input,
+            actor,
+        )?;
         let context = ContextInput::new(
             &envelope,
             source.expires_at.ok_or_else(crate::errors::messages::data_transfer::task_input_missing)?,
@@ -73,12 +81,7 @@ impl DataTransferProcess {
             Ok(view) => Ok(view),
             Err(error) => {
                 if let Some(existing) = self
-                    .replay(
-                        &format!("transfer:{}", identity.digest_hex()),
-                        &content_fingerprint(&encoded, self.codec.fingerprint_key()),
-                        &envelope,
-                        actor,
-                    )
+                    .replay(&format!("transfer:{}", identity.digest_hex()), &digest, &envelope, actor)
                     .await?
                 {
                     return Ok(existing.into());

@@ -6,13 +6,14 @@ use erp_core::ids::{DeliveryId, SalesOrderId, SalesOrderLineId};
 use erp_core::money::Quantity;
 use erp_fulfillment::entity::fulfillment::electronic_delivery::FulfillmentResult;
 use erp_fulfillment::repository::FulfillmentExt;
+use erp_inventory::repository::InventoryExt;
 use mongodb::Database;
 use persistence_core::Executor;
 use rust_decimal::Decimal;
 
 use crate::{Error, Result};
 
-/// 按稳定销售行汇总原始发货及已确认交付数量，补发、重做及失败交付不计入。
+/// 按稳定销售行汇总原始发货、已确认交付以及当前有效/部分消耗的库存预占数量，补发、重做及失败交付不计入。
 pub async fn load_sales_fulfillment_floor(
     db: &Database,
     sales_order_id: &SalesOrderId,
@@ -29,6 +30,7 @@ pub async fn load_sales_fulfillment_floor(
     let shipments = repository.delivery_lines_by_delivery_ids(&delivery_ids, executor).await?;
     let electronic = repository.list_confirmed_electronic_deliveries(sales_line_ids, executor).await?;
     let services = repository.list_confirmed_service_fulfillments(sales_line_ids, executor).await?;
+    let reservations = db.inventory().operable_reservations_for_sales_lines(sales_line_ids, executor).await?;
 
     let shipped = shipments.into_iter().map(|line| (line.sales_order_line_id, line.quantity));
     let electronic = electronic
@@ -39,7 +41,11 @@ pub async fn load_sales_fulfillment_floor(
         .into_iter()
         .filter(|row| counts_as_original(row.result, row.fact.reason_code.as_deref()))
         .map(|row| (row.sales_order_line_id, row.quantity));
-    sum_by_line(shipped.chain(electronic).chain(services))
+    let reserved = reservations
+        .into_iter()
+        .filter(|row| row.reserved_quantity.to_decimal() > Decimal::ZERO)
+        .map(|row| (row.sales_order_line_id, row.reserved_quantity));
+    sum_by_line(shipped.chain(electronic).chain(services).chain(reserved))
 }
 
 fn counts_as_original(result: FulfillmentResult, reason: Option<&str>) -> bool {
@@ -83,5 +89,10 @@ mod tests {
         .unwrap();
         assert_eq!(totals[&line], "3.375".parse().unwrap());
         assert_eq!(totals[&other], "1".parse().unwrap());
+
+        let with_reserved =
+            sum_by_line([(line.clone(), "2".parse().unwrap()), (line.clone(), "3".parse().unwrap())])
+                .unwrap();
+        assert_eq!(with_reserved[&line], "5".parse().unwrap());
     }
 }

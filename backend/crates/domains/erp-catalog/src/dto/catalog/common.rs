@@ -36,6 +36,35 @@ pub(super) use application_core::non_blank;
 /// 字段不在白名单或方向不是 `asc`/`desc` 时返回 `ValidationError`。
 pub(crate) use application_core::normalize_sort;
 
+/// 批量 ID 逗号列表上限。
+pub(crate) const MAX_BATCH_IDS: usize = 100;
+
+/// 解析并校验逗号分隔的批量 ID 列表，去重保序并限制上限。
+pub(crate) fn parse_batch_id_csv(raw: Option<&str>, label: &str) -> Result<Option<Vec<String>>> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(Error::ValidationError(format!("{label}不能为空")));
+    }
+    let mut ids = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for segment in trimmed.split(',') {
+        let token = segment.trim();
+        if token.is_empty() {
+            return Err(Error::ValidationError(format!("{label}包含空值")));
+        }
+        if seen.insert(token.to_string()) {
+            ids.push(token.to_string());
+            if ids.len() > MAX_BATCH_IDS {
+                return Err(Error::ValidationError(format!("{label}最多指定 {MAX_BATCH_IDS} 个")));
+            }
+        }
+    }
+    Ok(Some(ids))
+}
+
 // 归一化分页与排序参数（DTO `normalized()` 唯一入口）。
 //
 // 九处列表查询的 `PageParams` 组装（`normalize_sort` + 默认页码/条数）收敛至此；各 `normalized()`

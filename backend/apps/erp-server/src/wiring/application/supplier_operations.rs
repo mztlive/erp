@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use application_core::AuditActor;
 use async_trait::async_trait;
-use erp_finance_posting::finance_posting::payable::payment_request::sync_task;
+use erp_finance_posting::FinancePostingPorts;
+use erp_finance_posting::finance_posting::payable::payment_request::sync_or_reopen_task;
 use erp_supplier_catalog::supplier_connection_execution::CatalogMessageWriter;
 use erp_supplier_orders::supplier_deposits::OrdersPaymentTasks;
 use erp_supplier_orders::supplier_messages::SupplierMessageCatalog;
@@ -15,8 +16,9 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::Application;
+use crate::wiring::finance_posting_ports;
 
-struct PaymentTasks(Database);
+struct PaymentTasks(Database, FinancePostingPorts);
 struct CatalogMessages(CatalogMessageWriter);
 
 macro_rules! map_error {
@@ -46,7 +48,7 @@ macro_rules! map_error {
 #[async_trait]
 impl OrdersPaymentTasks for PaymentTasks {
     async fn sync(&self, request_id: &str, executor: &mut dyn Executor) -> Result<()> {
-        sync_task(&self.0, request_id, executor)
+        sync_or_reopen_task(&self.0, &self.1, request_id, executor)
             .await
             .map_err(|error| map_error!(error, erp_finance_posting, CommittedResultUnavailable))
     }
@@ -72,7 +74,9 @@ impl Application {
     // 装配复用原执行器的付款请求任务同步提供者。
     // 返回订单编排消费的共享付款任务 Port。
     pub(crate) fn supplier_payment_tasks(&self) -> Arc<dyn OrdersPaymentTasks> {
-        Arc::new(PaymentTasks(self.db()))
+        let db = self.db();
+        let ports = finance_posting_ports(db.clone(), self.rbac(), self.authorization());
+        Arc::new(PaymentTasks(db, ports))
     }
 
     // 装配消息补查后的目录写入提供者。

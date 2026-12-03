@@ -20,7 +20,10 @@ use persistence_core::{Error as PersistenceError, Executor, Transactional};
 
 use super::ProductImportProcess;
 use super::parse::ParsedProductSheet;
-use super::row_manifest::{build_row_manifest, delete_manifest_objects, prepare_row_manifest};
+use super::row_manifest::{
+    build_row_manifest, delete_manifest_objects, prepare_row_manifest, scoped_request_key,
+    validate_request_id,
+};
 use super::views::job_view;
 use super::workbook::{ProductWorkbookUpload, WorkbookFile};
 use crate::{Error, Result};
@@ -38,6 +41,7 @@ impl ProductImportProcess {
         actor: &AuditActor,
     ) -> Result<ProductImportJobView> {
         self.prepare_attachment_upload(actor).await?;
+        validate_request_id(&request_id)?;
 
         let workbook = upload.finish(None).await?;
         let object_key = next_id();
@@ -98,9 +102,10 @@ impl ProductImportProcess {
         actor: &AuditActor,
         xlsx: &WorkbookFile,
     ) -> Result<ProductImportJobView> {
-        let (job, items) = import_job(&parsed, &file_asset, &request_id, actor)?;
+        let scoped_id = scoped_request_key(actor.id(), &request_id)?;
+        let (job, items) = import_job(&parsed, &file_asset, &scoped_id, actor)?;
 
-        let built = build_row_manifest(&self.storage, &self.secret, &request_id, &parsed, xlsx).await?;
+        let built = build_row_manifest(&self.storage, &self.secret, &scoped_id, &parsed, xlsx).await?;
         let (input, manifest_key) = match prepare_row_manifest(&self.storage, &built.manifest).await {
             Ok(prepared) => prepared,
             Err(error) => {
@@ -174,7 +179,10 @@ impl ProductImportProcess {
 
         match registration {
             Ok(BackgroundJobRegistration::Created) => Ok(job_view(&job, Some(file_name))),
-            Ok(BackgroundJobRegistration::ReplaySame(existing)) => Ok(job_view(&existing, Some(file_name))),
+            Ok(BackgroundJobRegistration::ReplaySame(existing)) => {
+                ensure_replay_owner(&existing, actor)?;
+                Ok(job_view(&existing, Some(file_name)))
+            },
             Ok(BackgroundJobRegistration::ConflictDifferentPayload(_)) => Err(Error::ConflictError(
                 crate::errors::messages::product_import::SUBMISSION_IMPORT_CONFLICT.into(),
             )),
@@ -215,6 +223,7 @@ impl ProductImportProcess {
                 })
             })
             .await?;
+        ensure_replay_owner(&existing, actor)?;
         Ok(job_view(&existing, None))
     }
 
@@ -244,6 +253,15 @@ pub(super) async fn authorize(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     authorization.require(actor, &internal::PRODUCT_IMPORT_SUBMIT, AccessTarget::Operation, executor).await?;
+    Ok(())
+}
+
+fn ensure_replay_owner(existing: &BackgroundJob, actor: &AuditActor) -> Result<()> {
+    if existing.requested_by != actor.id() {
+        return Err(Error::ConflictError(
+            crate::errors::messages::product_import::IMPORT_TASK_CONFLICT.into(),
+        ));
+    }
     Ok(())
 }
 
@@ -410,5 +428,31 @@ mod tests {
             registration_error(PersistenceError::OptimisticLockingError),
             Error::ConflictError(_)
         ));
+    }
+
+    #[test]
+    fn replay_owner_check_rejects_mismatched_actor() {
+        let mut job = BackgroundJob::new(
+            BackgroundJobId::new("job-1"),
+            erp_support::BackgroundJobData {
+                job_no: "IMP-1".into(),
+                job_type: JobType::Import,
+                domain_job_type: Some(PRODUCT_IMPORT_DOMAIN_JOB_TYPE.into()),
+                domain_job_id: Some("asset-1".into()),
+                selection_snapshot_id: None,
+                requested_by: "user-a".into(),
+                request_id: "scoped-1".into(),
+                input_file_asset_id: None,
+                result_file_asset_id: None,
+                total_count: 1,
+            },
+        )
+        .unwrap();
+        let owner = AuditActor::new("user-a".into(), "a".into(), AccountKind::Admin);
+        let other = AuditActor::new("user-b".into(), "b".into(), AccountKind::Admin);
+        assert!(ensure_replay_owner(&job, &owner).is_ok());
+        assert!(matches!(ensure_replay_owner(&job, &other), Err(Error::ConflictError(_))));
+        job.requested_by = "user-b".into();
+        assert!(ensure_replay_owner(&job, &other).is_ok());
     }
 }

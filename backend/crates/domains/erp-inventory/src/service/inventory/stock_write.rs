@@ -88,15 +88,19 @@ async fn post_adjustment_line(
             }
         },
         MovementDirection::Decrease => {
-            release_applicable_reservations(
-                db,
-                executor,
-                &adjustment.warehouse_id,
-                &line.sku_id,
-                &balance.base.id,
-                line,
-            )
-            .await?;
+            let shortfall = reservation_release_shortfall(line.quantity, balance.available_quantity)?;
+            if shortfall.to_decimal() > zero_quantity().to_decimal() {
+                release_applicable_reservations(
+                    db,
+                    executor,
+                    &adjustment.warehouse_id,
+                    &line.sku_id,
+                    &balance.base.id,
+                    line,
+                    shortfall,
+                )
+                .await?;
+            }
             if !db.stock_balances().deduct_available(&balance.base.id, line.quantity, executor).await? {
                 return Err(crate::error::messages::inventory::inventory_unavailable());
             }
@@ -110,7 +114,16 @@ async fn post_adjustment_line(
     Ok(())
 }
 
-// 盘亏或损坏扣减前，在原事务按最早优先全额释放调整仓库/SKU 中的适用预占，达到或超过本次扣减量即停止。
+// 按可用余额计算本次扣减前需要释放的预占缺口；可用量已覆盖扣减量时返回 0。
+fn reservation_release_shortfall(requested: Quantity, available: Quantity) -> Result<Quantity> {
+    if requested.to_decimal() <= available.to_decimal() {
+        return Ok(zero_quantity());
+    }
+    Quantity::try_from(requested.to_decimal() - available.to_decimal())
+        .map_err(|error| Error::BusinessLogicError(error.to_string()))
+}
+
+// 盘亏或损坏扣减前，当可用量不足时，在原事务按最早优先全额释放调整仓库/SKU 中的适用预占，达到或超过缺口即停止。
 // 条件写未命中则跳过该条；释放成功后同步余额预占并登记释放流水。余额与预占不一致、数量精度超限或写入失败时返回错误。
 async fn release_applicable_reservations(
     db: &Database,
@@ -119,11 +132,12 @@ async fn release_applicable_reservations(
     sku_id: &SkuId,
     balance_id: &str,
     line: &StockAdjustmentLine,
+    shortfall: Quantity,
 ) -> Result<()> {
     let reservations = db.inventory().oldest_operable_reservations(warehouse_id, sku_id, executor).await?;
     let zero = zero_quantity().to_decimal();
     let mut released_total = zero;
-    let target = line.quantity.to_decimal();
+    let target = shortfall.to_decimal();
     for reservation in reservations {
         if released_total >= target {
             break;
@@ -165,4 +179,23 @@ async fn release_applicable_reservations(
             .to_decimal();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr;
+
+    use super::*;
+
+    fn qty(value: &str) -> Quantity {
+        Quantity::from_str(value).unwrap()
+    }
+
+    #[test]
+    fn reservation_release_shortfall_only_targets_missing_available_stock() {
+        assert_eq!(reservation_release_shortfall(qty("3"), qty("5")).unwrap(), qty("0"));
+        assert_eq!(reservation_release_shortfall(qty("5"), qty("5")).unwrap(), qty("0"));
+        assert_eq!(reservation_release_shortfall(qty("5"), qty("2")).unwrap(), qty("3"));
+        assert_eq!(reservation_release_shortfall(qty("5"), qty("0")).unwrap(), qty("5"));
+    }
 }

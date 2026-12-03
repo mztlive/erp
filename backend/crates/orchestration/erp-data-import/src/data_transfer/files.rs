@@ -43,11 +43,13 @@ impl DataTransferProcess {
         }
 
         let encrypted = self.codec.encrypt(&json)?;
+        let byte_size = u64::try_from(encrypted.len())
+            .map_err(|_| crate::errors::messages::data_transfer::file_overflow())?;
         timeout(
             Duration::from_secs(60),
-            self.storage.save_with_content_type(
+            self.storage.save_owned_with_content_type(
                 key.to_string(),
-                encrypted.as_bytes(),
+                encrypted.into_bytes(),
                 Some("application/octet-stream"),
             ),
         )
@@ -62,8 +64,7 @@ impl DataTransferProcess {
                 storage_object_key: key.into(),
                 file_name: "后台任务私有文件.enc".into(),
                 content_type: "application/octet-stream".into(),
-                byte_size: u64::try_from(encrypted.len())
-                    .map_err(|_| crate::errors::messages::data_transfer::file_overflow())?,
+                byte_size,
                 content_hmac: content_fingerprint(&json, self.codec.fingerprint_key()),
                 sensitivity_class: SensitivityClass::HighlySensitive,
                 retention_class: RetentionClass::SevenDays,
@@ -221,5 +222,24 @@ impl DataTransferProcess {
 
         self.validate_reader(job, actor).await?;
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use erp_party::SensitiveDataCodec;
+
+    use super::*;
+
+    #[test]
+    fn private_envelope_codec_roundtrips_and_detects_tampered_fingerprint() {
+        let codec = SensitiveDataCodec::from_secret(b"test-secret-at-least-32-bytes-long");
+        let payload = serde_json::json!({ "ok": true, "rows": [1, 2, 3] }).to_string();
+        let digest = content_fingerprint(&payload, codec.fingerprint_key());
+        let cipher = codec.encrypt(&payload).unwrap();
+        let restored = codec.decrypt(&cipher).unwrap();
+        assert_eq!(restored, payload);
+        assert_eq!(content_fingerprint(&restored, codec.fingerprint_key()), digest);
+        assert_ne!(content_fingerprint("tampered", codec.fingerprint_key()), digest);
     }
 }

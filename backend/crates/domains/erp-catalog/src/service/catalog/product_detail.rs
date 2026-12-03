@@ -81,6 +81,7 @@ impl CatalogService {
                         q: None,
                         sku_no: None,
                         product_id: Some(ProductId::new(product_id.to_string())),
+                        product_ids: None,
                         status: None,
                         listing_status: None,
                         page: Some(1),
@@ -204,6 +205,7 @@ const MERGED_SKU_REVISION_LIMIT: usize = 100;
 
 fn sku_revision_params(sku_id: String) -> SkuRevisionListParams {
     SkuRevisionListParams {
+        ids: None,
         sku_id: Some(SkuId::new(sku_id)),
         name: None,
         barcode: None,

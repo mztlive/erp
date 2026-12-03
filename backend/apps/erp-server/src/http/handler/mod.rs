@@ -1,6 +1,5 @@
 pub mod admin;
 pub mod auth;
-pub mod upload;
 
 pub mod access_control;
 pub mod approval_instance;

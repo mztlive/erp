@@ -246,7 +246,9 @@ export function subtractFixed(
     right: string,
     options: { maxScale: number; outputScale: number },
 ): string {
-    return sumFixed([left, `-${right}`], {
+    const trimmed = right.trim()
+    const negated = trimmed.startsWith("-") ? trimmed.slice(1) : `-${trimmed}`
+    return sumFixed([left, negated], {
         ...options,
         allowNegative: true,
     })

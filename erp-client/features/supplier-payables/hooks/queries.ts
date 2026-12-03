@@ -37,7 +37,17 @@ import { queryKeyRoots } from "@/lib/query-key-roots"
 export const supplierPayablesKeys = {
     all: ["supplier-payables"] as const,
     list: (query: SupplierAccountsQuery) =>
-        [...supplierPayablesKeys.all, "list", query] as const,
+        [
+            ...supplierPayablesKeys.all,
+            "list",
+            {
+                q: query.q,
+                supplierId: query.supplierId,
+                sourceType: query.sourceType,
+                status: query.status,
+                purchaseOrderId: query.purchaseOrderId,
+            },
+        ] as const,
     detail: (payableAccountId: string) =>
         [...supplierPayablesKeys.all, "detail", payableAccountId] as const,
     invoice: (invoiceId: string) =>
@@ -65,7 +75,19 @@ export const supplierPayablesKeys = {
 export function useSupplierAccountsQuery(query: SupplierAccountsQuery) {
     return useQuery({
         queryKey: supplierPayablesKeys.list(query),
-        queryFn: () => fetchSupplierAccounts(query),
+        queryFn: () => fetchSupplierAccounts({ ...query, view: "payable" }),
+        select: (data) => ({
+            ...data,
+            view: query.view,
+            total:
+                query.view === "payable"
+                    ? data.payables.length
+                    : query.view === "payment"
+                      ? data.payments.length
+                      : query.view === "purchase_invoice"
+                        ? data.invoices.length
+                        : data.unallocated.length,
+        }),
     })
 }
 

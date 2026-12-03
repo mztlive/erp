@@ -1,5 +1,7 @@
 //! 当前变化只形成明确阻断，不替换提交时的采购、销售和银行账户依据。
 
+use std::collections::HashMap;
+
 use erp_core::common::time::BusinessDate;
 use erp_core::money::Amount;
 use erp_finance::entity::payable::{
@@ -10,7 +12,7 @@ use erp_finance::repository::SupplierDepositExt;
 use erp_party::PartyExt;
 use erp_party::repository::prelude::*;
 use erp_procurement::entity::purchase_order::{PurchaseOrder, PurchaseOrderStatus};
-use erp_sales::repository::SalesOrderExt;
+use erp_sales::entity::sales_order::SalesOrder;
 use persistence_core::Executor;
 
 use super::PurchasePaymentRequestReadService;
@@ -59,6 +61,7 @@ impl PurchasePaymentRequestReadService {
         line: &PurchasePaymentRequestLine,
         order: &PurchaseOrder,
         account: &PayableAccount,
+        sales_orders: &HashMap<String, SalesOrder>,
         executor: &mut dyn Executor,
     ) -> Result<bool> {
         if account_source_changed(request, line, order, account) {
@@ -66,8 +69,7 @@ impl PurchasePaymentRequestReadService {
         }
 
         for source in &line.source_snapshot.sales_sources {
-            let current = self.db.sales_orders().find_by_id(&source.sales_order_id, executor).await?;
-            let Some(current) = current else {
+            let Some(current) = sales_orders.get(&source.sales_order_id) else {
                 return Ok(true);
             };
             if current.stable.current_revision_id.as_deref() != Some(source.sales_revision_id.as_str())

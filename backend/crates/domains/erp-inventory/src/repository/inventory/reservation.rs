@@ -1,6 +1,6 @@
 use chrono::Local;
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
-use erp_core::ids::{SalesOrderLineId, SkuId, WarehouseId};
+use erp_core::ids::{PurchaseReceiptLineId, SalesOrderLineId, SkuId, WarehouseId};
 use erp_core::money::Quantity;
 use mongodb::Database;
 use mongodb::bson::{Document, doc};
@@ -301,6 +301,46 @@ impl<'a> InventoryRepository<'a> {
                 "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
             },
             FindOptions::default(),
+            executor,
+        )
+        .await
+    }
+
+    /// 批量读取销售稳定行的可操作预占（含现有库存与采购在途两种来源）。
+    pub async fn operable_reservations_for_sales_lines(
+        &self,
+        sales_order_line_ids: &[SalesOrderLineId],
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<StockReservation>> {
+        if sales_order_line_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        reservations_for_dimensions(
+            self.db,
+            doc! {
+                "sales_order_line_id": { "$in": ids_to_strings(sales_order_line_ids) },
+            },
+            None,
+            executor,
+        )
+        .await
+    }
+
+    /// 批量读取指定采购收货明细上的可操作预占。
+    pub async fn operable_reservations_for_purchase_receipt_lines(
+        &self,
+        receipt_line_ids: &[PurchaseReceiptLineId],
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<StockReservation>> {
+        if receipt_line_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        reservations_for_dimensions(
+            self.db,
+            doc! {
+                "source_receipt_line_id": { "$in": ids_to_strings(receipt_line_ids) },
+            },
+            None,
             executor,
         )
         .await

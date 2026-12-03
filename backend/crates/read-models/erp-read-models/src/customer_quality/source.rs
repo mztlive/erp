@@ -51,13 +51,10 @@ pub(super) struct CurrentSnapshot {
 }
 
 /// 历史口径快照：冻结归属订单与展示名。
-#[allow(dead_code)]
 pub(super) struct HistorySnapshot {
     pub orders: Vec<QualityOrder>,
     pub revision_gross: BTreeMap<String, Decimal>,
     pub customer_names: BTreeMap<String, String>,
-    pub account_names: BTreeMap<String, String>,
-    pub org_names: BTreeMap<String, String>,
 }
 
 // 依据明确客户集合批量读取现任归属，并附带订单金额与展示名。
@@ -109,21 +106,7 @@ impl HistorySnapshot {
         )
         .await?;
 
-        let mut user_ids = BTreeSet::new();
-        let mut org_ids = BTreeSet::new();
-        for order in &orders {
-            if let Some(attribution) = &order.attribution {
-                user_ids.insert(attribution.attribution_user_id.clone());
-                org_ids.insert(attribution.attribution_org_unit_id.clone());
-                for node in &attribution.org_path {
-                    org_ids.insert(node.id.clone());
-                }
-            }
-        }
-        let account_names = names_by_ids(db, &user_ids.into_iter().collect::<Vec<_>>(), executor).await?;
-        let org_names = org_names_by_ids(db, &org_ids.into_iter().collect::<Vec<_>>(), executor).await?;
-
-        Ok(HistorySnapshot { orders, revision_gross, customer_names, account_names, org_names })
+        Ok(HistorySnapshot { orders, revision_gross, customer_names })
     }
 }
 

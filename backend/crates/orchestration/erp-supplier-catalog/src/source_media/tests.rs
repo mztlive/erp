@@ -116,7 +116,7 @@ fn archived_selection_uses_only_verified_images_without_network() {
 async fn prepares_real_pending_assets_and_keeps_order_and_absent_groups() {
     let (preparer, _, stored) = preparer(vec![png(1), png(2)]);
     let mut item = item(Some(vec![source("https://cdn.example/a"), source("https://cdn.example/b")]), None);
-    let prepared = preparer.prepare_source_media(&item, &actor()).await.unwrap();
+    let prepared = preparer.prepare_pending_media(&item, &actor()).await.unwrap();
 
     assert_eq!(stored.0.lock().unwrap().len(), 2);
     assert!(prepared.detail_images.is_none());
@@ -152,7 +152,7 @@ async fn source_disabled_images_are_retained_without_download_or_adoption() {
     active.source_primary = Some(true);
     active.source_sequence = Some(1);
     let item = item(Some(vec![disabled.clone(), active]), None);
-    let prepared = preparer.prepare_source_media(&item, &actor()).await.unwrap();
+    let prepared = preparer.prepare_pending_media(&item, &actor()).await.unwrap();
 
     assert_eq!(transport.count.load(Ordering::Relaxed), 1);
     assert_eq!(prepared.images.as_ref().unwrap()[0], disabled);
@@ -164,43 +164,6 @@ async fn source_disabled_images_are_retained_without_download_or_adoption() {
 }
 
 #[tokio::test]
-async fn same_url_changed_bytes_changes_fingerprint_and_same_content_reuses_asset() {
-    let (preparer, transport, stored) = preparer(vec![png(1), png(1), png(2)]);
-    let mut item = item(Some(vec![source("https://cdn.example/a")]), Some(Vec::new()));
-    let first = preparer.prepare_source_media(&item, &actor()).await.unwrap();
-    first.apply_to(&mut item).unwrap();
-
-    let second = preparer.prepare_source_media(&item, &actor()).await.unwrap();
-    assert!(second.pending_assets.is_empty());
-    assert_eq!(first.images, second.images);
-    assert_eq!(second.detail_images, Some(Vec::new()));
-
-    let third = preparer.prepare_source_media(&item, &actor()).await.unwrap();
-    assert_ne!(first.images, third.images);
-    assert_eq!(transport.count.load(Ordering::Relaxed), 3);
-    assert_eq!(stored.0.lock().unwrap().len(), 2);
-}
-
-#[tokio::test]
-async fn signed_url_changes_reuse_real_asset_when_content_is_identical() {
-    let (preparer, _, stored) = preparer(vec![png(1), png(1)]);
-    let mut previous = item(Some(vec![source("https://cdn.example/a?signature=old")]), None);
-    let first = preparer.prepare_source_media(&previous, &actor()).await.unwrap();
-    first.apply_to(&mut previous).unwrap();
-
-    let current = item(Some(vec![source("https://cdn.example/a?signature=new")]), None);
-    let second = preparer.prepare_observation_media(&current, Some(&previous), &actor()).await.unwrap();
-
-    assert!(second.pending_assets.is_empty());
-    assert_eq!(stored.0.lock().unwrap().len(), 1);
-    let old = &first.images.as_ref().unwrap()[0];
-    let new = &second.images.as_ref().unwrap()[0];
-    assert_eq!(old.file_asset_id, new.file_asset_id);
-    assert_eq!(old.content_fingerprint, new.content_fingerprint);
-    assert_ne!(old.url, new.url);
-}
-
-#[tokio::test]
 async fn observation_keeps_failed_image_unverified_and_prepares_other_images() {
     let invalid = DownloadedSourceImage { bytes: b"broken".to_vec(), content_type: Some("image/png".into()) };
     let (preparer, _, stored) = preparer(vec![png(1), invalid, png(2)]);
@@ -208,7 +171,7 @@ async fn observation_keeps_failed_image_unverified_and_prepares_other_images() {
         Some(vec![source("https://cdn.example/a"), source("https://cdn.example/b")]),
         Some(vec![source("https://cdn.example/detail")]),
     );
-    let result = preparer.prepare_observation_media(&current, None, &actor()).await.unwrap();
+    let result = preparer.prepare_pending_media(&current, &actor()).await.unwrap();
 
     assert_eq!(result.verification_errors.len(), 1);
     assert_eq!(stored.0.lock().unwrap().len(), 2);
@@ -228,7 +191,7 @@ async fn retries_only_unverified_images_and_preserves_completed_assets() {
     let (first_preparer, transport, _) = preparer(vec![png(1), png(2)]);
     let mut current =
         item(Some(vec![source("https://cdn.example/a"), source("https://cdn.example/b")]), None);
-    let first = first_preparer.prepare_observation_media(&current, None, &actor()).await.unwrap();
+    let first = first_preparer.prepare_pending_media(&current, &actor()).await.unwrap();
     first.apply_to(&mut current).unwrap();
     let first_id = current.images.as_ref().unwrap()[0].file_asset_id.clone();
     current.images.as_mut().unwrap()[1].file_asset_id = None;
@@ -243,40 +206,12 @@ async fn retries_only_unverified_images_and_preserves_completed_assets() {
 }
 
 #[tokio::test]
-async fn malformed_or_unavailable_image_never_becomes_empty_success() {
-    let corrupt = DownloadedSourceImage {
-        bytes: b"\x89PNG\r\n\x1a\nforged".to_vec(),
-        content_type: Some("image/png".into()),
-    };
-    let (preparer, _, stored) = preparer(vec![corrupt]);
-    let item = item(Some(vec![source("https://cdn.example/a")]), None);
-    assert!(preparer.prepare_source_media(&item, &actor()).await.is_err());
-    assert!(stored.0.lock().unwrap().is_empty());
-    assert!(preparer.prepare_source_media(&item, &actor()).await.is_err());
-    assert_eq!(item.images.as_ref().unwrap()[0].file_asset_id, None);
-}
-
-#[tokio::test]
-async fn strict_preparation_failure_discards_prior_uploads_and_preserves_original_error() {
-    let invalid = DownloadedSourceImage { bytes: b"broken".to_vec(), content_type: Some("image/png".into()) };
-    let (preparer, _, stored) = preparer(vec![png(1), invalid]);
-    let current = item(Some(vec![source("https://cdn.example/a"), source("https://cdn.example/b")]), None);
-    let outcome = preparer.prepare_source_media(&current, &actor()).await;
-
-    assert!(matches!(outcome, Err(Error::ValidationError(_))));
-    assert_eq!(stored.0.lock().unwrap().len(), 1);
-    let deleted = stored.1.lock().unwrap();
-    assert_eq!(deleted.len(), 1);
-    assert!(deleted[0].starts_with("supplier-source-media/"));
-}
-
-#[tokio::test]
 async fn rollback_cleanup_excludes_reused_assets() {
     let (preparer, _, stored) = preparer(vec![png(1), png(1)]);
     let mut previous = item(Some(vec![source("https://cdn.example/a")]), None);
-    preparer.prepare_source_media(&previous, &actor()).await.unwrap().apply_to(&mut previous).unwrap();
+    preparer.prepare_pending_media(&previous, &actor()).await.unwrap().apply_to(&mut previous).unwrap();
 
-    let prepared = preparer.prepare_source_media(&previous, &actor()).await.unwrap();
+    let prepared = preparer.prepare_pending_media(&previous, &actor()).await.unwrap();
     let rollback: Result<()> = Err(Error::ConflictError("transaction rolled back".into()));
     prepared.cleanup_handle().after_transaction(&rollback).await;
 
@@ -287,12 +222,12 @@ async fn rollback_cleanup_excludes_reused_assets() {
 #[tokio::test]
 async fn empty_and_limit_checks_do_not_fetch_images() {
     let (preparer, transport, _) = preparer(Vec::new());
-    let result = preparer.prepare_source_media(&item(None, Some(Vec::new())), &actor()).await.unwrap();
+    let result = preparer.prepare_pending_media(&item(None, Some(Vec::new())), &actor()).await.unwrap();
     assert!(result.images.is_none());
     assert_eq!(result.detail_images, Some(Vec::new()));
 
     let large = item(Some(vec![source("https://cdn.example/a"); 101]), None);
-    assert!(preparer.prepare_source_media(&large, &actor()).await.is_err());
+    assert!(preparer.prepare_pending_media(&large, &actor()).await.is_err());
     assert_eq!(transport.count.load(Ordering::Relaxed), 0);
 }
 

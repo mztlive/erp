@@ -959,16 +959,6 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
             },
             {
                 module: "admin",
-                method: "POST",
-                path: "/admin/file-assets/register",
-                description: "登记文件资产",
-                permission: {
-                    resource: "file_asset",
-                    action: "create",
-                },
-            },
-            {
-                module: "admin",
                 method: "GET",
                 path: "/admin/file-assets/{id}",
                 description: "查询文件资产详情",

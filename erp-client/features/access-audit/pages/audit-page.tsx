@@ -132,7 +132,6 @@ function IdentityAuditPage({
 
     const { data, pageQuery, pagination } = page
     const rows = data?.auditEvents ?? []
-    const pageStart = pagination.pageIndex * pagination.pageSize
     const emptyReason = data?.emptyReason
     const isError = pageQuery.isError && !data
     const noModulePermission = emptyReason === "NO_MODULE_PERMISSION"
@@ -224,13 +223,10 @@ function IdentityAuditPage({
                         id="operations-audit-events-table"
                         entityName="权限变更记录"
                         scrollable
-                        data={rows.slice(
-                            pageStart,
-                            pageStart + pagination.pageSize,
-                        )}
+                        data={[...rows]}
                         columns={page.auditColumns}
                         getRowId={(row) => row.auditEventId}
-                        rowCount={rows.length}
+                        rowCount={data?.metrics.auditEventCount ?? rows.length}
                         rowLabel={(row) =>
                             `${row.actionLabel} ${row.objectLabel}`
                         }

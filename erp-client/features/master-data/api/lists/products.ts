@@ -132,6 +132,14 @@ export async function fetchProductFilterOptions(
     }
 }
 
+function chunkIds(ids: readonly string[], size = 50): string[][] {
+    const chunks: string[][] = []
+    for (let index = 0; index < ids.length; index += size) {
+        chunks.push(ids.slice(index, index + size))
+    }
+    return chunks
+}
+
 /**
  * 读取商品列表当前页的启用 SKU 与当前一件代发价。
  *
@@ -142,54 +150,71 @@ export async function fetchProductListSkus(
     productIds: readonly string[],
     canReadUnits: boolean,
 ): Promise<readonly ProductListSkuSummary[]> {
-    const selectedProductIds = new Set(productIds.filter(Boolean))
-    if (selectedProductIds.size === 0) return []
+    const uniqueProductIds = [...new Set(productIds.filter(Boolean))]
+    if (uniqueProductIds.length === 0) return []
+    const selectedProductIds = new Set(uniqueProductIds)
 
-    const [skus, units] = await Promise.all([
-        fetchAllPages<SkuDto>("/admin/skus", {}),
+    const [skuBatches, units] = await Promise.all([
+        Promise.all(
+            chunkIds(uniqueProductIds).map((chunk) =>
+                fetchAllPages<SkuDto>("/admin/skus", {
+                    product_ids: chunk.join(","),
+                    status: "active",
+                }),
+            ),
+        ),
         canReadUnits
             ? fetchAllPages<UnitOfMeasureDto>("/admin/unit-of-measures", {})
             : [],
     ])
     const unitById = new Map(units.map((unit) => [unit.id, unit]))
-    const selectedSkus = skus.filter(
-        (sku) =>
-            selectedProductIds.has(sku.product_id) &&
-            asLifecycle(sku.status) === "ENABLED",
+    const selectedSkus = skuBatches
+        .flat()
+        .filter(
+            (sku) =>
+                selectedProductIds.has(sku.product_id) &&
+                asLifecycle(sku.status) === "ENABLED",
+        )
+    const revisionIds = [
+        ...new Set(
+            selectedSkus
+                .map((sku) => sku.current_revision_id)
+                .filter((id): id is string => Boolean(id)),
+        ),
+    ]
+    const revisionBatches = await Promise.all(
+        chunkIds(revisionIds).map((chunk) =>
+            fetchAllPages<SkuRevisionDto>("/admin/sku-revisions", {
+                ids: chunk.join(","),
+            }),
+        ),
+    )
+    const revisionById = new Map(
+        revisionBatches.flat().map((revision) => [revision.id, revision]),
     )
 
-    return Promise.all(
-        selectedSkus.map(async (sku) => {
-            const revisions = await fetchAllPages<SkuRevisionDto>(
-                "/admin/sku-revisions",
-                {
-                    sku_id: sku.id,
-                    sort_by: "revision_no",
-                    sort_dir: "desc",
-                },
-            )
-            const revision = sku.current_revision_id
-                ? revisions.find((item) => item.id === sku.current_revision_id)
-                : undefined
-            const unit = unitById.get(sku.base_unit_id)
-            return {
-                productId: sku.product_id,
-                skuId: sku.id,
-                skuNo: sku.sku_no,
-                skuName: revision?.name ?? sku.sku_no,
-                specification:
-                    revision?.specification ??
-                    sku.specification_signature ??
-                    "默认规格",
-                baseUnit: unit?.name ?? "—",
-                salesVisiblePriceGross:
-                    revision?.sales_visible_price_gross ?? undefined,
-                bulkPriceGross: revision?.bulk_price_gross ?? undefined,
-                bulkMinQuantity: revision?.bulk_min_quantity ?? undefined,
-                marketPrice: revision?.market_price ?? undefined,
-            }
-        }),
-    )
+    return selectedSkus.map((sku) => {
+        const revision = sku.current_revision_id
+            ? revisionById.get(sku.current_revision_id)
+            : undefined
+        const unit = unitById.get(sku.base_unit_id)
+        return {
+            productId: sku.product_id,
+            skuId: sku.id,
+            skuNo: sku.sku_no,
+            skuName: revision?.name ?? sku.sku_no,
+            specification:
+                revision?.specification ??
+                sku.specification_signature ??
+                "默认规格",
+            baseUnit: unit?.name ?? "—",
+            salesVisiblePriceGross:
+                revision?.sales_visible_price_gross ?? undefined,
+            bulkPriceGross: revision?.bulk_price_gross ?? undefined,
+            bulkMinQuantity: revision?.bulk_min_quantity ?? undefined,
+            marketPrice: revision?.market_price ?? undefined,
+        }
+    })
 }
 
 /** 整组切换 SPU 下全部当前启用 SKU 的上架状态。 */

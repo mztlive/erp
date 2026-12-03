@@ -344,6 +344,13 @@ async fn revalidate_decision_eligibilities(
         executor,
     )
     .await?;
+    let current_eligibility = if !loaded.execution.additional_assignees.is_empty()
+        && current_eligibility.blocked_code().is_some()
+    {
+        revalidate_current_or_sign_eligibility(services, actor, loaded, executor).await?
+    } else {
+        current_eligibility
+    };
 
     let next_eligibility = revalidate_next_decision_eligibility(
         &graph,
@@ -375,6 +382,41 @@ async fn revalidate_next_decision_eligibility<'a, F: Future<Output = Result<Elig
         },
         None => Ok(current_eligibility.clone()),
     }
+}
+
+async fn revalidate_current_or_sign_eligibility(
+    services: &DecisionServices<'_, impl crate::ports::WorkflowAuthorizationPort>,
+    actor: &AuditActor,
+    loaded: &OpenDecisionRuntime,
+    executor: &mut dyn Executor,
+) -> Result<Eligibility> {
+    let DecisionServices { authorization, identity_service, db, rbac } = *services;
+    let separation_policy = process_required_separation_policy(loaded.document_type)?;
+    let mut members = Vec::new();
+    for person in loaded.execution.participants() {
+        members.push(
+            revalidate_decision_approver(
+                authorization,
+                db,
+                identity_service,
+                rbac,
+                RevalidateDecisionApproverInput {
+                    assignee_id: person.participant_id.as_str(),
+                    assignee_name: &person.name,
+                    authenticated_actor: (person.participant_id.as_str() == actor.id()).then_some(actor),
+                    snapshot: &loaded.snapshot,
+                    spec: &loaded.spec,
+                    separation_policy,
+                },
+                executor,
+            )
+            .await?,
+        );
+    }
+    Eligibility::any_of(members).map_err(|error| {
+        tracing::debug!(%error, "审批人资格配置校验失败");
+        crate::error::messages::approval::approval_node_invalid()
+    })
 }
 
 async fn revalidate_node_eligibility(

@@ -35,9 +35,8 @@ use crate::service::approval::business_adapter::{ApprovalAdapterSpec, adapter_sp
 
 /// 旧关闭任务的只读并发守卫；恢复不会修改原任务。
 pub(super) struct ClosedTaskGuard {
-    pub(super) task_id: String,
     pub(super) execution_id: ApprovalNodeExecutionId,
-    pub(super) version: u64,
+    pub(super) tasks: Vec<(String, u64)>,
 }
 
 /// 已读取并核对版本的原执行、冻结主体与审批人绑定。
@@ -139,6 +138,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
         let closed_task_guard = self
             .load_resume_task_guard(
                 &ApprovalNodeExecutionId::new(current.base.id.clone()),
+                1 + current.additional_assignees.len(),
                 command.expected_closed_task_version,
                 executor,
             )
@@ -234,33 +234,35 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
         .await
     }
 
-    // 为恢复建立历史任务并发条件，只允许唯一关闭任务。多任务，或请求明确给了版本却查不到任务，均拒绝。
+    // 为恢复建立历史任务并发条件（支持单审批人与或签节点多关闭任务）；超限、未关闭或版本不符均拒绝。
     async fn load_resume_task_guard(
         &self,
         execution_id: &ApprovalNodeExecutionId,
+        max_tasks: usize,
         expected_closed_task_version: Option<u64>,
         executor: &mut dyn Executor,
     ) -> Result<Option<ClosedTaskGuard>> {
         let tasks = self.db.work_items().approval_tasks_for_execution(execution_id, executor).await?;
-        if tasks.len() > 1 {
+        if tasks.len() > max_tasks {
             return Err(crate::error::messages::approval::approval_task_conflict());
         }
-        let Some(task) = tasks.into_iter().next() else {
+        if tasks.is_empty() {
             if expected_closed_task_version.is_some() {
                 return Err(crate::error::messages::approval::close_task_not_found());
             }
             return Ok(None);
-        };
-        if task.status != WorkItemStatus::Closed {
+        }
+        if tasks.iter().any(|task| task.status != WorkItemStatus::Closed) {
             return Err(crate::error::messages::approval::staff_restore_conflict());
         }
-        if let Some(expected) = expected_closed_task_version {
-            ensure_expected_version("已关闭审批任务", expected, task.base.version)?;
+        if let Some(expected) = expected_closed_task_version
+            && !tasks.iter().any(|task| task.base.version == expected)
+        {
+            ensure_expected_version("已关闭审批任务", expected, tasks[0].base.version)?;
         }
         Ok(Some(ClosedTaskGuard {
-            task_id: task.base.id,
             execution_id: execution_id.clone(),
-            version: task.base.version,
+            tasks: tasks.into_iter().map(|task| (task.base.id, task.base.version)).collect(),
         }))
     }
 }

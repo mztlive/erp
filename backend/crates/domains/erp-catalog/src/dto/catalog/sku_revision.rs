@@ -5,7 +5,7 @@ use erp_core::money::{Amount, Quantity};
 use serde::{Deserialize, Serialize};
 use validator::Validate;
 
-use super::common::{PageParams, paging_params};
+use super::common::{PageParams, paging_params, parse_batch_id_csv};
 use crate::entity::catalog::{EnableStatus, SkuRevision};
 use crate::error::Result;
 use crate::repository::SkuRevisionRow;
@@ -115,6 +115,9 @@ impl From<SkuRevisionRow> for SkuRevisionView {
 /// SKU 修订列表查询参数。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, Validate)]
 pub struct SkuRevisionListParams {
+    /// SKU 修订主键批量筛选（逗号分隔，最多 100 个）。
+    #[serde(default)]
+    pub ids: Option<String>,
     /// 所属稳定 SKU 筛选。
     pub sku_id: Option<SkuId>,
     /// 名称字面量筛选（忽略大小写）。
@@ -138,6 +141,8 @@ pub struct SkuRevisionListParams {
 /// 归一化后的 SKU 修订列表查询参数。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SkuRevisionListQuery {
+    /// SKU 修订主键批量筛选。
+    pub ids: Option<Vec<String>>,
     /// 所属稳定 SKU 筛选。
     pub sku_id: Option<String>,
     /// 名称筛选。
@@ -158,6 +163,7 @@ impl SkuRevisionListParams {
     // 排序字段不在白名单或排序方向非法时返回 `ValidationError`。
     pub(crate) fn normalized(&self) -> Result<SkuRevisionListQuery> {
         Ok(SkuRevisionListQuery {
+            ids: parse_batch_id_csv(self.ids.as_deref(), "ids")?,
             sku_id: self.sku_id.as_ref().map(|id| id.to_string()),
             name: normalized_text(self.name.as_deref()),
             barcode: normalized_text(self.barcode.as_deref()),

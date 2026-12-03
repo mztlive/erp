@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
-use erp_core::ids::{PurchaseOrderId, PurchaseOrderRevisionLineId};
+use erp_core::ids::{PurchaseOrderId, PurchaseOrderRevisionLineId, PurchaseReceiptLineId};
 use erp_core::money::Quantity;
 use mongodb::Database;
 use mongodb::bson::{Document, doc};
@@ -41,16 +41,17 @@ struct QualifiedReceivedTotalRow {
     total: Quantity,
 }
 
-// 统计采购单已过账入库的累计有效收货（按采购版本行分组）。
-// 先在 `purchase_receipts` 上按采购单过滤未删除且已过账的入库单并只投影主键，再在 `purchase_receipt_lines` 上按入库单主键 `$in` 过滤未删除行并按 `purchase_order_revision_line_id` 聚合 `qualified_quantity`。空结果返回空映射，不发送空 `$in`。两个查询都使用调用方执行器：位于事务内时看到同一事务的未提交写入，不自行开启事务。
-// 返回「采购版本行 → 累计合格数量」映射；无任何已过账未删除入库行时返回空映射。
-// `purchase_order_id` 为采购单主键；沿用调用方执行器 `executor`。
-// 聚合或游标读取失败时返回错误；Decimal128 求和结果无法转换为 `Quantity`（精度或上限越界）时返回错误而非 panic。
-pub(super) async fn load_qualified_received_totals(
+#[derive(Debug, Deserialize)]
+struct PostedReceiptLineIdRow {
+    id: PurchaseReceiptLineId,
+    purchase_order_revision_line_id: PurchaseOrderRevisionLineId,
+}
+
+async fn load_posted_receipt_ids(
     db: &Database,
     purchase_order_id: &PurchaseOrderId,
     executor: &mut dyn Executor,
-) -> Result<HashMap<PurchaseOrderRevisionLineId, Quantity>> {
+) -> Result<Vec<String>> {
     let receipts = mongo_ops::find_many(
         &db.collection::<PostedReceiptIdRow>(<mongodb::Database as FulfillmentExt>::PURCHASE_RECEIPTS),
         doc! {
@@ -62,7 +63,37 @@ pub(super) async fn load_qualified_received_totals(
         executor,
     )
     .await?;
-    let receipt_ids: Vec<String> = receipts.into_iter().map(|row| row.id).collect();
+    Ok(receipts.into_iter().map(|row| row.id).collect())
+}
+
+pub(super) async fn load_posted_receipt_line_mappings(
+    db: &Database,
+    purchase_order_id: &PurchaseOrderId,
+    executor: &mut dyn Executor,
+) -> Result<Vec<(PurchaseReceiptLineId, PurchaseOrderRevisionLineId)>> {
+    let receipt_ids = load_posted_receipt_ids(db, purchase_order_id, executor).await?;
+    if receipt_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = mongo_ops::find_many(
+        &db.collection::<PostedReceiptLineIdRow>(super::PURCHASE_RECEIPT_LINES),
+        doc! {
+            "purchase_receipt_id": { "$in": receipt_ids },
+            "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+        },
+        FindOptions::builder().projection(doc! { "id": 1, "purchase_order_revision_line_id": 1 }).build(),
+        executor,
+    )
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.purchase_order_revision_line_id)).collect())
+}
+
+pub(super) async fn load_qualified_received_totals(
+    db: &Database,
+    purchase_order_id: &PurchaseOrderId,
+    executor: &mut dyn Executor,
+) -> Result<HashMap<PurchaseOrderRevisionLineId, Quantity>> {
+    let receipt_ids = load_posted_receipt_ids(db, purchase_order_id, executor).await?;
     if receipt_ids.is_empty() {
         return Ok(HashMap::new());
     }

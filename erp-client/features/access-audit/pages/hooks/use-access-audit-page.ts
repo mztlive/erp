@@ -176,8 +176,17 @@ function useAccessAuditPage(surface: "access" | "audit" = "access") {
                 objectId: applied.objectId,
                 result: applied.result,
                 traceId: applied.traceId,
+                page: view === "audit" ? pagination.pageIndex + 1 : undefined,
+                pageSize: view === "audit" ? pagination.pageSize : undefined,
             }),
-        [view, applied, subjectTypeParam, subjectIdParam],
+        [
+            view,
+            applied,
+            subjectTypeParam,
+            subjectIdParam,
+            pagination.pageIndex,
+            pagination.pageSize,
+        ],
     )
 
     const profile = useAccountProfileQuery()

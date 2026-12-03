@@ -298,7 +298,7 @@ impl ExtraCostReduction {
             let net = original.net_amount.checked_sub(reduced.net);
             (remaining_gross, net, remaining_gross.checked_sub(net))
         } else {
-            fee_amounts(self.input.gross_amount, original.input_tax_rate)
+            partial_reduction_amounts(self.input.gross_amount, original, reduced)?
         };
         let entry = CostEntry::new(
             entry_id,
@@ -460,6 +460,30 @@ fn allocation_for(
             rounding_residual_flag: false,
         },
     )
+}
+
+fn partial_reduction_amounts(
+    step_gross: Amount,
+    original: &CostEntry,
+    reduced: ReducedAmounts,
+) -> Result<(Amount, Amount, Amount)> {
+    let target_gross = reduced.gross.checked_add(step_gross);
+    let (_, target_net, _) = fee_amounts(target_gross, original.input_tax_rate);
+    let ideal_net = target_net.to_decimal() - reduced.net.to_decimal();
+
+    let min_cent = rust_decimal::Decimal::new(1, 2);
+    let remaining_gross = original.gross_amount.checked_sub(reduced.gross).to_decimal();
+    let remaining_net = original.net_amount.checked_sub(reduced.net).to_decimal();
+    let remaining_tax = remaining_gross - remaining_net;
+    let low_net = min_cent.max(step_gross.to_decimal() - remaining_tax);
+    let high_net = step_gross.to_decimal().min(remaining_net - min_cent);
+    if low_net > high_net {
+        return Err(Error::from(crate::error::messages::shared::SHARED_AMOUNT_MUST_BE_POSITIVE));
+    }
+
+    let net = Amount::try_from(ideal_net.clamp(low_net, high_net))?;
+    let tax = step_gross.checked_sub(net);
+    Ok((step_gross, net, tax))
 }
 
 fn ensure_reducible(original: &CostEntry) -> Result<()> {
@@ -656,5 +680,42 @@ mod tests {
         assert_eq!(ExtraCostCategory::from_cost_type(CostType::Delivery), Some(ExtraCostCategory::Delivery));
         assert_eq!(ExtraCostCategory::from_cost_type(CostType::Product), None);
         assert_eq!(business_day_start(today()).unix_secs(), 1_791_907_200);
+    }
+
+    fn run_reduction_sequence(gross: &str, rate: &str, steps: &[&str]) {
+        let mut reg_input = input();
+        reg_input.gross_amount = Amount::from_str(gross).unwrap();
+        reg_input.input_tax_rate = Rate::from_str(rate).unwrap();
+        let (original, allocation) = ExtraCostRegistration::new(reg_input, today())
+            .unwrap()
+            .into_facts(CostEntryId::new("xc-orig"), SalesOrderId::new("so-1"))
+            .unwrap();
+
+        let mut history = Vec::new();
+        for (idx, step) in steps.iter().enumerate() {
+            let reduced = ReducedAmounts::of(&original, history.iter());
+            let (entry, alloc) = reduction(step)
+                .into_facts(CostEntryId::new(format!("xc-r{idx}")), &original, &allocation, reduced)
+                .unwrap();
+            assert!(alloc.allocated_net_amount.to_decimal() > rust_decimal::Decimal::ZERO);
+            assert!(entry.tax_amount.to_decimal() >= rust_decimal::Decimal::ZERO);
+            assert_eq!(entry.gross_amount, entry.net_amount.checked_add(entry.tax_amount));
+            history.push(entry);
+            let after = ReducedAmounts::of(&original, history.iter());
+            assert!(after.net <= original.net_amount);
+            assert!(after.gross.checked_sub(after.net) <= original.tax_amount);
+        }
+
+        let final_reduced = ReducedAmounts::of(&original, history.iter());
+        assert_eq!(final_reduced.gross, original.gross_amount);
+        assert_eq!(final_reduced.net, original.net_amount);
+        assert_eq!(final_reduced.gross.checked_sub(final_reduced.net), original.tax_amount);
+    }
+
+    #[test]
+    fn multi_step_partial_reductions_avoid_rounding_drift_and_final_cent_wedge() {
+        run_reduction_sequence("100.04", "0.13", &["100.03", "0.01"]);
+        run_reduction_sequence("0.12", "0.13", &["0.03", "0.03", "0.03", "0.02", "0.01"]);
+        run_reduction_sequence("0.16", "0.13", &["0.04", "0.04", "0.04", "0.04"]);
     }
 }

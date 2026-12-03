@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-use application_core::AuditActor;
 use erp_core::AccountKind;
 
 use super::{ROLE_PREFIX, subject};
@@ -26,11 +25,6 @@ pub(super) fn implicit_permissions_for_role(
     snapshot.implicit_permissions(&role_key(role_id))
 }
 
-/// 管理写入预检时，按操作人的身份从已加载的策略快照读取经角色继承的隐式权限上限。
-pub(super) fn permissions_for_actor(snapshot: &PolicySnapshot, actor: &AuditActor) -> Result<PermissionSet> {
-    snapshot.implicit_permissions(&subject(actor.kind(), actor.id()))
-}
-
 /// 管理目标账号前，按账号类型与 ID 从已加载的策略快照读取经角色继承的当前权限。
 pub(super) fn permissions_for_account(
     snapshot: &PolicySnapshot,
@@ -49,6 +43,18 @@ pub(super) fn permissions_for_roles(
     for role_id in role_ids {
         permissions.extend(implicit_permissions_for_role(snapshot, role_id.as_ref())?.into_vec());
     }
+    Ok(PermissionSet::new(permissions))
+}
+
+/// 合并账号自身的直接权限与当前启用角色的隐式权限，屏蔽已停用角色遗留的策略权限。
+pub(super) fn permissions_for_account_enabled_roles(
+    snapshot: &PolicySnapshot,
+    account_kind: AccountKind,
+    account_id: &str,
+    enabled_role_ids: &[RoleId],
+) -> Result<PermissionSet> {
+    let mut permissions = snapshot.direct_permissions(&subject(account_kind, account_id))?.into_vec();
+    permissions.extend(permissions_for_roles(snapshot, enabled_role_ids)?.into_vec());
     Ok(PermissionSet::new(permissions))
 }
 

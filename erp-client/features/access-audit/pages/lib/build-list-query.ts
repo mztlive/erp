@@ -12,6 +12,8 @@ export type AccessListQueryInput = {
     objectId?: string
     result?: string
     traceId?: string
+    page?: number
+    pageSize?: number
 }
 
 /** 由 URL 参数组装列表查询；详情参数（主体、事件）只驱动详情请求。 */
@@ -33,5 +35,7 @@ export function buildAccessListQuery(
         result: input.result,
         traceId: input.traceId,
         eventId: undefined,
+        page: input.page,
+        pageSize: input.pageSize,
     }
 }

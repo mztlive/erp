@@ -291,10 +291,6 @@ impl Error {
         Self::BadRequest("文件大小无效，请重新选择".into())
     }
 
-    pub(crate) fn object_storage_url_failed() -> Self {
-        Self::Internal("Object storage URL generation failed".into())
-    }
-
     pub(crate) fn invalid_portal_asset() -> Self {
         Self::BadRequest("文件须为 5 MiB 内的有效图片或 PDF".into())
     }

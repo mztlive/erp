@@ -77,18 +77,20 @@ async fn verify_closed_resume_task(
     let Some(guard) = guard else {
         return Ok(());
     };
-    let task = db
-        .work_items()
-        .find_document_approval_by_id(&guard.task_id, executor)
-        .await?
-        .ok_or_else(crate::error::messages::approval::close_approval_task_not_found)?;
-    if task.status != WorkItemStatus::Closed
-        || task.base.version != guard.version
-        || task.approval_node_execution_id.as_ref() != Some(&guard.execution_id)
-    {
-        return Err(Error::version_conflict(
-            crate::error::messages::approval::CLOSE_APPROVAL_TASK_VERSION_CONFLICT,
-        ));
+    for (task_id, expected_version) in &guard.tasks {
+        let task = db
+            .work_items()
+            .find_document_approval_by_id(task_id, executor)
+            .await?
+            .ok_or_else(crate::error::messages::approval::close_approval_task_not_found)?;
+        if task.status != WorkItemStatus::Closed
+            || task.base.version != *expected_version
+            || task.approval_node_execution_id.as_ref() != Some(&guard.execution_id)
+        {
+            return Err(Error::version_conflict(
+                crate::error::messages::approval::CLOSE_APPROVAL_TASK_VERSION_CONFLICT,
+            ));
+        }
     }
     Ok(())
 }

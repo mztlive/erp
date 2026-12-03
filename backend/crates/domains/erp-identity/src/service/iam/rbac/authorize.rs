@@ -6,8 +6,8 @@ use erp_core::AccountKind;
 use persistence_core::{Executor, NoTransaction};
 
 use super::policy::{
-    implicit_permissions_for_role, permissions_for_account, permissions_for_actor, permissions_for_roles,
-    role_ids_for_account, role_key,
+    implicit_permissions_for_role, permissions_for_account, permissions_for_account_enabled_roles,
+    permissions_for_roles, role_ids_for_account, role_key,
 };
 use super::{
     AuthorizedAccountManagement, AuthorizedPermissions, AuthorizedRoleGrant, AuthorizedRoleUpdate,
@@ -32,11 +32,17 @@ struct ActorPermissionSnapshot<'a> {
 }
 
 impl RbacService {
-    // 四个管理授权入口共用此方法，在同一读锁下取得操作人的隐式权限与策略版本。
+    // 四个管理授权入口共用此方法，先筛选操作人仍启用的角色，再在同一读锁下取得隐式权限与策略版本。
     // 调用方在锁内完成各自的子集校验，后续网络 I/O 前须释放读锁；快照加载或权限解析失败时返回错误。
     async fn actor_permission_snapshot(&self, actor: &AuditActor) -> Result<ActorPermissionSnapshot<'_>> {
+        let candidate_role_ids = self.role_ids(actor.kind(), actor.id()).await?;
+        let enabled_role_ids = self.enabled_role_ids(&candidate_role_ids, &mut NoTransaction).await?;
         let snapshot = self.fresh_snapshot().await?.read().await;
-        let actor_permissions = permissions_for_actor(&snapshot, actor)?;
+        let current_role_ids = role_ids_for_account(&snapshot, actor.kind(), actor.id())?;
+        let active_role_ids =
+            current_role_ids.into_iter().filter(|id| enabled_role_ids.contains(id)).collect::<Vec<_>>();
+        let actor_permissions =
+            permissions_for_account_enabled_roles(&snapshot, actor.kind(), actor.id(), &active_role_ids)?;
         let policy_revision = self.loaded_policy_revision.load(Ordering::Acquire);
         Ok(ActorPermissionSnapshot { snapshot, actor_permissions, policy_revision })
     }
@@ -291,4 +297,35 @@ fn ensure_covers(actor: &PermissionSet, required: &PermissionSet, message: &str)
         return Err(Error::Forbidden(message.to_string()));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod disabled_role_tests {
+    use super::*;
+    use crate::Permission;
+
+    #[test]
+    fn disabled_role_permissions_are_excluded_from_actor_permission_ceiling() {
+        let mut snapshot = PolicySnapshot::default();
+        let actor = AuditActor::new("admin-1".into(), "admin01".into(), AccountKind::Admin);
+        snapshot.add_role_edge("user:admin:admin-1", role_key("role-enabled"));
+        snapshot.add_role_edge("user:admin:admin-1", role_key("role-disabled"));
+        snapshot.add_permission(&role_key("role-enabled"), "role".into(), "create".into());
+        snapshot.add_permission(&role_key("role-disabled"), "sales_order".into(), "void".into());
+
+        let enabled_only = vec![RoleId::parse("role-enabled").unwrap()];
+        let ceiling =
+            permissions_for_account_enabled_roles(&snapshot, actor.kind(), actor.id(), &enabled_only)
+                .unwrap();
+
+        assert!(ceiling.covers_one(&Permission::parse("role:create").unwrap()));
+        assert!(!ceiling.covers_one(&Permission::parse("sales_order:void").unwrap()));
+        assert!(
+            ensure_permission_subset(
+                &ceiling,
+                &PermissionSet::new(vec![Permission::parse("sales_order:void").unwrap()]),
+            )
+            .is_err()
+        );
+    }
 }

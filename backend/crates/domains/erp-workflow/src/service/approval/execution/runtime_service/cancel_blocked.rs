@@ -304,7 +304,7 @@ pub(super) fn cancel_blocked_terminal_facts_match(
         return false;
     };
     let task_identity_matches = match command.expected_task_version {
-        Some(expected) => facts.task_versions.as_slice() == [expected],
+        Some(expected) => facts.task_versions.contains(&expected),
         None => facts.task_versions.is_empty(),
     };
     instance.base.version == expected_instance_version
@@ -645,10 +645,13 @@ async fn validate_cancel_task_version_with_executor(
         return Ok(());
     };
     let tasks = db.work_items().approval_tasks_for_execution(execution_id, executor).await?;
-    if tasks.len() != 1 {
+    if tasks.is_empty() {
         return Err(crate::error::messages::approval::approval_task_revision_conflict());
     }
-    ensure_expected_version("审批任务", expected, tasks[0].base.version)
+    if !tasks.iter().any(|task| task.base.version == expected) {
+        return ensure_expected_version("审批任务", expected, tasks[0].base.version);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -695,5 +698,46 @@ mod authorization_tests {
         for result in results {
             assert!(matches!(result, Err(Error::Internal(reason)) if reason == "测试授权设施不可用"));
         }
+    }
+
+    #[test]
+    fn cancel_blocked_terminal_facts_match_supports_multi_task_or_sign_versions() {
+        use bpm::ProcessKind;
+        use bpm::ids::ApprovalProcessDefinitionId;
+        use bpm::model::{NewProcessInstance, SubjectRef};
+
+        let ts = Timestamp::from_unix_secs(1_800_000_000).unwrap();
+        let subject = SubjectRef::new("sales_order", "so-1").unwrap();
+        let mut instance = ApprovalProcessInstance::start_running(NewProcessInstance {
+            id: ApprovalProcessInstanceId::new("inst-1"),
+            process_definition_id: ApprovalProcessDefinitionId::new("def-1"),
+            definition_version: 1,
+            process_kind: ProcessKind::SalesOrder,
+            subject,
+            subject_version: 1,
+            started_by: ParticipantId::new("starter").unwrap(),
+            at: ts,
+        })
+        .unwrap();
+        instance.cancel(ts).unwrap();
+        instance.base.version = 8;
+        let facts = CancelBlockedTerminalFacts {
+            receipt_id: "r-1".to_string(),
+            blocker: ApprovalBlockerCode::ApproverNotEligible,
+            actor_id: "admin".to_string(),
+            reason: "终止流程".to_string(),
+            execution_version: 9,
+            task_versions: vec![10, 11],
+        };
+        let command = ApprovalCancelBlockedCommand {
+            approval_process_instance_id: "inst-1".into(),
+            expected_instance_version: 7,
+            expected_execution_version: 8,
+            expected_task_version: Some(11),
+            reason: "终止流程".into(),
+            idempotency_key: "cancel-key".into(),
+            actor_id: "admin".into(),
+        };
+        assert!(cancel_blocked_terminal_facts_match(&instance, &facts, &command, "admin"));
     }
 }

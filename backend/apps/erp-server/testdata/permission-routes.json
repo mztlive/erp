@@ -984,18 +984,6 @@
     ]
   },
   {
-    "method": "POST",
-    "path": "/file-assets/register",
-    "handler": "file_asset::file_asset_register",
-    "code": "file_asset:create",
-    "group": "文件资产",
-    "group_desc": "文件元数据、单据附件与安全检查",
-    "description": "登记文件资产",
-    "guards": [
-      "file_asset:create"
-    ]
-  },
-  {
     "method": "GET",
     "path": "/file-assets/{id}",
     "handler": "file_asset::file_asset_detail",

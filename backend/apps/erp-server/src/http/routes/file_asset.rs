@@ -36,10 +36,6 @@ fn asset_routes() -> Router<HttpState> {
             ),
         )
         .route(
-            "/file-assets/register",
-            permission_route(post(file_asset::file_asset_register), &permissions::file_asset::UPLOAD),
-        )
-        .route(
             "/file-assets/{id}",
             permission_route(get(file_asset::file_asset_detail), &permissions::file_asset::DETAIL),
         )

@@ -12,7 +12,6 @@ use erp_supplier_catalog::supply_governance::SupplierOfferingProcess;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use storage::S3Storage;
 
 use super::csv::render as render_csv;
@@ -300,46 +299,77 @@ impl BusinessTransfers {
         Ok(())
     }
     async fn csv(&self, kind: TransferKind, input: &Value, actor: &AuditActor) -> Result<TransferResult> {
-        let (name, content, metadata) = if is_report(kind) {
+        let (name, content, metadata, authorization) = if is_report(kind) {
             let report = self.reader.report(kind, input, actor).await?;
             let name = report["fileName"].as_str().ok_or_else(messages::file_missing)?;
             let csv = report["csvContent"].as_str().ok_or_else(messages::is_report_kind_failed)?;
-            (name.to_string(), csv.to_string(), report.clone())
+            let authorization = json!({"mode": "report_v1", "report_kind": kind});
+            (name.to_string(), csv.to_string(), report, authorization)
         } else {
-            let rows = self.collect(kind, input, actor).await?;
+            let (rows, scope) = self.collect_export(kind, input, actor, 100_000).await?;
             let rows = if kind == TransferKind::MasterData { master_rows(input, rows) } else { rows };
-            {
-                let (name, content) = render_csv(kind, input, &rows)?;
-                (name, content, json!({"row_count":rows.len(), "scope_version":input.get("scope_version")}))
-            }
+            let (name, content) = render_csv(kind, input, &rows)?;
+            let metadata = json!({"row_count": rows.len(), "scope_version": scope.get("scope_version")});
+            let authorization = json!({
+                "mode": "scope_v1",
+                "scope_version": scope.get("scope_version"),
+                "queue_context_id": scope.get("queue_context_id"),
+            });
+            (name, content, metadata, authorization)
         };
 
-        let signed = if is_report(kind) {
-            content
-                .lines()
-                .filter(|line| {
-                    !(line.contains("生成时点")
-                        && line.trim_start_matches(['\u{feff}', '"']).starts_with("期间口径"))
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
-        } else {
-            content.clone()
-        };
-        let hash = hex::encode(Sha256::digest(signed.as_bytes()));
-
-        let mut result = TransferResult::file(
-            name,
-            "text/csv;charset=utf-8",
-            content.into_bytes(),
-            json!({"content_hash":hash}),
-        )?;
+        let mut result =
+            TransferResult::file(name, "text/csv;charset=utf-8", content.into_bytes(), authorization)?;
         result.metadata = metadata;
         if let Some(map) = result.metadata.as_object_mut() {
             map.remove("csvContent");
         }
         Ok(result)
     }
+    async fn authorize_csv_result(
+        &self,
+        kind: TransferKind,
+        input: &Value,
+        authorization: &Value,
+        actor: &AuditActor,
+    ) -> Result<()> {
+        authorize_csv_scope_with_reader(self.reader.as_ref(), kind, input, authorization, actor).await
+    }
+}
+
+async fn authorize_csv_scope_with_reader(
+    reader: &dyn TransferReader,
+    kind: TransferKind,
+    input: &Value,
+    authorization: &Value,
+    actor: &AuditActor,
+) -> Result<()> {
+    if is_report(kind) {
+        if authorization.get("mode") != Some(&json!("report_v1"))
+            || authorization.get("report_kind") != Some(&json!(kind))
+        {
+            return Err(messages::data_scope_changed());
+        }
+        return Ok(());
+    }
+    if authorization.get("mode") != Some(&json!("scope_v1")) {
+        return Err(messages::data_scope_changed());
+    }
+    let mut probe = input.clone();
+    probe["page"] = json!(1);
+    probe["page_size"] = json!(1);
+    let first = reader.page(kind, &probe, actor).await?;
+    if first["empty_reason"] == "no_scope" {
+        return Err(messages::export_scope_forbidden());
+    }
+    let expected_scope = authorization.get("scope_version").filter(|v| !v.is_null());
+    let actual_scope = first.get("scope_version").filter(|v| !v.is_null());
+    let expected_queue = authorization.get("queue_context_id").filter(|v| !v.is_null());
+    let actual_queue = first.get("queue_context_id").filter(|v| !v.is_null());
+    if actual_scope != expected_scope || (expected_queue.is_some() && actual_queue != expected_queue) {
+        return Err(messages::data_scope_changed());
+    }
+    Ok(())
 }
 fn bind_scope(query: &mut Value, response: &Value) -> Result<()> {
     for key in ["scope_version", "queue_context_id"] {
@@ -505,20 +535,25 @@ impl TransferHandler for BusinessTransfers {
             return self.authorize_import(kind, input, authorization, actor).await;
         }
 
-        let fresh = match kind {
+        match kind {
             TransferKind::ProductPoolExcel | TransferKind::SupplierQuoteArchive => {
-                self.workbook_authorization(kind, input, actor).await?
+                if self.workbook_authorization(kind, input, actor).await? != *authorization {
+                    return Err(messages::data_scope_changed());
+                }
             },
             TransferKind::InvoiceRequestsExcel | TransferKind::WorkbenchInvoiceExecutionExcel => {
-                self.invoice_export_source(kind, input, actor, false).await?.authorization()?
+                if self.invoice_export_source(kind, input, actor, false).await?.authorization()?
+                    != *authorization
+                {
+                    return Err(messages::data_scope_changed());
+                }
             },
             TransferKind::WorkbenchPaymentExecutionExcel => {
-                self.payment_export_source(input, actor, false).await?.authorization()?
+                if self.payment_export_source(input, actor, false).await?.authorization()? != *authorization {
+                    return Err(messages::data_scope_changed());
+                }
             },
-            _ => self.csv(kind, input, actor).await?.authorization,
-        };
-        if fresh != *authorization {
-            return Err(messages::data_scope_changed());
+            _ => return self.authorize_csv_result(kind, input, authorization, actor).await,
         }
         Ok(())
     }
@@ -872,5 +907,106 @@ mod tests {
         for invalid in [json!({"mode": "public"}), json!({"mode": ""}), json!({"mode": 123})] {
             assert!(matches!(parse_pool_export_mode(&invalid), Err(Error::ValidationError(_))));
         }
+    }
+
+    #[tokio::test]
+    async fn csv_result_authorization_uses_single_page_scope_probe_ignoring_live_row_changes() {
+        struct ProbeReader {
+            calls: AtomicUsize,
+            response: std::sync::Mutex<Value>,
+        }
+        #[async_trait]
+        impl TransferReader for ProbeReader {
+            async fn page(&self, _: TransferKind, query: &Value, _: &AuditActor) -> Result<Value> {
+                assert_eq!(query["page"], 1);
+                assert_eq!(query["page_size"], 1);
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                Ok(self.response.lock().unwrap().clone())
+            }
+            async fn page_with(
+                &self,
+                _: TransferKind,
+                _: &Value,
+                _: &AuditActor,
+                _: &mut dyn Executor,
+            ) -> Result<Value> {
+                panic!("unused")
+            }
+            async fn linked_invoice_request(
+                &self,
+                _: &str,
+                _: &str,
+                _: bool,
+                _: &AuditActor,
+            ) -> Result<Option<Value>> {
+                panic!("unused")
+            }
+            async fn invoice_request_enrichment(
+                &self,
+                _: &str,
+                _: bool,
+                _: &AuditActor,
+            ) -> Result<Option<Value>> {
+                panic!("unused")
+            }
+            async fn payment_task_detail(&self, _: &Value, _: bool, _: &AuditActor) -> Result<Value> {
+                panic!("unused")
+            }
+            async fn report(&self, _: TransferKind, _: &Value, _: &AuditActor) -> Result<Value> {
+                panic!("report download authorization must not re-run full report")
+            }
+        }
+
+        let actor = AuditActor::new("actor".into(), "login".into(), AccountKind::Admin);
+        let reader = ProbeReader {
+            calls: AtomicUsize::new(0),
+            response: std::sync::Mutex::new(json!({
+                "items": [{"id": "changed-row"}],
+                "total": 999,
+                "scope_version": "sv-1",
+                "queue_context_id": "qc-1"
+            })),
+        };
+        let auth = json!({"mode": "scope_v1", "scope_version": "sv-1", "queue_context_id": "qc-1"});
+        authorize_csv_scope_with_reader(&reader, TransferKind::SalesOrders, &json!({}), &auth, &actor)
+            .await
+            .unwrap();
+        assert_eq!(reader.calls.load(Ordering::SeqCst), 1);
+
+        *reader.response.lock().unwrap() = json!({
+            "items": [],
+            "total": 0,
+            "scope_version": "sv-2",
+            "queue_context_id": "qc-1"
+        });
+        assert!(
+            authorize_csv_scope_with_reader(&reader, TransferKind::SalesOrders, &json!({}), &auth, &actor)
+                .await
+                .is_err()
+        );
+
+        *reader.response.lock().unwrap() = json!({"empty_reason": "no_scope"});
+        assert!(matches!(
+            authorize_csv_scope_with_reader(&reader, TransferKind::SalesOrders, &json!({}), &auth, &actor)
+                .await,
+            Err(Error::Forbidden(_))
+        ));
+
+        let report_auth = json!({"mode": "report_v1", "report_kind": "profit_loss"});
+        authorize_csv_scope_with_reader(&reader, TransferKind::ProfitLoss, &json!({}), &report_auth, &actor)
+            .await
+            .unwrap();
+
+        *reader.response.lock().unwrap() = json!({"items": [], "total": 0});
+        let null_scope_auth = json!({"mode": "scope_v1", "scope_version": null, "queue_context_id": null});
+        authorize_csv_scope_with_reader(
+            &reader,
+            TransferKind::SalesOrders,
+            &json!({}),
+            &null_scope_auth,
+            &actor,
+        )
+        .await
+        .unwrap();
     }
 }

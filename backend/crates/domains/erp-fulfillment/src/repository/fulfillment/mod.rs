@@ -44,7 +44,7 @@ pub use customer_acceptance::{
 };
 pub use delivery::{DeliveryFilter, DeliveryRepositoryExt};
 pub use electronic_delivery::{ElectronicDeliveryFilter, ElectronicDeliveryRepositoryExt};
-use erp_core::ids::{PurchaseOrderId, PurchaseOrderRevisionLineId};
+use erp_core::ids::{PurchaseOrderId, PurchaseOrderRevisionLineId, PurchaseReceiptLineId};
 use erp_core::money::Quantity;
 pub(crate) use filter::{active_filter, page_and_size};
 use mongodb::Database;
@@ -93,6 +93,15 @@ impl<'a> FulfillmentRepository<'a> {
         executor: &mut dyn Executor,
     ) -> Result<HashMap<PurchaseOrderRevisionLineId, Quantity>> {
         purchase_receipt_totals::load_qualified_received_totals(self.db, purchase_order_id, executor).await
+    }
+
+    /// 列出采购单已过账未删除入库行的 `(入库行 ID, 采购版本行 ID)` 映射，供采购退货校验入库预占占用。
+    pub async fn posted_receipt_line_mappings(
+        &self,
+        purchase_order_id: &PurchaseOrderId,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<(PurchaseReceiptLineId, PurchaseOrderRevisionLineId)>> {
+        purchase_receipt_totals::load_posted_receipt_line_mappings(self.db, purchase_order_id, executor).await
     }
 }
 

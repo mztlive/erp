@@ -260,7 +260,10 @@ fn rows(xml: &str, shared: &[String]) -> Result<Vec<Row>> {
 fn trim_rows(rows: &mut [Row]) {
     for row in rows {
         for cell in &mut row.cells {
-            cell.value = cell.value.trim().to_string();
+            let trimmed = cell.value.trim();
+            if trimmed.len() != cell.value.len() {
+                cell.value = trimmed.to_string();
+            }
         }
     }
 }

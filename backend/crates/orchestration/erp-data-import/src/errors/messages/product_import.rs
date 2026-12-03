@@ -29,9 +29,6 @@ pub(crate) fn row_media_failure(row_number: u32) -> String {
 }
 
 pub(crate) const DECODE_ROW_MANIFEST_FAILED: &str = "行清单损坏";
-pub(crate) fn direct_object_key_invalid() -> Error {
-    Error::ValidationError("本次上传已失效，请重新选择商品报价表".into())
-}
 
 pub(crate) fn file_import_invalid() -> Error {
     Error::ValidationError("当前文件不属于本次导入，请重新上传商品报价表".into())

@@ -302,6 +302,21 @@ impl ReceiptAllocation {
             .into_iter()
             .fold(Amount::zero(), |total, (_, amount)| total.checked_add(amount))
     }
+
+    /// 统计当前回款全部未冲减的核销余额（不限定应收分录）。
+    pub fn total_reversible(allocations: &[Self]) -> Amount {
+        reversible_allocations(allocations, None)
+            .into_iter()
+            .fold(Amount::zero(), |total, (_, amount)| total.checked_add(amount))
+    }
+
+    /// 统计当前回款历史上已正式核销的正向 `APPLY` 总额。
+    pub fn total_applied(allocations: &[Self]) -> Amount {
+        allocations
+            .iter()
+            .filter(|allocation| allocation.allocation_action == AllocationAction::Apply)
+            .fold(Amount::zero(), |total, allocation| total.checked_add(allocation.allocated_amount))
+    }
 }
 
 fn reversible_allocations<'a>(

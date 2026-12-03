@@ -2,10 +2,9 @@ import { personScopeRows } from "./person-scopes"
 // 人员范围仅在人员和范围视图读取，角色管理不依赖人员范围配置权限。
 // field policies 后端无资源：返回空列表并登记 gap，不造业务数据。
 
-import { fetchCompleteList } from "@/lib/collect-pages"
 import { auditKeywordActions } from "@/features/access-audit/lib/audit-labels"
 import { isPermissionDeniedError } from "@/lib/api/errors"
-import { apiGet } from "@/lib/api"
+import { apiGet, type Page } from "@/lib/api"
 import type {
     AccessEmptyReason,
     AccessListQuery,
@@ -52,15 +51,15 @@ export async function fetchAccessList(
               ),
         query.view !== "audit"
             ? Promise.resolve({ items: [] as BackendAuditEvent[], total: 0 })
-            : fetchCompleteList<BackendAuditEvent>("/admin/audit-events", {
+            : apiGet<Page<BackendAuditEvent>>("/admin/audit-events", {
                   q: query.q?.trim() || undefined,
                   keyword_actions: auditKeywordActions(query.q),
                   event_id: query.eventId,
                   trace_id: query.traceId,
                   created_from: auditDate(query.from),
                   created_before: auditDate(query.to, true),
-                  page: 1,
-                  page_size: 1,
+                  page: query.page ?? 1,
+                  page_size: query.pageSize ?? 20,
                   actor_id: query.actorId,
                   action_type: query.action,
                   object_id: query.objectId,

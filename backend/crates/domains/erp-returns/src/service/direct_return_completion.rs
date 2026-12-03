@@ -7,7 +7,7 @@ use mongodb::Database;
 use mongodb::bson::doc;
 use mongodb::options::FindOptions;
 use persistence_core::{Executor, mongo_ops};
-use rust_decimal::{Decimal, RoundingStrategy};
+use rust_decimal::Decimal;
 use serde::Deserialize;
 
 use crate::Result;
@@ -182,17 +182,10 @@ fn compute_case_gross_valuation(
                     None
                 };
                 let line_gross_dec = match unit_gross_dec {
-                    Some(price) => {
-                        (price * ret_qty).round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
-                    },
+                    Some(price) => erp_core::money::round_to_cent(price * ret_qty),
                     None => snap.gross_amount,
                 };
-                let unit_price = unit_gross_dec.and_then(|price| {
-                    UnitPrice::try_from(
-                        price.round_dp_with_strategy(4, RoundingStrategy::MidpointAwayFromZero),
-                    )
-                    .ok()
-                });
+                let unit_price = unit_gross_dec.and_then(|price| UnitPrice::try_from(price.round_dp(4)).ok());
                 let line_gross = decimal_to_amount_clamped(line_gross_dec);
                 expected_return_gross += line_gross_dec;
                 line_valuations.insert(line.base.id.clone(), (unit_price, line_gross));
@@ -331,7 +324,7 @@ async fn load_revision_line_snapshots(
 }
 
 fn decimal_to_amount_clamped(value: Decimal) -> Amount {
-    let rounded = value.max(Decimal::ZERO).round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+    let rounded = erp_core::money::round_to_cent(value.max(Decimal::ZERO));
     Amount::try_from(rounded).unwrap_or_else(|_| Amount::zero())
 }
 
@@ -443,5 +436,68 @@ mod tests {
         );
         assert!(refund_covered.refund_covered);
         assert!(refund_covered.is_covered());
+    }
+
+    #[test]
+    fn half_cent_return_valuation_uses_bankers_rounding_to_match_sales_order_totals() {
+        use erp_core::common::time::Instant;
+        use erp_core::ids::{SalesOrderId, SalesOrderLineId, SalesReturnCaseId, SalesReturnLineId};
+
+        use crate::entity::returns::{CaseType, ResolutionMode, SalesReturnCaseData, SalesReturnLineData};
+
+        let case = SalesReturnCase::new(
+            SalesReturnCaseId::new("src-1"),
+            SalesReturnCaseData {
+                return_no: "SR-1".to_string(),
+                sales_order_id: SalesOrderId::new("so-1"),
+                acceptance_id: None,
+                case_type: CaseType::Return,
+                resolution_mode: ResolutionMode::ReturnRefund,
+                reason: "退货".to_string(),
+                discovered_at: Instant::from_unix_secs(1_800_000_000),
+                return_route: ReturnRoute::NoPhysicalReturn,
+                evidence_attachment_ids: Vec::new(),
+            },
+            "user-1",
+        )
+        .unwrap();
+        let line = SalesReturnLine::new(
+            SalesReturnLineId::new("srl-1"),
+            SalesReturnLineData {
+                sales_return_case_id: SalesReturnCaseId::new("src-1"),
+                sales_order_line_id: SalesOrderLineId::new("sol-1"),
+                source_fulfillment_fact_type: None,
+                source_fulfillment_line_id: None,
+                source_delivery_id: None,
+                requested_quantity: Quantity::from_str("1").unwrap(),
+                received_quantity: None,
+                quality_result: None,
+                restockable_quantity: None,
+                warehouse_id: None,
+                reshipped_quantity: Quantity::from_str("0").unwrap(),
+            },
+        )
+        .unwrap();
+        let snapshots = HashMap::from([(
+            ("sor-1".to_string(), "sol-1".to_string()),
+            LineRevisionAmounts {
+                quantity: Decimal::from(1),
+                gross_amount: Decimal::from_str("10.00").unwrap(),
+                unit_price_gross: Some(Decimal::from_str("10.0050").unwrap()),
+            },
+        )]);
+
+        let valuation = compute_case_gross_valuation(&case, &[line], Some("sor-1"), &snapshots);
+        assert_eq!(valuation.expected_return_gross, Amount::from_str("10.00").unwrap());
+
+        let coverage = assess_customer_settlement_coverage(
+            &HashMap::from([("sol-1".to_string(), Decimal::from(1))]),
+            valuation.expected_return_gross.to_decimal(),
+            false,
+            &HashMap::new(),
+            Decimal::ZERO,
+            Amount::from_str("10.00").unwrap(),
+        );
+        assert!(coverage.refund_covered);
     }
 }

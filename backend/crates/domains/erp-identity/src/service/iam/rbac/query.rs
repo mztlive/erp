@@ -5,11 +5,11 @@ use std::sync::Arc;
 use application_core::AuditActor;
 use erp_core::AccountKind;
 use erp_permissions::admin;
-use persistence_core::Executor;
+use persistence_core::{Executor, NoTransaction};
 
 use super::policy::{
-    collect_role_ids, implicit_permissions_for_role, permissions_for_actor, permissions_for_role,
-    role_ids_for_account, role_key,
+    collect_role_ids, implicit_permissions_for_role, permissions_for_account_enabled_roles,
+    permissions_for_role, role_ids_for_account, role_key,
 };
 use super::{RbacService, subject};
 use crate::dto::RoleItem;
@@ -99,8 +99,10 @@ impl RbacService {
                         .into_iter()
                         .filter(|role| role.ensure_assignable().is_ok())
                         .collect::<Vec<_>>();
+                    let actor_enabled_roles =
+                        service.role_ids_with_executor(actor.kind(), actor.id(), executor).await?;
                     let policy = service.role_query_policy(&roles, Some(&actor), executor).await?;
-                    assignable_role_items(roles, &actor, &policy)
+                    assignable_role_items(roles, &actor, &actor_enabled_roles, &policy)
                 })
             })
             .await
@@ -190,10 +192,15 @@ impl RbacService {
         Ok(result)
     }
 
-    /// 装配账号资料等展示信息时，从当前策略汇总账号的隐式权限（含角色继承）并去重。
+    /// 装配账号资料等展示信息时，从当前策略汇总账号的直接权限与启用角色的隐式权限并去重。
     pub async fn permissions(&self, account_kind: AccountKind, account_id: &str) -> Result<PermissionSet> {
+        let candidate_role_ids = self.role_ids(account_kind, account_id).await?;
+        let enabled_role_ids = self.enabled_role_ids(&candidate_role_ids, &mut NoTransaction).await?;
         let snapshot = self.fresh_snapshot().await?.read().await;
-        snapshot.implicit_permissions(&subject(account_kind, account_id))
+        let current_role_ids = role_ids_for_account(&snapshot, account_kind, account_id)?;
+        let active_role_ids =
+            current_role_ids.into_iter().filter(|id| enabled_role_ids.contains(id)).collect::<Vec<_>>();
+        permissions_for_account_enabled_roles(&snapshot, account_kind, account_id, &active_role_ids)
     }
 }
 
@@ -244,13 +251,15 @@ fn role_items(roles: Vec<Role>, policy: &PolicySnapshot) -> Result<Vec<RoleItem>
         .collect()
 }
 
-// 装配分配候选时，用同一事务策略图核对操作人能否覆盖候选的继承权限，响应只展示直接权限。
+// 装配分配候选时，用同一事务策略图核对操作人启用角色能否覆盖候选的继承权限，响应只展示直接权限。
 fn assignable_role_items(
     roles: Vec<Role>,
     actor: &AuditActor,
+    actor_enabled_roles: &[RoleId],
     policy: &PolicySnapshot,
 ) -> Result<Vec<RoleItem>> {
-    let actor_permissions = permissions_for_actor(policy, actor)?;
+    let actor_permissions =
+        permissions_for_account_enabled_roles(policy, actor.kind(), actor.id(), actor_enabled_roles)?;
     let mut manageable = Vec::with_capacity(roles.len());
     for role in roles {
         let required = implicit_permissions_for_role(policy, &role.base.id)?;
@@ -291,12 +300,25 @@ mod tests {
         assert_eq!(items[0].permissions, [Permission::parse("contract:list").unwrap()]);
         assert!(items[1].permissions.is_empty());
 
-        let allowed = assignable_role_items(roles.clone(), &actor, &frozen.snapshot).unwrap();
+        let actor_roles = vec![RoleId::parse("actor").unwrap()];
+        let allowed = assignable_role_items(roles.clone(), &actor, &actor_roles, &frozen.snapshot).unwrap();
         assert_eq!(allowed.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), ["candidate", "empty"]);
         assert_eq!(allowed[0].permissions, items[0].permissions);
         assert!(allowed[1].permissions.is_empty());
-        let changed = assignable_role_items(roles, &actor, &current.snapshot).unwrap();
+        let changed = assignable_role_items(roles, &actor, &actor_roles, &current.snapshot).unwrap();
         assert_eq!(changed.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), ["empty"]);
+
+        let mut policy = query_policy("customer", "supplier");
+        policy.include("user:admin:actor", vec![role_key("disabled-super")], vec![]);
+        policy.include(&role_key("disabled-super"), vec![], vec![("supplier".into(), "*".into())]);
+        let filtered = assignable_role_items(
+            vec![role("candidate"), role("empty")],
+            &actor,
+            &actor_roles,
+            &policy.snapshot,
+        )
+        .unwrap();
+        assert_eq!(filtered.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), ["empty"]);
     }
 
     // 验证完整遍历父角色时，重复引用和继承环中的每个主体只进入一次读取批次。
@@ -319,7 +341,7 @@ mod tests {
         let actor = AuditActor::new("actor".into(), "actor".into(), AccountKind::Admin);
         assert!(matches!(role_items(vec![role("bad")], &policy.snapshot), Err(Error::Logic(_))));
         assert!(matches!(
-            assignable_role_items(vec![role("bad")], &actor, &policy.snapshot),
+            assignable_role_items(vec![role("bad")], &actor, &[], &policy.snapshot),
             Err(Error::Logic(_))
         ));
     }

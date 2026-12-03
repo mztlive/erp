@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use application_core::command::CommandFingerprint;
 use async_trait::async_trait;
 use erp_core::ids::FileAssetId;
 use erp_support::repository::bulk_job::{BACKGROUND_JOB_INPUT_LIMIT, BackgroundJobInput};
@@ -92,7 +93,7 @@ pub(super) struct BuiltRowManifest {
 //
 // `request_id` 为空、超过 64 字符或含非字母数字、`-`、`_` 以外的字符时返回 `ValidationError`。
 pub(super) fn manifest_object_key(request_id: &str) -> Result<String> {
-    validate_manifest_request_id(request_id)?;
+    validate_request_id(request_id)?;
     Ok(format!("{ROW_MANIFEST_KEY_PREFIX}/{request_id}.json"))
 }
 
@@ -113,7 +114,7 @@ pub(super) async fn build_row_manifest(
     parsed: &ParsedProductSheet,
     xlsx: &WorkbookFile,
 ) -> Result<BuiltRowManifest> {
-    validate_manifest_request_id(request_id)?;
+    validate_request_id(request_id)?;
     let mut reader = WorkbookMedia::open(xlsx).await?;
     let writer = StoredManifestImages { storage, secret, request_id };
     let mut rows = Vec::with_capacity(parsed.rows.len());
@@ -179,7 +180,7 @@ enum ManifestPayload {
 
 // 小清单仍经过拥有领域的私有容量校验，大清单保留相同完整 JSON 字节。
 fn manifest_payload(manifest: &RowManifest) -> Result<ManifestPayload> {
-    validate_manifest_request_id(&manifest.request_id)?;
+    validate_request_id(&manifest.request_id)?;
     let bytes = serde_json::to_vec(manifest)
         .map_err(|_| Error::Internal(crate::errors::messages::product_import::SERIALIZATION_FAILED.into()))?;
     if bytes.len() < BACKGROUND_JOB_INPUT_LIMIT {
@@ -274,8 +275,8 @@ pub(super) fn row_media_from_entry(entry: &RowManifestRow) -> RowMedia {
     media
 }
 
-// 校验请求身份可安全推导对象键。
-fn validate_manifest_request_id(request_id: &str) -> Result<()> {
+// 校验原始请求身份或派生键可安全推导对象键。
+pub(super) fn validate_request_id(request_id: &str) -> Result<()> {
     if request_id.is_empty()
         || request_id.len() > 64
         || !request_id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
@@ -285,6 +286,17 @@ fn validate_manifest_request_id(request_id: &str) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+// 按操作人身份隔离商品导入请求键，防止不同提交者之间发生直传键、清单键或任务 id 碰撞。
+pub(super) fn scoped_request_key(actor_id: &str, request_id: &str) -> Result<String> {
+    validate_request_id(request_id)?;
+    let fingerprint = CommandFingerprint::from_parts([
+        "product_import".to_string(),
+        actor_id.to_string(),
+        request_id.to_string(),
+    ]);
+    Ok(fingerprint.digest_hex().to_string())
 }
 
 /// 行媒体上传边界；提交编排按单元格与对象槽位串行调用。
@@ -567,6 +579,11 @@ mod tests {
         assert!(manifest_object_key("../escape").is_err());
         assert!(manifest_object_key("a/b").is_err());
         assert!(manifest_object_key(&"a".repeat(65)).is_err());
+
+        let key_a = super::scoped_request_key("actor-a", "req-1").unwrap();
+        let key_b = super::scoped_request_key("actor-b", "req-1").unwrap();
+        assert_ne!(key_a, key_b);
+        assert_ne!(manifest_object_key(&key_a).unwrap(), manifest_object_key(&key_b).unwrap());
     }
 
     #[test]

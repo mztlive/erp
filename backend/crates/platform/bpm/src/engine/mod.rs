@@ -1287,6 +1287,36 @@ mod or_sign_tests {
     }
 
     #[test]
+    fn or_sign_blocks_when_all_participants_are_ineligible_and_rejects_when_another_is_eligible() {
+        let graph = graph();
+        let start = started(&graph);
+
+        let mut partial_blocked = command("u2", ApprovalDecision::Approve);
+        partial_blocked.current_eligibility = Eligibility::any_of(vec![
+            eligible("u1", "张三"),
+            blocked("u2", "李四", ApprovalBlockerCode::ApproverAccountInactive),
+        ])
+        .unwrap();
+        assert_eq!(
+            decide(start.instance.clone(), start.created_executions[0].clone(), &graph, partial_blocked)
+                .unwrap_err(),
+            super::EngineError::DECISION_ACTOR_INELIGIBLE
+        );
+
+        let mut all_blocked = command("u2", ApprovalDecision::Approve);
+        all_blocked.current_eligibility = Eligibility::any_of(vec![
+            blocked("u1", "张三", ApprovalBlockerCode::ApproverAccountInactive),
+            blocked("u2", "李四", ApprovalBlockerCode::ApproverNotEligible),
+        ])
+        .unwrap();
+        let plan = decide(start.instance, start.created_executions[0].clone(), &graph, all_blocked).unwrap();
+        assert_eq!(plan.commit, CommitRequired::Blocked);
+        assert_eq!(plan.instance.status, ApprovalProcessInstanceStatus::Blocked);
+        assert_eq!(plan.instance.blocker_code, Some(ApprovalBlockerCode::ApproverAccountInactive));
+        assert_eq!(plan.updated_executions[0].status, ApprovalNodeExecutionStatus::Blocked);
+    }
+
+    #[test]
     fn next_group_can_run_with_one_eligible_member_and_blocks_when_all_fail() {
         let mut graph = graph();
         graph.nodes[1] = graph.nodes[1]

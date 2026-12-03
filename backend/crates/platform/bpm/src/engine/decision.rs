@@ -97,10 +97,29 @@ fn ensure_actor(
         return Err(EngineError::EXECUTION_PARTICIPANT_MISMATCH);
     }
 
-    if !current.has_participant(command.actor.as_str())
-        || command.current_eligibility.participant_ref() != &command.actor
-        || matches!(command.current_eligibility, Eligibility::AnyOf { .. })
-    {
+    if !current.has_participant(command.actor.as_str()) {
+        return Err(EngineError::DECISION_ACTOR_MISMATCH);
+    }
+
+    if matches!(command.current_eligibility, Eligibility::AnyOf { .. }) {
+        if current.additional_assignees.is_empty() {
+            return Err(EngineError::DECISION_ACTOR_MISMATCH);
+        }
+        command.current_eligibility.validate_node(node).map_err(|_| EngineError::DECISION_ACTOR_MISMATCH)?;
+        let actor_eligibility = command
+            .current_eligibility
+            .members()
+            .into_iter()
+            .find(|member| member.participant_ref() == &command.actor)
+            .ok_or(EngineError::DECISION_ACTOR_MISMATCH)?;
+        if actor_eligibility.blocked_code().is_some() && command.current_eligibility.blocked_code().is_none()
+        {
+            return Err(EngineError::DECISION_ACTOR_INELIGIBLE);
+        }
+        return Ok(());
+    }
+
+    if command.current_eligibility.participant_ref() != &command.actor {
         return Err(EngineError::DECISION_ACTOR_MISMATCH);
     }
     if !current.additional_assignees.is_empty() && command.current_eligibility.blocked_code().is_some() {

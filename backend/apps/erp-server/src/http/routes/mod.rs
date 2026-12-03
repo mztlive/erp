@@ -1,9 +1,9 @@
 use std::time::Duration;
 
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use axum::http::header::HeaderName;
-use axum::routing::{MethodRouter, get, post};
+use axum::routing::{MethodRouter, get};
 use axum::{Router, middleware};
 use erp_permissions::Permission;
 use tower::ServiceBuilder;
@@ -11,12 +11,9 @@ use tower_http::cors::{Any, CorsLayer};
 use tower_http::timeout::TimeoutLayer;
 
 use crate::http::errors::Result;
-use crate::http::handler::upload as upload_handler;
-use crate::http::middleware::authenticate;
 use crate::http::response::ApiResponse;
 use crate::http::state::HttpState;
 use crate::http::tracing::trace_middleware;
-use crate::http::upload::{self, MAX_MULTIPART_REQUEST_BYTES, enforce_admission};
 use crate::wiring::ExternalConnectorReadiness;
 
 mod account;
@@ -70,15 +67,8 @@ fn permission_route(route: MethodRouter<HttpState>, _permission: &Permission) ->
 /// 覆盖 MongoDB 最长 120 秒提交确认窗口，避免服务端先返回 408 而事务随后提交。
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
 
-/// 为 Web API 组装探针、公开接口、门户、账号和管理端路由，并安装公共追踪、超时和 CORS 层。上传先经过后台认证及准入，再读取请求体。
+/// 为 Web API 组装探针、公开接口、门户、账号和管理端路由，并安装公共追踪、超时和 CORS 层。
 pub fn create(app_state: HttpState) -> Router {
-    let upload = post(upload_handler::upload_file)
-        .route_layer(middleware::from_fn_with_state(upload::limiter(), enforce_admission));
-    let upload_routes = Router::new()
-        .route("/upload", upload)
-        .route_layer(middleware::from_fn_with_state(app_state.clone(), authenticate))
-        .layer(DefaultBodyLimit::max(MAX_MULTIPART_REQUEST_BYTES))
-        .with_state(app_state.clone());
     let api_routes = Router::new()
         .route("/health", get(health))
         .route("/ready", get(readiness))
@@ -86,8 +76,7 @@ pub fn create(app_state: HttpState) -> Router {
         .merge(supplier_callbacks::routes())
         .nest("/account", account::routes(app_state.clone()))
         .nest("/supplier-portal", supplier_portal::routes(app_state.clone()))
-        .nest("/admin", admin::routes(app_state.clone()))
-        .merge(upload_routes);
+        .nest("/admin", admin::routes(app_state.clone()));
 
     Router::new().merge(api_routes).with_state(app_state).layer(
         ServiceBuilder::new()

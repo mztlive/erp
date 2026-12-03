@@ -22,10 +22,14 @@ pub fn routes(state: HttpState) -> Router<HttpState> {
     let authenticated = read_routes()
         .merge(write_routes())
         .merge(asset_routes())
+        .route("/data-transfers", get(transfers::portal_list))
         .route(
             "/data-transfers",
-            get(transfers::portal_list)
-                .post(transfers::portal_submit)
+            post(transfers::portal_submit)
+                .route_layer(middleware::from_fn_with_state(
+                    upload::data_transfer_limiter(),
+                    upload::enforce_admission,
+                ))
                 .layer(DefaultBodyLimit::max(76 * 1024 * 1024)),
         )
         .route("/data-transfers/{id}", get(transfers::portal_status))

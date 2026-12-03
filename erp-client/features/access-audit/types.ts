@@ -23,6 +23,8 @@ export type AccessListQuery = {
     result?: string
     traceId?: string
     eventId?: string
+    page?: number
+    pageSize?: number
 }
 
 type ActionBlocker = Readonly<{

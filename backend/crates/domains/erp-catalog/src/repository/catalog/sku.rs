@@ -46,6 +46,8 @@ pub struct SkuFilter {
     pub ids: Option<Vec<String>>,
     /// 所属 SPU；`None` 表示不筛选。
     pub product_id: Option<String>,
+    /// 所属 SPU 批量筛选；`None` 表示不筛选。
+    pub product_ids: Option<Vec<String>>,
     /// 启停状态；`None` 表示不筛选。
     pub status: Option<EnableStatus>,
     /// 上架状态；`None` 表示不筛选。
@@ -68,6 +70,7 @@ impl Default for SkuFilter {
             sku_no: None,
             ids: None,
             product_id: None,
+            product_ids: None,
             status: None,
             listing_status: None,
             page,
@@ -89,8 +92,19 @@ impl QueryFilter for SkuFilter {
         if let Some(ids) = &self.ids {
             filter.extend(in_filter("id", ids.iter().cloned()));
         }
-        if let Some(product_id) = &self.product_id {
-            filter.insert("product_id", product_id);
+        match (&self.product_id, &self.product_ids) {
+            (Some(product_id), Some(product_ids)) => {
+                let intersected =
+                    product_ids.iter().filter(|id| *id == product_id).cloned().collect::<Vec<_>>();
+                filter.extend(in_filter("product_id", intersected));
+            },
+            (Some(product_id), None) => {
+                filter.insert("product_id", product_id);
+            },
+            (None, Some(product_ids)) => {
+                filter.extend(in_filter("product_id", product_ids.iter().cloned()));
+            },
+            (None, None) => {},
         }
         if let Some(status) = self.status {
             filter.insert("status", status.as_str());

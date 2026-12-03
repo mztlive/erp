@@ -29,7 +29,7 @@ pub(crate) mod execution;
 mod source;
 mod submit;
 pub use cancel::{cancel_approval, reject};
-pub use execution::{approve, restore_reversed_payment, sync_task};
+pub use execution::{approve, restore_reversed_payment, sync_or_reopen_task, sync_task};
 
 /// 采购付款申请完整跨领域命令入口。
 pub struct PurchasePaymentRequestProcess {

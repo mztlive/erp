@@ -78,10 +78,12 @@ pub async fn file_asset_preview(
     if !matches!(view.content_type.as_str(), "image/jpeg" | "image/png" | "image/webp" | "application/pdf") {
         return Err(Error::unsupported_preview_type());
     }
-    if matches!(
-        view.security_scan_status,
-        erp_support::SecurityScanStatus::Rejected | erp_support::SecurityScanStatus::Quarantined
-    ) {
+    if view.destroyed_at.is_some()
+        || matches!(
+            view.security_scan_status,
+            erp_support::SecurityScanStatus::Rejected | erp_support::SecurityScanStatus::Quarantined
+        )
+    {
         return Err(Error::unsafe_file_preview());
     }
     let content =
@@ -89,6 +91,8 @@ pub async fn file_asset_preview(
             error!(error = %storage_error, file_asset_id = %id, "Failed to read file asset preview");
             Error::object_storage_operation_failed()
         })?;
+    read::verify_content(&view, &content, state.application().config_snapshot().app.secret.as_bytes())?;
+    read::revalidate_asset(&state, &view).await?;
     let content_type = HeaderValue::from_str(&view.content_type)
         .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
     let mut response = Response::new(Body::from(content));
@@ -172,19 +176,6 @@ pub(crate) fn prepare_asset_response(state: &HttpState, view: &mut FileAssetView
     view.storage_object_key.clear();
     view.content_hmac.clear();
     view.public_url = None;
-}
-
-/// 登记文件资产（元数据登记；文件已由调用方落盘到受控对象存储）。
-/// 返回新建的资产详情视图。
-pub async fn file_asset_register(
-    State(state): State<HttpState>,
-    Extension(actor): Extension<AuditActor>,
-    Json(req): Json<RegisterFileAssetRequest>,
-) -> Result<FileAssetView> {
-    let mut view = state.application().file_asset_service().register_file_asset(req, &actor).await?;
-    prepare_asset_response(&state, &mut view);
-
-    Ok(ApiResponse::ok_with_data(view))
 }
 
 /// 建立单据附件关联（安全检查、保留期与销毁状态不阻断关联）。

@@ -426,6 +426,10 @@ pub(crate) fn build_line_groups(
     voucher: Option<VoucherLineDraft>,
     sales_tax_rate: Rate,
 ) -> Result<BuiltLineGroups> {
+    let rate = sales_tax_rate.to_decimal();
+    if rate < Decimal::ZERO || rate > Decimal::ONE {
+        return Err(Error::validation("sales_tax_rate", "销项税率必须在 0 到 1 之间"));
+    }
     let (gross_amount, net_amount, tax_amount) = match (line_type, &goods, &voucher) {
         (LineType::GoodsService, Some(_), None) => {
             let goods = goods.as_ref().expect("已匹配 goods 字段组");
@@ -462,6 +466,9 @@ pub(crate) fn build_line_groups(
 }
 
 fn normalize_goods(mut fields: GoodsLineFields) -> Result<GoodsLineFields> {
+    if fields.quantity.to_decimal().is_sign_negative() {
+        return Err(Error::validation("quantity", "商品数量不能为负数"));
+    }
     // 历史零价行仍可重建工作副本；写入新成交明细时另行校验正价。
     if fields.unit_price_gross.to_decimal() < Decimal::ZERO {
         return Err(Error::from(crate::error::messages::sales_order::UNIT_PRICE_DISALLOWED));
@@ -535,6 +542,12 @@ pub(crate) fn derive_voucher_amounts(
 ) -> Result<VoucherAmounts> {
     if card_count == 0 {
         return Err(Error::from(crate::error::messages::sales_order::DATA_CARD_COUNT_INVALID));
+    }
+    if face_value.to_decimal() <= Decimal::ZERO {
+        return Err(Error::validation("face_value", "单卡面额必须大于 0"));
+    }
+    if unit_price_gross.to_decimal() <= Decimal::ZERO {
+        return Err(Error::from(crate::error::messages::sales_order::UNIT_PRICE_MUST_BE_POSITIVE));
     }
 
     let face_value_total = face_value.to_decimal() * Decimal::from(card_count);
@@ -940,5 +953,48 @@ mod tests {
         assert!(
             build_line_groups(LineType::GoodsService, None, Some(voucher_draft()), rate("0.130000")).is_err()
         );
+    }
+
+    #[test]
+    fn build_groups_rejects_negative_quantity_invalid_tax_rate_and_non_positive_voucher_face_value() {
+        let neg_qty = GoodsLineFields {
+            pricing_mode: Default::default(),
+            delivery_allocations: Vec::new(),
+            sku_id: SkuId::new("sku-1"),
+            sku_revision_id: SkuRevisionId::new("skurev-1"),
+            welfare_scenario: None,
+            procurement_supply_price_gross: None,
+            procurement_price_basis: None,
+            fulfillment_due_at: Instant::from_unix_secs(1_800_000_000),
+            quantity: qty("-1"),
+            base_unit_code: "箱".to_string(),
+            unit_price_gross: price("9.9900"),
+        };
+        assert!(build_line_groups(LineType::GoodsService, Some(neg_qty), None, rate("0.130000")).is_err());
+
+        let ok_goods = GoodsLineFields {
+            pricing_mode: Default::default(),
+            delivery_allocations: Vec::new(),
+            sku_id: SkuId::new("sku-1"),
+            sku_revision_id: SkuRevisionId::new("skurev-1"),
+            welfare_scenario: None,
+            procurement_supply_price_gross: None,
+            procurement_price_basis: None,
+            fulfillment_due_at: Instant::from_unix_secs(1_800_000_000),
+            quantity: qty("1"),
+            base_unit_code: "箱".to_string(),
+            unit_price_gross: price("9.9900"),
+        };
+        assert!(
+            build_line_groups(LineType::GoodsService, Some(ok_goods.clone()), None, rate("-0.010000"))
+                .is_err()
+        );
+        assert!(build_line_groups(LineType::GoodsService, Some(ok_goods), None, rate("1.010000")).is_err());
+
+        let neg_face = VoucherLineDraft { face_value: amt("-100.00"), ..voucher_draft() };
+        assert!(build_line_groups(LineType::Voucher, None, Some(neg_face), rate("0.130000")).is_err());
+
+        let neg_unit = VoucherLineDraft { unit_price_gross: price("-10.0000"), ..voucher_draft() };
+        assert!(build_line_groups(LineType::Voucher, None, Some(neg_unit), rate("0.130000")).is_err());
     }
 }

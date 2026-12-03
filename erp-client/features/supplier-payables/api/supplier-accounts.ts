@@ -6,7 +6,6 @@ import { payableDue } from "@/features/supplier-payables/lib/payable-due"
  * 会话共享状态见 api/shared；DTO 映射见 api/mappers。
  */
 
-import { fetchCompleteList } from "@/lib/collect-pages"
 import { apiGet, apiPost } from "@/lib/api"
 import type { Page } from "@/lib/api"
 import {
@@ -65,6 +64,35 @@ import {
     payablePreviewHref,
 } from "@/features/supplier-payables/lib/related-documents"
 
+async function fetchBoundedPages<T>(
+    path: string,
+    query: Record<string, unknown>,
+    keyOf: (item: T) => string,
+    maxPages = 20,
+): Promise<{ items: T[]; total: number }> {
+    const items = new Map<string, T>()
+    let total = 0
+    for (let page = 1; page <= maxPages; page += 1) {
+        const result = await apiGet<Page<T>>(path, {
+            ...query,
+            page,
+            page_size: LIST_PAGE_SIZE,
+        })
+        total = result.total
+        for (const item of result.items) {
+            const key = keyOf(item)
+            if (key) items.set(key, item)
+        }
+        if (
+            result.items.length < LIST_PAGE_SIZE ||
+            page * LIST_PAGE_SIZE >= result.total
+        ) {
+            break
+        }
+    }
+    return { items: [...items.values()], total }
+}
+
 export async function fetchSupplierAccounts(
     query: SupplierAccountsQuery,
 ): Promise<SupplierAccountsListView> {
@@ -72,39 +100,42 @@ export async function fetchSupplierAccounts(
         ? await fetchSupplierPartyId(query.supplierId)
         : undefined
     const [payPage, paymentPage, invPage] = await Promise.all([
-        fetchCompleteList<BackendPayableAccount>("/admin/payable-accounts", {
-            q: query.q?.trim() || undefined,
-            supplier_id: query.supplierId,
-            source_type: query.purchaseOrderId
-                ? "purchase_order"
-                : mapBackendSourceType(query.sourceType),
-            source_document_id: query.purchaseOrderId,
-            status: mapBackendPayableStatus(query.status),
-            page: 1,
-            page_size: LIST_PAGE_SIZE,
-            sort_by: "created_at",
-            sort_dir: "desc",
-        }),
-        fetchCompleteList<ScopedSupplierPaymentWire>(
+        fetchBoundedPages<BackendPayableAccount>(
+            "/admin/payable-accounts",
+            {
+                q: query.q?.trim() || undefined,
+                supplier_id: query.supplierId,
+                source_type: query.purchaseOrderId
+                    ? "purchase_order"
+                    : mapBackendSourceType(query.sourceType),
+                source_document_id: query.purchaseOrderId,
+                status: mapBackendPayableStatus(query.status),
+                sort_by: "created_at",
+                sort_dir: "desc",
+            },
+            (item) => item.id,
+        ),
+        fetchBoundedPages<ScopedSupplierPaymentWire>(
             "/admin/supplier-payments",
             {
                 supplier_id: query.supplierId,
                 q: query.q?.trim() || undefined,
-                page: 1,
-                page_size: LIST_PAGE_SIZE,
                 sort_by: "paid_at",
                 sort_dir: "desc",
             },
+            (item) => item.id,
         ),
-        fetchCompleteList<BackendInvoice>("/admin/invoices", {
-            invoice_direction: "purchase",
-            party_id: invoicePartyId,
-            q: query.q?.trim() || undefined,
-            page: 1,
-            page_size: LIST_PAGE_SIZE,
-            sort_by: "invoice_date",
-            sort_dir: "desc",
-        }),
+        fetchBoundedPages<BackendInvoice>(
+            "/admin/invoices",
+            {
+                invoice_direction: "purchase",
+                party_id: invoicePartyId,
+                q: query.q?.trim() || undefined,
+                sort_by: "invoice_date",
+                sort_dir: "desc",
+            },
+            (item) => item.id,
+        ),
     ])
 
     const payables = await hydratePayableSupplierNames(

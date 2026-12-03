@@ -1,9 +1,11 @@
 //! 完整来源资格先于分页与整单金额，当前事实与冻结依据分别返回。
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use application_core::{AuditActor, PageView};
 use erp_core::common::time::BusinessDate;
+use erp_core::ids::{PayableAccountId, SalesOrderId};
 use erp_finance::dto::payable::payment_request::PurchasePaymentRequestQuery;
 use erp_finance::entity::payable::{PurchasePaymentRequest, PurchasePaymentRequestStatus};
 use erp_finance::repository::prelude::*;
@@ -14,7 +16,8 @@ use erp_identity::repository::prelude::*;
 use erp_party::repository::prelude::*;
 use erp_party::{PartyBankAccountView, PartyExt};
 use erp_permissions::purchase_payment_request as payment_permissions;
-use erp_procurement::repository::PurchaseOrderExt;
+use erp_procurement::repository::{PurchaseOrderExt, PurchaseOrderRepositoryExt};
+use erp_sales::repository::{SalesOrderExt, SalesOrderRepositoryExt};
 use erp_supplier::SupplierExt;
 use erp_workflow::dto::work_item::WorkItemAllowedAction;
 use erp_workflow::{DocumentType, WorkItemExt, WorkItemStatus, WorkItemType};
@@ -175,12 +178,7 @@ impl PurchasePaymentRequestReadService {
             return Err(Error::payment_request_query_limit());
         }
 
-        let mut rows = Vec::new();
-        for row in candidates {
-            if self.readable(&row, &scope, executor).await? {
-                rows.push(row);
-            }
-        }
+        let rows = self.filter_readable(candidates, &scope, executor).await?;
 
         let mut applicant_ids: Vec<_> = rows.iter().map(|row| row.created_by.clone()).collect();
         applicant_ids.sort();
@@ -190,7 +188,8 @@ impl PurchasePaymentRequestReadService {
 
         let mut items = Vec::with_capacity(page.items.len());
         for row in page.items {
-            items.push(self.view(row, Vec::new(), executor).await?);
+            let created_by_name = names.get(&row.created_by).cloned();
+            items.push(self.view_with_creator_name(row, Vec::new(), created_by_name, executor).await?);
         }
 
         scope.deliver(executor).await?;
@@ -258,14 +257,23 @@ impl PurchasePaymentRequestReadService {
         allowed_actions: Vec<String>,
         executor: &mut dyn Executor,
     ) -> Result<PurchasePaymentRequestView> {
-        let (purchases, sales) = frozen_previews(&request.lines, &request.payer_party_id)?;
-
         let created_by_name = self
             .db
             .accounts()
             .names_by_ids(std::slice::from_ref(&request.created_by), executor)
             .await?
             .remove(&request.created_by);
+        self.view_with_creator_name(request, allowed_actions, created_by_name, executor).await
+    }
+
+    async fn view_with_creator_name(
+        &self,
+        request: PurchasePaymentRequest,
+        allowed_actions: Vec<String>,
+        created_by_name: Option<String>,
+        executor: &mut dyn Executor,
+    ) -> Result<PurchasePaymentRequestView> {
+        let (purchases, sales) = frozen_previews(&request.lines, &request.payer_party_id)?;
         let supplier_name = request
             .lines
             .first()
@@ -334,21 +342,65 @@ impl PurchasePaymentRequestReadService {
         request: &PurchasePaymentRequest,
         executor: &mut dyn Executor,
     ) -> Result<Vec<PaymentRequestCurrentLine>> {
-        let mut lines = Vec::new();
         let bank_changed = self.bank_account_changed(request, executor).await?;
+        if request.lines.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut account_ids = Vec::new();
+        let mut seen_accounts = HashSet::new();
+        let mut order_ids = Vec::new();
+        let mut seen_orders = HashSet::new();
+        let mut sales_ids = Vec::new();
+        let mut seen_sales = HashSet::new();
         for line in &request.lines {
-            let account = self
-                .db
-                .payable_accounts()
-                .find_by_id(&line.payable_account_id, executor)
+            if seen_accounts.insert(line.payable_account_id.clone()) {
+                account_ids.push(PayableAccountId::new(line.payable_account_id.clone()));
+            }
+            if seen_orders.insert(line.purchase_order_id.clone()) {
+                order_ids.push(line.purchase_order_id.clone());
+            }
+            for source in &line.source_snapshot.sales_sources {
+                if seen_sales.insert(source.sales_order_id.clone()) {
+                    sales_ids.push(SalesOrderId::new(source.sales_order_id.clone()));
+                }
+            }
+        }
+
+        let accounts: HashMap<String, _> = self
+            .db
+            .payable_accounts()
+            .find_accounts_by_ids(&account_ids, executor)
+            .await?
+            .into_iter()
+            .map(|account| (account.base.id.clone(), account))
+            .collect();
+        let orders: HashMap<String, _> = self
+            .db
+            .purchase_orders()
+            .find_by_ids(&order_ids, executor)
+            .await?
+            .into_iter()
+            .map(|order| (order.base.id.clone(), order))
+            .collect();
+        let sales_orders: HashMap<String, _> = if sales_ids.is_empty() {
+            HashMap::new()
+        } else {
+            self.db
+                .sales_orders()
+                .find_orders_by_ids(&sales_ids, executor)
                 .await?
-                .ok_or_else(Error::payment_source_payable_missing)?;
-            let order = self
-                .db
-                .purchase_orders()
-                .find_by_id(&line.purchase_order_id, executor)
-                .await?
-                .ok_or_else(Error::payment_source_purchase_missing)?;
+                .into_iter()
+                .map(|order| (order.base.id.clone(), order))
+                .collect()
+        };
+
+        let mut lines = Vec::with_capacity(request.lines.len());
+        for line in &request.lines {
+            let account =
+                accounts.get(&line.payable_account_id).ok_or_else(Error::payment_source_payable_missing)?;
+            let order =
+                orders.get(&line.purchase_order_id).ok_or_else(Error::payment_source_purchase_missing)?;
 
             lines.push(PaymentRequestCurrentLine {
                 payable_entries: self.payable_entries(&line.payable_account_id, executor).await?,
@@ -368,7 +420,7 @@ impl PurchasePaymentRequestReadService {
                 current_invoiced_total: account.invoiced_total,
                 current_open_invoiceable_total: account.open_invoiceable_total,
                 source_changed: bank_changed
-                    || self.source_changed(request, line, &order, &account, executor).await?,
+                    || self.source_changed(request, line, order, account, &sales_orders, executor).await?,
             });
         }
         Ok(lines)

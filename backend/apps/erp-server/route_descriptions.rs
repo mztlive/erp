@@ -31,7 +31,6 @@ pub(crate) const DESCRIPTIONS: &[(&str, &str, &str)] = &[
     ("GET", "/approval-processes/catalog", "读取固定单据类型审批目录"),
     ("GET", "/approval-processes/{document_type}/versions", "读取某单据类型的定义版本"),
     ("GET", "/approval-processes/{document_type}/eligible-assignees", "按定义期规则搜索可选审批人"),
-    ("POST", "/file-assets/register", "登记文件资产"),
     ("GET", "/work-items/{id}/purchase-payment", "查看采购履约付款进度"),
     ("GET", "/sales-orders/{id}/invoice-files", "下载本单发票文件"),
     ("GET", "/sales-orders/{id}/invoice-files/{invoice_id}/{asset_id}/download", "下载本单发票文件"),

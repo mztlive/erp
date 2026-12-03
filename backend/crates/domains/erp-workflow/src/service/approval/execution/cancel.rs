@@ -213,34 +213,42 @@ pub async fn replay_committed_document_cancel(
             executor,
         )
         .await?;
-    let expected_task_version = terminal_task_version(&tasks, &instance, &ended_execution, command)?;
+    let candidate_task_versions = terminal_task_versions(&tasks, &instance, &ended_execution, command)?;
     let expected_instance_version =
         instance.base.version.checked_sub(1).ok_or_else(document_cancel_terminal_conflict)?;
     let expected_execution_version =
         ended_execution.base.version.checked_sub(1).ok_or_else(document_cancel_terminal_conflict)?;
 
-    let identity = document_cancel_identity(DocumentCancelIdentityParams {
-        idempotency_key: command.idempotency_key().clone(),
-        instance_id: &instance.base.id,
-        subject_version: command.subject_version(),
-        expected_document_version: command.expected_document_version(),
-        expected_instance_version,
-        expected_execution_version,
-        expected_task_version,
-        reason: command.reason(),
-        actor_id: command.actor().as_str(),
-    })?;
+    let mut saw_payload_conflict = false;
+    for expected_task_version in candidate_task_versions {
+        let identity = document_cancel_identity(DocumentCancelIdentityParams {
+            idempotency_key: command.idempotency_key().clone(),
+            instance_id: &instance.base.id,
+            subject_version: command.subject_version(),
+            expected_document_version: command.expected_document_version(),
+            expected_instance_version,
+            expected_execution_version,
+            expected_task_version,
+            reason: command.reason(),
+            actor_id: command.actor().as_str(),
+        })?;
 
-    let Some(receipt) = find_document_cancel_receipt(db, &identity, executor).await? else {
-        return Ok(None);
-    };
-    if !matches!(identity.classify(Some(&receipt)), ReceiptBranch::SamePayload(_)) {
+        let Some(receipt) = find_document_cancel_receipt(db, &identity, executor).await? else {
+            continue;
+        };
+        if !matches!(identity.classify(Some(&receipt)), ReceiptBranch::SamePayload(_)) {
+            saw_payload_conflict = true;
+            continue;
+        }
+        if receipt.result_ref != instance.base.id {
+            return Err(document_cancel_terminal_conflict());
+        }
+        return Ok(Some(DocumentCancelReplayProof { receipt, instance }));
+    }
+    if saw_payload_conflict {
         return Err(payload_conflict_error());
     }
-    if receipt.result_ref != instance.base.id {
-        return Err(document_cancel_terminal_conflict());
-    }
-    Ok(Some(DocumentCancelReplayProof { receipt, instance }))
+    Ok(None)
 }
 
 /// 以命令收据作为事务第一笔物理写，并持久化取消运行事实与关闭任务。
@@ -330,39 +338,50 @@ async fn cancelled_execution(
     Ok(execution.clone())
 }
 
-// 回读撤回终态时由唯一已关闭任务推导任务版本；可恢复 blocker 无任务时允许空版本，其他形状按冲突处理。
-fn terminal_task_version(
+// 回读撤回终态时由已关闭任务集合推导候选任务版本（支持单审批人与或签多任务）；
+// 可恢复 blocker 无任务时允许空版本，其他形状按冲突处理。
+fn terminal_task_versions(
     tasks: &[WorkItem],
     instance: &ApprovalProcessInstance,
     execution: &ApprovalNodeExecution,
     command: &DocumentCancelCommand,
-) -> Result<Option<u64>> {
-    match tasks {
-        [] => {
-            let Some(blocker) = execution.blocker_code else {
-                return Err(document_cancel_terminal_conflict());
-            };
-            if requires_blocked_cancel(blocker) {
-                return Err(document_cancel_terminal_conflict());
-            }
-            Ok(None)
-        },
-        [task]
-            if execution.blocker_code.is_none()
-                && task.work_item_type == WorkItemType::DocumentApproval
-                && task.status == WorkItemStatus::Closed
-                && task.approval_node_execution_id.as_ref().map(AsRef::as_ref)
-                    == Some(execution.base.id.as_str())
-                && task.business_object_type == instance.subject.subject_kind()
-                && task.business_object_id == instance.subject.subject_id()
-                && task.subject_version == instance.subject_version.to_string()
-                && task.closed_by.as_deref() == Some(command.actor().as_str())
-                && task.close_reason.as_deref() == Some(command.reason()) =>
-        {
-            task.base.version.checked_sub(1).map(Some).ok_or_else(document_cancel_terminal_conflict)
-        },
-        _ => Err(document_cancel_terminal_conflict()),
+) -> Result<Vec<Option<u64>>> {
+    if tasks.is_empty() {
+        let Some(blocker) = execution.blocker_code else {
+            return Err(document_cancel_terminal_conflict());
+        };
+        if requires_blocked_cancel(blocker) {
+            return Err(document_cancel_terminal_conflict());
+        }
+        return Ok(vec![None]);
     }
+
+    let max_tasks = 1 + execution.additional_assignees.len();
+    if execution.blocker_code.is_some() || tasks.len() > max_tasks {
+        return Err(document_cancel_terminal_conflict());
+    }
+
+    let mut versions = Vec::with_capacity(tasks.len());
+    for task in tasks {
+        let valid = task.work_item_type == WorkItemType::DocumentApproval
+            && task.status == WorkItemStatus::Closed
+            && task.approval_node_execution_id.as_ref().map(AsRef::as_ref)
+                == Some(execution.base.id.as_str())
+            && task.business_object_type == instance.subject.subject_kind()
+            && task.business_object_id == instance.subject.subject_id()
+            && task.subject_version == instance.subject_version.to_string()
+            && task.closed_by.as_deref() == Some(command.actor().as_str())
+            && task.close_reason.as_deref() == Some(command.reason());
+        if !valid {
+            return Err(document_cancel_terminal_conflict());
+        }
+        let pre_close_version =
+            task.base.version.checked_sub(1).ok_or_else(document_cancel_terminal_conflict)?;
+        if !versions.contains(&Some(pre_close_version)) {
+            versions.push(Some(pre_close_version));
+        }
+    }
+    Ok(versions)
 }
 
 // 同一撤回收据未被持久化终态事实证实时返回稳定冲突，不按尚未执行继续写入。
@@ -505,4 +524,86 @@ fn prepare_cancel_with_document_version(
     )
     .map_err(approval_receipt_error)?;
     Ok(PreparedExecution::Apply(Box::new(apply_plan(plan, receipt, Some(DomainActionKind::Cancel)))))
+}
+
+#[cfg(test)]
+mod tests {
+    use bpm::ProcessKind;
+    use bpm::ids::ApprovalProcessDefinitionId;
+    use bpm::model::types::ApprovalExecutionAssignmentSource;
+    use bpm::model::{ApprovalParticipant, NewNodeExecution, NewProcessInstance, Timestamp};
+    use erp_core::common::time::Instant;
+    use erp_core::ids::WorkItemId;
+
+    use super::*;
+    use crate::entity::work_item::{DocumentApprovalWorkItemData, WorkItemCloseData, WorkItemPriority};
+
+    #[test]
+    fn terminal_task_versions_accepts_or_sign_multiple_closed_tasks() {
+        let ts = Timestamp::from_unix_secs(1_800_000_000).unwrap();
+        let now = Instant::from_unix_secs(1_800_000_000);
+        let subject = SubjectRef::new("sales_order", "so-1").unwrap();
+        let mut instance = ApprovalProcessInstance::start_running(NewProcessInstance {
+            id: ApprovalProcessInstanceId::new("inst-1"),
+            process_definition_id: ApprovalProcessDefinitionId::new("def-1"),
+            definition_version: 1,
+            process_kind: ProcessKind::SalesOrder,
+            subject: subject.clone(),
+            subject_version: 2,
+            started_by: ParticipantId::new("starter").unwrap(),
+            at: ts,
+        })
+        .unwrap();
+        instance.cancel(ts).unwrap();
+
+        let mut execution = ApprovalNodeExecution::new_active(NewNodeExecution {
+            id: ApprovalNodeExecutionId::new("exec-1"),
+            process_instance_id: instance.typed_id(),
+            node_key: "node-1".into(),
+            node_name: "或签".into(),
+            round_no: 1,
+            execution_no: 1,
+            assignment_source: ApprovalExecutionAssignmentSource::Definition,
+            replaces_execution_id: None,
+            assignee_participant_id: ParticipantId::new("u1").unwrap(),
+            assignee_name_snapshot: "User u1".into(),
+            at: ts,
+        })
+        .unwrap();
+        execution.additional_assignees = vec![ApprovalParticipant {
+            participant_id: ParticipantId::new("u2").unwrap(),
+            name: "User u2".into(),
+        }];
+        execution.cancel(ts).unwrap();
+
+        let mk_task = |id: &str, version: u64, owner: &str| {
+            let mut item = WorkItem::new_document_approval(
+                WorkItemId::new(id),
+                DocumentApprovalWorkItemData {
+                    approval_node_execution_id: ApprovalNodeExecutionId::new("exec-1"),
+                    business_object_type: "sales_order".into(),
+                    business_object_id: "so-1".into(),
+                    subject_version: "2".into(),
+                    owner_role: "sales_manager".into(),
+                    owner_organization_id: "org-1".into(),
+                    owner_user_id: owner.into(),
+                    priority: WorkItemPriority::Normal,
+                    due_at: None,
+                },
+                now,
+            )
+            .unwrap();
+            item.close_by_approval_runtime("starter", WorkItemCloseData { close_reason: "撤回".into() }, now)
+                .unwrap();
+            item.base.version = version;
+            item
+        };
+        let cmd = DocumentCancelCommand::new(subject, 2, 1, "撤回", "starter", "k-1").unwrap();
+        let tasks = vec![mk_task("t1", 2, "u1"), mk_task("t2", 3, "u2")];
+        let versions = terminal_task_versions(&tasks, &instance, &execution, &cmd).unwrap();
+        assert_eq!(versions, vec![Some(1), Some(2)]);
+
+        let too_many = vec![mk_task("t1", 2, "u1"), mk_task("t2", 2, "u2"), mk_task("t3", 2, "u3")];
+        assert!(terminal_task_versions(&too_many, &instance, &execution, &cmd).is_err());
+    }
 }

@@ -29,7 +29,25 @@ import {
 import { toast } from "@/components/ui/toast"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { multiplyFixed } from "@/lib/fixed-decimal"
-import type { ImportedQuote } from "../lib/supplier-quote-import"
+import type { InternalQuote, QuoteTerms } from "../lib/internal-quotes"
+
+export type ImportedQuote = {
+    source: string
+    sku_id: string
+    product: string
+    supplier: string
+    status: "新增" | "新版本" | "已导入"
+    previous?: InternalQuote
+    quote: {
+        quote_id: string
+        revision_no: number
+        line_id: string
+        supplier_id: string
+        supplier_offering_id: string
+        terms: QuoteTerms
+        internal_note: string
+    }
+}
 
 export type SupplierQuoteImportPreview = {
     rows: ImportedQuote[]

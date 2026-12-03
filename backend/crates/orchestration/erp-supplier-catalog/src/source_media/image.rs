@@ -49,21 +49,35 @@ fn decode(bytes: &[u8], format: ImageFormat) -> Result<()> {
         check_dimensions(u32::from(info.width), u32::from(info.height))?;
         decoder.decode().map_err(|_| invalid_image())?;
     } else {
-        let dimensions = ImageReader::with_format(Cursor::new(bytes), format)
-            .into_dimensions()
-            .map_err(|_| invalid_image())?;
+        let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+        reader.limits(image_decode_limits());
+        let dimensions = reader.into_dimensions().map_err(|_| invalid_image())?;
         check_dimensions(dimensions.0, dimensions.1)?;
-        image::load_from_memory_with_format(bytes, format).map_err(|_| invalid_image())?;
+        let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+        reader.limits(image_decode_limits());
+        reader.decode().map_err(|_| invalid_image())?;
     }
     Ok(())
+}
+
+const MAX_IMAGE_DIM: u32 = 8192;
+const MAX_IMAGE_PIXELS: u64 = 12_000_000;
+const MAX_IMAGE_ALLOC_BYTES: u64 = 48 * 1024 * 1024;
+
+fn image_decode_limits() -> image::Limits {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_DIM);
+    limits.max_image_height = Some(MAX_IMAGE_DIM);
+    limits.max_alloc = Some(MAX_IMAGE_ALLOC_BYTES);
+    limits
 }
 
 fn check_dimensions(width: u32, height: u32) -> Result<()> {
     if width == 0
         || height == 0
-        || width > 16384
-        || height > 32768
-        || u64::from(width) * u64::from(height) > 40_000_000
+        || width > MAX_IMAGE_DIM
+        || height > MAX_IMAGE_DIM
+        || u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS
     {
         return Err(invalid_image());
     }
@@ -72,4 +86,17 @@ fn check_dimensions(width: u32, height: u32) -> Result<()> {
 
 fn invalid_image() -> Error {
     crate::errors::messages::source_media::invalid_image_supplier_image_invalid()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn check_dimensions_caps_side_length_and_total_pixels() {
+        assert!(check_dimensions(8192, 1464).is_ok());
+        assert!(check_dimensions(8193, 1).is_err());
+        assert!(check_dimensions(1, 8193).is_err());
+        assert!(check_dimensions(4000, 3001).is_err());
+    }
 }

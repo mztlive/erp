@@ -1,11 +1,12 @@
 //! 仅付款申请自身形成的付款事实及回单取得专用资料关系。
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
+use erp_core::ids::FileAssetId;
 use erp_finance::entity::payable::{PurchasePaymentRequest, SupplierPayment};
 use erp_finance::repository::PayableExt;
 use erp_finance::repository::prelude::*;
-use erp_support::repository::FileAssetExt;
+use erp_support::repository::{FileAssetExt, FileAssetRepositoryExt};
 use erp_workflow::entity::approval_integration::ApprovalMaterialFile;
 use persistence_core::Executor;
 
@@ -19,15 +20,18 @@ impl PurchasePaymentRequestReadService {
         request: &PurchasePaymentRequest,
         executor: &mut dyn Executor,
     ) -> Result<Vec<PaymentRequestPaymentView>> {
-        let mut views = Vec::new();
-        for payment in self.request_payments(request, executor).await? {
-            let receipt =
-                self.receipt_file(&payment, executor).await?.map(|file| PaymentRequestAttachmentView {
+        let rows = self.request_payments(request, executor).await?;
+        let receipt_files = self.receipt_files_map(&rows, executor).await?;
+        let mut views = Vec::with_capacity(rows.len());
+        for payment in rows {
+            let receipt = payment.bank_receipt_asset_id.as_ref().and_then(|id| {
+                receipt_files.get(id.as_ref()).map(|file| PaymentRequestAttachmentView {
                     file_asset_id: file.file_asset_id.to_string(),
-                    file_name: file.file_name,
-                    content_type: file.content_type,
+                    file_name: file.file_name.clone(),
+                    content_type: file.content_type.clone(),
                     byte_size: file.byte_size,
-                });
+                })
+            });
             views.push(PaymentRequestPaymentView {
                 effective_amount: payment.effective_amount(),
                 payment_id: payment.base.id,
@@ -47,10 +51,14 @@ impl PurchasePaymentRequestReadService {
         request: &PurchasePaymentRequest,
         executor: &mut dyn Executor,
     ) -> Result<Vec<ApprovalMaterialFile>> {
+        let rows = self.request_payments(request, executor).await?;
+        let receipt_files = self.receipt_files_map(&rows, executor).await?;
         let mut files = Vec::new();
-        for payment in self.request_payments(request, executor).await? {
-            if let Some(file) = self.receipt_file(&payment, executor).await? {
-                files.push(file);
+        for payment in &rows {
+            if let Some(id) = &payment.bank_receipt_asset_id
+                && let Some(file) = receipt_files.get(id.as_ref())
+            {
+                files.push(file.clone());
             }
         }
         Ok(files)
@@ -73,19 +81,30 @@ impl PurchasePaymentRequestReadService {
         Ok(rows)
     }
 
-    async fn receipt_file(
+    async fn receipt_files_map(
         &self,
-        payment: &SupplierPayment,
+        payments: &[SupplierPayment],
         executor: &mut dyn Executor,
-    ) -> Result<Option<ApprovalMaterialFile>> {
-        let Some(id) = &payment.bank_receipt_asset_id else { return Ok(None) };
-        let asset = self
-            .db
-            .file_assets()
-            .find_by_id(id.as_ref(), executor)
-            .await?
-            .ok_or_else(Error::payment_actual_receipt_file_missing)?;
-        Ok(Some(material_from_asset(&asset)))
+    ) -> Result<HashMap<String, ApprovalMaterialFile>> {
+        let mut ids = Vec::new();
+        let mut seen = BTreeSet::new();
+        for payment in payments {
+            if let Some(id) = &payment.bank_receipt_asset_id
+                && seen.insert(id.as_ref().to_string())
+            {
+                ids.push(FileAssetId::new(id.as_ref()));
+            }
+        }
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let assets = self.db.file_assets().find_by_ids(&ids, executor).await?;
+        let map: HashMap<String, ApprovalMaterialFile> =
+            assets.iter().map(|asset| (asset.base.id.clone(), material_from_asset(asset))).collect();
+        if ids.iter().any(|id| !map.contains_key(id.as_ref())) {
+            return Err(Error::payment_actual_receipt_file_missing());
+        }
+        Ok(map)
     }
 }
 

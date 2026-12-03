@@ -112,9 +112,22 @@ pub async fn reverse_receipt_allocations(
     persist_reverse_allocations(db, occurred_at, &receipt, &reverse_rows, &seqs, session).await?;
 
     let mut receipt = receipt;
-    receipt.transition(CustomerReceiptStatus::Reversed)?;
+    if should_mark_receipt_reversed(&allocations, receipt.amount, amount) {
+        receipt.transition(CustomerReceiptStatus::Reversed)?;
+    }
     db.customer_receipts().update(&mut receipt, session).await?;
     Ok(())
+}
+
+// 仅当全部回款金额均已核销且本次冲正将剩余可冲正核销余额清零时，原回款才进入终态 `Reversed`；
+// 部分冲正或仍有未核销余额时保持 `Posted`，以便后续继续冲正或退回余款。
+fn should_mark_receipt_reversed(
+    allocations: &[ReceiptAllocation],
+    receipt_amount: Amount,
+    reversal_amount: Amount,
+) -> bool {
+    ReceiptAllocation::total_reversible(allocations) == reversal_amount
+        && ReceiptAllocation::total_applied(allocations) == receipt_amount
 }
 
 /// 冲正状态和成功审计均写入后重新读取全部回款分配，返回稳定排序且去重的销售单 ID 供后续同步。
@@ -234,4 +247,80 @@ async fn persist_reverse_allocations(
         db.receipt_allocations().create(&allocation, session).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr;
+
+    use erp_core::ids::ReceiptAllocationId;
+
+    use super::*;
+
+    fn apply_row(id: &str, amount: &str) -> ReceiptAllocation {
+        ReceiptAllocation::new(
+            ReceiptAllocationId::new(id),
+            ReceiptAllocationData {
+                customer_receipt_id: CustomerReceiptId::new("rcpt-1"),
+                receivable_entry_id: ReceivableEntryId::new("entry-1"),
+                allocation_seq: 1,
+                allocation_action: ReceivableAllocationAction::Apply,
+                allocated_amount: Amount::from_str(amount).unwrap(),
+                allocated_at: Instant::from_unix_secs(100),
+                reverses_allocation_id: None,
+            },
+        )
+        .unwrap()
+    }
+
+    fn reverse_row(id: &str, reverses: &str, amount: &str) -> ReceiptAllocation {
+        ReceiptAllocation::new(
+            ReceiptAllocationId::new(id),
+            ReceiptAllocationData {
+                customer_receipt_id: CustomerReceiptId::new("rcpt-1"),
+                receivable_entry_id: ReceivableEntryId::new("entry-1"),
+                allocation_seq: 2,
+                allocation_action: ReceivableAllocationAction::Reverse,
+                allocated_amount: Amount::from_str(amount).unwrap(),
+                allocated_at: Instant::from_unix_secs(200),
+                reverses_allocation_id: Some(ReceiptAllocationId::new(reverses)),
+            },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn partial_reversal_keeps_receipt_posted_and_final_reversal_marks_reversed() {
+        let receipt_amount = Amount::from_str("100.00").unwrap();
+        let allocations = vec![apply_row("a-1", "100.00")];
+        assert!(!should_mark_receipt_reversed(
+            &allocations,
+            receipt_amount,
+            Amount::from_str("25.00").unwrap(),
+        ));
+        assert!(should_mark_receipt_reversed(
+            &allocations,
+            receipt_amount,
+            Amount::from_str("100.00").unwrap(),
+        ));
+
+        let after_partial = vec![apply_row("a-1", "100.00"), reverse_row("r-1", "a-1", "25.00")];
+        assert!(!should_mark_receipt_reversed(
+            &after_partial,
+            receipt_amount,
+            Amount::from_str("50.00").unwrap(),
+        ));
+        assert!(should_mark_receipt_reversed(
+            &after_partial,
+            receipt_amount,
+            Amount::from_str("75.00").unwrap(),
+        ));
+
+        let partial_allocated = vec![apply_row("a-1", "60.00")];
+        assert!(!should_mark_receipt_reversed(
+            &partial_allocated,
+            receipt_amount,
+            Amount::from_str("60.00").unwrap(),
+        ));
+    }
 }

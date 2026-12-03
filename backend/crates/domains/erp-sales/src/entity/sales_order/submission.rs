@@ -534,6 +534,9 @@ impl SalesOrderSubmissionLine {
         let unit_snapshot = normalize_optional_text(data.unit_snapshot, "单位", UNIT_MAX_LEN)?;
 
         if let Some(goods) = &data.goods {
+            if goods.quantity.to_decimal() <= rust_decimal::Decimal::ZERO {
+                return Err(Error::validation("quantity", "提交商品数量必须大于 0"));
+            }
             super::types::ensure_positive_sales_price(goods.unit_price_gross)?;
         }
         let built = build_line_groups(data.line_type, data.goods, data.voucher, data.sales_tax_rate)?;

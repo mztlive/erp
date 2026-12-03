@@ -16,6 +16,9 @@ use crate::errors::{Error, Result};
 use crate::executor::TransactionExecutor;
 
 const COMMIT_RETRY_TIMEOUT: Duration = Duration::from_secs(120);
+const COMMIT_RETRY_BASE_DELAY: Duration = Duration::from_millis(50);
+const COMMIT_RETRY_MAX_DELAY: Duration = Duration::from_millis(1000);
+const COMMIT_RETRY_JITTER_MAX_MS: u64 = 25;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CommitErrorAction {
@@ -51,10 +54,21 @@ fn transaction_options() -> TransactionOptions {
         .build()
 }
 
+fn commit_retry_delay(attempt: u32) -> Duration {
+    let base_ms = (COMMIT_RETRY_BASE_DELAY.as_millis() as u64)
+        .saturating_mul(1u64 << attempt.min(5))
+        .min(COMMIT_RETRY_MAX_DELAY.as_millis() as u64);
+    let jitter_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| (d.subsec_nanos() as u64) % COMMIT_RETRY_JITTER_MAX_MS);
+    Duration::from_millis(base_ms + jitter_ms)
+}
+
 // 在同一会话上重试带结果未知标签的提交，不重新执行回调。超过重试预算仍未知则保留专用错误，
 // 其他驱动错误按原分类返回。
 async fn commit_with_retry(session: &mut ClientSession) -> Result<()> {
     let started_at = Instant::now();
+    let mut attempt: u32 = 0;
     loop {
         let Err(error) = session.commit_transaction().await else {
             return Ok(());
@@ -66,7 +80,11 @@ async fn commit_with_retry(session: &mut ClientSession) -> Result<()> {
             CommitErrorLabel::Definite
         };
         match commit_error_action(label, started_at.elapsed()) {
-            CommitErrorAction::Retry => continue,
+            CommitErrorAction::Retry => {
+                tokio::time::sleep(commit_retry_delay(attempt)).await;
+                attempt = attempt.saturating_add(1);
+                continue;
+            },
             CommitErrorAction::OutcomeUnknown => return Err(Error::CommitOutcomeUnknown(error)),
             CommitErrorAction::DefiniteFailure => return Err(Error::from(error)),
         }
@@ -145,7 +163,8 @@ mod tests {
     use mongodb::options::{ReadConcern, WriteConcern};
 
     use super::{
-        COMMIT_RETRY_TIMEOUT, CommitErrorAction, CommitErrorLabel, commit_error_action, transaction_options,
+        COMMIT_RETRY_TIMEOUT, CommitErrorAction, CommitErrorLabel, commit_error_action, commit_retry_delay,
+        transaction_options,
     };
 
     #[test]
@@ -171,5 +190,15 @@ mod tests {
     fn transactions_require_snapshot_reads_and_majority_commit_durability() {
         assert_eq!(transaction_options().read_concern, Some(ReadConcern::snapshot()));
         assert_eq!(transaction_options().write_concern, Some(WriteConcern::majority()));
+    }
+
+    #[test]
+    fn commit_retry_delay_is_bounded_exponential_with_jitter() {
+        let d0 = commit_retry_delay(0);
+        let d1 = commit_retry_delay(1);
+        let d10 = commit_retry_delay(10);
+        assert!(d0 >= Duration::from_millis(50) && d0 < Duration::from_millis(75));
+        assert!(d1 >= Duration::from_millis(100) && d1 < Duration::from_millis(125));
+        assert!(d10 >= Duration::from_millis(1000) && d10 < Duration::from_millis(1025));
     }
 }
