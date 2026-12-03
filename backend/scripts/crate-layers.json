@@ -719,6 +719,42 @@
         "crates/testing/test-support"
       ]
     },
+    "erp-app": {
+      "layer": "apps",
+      "paths": [
+        "apps/erp-app"
+      ]
+    },
+    "erp-http-approvals": {
+      "layer": "apps",
+      "paths": [
+        "apps/erp-http-approvals"
+      ]
+    },
+    "erp-http-commerce": {
+      "layer": "apps",
+      "paths": [
+        "apps/erp-http-commerce"
+      ]
+    },
+    "erp-http-platform": {
+      "layer": "apps",
+      "paths": [
+        "apps/erp-http-platform"
+      ]
+    },
+    "erp-http-supply": {
+      "layer": "apps",
+      "paths": [
+        "apps/erp-http-supply"
+      ]
+    },
+    "erp-http-trade": {
+      "layer": "apps",
+      "paths": [
+        "apps/erp-http-trade"
+      ]
+    },
     "erp-server": {
       "layer": "apps",
       "paths": [

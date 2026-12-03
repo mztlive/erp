@@ -2,6 +2,12 @@
 members = [
   # 应用
   "apps/cli",
+  "apps/erp-app",
+  "apps/erp-http-approvals",
+  "apps/erp-http-commerce",
+  "apps/erp-http-platform",
+  "apps/erp-http-supply",
+  "apps/erp-http-trade",
   "apps/erp-server",
   # 领域
   "crates/domains/erp-audit",
@@ -133,6 +139,13 @@ storage = { path = "crates/platform/storage" }
 test-support = { path = "crates/testing/test-support" }
 # 配置
 config = { path = "config" }
+# 应用拆分：装配内核与按域并行编译的 HTTP handler
+erp-app = { path = "apps/erp-app" }
+erp-http-approvals = { path = "apps/erp-http-approvals" }
+erp-http-commerce = { path = "apps/erp-http-commerce" }
+erp-http-platform = { path = "apps/erp-http-platform" }
+erp-http-supply = { path = "apps/erp-http-supply" }
+erp-http-trade = { path = "apps/erp-http-trade" }
 reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls"] }
 rig-core = { version = "=0.43.0", default-features = false }
 rig-agent = { version = "=0.43.0", default-features = false }
@@ -217,8 +230,15 @@ quote = "1.0.47"
 syn = "3.0.4"
 
 # 对象存储与测试工具
-aws-sdk-s3 = "1.143.0"
-aws-smithy-http-client = "1.4.0"
+# 不用 default-https-client：它会把 aws-lc 编进 dev 关键路径（约一分钟的 C 构建）。
+# S3 客户端在 storage 里显式使用 rustls-ring，TLS 行为与原先的 HTTPS 客户端一致。
+aws-sdk-s3 = { version = "1.143.0", default-features = false, features = [
+  "sigv4a",
+  "http-1x",
+  "rt-tokio",
+  "behavior-version-latest",
+] }
+aws-smithy-http-client = { version = "1.4.0", default-features = false, features = ["rustls-ring"] }
 tempfile = "3.27.0"
 
 rust_xlsxwriter = "=0.100.0"
@@ -232,11 +252,30 @@ zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
 debug = "line-tables-only"
 incremental = true
 
-# 第三方依赖在 dev 也开优化：argon2、bson/serde、mongodb 驱动在 opt-level 0 下
-# 会把登录与每个请求拖慢数倍（本地联调与 E2E 都跑 dev 二进制）。依赖只在版本变化时重编，
+# 冷编译的代码生成主要耗在依赖上。默认 opt-level 0，只把登录和每个请求的热路径
+# （argon2、bson、serde、mongodb）留在 opt-level 2，避免 dev 二进制的鉴权与文档编解码变慢。
 # 工作区 crate 仍不优化，增量编译速度不受影响。
 [profile.dev.package."*"]
 debug = false
+opt-level = 0
+
+[profile.dev.package.argon2]
+opt-level = 2
+
+[profile.dev.package.bson]
+opt-level = 2
+
+# 驱动代码生成在 opt-level 2 下单独占满一个核。dev 改为 0，bson/serde 仍为 2，文档编解码速度保留。
+[profile.dev.package.mongodb]
+opt-level = 0
+
+[profile.dev.package.serde]
+opt-level = 2
+
+[profile.dev.package.serde_core]
+opt-level = 2
+
+[profile.dev.package.serde_json]
 opt-level = 2
 
 # release 小改动复用工作区 crate 的编译结果，保持默认 opt-level = 3。

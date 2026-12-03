@@ -13,46 +13,55 @@ name = "web-api"
 path = "src/main.rs"
 
 [dependencies]
-erp-permissions = { workspace = true }
-futures-util = { workspace = true }
-erp-notification = { workspace = true }
-entity-core = { workspace = true }
-reqwest = { workspace = true, features = ["json"] }
-erp-supply-settlement = { workspace = true }
-erp-supplier-orders = { workspace = true }
-erp-reverse-flow = { workspace = true }
-erp-finance-posting = { workspace = true }
-erp-fulfillment-execution = { workspace = true }
-erp-procure-to-pay = { workspace = true }
-erp-order-to-cash = { workspace = true }
-erp-demo-data = { workspace = true }
-erp-supplier-catalog = { workspace = true }
-erp-data-import = { workspace = true }
-erp-master-data = { workspace = true }
-erp-connector-dangaoshushu = { workspace = true }
-erp-connector-jd-vop = { workspace = true }
-erp-file-assets = { workspace = true }
-erp-approval-runtime = { workspace = true }
-background-runtime = { workspace = true }
-subtle = { workspace = true }
-serde_path_to_error = "0.1"
-erp-sales = { workspace = true }
-erp-procurement = { workspace = true }
-erp-fulfillment = { workspace = true }
-erp-returns = { workspace = true }
-erp-integration = { workspace = true }
-erp-supply = { workspace = true }
-erp-finance = { workspace = true }
+application-core = { workspace = true }
 async-trait = { workspace = true }
 axum = { workspace = true, features = ["macros"] }
+background-runtime = { workspace = true }
 chrono = { workspace = true }
-jwt-hmac = { workspace = true }
-jwt = { workspace = true }
-
+config = { workspace = true }
+erp-app = { workspace = true }
+erp-audit = { workspace = true }
+erp-catalog = { workspace = true }
+erp-contract = { workspace = true }
+erp-core = { workspace = true }
+erp-customer = { workspace = true }
+erp-demo-data = { workspace = true }
+erp-finance = { workspace = true }
+erp-fulfillment = { workspace = true }
+erp-http-approvals = { workspace = true }
+erp-http-commerce = { workspace = true }
+erp-http-platform = { workspace = true }
+erp-http-supply = { workspace = true }
+erp-http-trade = { workspace = true }
+erp-identity = { workspace = true }
+erp-import = { workspace = true }
+erp-integration = { workspace = true }
+erp-inventory = { workspace = true }
+erp-notification = { workspace = true }
+erp-order-to-cash = { workspace = true }
+erp-party = { workspace = true }
+erp-permissions = { workspace = true }
+erp-procurement = { workspace = true }
+erp-returns = { workspace = true }
+erp-sales = { workspace = true }
+erp-supplier = { workspace = true }
+erp-supplier-catalog = { workspace = true }
+erp-supplier-orders = { workspace = true }
+erp-supply = { workspace = true }
+erp-support = { workspace = true }
+erp-warehouse = { workspace = true }
+erp-workflow = { workspace = true }
+id-generator = { workspace = true }
 mongodb = { workspace = true }
+opentelemetry = { workspace = true }
+opentelemetry-otlp = { workspace = true }
+opentelemetry_sdk = { workspace = true }
+persistence-core = { workspace = true }
+reqwest = { workspace = true, features = ["json"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
-thiserror = { workspace = true }
+storage = { workspace = true }
+subtle = { workspace = true }
 tokio = { workspace = true, features = [
   "macros",
   "sync",
@@ -63,41 +72,10 @@ tokio = { workspace = true, features = [
 ] }
 tower = { workspace = true }
 tower-http = { workspace = true }
-validator = { workspace = true }
-jwt-sha2 = { workspace = true }
-image = { workspace = true }
-lopdf = { workspace = true }
-zune-core = { workspace = true }
-zune-jpeg = { workspace = true }
-opentelemetry = { workspace = true }
-opentelemetry-otlp = { workspace = true }
-opentelemetry_sdk = { workspace = true }
 tracing = { workspace = true }
 tracing-appender = { workspace = true }
 tracing-opentelemetry = { workspace = true }
 tracing-subscriber = { workspace = true }
-uuid = { workspace = true }
-
-storage = { workspace = true }
-id-generator = { workspace = true }
-persistence-core = { workspace = true }
-erp-core = { workspace = true }
-application-core = { workspace = true }
-erp-identity = { workspace = true }
-erp-audit = { workspace = true }
-erp-workflow = { workspace = true }
-erp-read-models = { workspace = true }
-erp-support = { workspace = true }
-erp-party = { workspace = true }
-erp-customer = { workspace = true }
-erp-supplier = { workspace = true }
-erp-catalog = { workspace = true }
-erp-warehouse = { workspace = true }
-erp-contract = { workspace = true }
-erp-contract-recognition = { workspace = true }
-erp-import = { workspace = true }
-erp-inventory = { workspace = true }
-config = { workspace = true }
 
 [build-dependencies]
 erp-permissions = { workspace = true }

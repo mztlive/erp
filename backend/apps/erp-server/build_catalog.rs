@@ -15,22 +15,41 @@ use crate::{build_errors as errors, build_route_overrides};
 mod route_parser;
 
 // 按模块顺序提取真实管理端路由，供权限分组和路由合同复用同一组注册事实。
+fn route_dirs(manifest: &Path) -> Vec<std::path::PathBuf> {
+    let manifest = manifest.canonicalize().unwrap_or_else(|_| manifest.to_path_buf());
+    let backend = manifest
+        .parent()
+        .and_then(|path| path.parent())
+        .unwrap_or(&manifest);
+    vec![
+        manifest.join("src/http/routes"),
+        backend.join("apps/erp-app/src/routes"),
+        backend.join("apps/erp-http-approvals/src/routes"),
+        backend.join("apps/erp-http-platform/src/routes"),
+        backend.join("apps/erp-http-supply/src/routes"),
+        backend.join("apps/erp-http-commerce/src/routes"),
+        backend.join("apps/erp-http-trade/src/routes"),
+    ]
+}
+
 pub(crate) fn collect_routes(manifest: &Path) -> Result<Vec<RouteHandler>, String> {
-    let root = manifest.join("src/http/routes");
+    let dirs = route_dirs(manifest);
     let mut routes = Vec::new();
     for module in std::iter::once("admin").chain(DOMAIN_MODULES.iter().copied()) {
-        let path = root.join(format!("{module}.rs"));
-        // organization 的入口合并在 access_control；保留原有模块枚举。
-        if !path.exists() {
+        let Some(path) = dirs.iter().map(|root| root.join(format!("{module}.rs"))).find(|path| path.exists()) else {
             continue;
-        }
+        };
         println!("cargo:rerun-if-changed={}", path.display());
         let source = fs::read_to_string(&path).map_err(|error| error.to_string())?;
         let parsed =
             route_parser::parse_routes(&source).map_err(|error| errors::route_source_error(&path, &error))?;
         routes.extend(management_routes(module, parsed));
     }
-    reject_unscanned_modules(&root)?;
+    for root in &dirs {
+        if root.is_dir() {
+            reject_unscanned_modules(root)?;
+        }
+    }
     build_route_overrides::validate(&routes)?;
     Ok(routes)
 }
