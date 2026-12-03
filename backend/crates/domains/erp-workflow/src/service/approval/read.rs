@@ -280,8 +280,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn standard_start_lookup_normalizes_key_and_queries_current_before_legacy() {
-        let store = FakeStore::new(vec![Ok(None), Ok(Some(receipt()))]);
+    async fn standard_start_lookup_normalizes_key_and_queries_current_scope() {
+        let store = FakeStore::new(vec![Ok(Some(receipt()))]);
         let subject = SubjectRef::new("stock_adjustment", "adjustment-1").unwrap();
         let result = start_receipt_from_store(
             &store,
@@ -303,6 +303,7 @@ mod tests {
             1,
         )
         .unwrap();
+        assert_eq!(expected_scopes.len(), 1);
         let calls = store.calls.lock().unwrap();
         assert_eq!(calls.iter().map(|call| call.0.as_str()).collect::<Vec<_>>(), expected_scopes);
         assert!(calls.iter().all(|call| call.1 == "key-1"));
