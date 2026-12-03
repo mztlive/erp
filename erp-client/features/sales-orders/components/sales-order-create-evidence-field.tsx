@@ -1,25 +1,27 @@
 "use client"
 
-import { FileTextIcon, Trash2Icon } from "lucide-react"
+import { useEffect, useMemo, useRef } from "react"
+import { useSelector } from "@tanstack/react-form"
 
-import { detailWorkspaceStyles } from "@/components/business"
 import { toFieldErrors } from "@/components/form"
-import { Button } from "@/components/ui/button"
 import {
     Field,
     FieldDescription,
     FieldError,
     FieldLabel,
 } from "@/components/ui/field"
-import { FileUpload } from "@/components/ui/file-upload"
+import { FileUpload, type FileUploadItem } from "@/components/ui/file-upload"
 import { RequiredMark } from "@/components/ui/required-mark"
+import { useAccountProfileQuery } from "@/features/auth/queries"
+import { useFileAssetPreview } from "@/features/file-assets/hooks/use-file-asset-preview"
 import { useSalesOrderEvidenceUpload } from "@/features/sales-orders/hooks/use-sales-order-evidence"
 import type { SalesOrderCreateFormApi } from "@/features/sales-orders/lib/sales-order-create-form-types"
 import { getErrorMessage } from "@/lib/api/errors"
-import { toAutomationIdSegment } from "@/lib/automation-id"
+import { selectedFileKey } from "@/lib/file-selection"
+import { hasPermission } from "@/lib/permissions"
 import { fileUploadText } from "@/lib/ui-text"
 
-/** 无合同开单的凭证上传；已上传身份保留在表单中供保存、提交和重试使用。 */
+/** 无合同开单的凭证上传；表单保留资产身份，本次会话保留原文件供预览。 */
 export function SalesOrderCreateEvidenceField({
     form,
     locked = false,
@@ -27,140 +29,118 @@ export function SalesOrderCreateEvidenceField({
     form: SalesOrderCreateFormApi
     locked?: boolean
 }) {
-    const upload = useSalesOrderEvidenceUpload(form)
+    const filesById = useRef(new Map<string, File>())
+    const evidence = useSelector(
+        form.store,
+        (state) => state.values.evidenceAttachments,
+    )
+    const account = useAccountProfileQuery()
+    const canLoadPreview =
+        account.isSuccess &&
+        hasPermission(account.data.permissions, "file_asset:preview")
+    const loadAsset = useFileAssetPreview()
+    const upload = useSalesOrderEvidenceUpload(form, (id, file) => {
+        filesById.current.set(id, file)
+    })
+
+    useEffect(() => {
+        const sessionFiles = filesById.current
+        return () => sessionFiles.clear()
+    }, [])
+
+    useEffect(() => {
+        const retained = new Set(evidence?.map(({ id }) => id))
+        for (const id of filesById.current.keys()) {
+            if (!retained.has(id)) filesById.current.delete(id)
+        }
+    }, [evidence])
+
+    const uploaded = useMemo(
+        () =>
+            (evidence ?? []).map(({ id, fileName }): FileUploadItem => {
+                const file = filesById.current.get(id)
+                return {
+                    id,
+                    name: fileName,
+                    file,
+                    status: locked ? "saved" : "uploaded",
+                    loadPreview:
+                        !file && canLoadPreview
+                            ? (signal) => loadAsset(id, signal)
+                            : undefined,
+                    onRemove: locked
+                        ? undefined
+                        : () => {
+                              filesById.current.delete(id)
+                              form.setFieldValue(
+                                  "evidenceAttachments",
+                                  (current) =>
+                                      (current ?? []).filter(
+                                          (item) => item.id !== id,
+                                      ),
+                              )
+                          },
+                }
+            }),
+        [canLoadPreview, evidence, form, loadAsset, locked],
+    )
+    const current = !locked ? upload.variables : undefined
+    const items: readonly FileUploadItem[] =
+        current && (upload.isPending || upload.isError)
+            ? [
+                  ...uploaded,
+                  {
+                      id: selectedFileKey(current),
+                      name: current.name,
+                      file: current,
+                      status: upload.isPending ? "uploading" : "error",
+                      errorMessage: upload.isError
+                          ? getErrorMessage(
+                                upload.error,
+                                fileUploadText.uploadFailed,
+                            )
+                          : undefined,
+                      onRetry: upload.isError
+                          ? () => upload.mutate(current)
+                          : undefined,
+                      onRemove: upload.isError ? upload.reset : undefined,
+                  },
+              ]
+            : uploaded
+
     return (
         <form.AppField name="evidenceAttachments">
             {(field) => {
                 const invalid =
                     field.state.meta.isTouched && !field.state.meta.isValid
-                const files = field.state.value ?? []
                 return (
                     <Field data-invalid={invalid || undefined}>
                         <FieldLabel htmlFor="sales-orders-create-evidence-input">
                             开单材料
                             <RequiredMark />
                         </FieldLabel>
-                        {files.length > 0 ? (
-                            <ul className="divide-y divide-border/60 rounded-lg border border-border/80 bg-card">
-                                {files.map(
-                                    (file: {
-                                        id: string
-                                        fileName: string
-                                    }) => (
-                                        <li
-                                            key={file.id}
-                                            className="flex items-center justify-between gap-3 px-3 py-2"
-                                        >
-                                            <div className="flex min-w-0 items-center gap-2.5">
-                                                <FileTextIcon
-                                                    className="size-4 shrink-0 text-muted-foreground"
-                                                    aria-hidden="true"
-                                                />
-                                                <div className="min-w-0">
-                                                    <p className="truncate font-medium text-foreground">
-                                                        {file.fileName}
-                                                    </p>
-                                                    <p className="text-xs text-muted-foreground">
-                                                        {locked
-                                                            ? fileUploadText.saved
-                                                            : fileUploadText.uploadedUnsaved}
-                                                    </p>
-                                                </div>
-                                            </div>
-                                            {!locked ? (
-                                                <Button
-                                                    id={`sales-orders-create-evidence-${toAutomationIdSegment(file.id)}-remove`}
-                                                    type="button"
-                                                    variant="ghost"
-                                                    size="icon-sm"
-                                                    className={
-                                                        detailWorkspaceStyles.quietDangerButton
-                                                    }
-                                                    disabled={upload.isPending}
-                                                    aria-label={`移除 ${file.fileName}`}
-                                                    onClick={() =>
-                                                        field.handleChange(
-                                                            files.filter(
-                                                                (item: {
-                                                                    id: string
-                                                                    fileName: string
-                                                                }) =>
-                                                                    item.id !==
-                                                                    file.id,
-                                                            ),
-                                                        )
-                                                    }
-                                                >
-                                                    <Trash2Icon aria-hidden="true" />
-                                                </Button>
-                                            ) : null}
-                                        </li>
-                                    ),
-                                )}
-                            </ul>
-                        ) : null}
-                        {!locked ? (
-                            <FileUpload
-                                maxFileSize={5 * 1024 * 1024}
-                                idPrefix="sales-orders-create-evidence"
-                                accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp"
-                                multiple={false}
-                                density="compact"
-                                controlClassName="border-border/80 bg-surface-sunken/70 px-3 py-2.5"
-                                disabled={upload.isPending}
-                                selectedFiles={
-                                    (upload.isPending || upload.isError) &&
-                                    upload.variables
-                                        ? [upload.variables]
-                                        : []
-                                }
-                                selectedDescription={
-                                    upload.isPending
-                                        ? "正在上传…"
-                                        : "上传失败 · 可重试原文件"
-                                }
-                                onFileRemove={() => upload.reset()}
-                                label={
-                                    upload.isPending
-                                        ? "正在上传凭证…"
-                                        : "添加开单凭证"
-                                }
-                                description="支持 PDF、JPG、PNG、WebP，单文件不超过 5 MiB"
-                                onFilesSelected={(selected) => {
-                                    const file = selected[0]
-                                    if (file) upload.mutate(file)
-                                    field.handleBlur()
-                                }}
-                                aria-invalid={invalid || undefined}
-                                aria-describedby="sales-orders-create-evidence-description"
-                            />
-                        ) : null}
-                        {upload.isError && !locked ? (
-                            <div className="flex flex-wrap items-center gap-3">
-                                <p
-                                    role="alert"
-                                    className="text-xs text-destructive"
-                                >
-                                    {getErrorMessage(
-                                        upload.error,
-                                        "上传失败，请重试",
-                                    )}
-                                </p>
-                                <Button
-                                    id="sales-orders-create-evidence-retry"
-                                    type="button"
-                                    variant="outline"
-                                    size="xs"
-                                    disabled={!upload.variables}
-                                    onClick={() => {
-                                        if (upload.variables)
-                                            upload.mutate(upload.variables)
-                                    }}
-                                >
-                                    重试原文件
-                                </Button>
-                            </div>
-                        ) : null}
+                        <FileUpload
+                            idPrefix="sales-orders-create-evidence"
+                            accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp"
+                            maxFileSize={5 * 1024 * 1024}
+                            multiple={false}
+                            density="compact"
+                            controlClassName="border-border/80 bg-surface-sunken/70 px-3 py-2.5"
+                            disabled={upload.isPending}
+                            readOnly={locked}
+                            items={items}
+                            label="添加开单凭证"
+                            selectLabel={
+                                items.length ? fileUploadText.add : undefined
+                            }
+                            description="支持 PDF、JPG、PNG、WebP，单文件不超过 5 MB"
+                            onFilesSelected={([file]) => {
+                                if (file) upload.mutate(file)
+                                field.handleBlur()
+                            }}
+                            aria-invalid={invalid || undefined}
+                            aria-describedby="sales-orders-create-evidence-description"
+                        />
                         <FieldDescription id="sales-orders-create-evidence-description">
                             {locked
                                 ? "创建销售单时上传的开单依据已保留。"

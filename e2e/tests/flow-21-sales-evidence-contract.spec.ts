@@ -14,11 +14,10 @@ import { API_BASE, apiGet, apiToken } from "../helpers/api"
 import { createCustomerViaUi } from "../helpers/customers"
 import { loginViaUi, openLoggedInWorkspace } from "../helpers/login"
 import {
-    expectApprovalMaterialPreviewAndDownload,
     expectGenericSalesMaterialReadsDenied,
-    openFrozenApprovalMaterials,
     restrictSalesMaterialReader,
     type FrozenApprovalMaterials,
+    type FrozenMaterial,
 } from "../helpers/purchase-sales-context"
 import {
     ensureDefaultProcurementOwner,
@@ -31,6 +30,7 @@ import {
     expectToast,
     openWorkspaceTask,
     pickCalendarDay,
+    workspaceTaskId,
 } from "../helpers/ui"
 
 const VISIBLE = { timeout: 20_000 }
@@ -118,6 +118,79 @@ async function readUiResult<T>(response: Response): Promise<T> {
         `${response.request().method()} ${new URL(response.url()).pathname}: ${result.errorMessage ?? response.status()}`,
     ).toBe(true)
     return result.data
+}
+
+async function expectDockedEvidencePreviewAndDownload(
+    page: Page,
+    instanceId: string,
+    file: FrozenMaterial,
+    bytes: Buffer,
+): Promise<void> {
+    expect(file.byte_size).toBe(bytes.length)
+    const taskId = workspaceTaskId(page)
+    expect(taskId, "附件入口必须属于当前审批任务").toBeTruthy()
+    const task = workPage(page).getByRole("region", {
+        name: "当前工作台任务",
+        exact: true,
+    })
+    const shortcut = task.locator(
+        `#workspace-task-detail-materials-shortcut-${taskId}`,
+    )
+    const materialPath = `/admin/approval-instances/${instanceId}/materials/${file.file_asset_id}`
+    const materialResponse = (action: "preview" | "download") =>
+        page.waitForResponse(
+            (response) =>
+                response.request().method() === "GET" &&
+                new URL(response.url()).pathname === `${materialPath}/${action}`,
+        )
+    const expectHeaders = (response: Response, contentType: string) => {
+        expect(response.status()).toBe(200)
+        expect(response.headers()["content-type"]).toBe(contentType)
+        expect(response.headers()["cache-control"]).toContain("no-store")
+        expect(response.headers()["x-content-type-options"]).toBe("nosniff")
+        expect(response.headers()["content-length"]).toBe(String(bytes.length))
+    }
+    const [previewResponse] = await Promise.all([
+        materialResponse("preview"),
+        shortcut.click(),
+    ])
+    expectHeaders(previewResponse, file.content_type)
+    await expect(shortcut).toHaveAttribute("aria-pressed", "true")
+    const viewer = task.getByRole("region", {
+        name: "附件侧边对照预览",
+        exact: true,
+    })
+    const preview = viewer.getByRole("img", {
+        name: file.file_name,
+        exact: true,
+    })
+    await expect(preview).toBeVisible(VISIBLE)
+    await expect
+        .poll(
+            () => preview.evaluate((element: HTMLImageElement) => element.naturalWidth),
+            VISIBLE,
+        )
+        .toBeGreaterThan(0)
+    const previewBytes = await preview.evaluate(
+        async (element: HTMLImageElement) => {
+            if (!element.src.startsWith("blob:")) {
+                throw new Error("预览须使用当前审批授权读取的 Blob")
+            }
+            const response = await fetch(element.src)
+            return Array.from(new Uint8Array(await response.arrayBuffer()))
+        },
+    )
+    expect(Buffer.from(previewBytes)).toEqual(bytes)
+
+    const [download, downloadResponse] = await Promise.all([
+        page.waitForEvent("download"),
+        materialResponse("download"),
+        viewer.getByRole("button", { name: "下载原文件", exact: true }).click(),
+    ])
+    expectHeaders(downloadResponse, "application/octet-stream")
+    expect(await download.failure()).toBeNull()
+    expect(download.suggestedFilename()).toBe(file.file_name)
+    expect(await fs.readFile(await download.path())).toEqual(bytes)
 }
 
 async function sendCommand<T>(
@@ -729,17 +802,35 @@ test("[flow-21] 信用代码可空、无合同凭证采购审批、合同筛选�
                     contractId: firstContract.id,
                     fileAssetId: evidenceId,
                 })
-                await openWorkspaceTask(
-                    restrictedPage,
-                    "销售单审批",
-                    submitted.order_no,
-                    "approval",
-                )
-                originalApproval =
-                    await openFrozenApprovalMaterials(restrictedPage)
-                expect(originalApproval.materials.sales_order?.status).toBe(
-                    "IN_REVIEW",
-                )
+                const [materialsResponse] = await Promise.all([
+                    restrictedPage.waitForResponse(async (response) => {
+                        if (
+                            response.request().method() !== "GET" ||
+                            !/\/admin\/approval-instances\/[^/]+\/materials$/.test(
+                                new URL(response.url()).pathname,
+                            ) ||
+                            !response.ok()
+                        ) {
+                            return false
+                        }
+                        const body =
+                            (await response.json()) as Envelope<FrozenApprovalMaterials>
+                        return body.data?.document_id === submitted.id
+                    }),
+                    openWorkspaceTask(
+                        restrictedPage,
+                        "销售单审批",
+                        submitted.order_no,
+                        "approval",
+                    ),
+                ])
+                originalApproval = {
+                    instanceId: new URL(materialsResponse.url()).pathname
+                        .split("/")
+                        .at(-2)!,
+                    materials:
+                        await readUiResult<FrozenApprovalMaterials>(materialsResponse),
+                }
                 expect(originalApproval.materials).toMatchObject({
                     document_type: "sales_order",
                     document_id: submitted.id,
@@ -766,28 +857,87 @@ test("[flow-21] 信用代码可空、无合同凭证采购审批、合同筛选�
                         },
                     ],
                 })
-                const materialsDialog = workPage(restrictedPage).getByRole("dialog", {
-                    name: /提交资料$/,
+                const frozenSale = originalApproval.materials.sales_order!
+                expect(frozenSale).toMatchObject({
+                    status: "IN_REVIEW",
+                    submission_no: originalApproval.materials.subject_version,
+                    customer_name: customer.current_revision.legal_name,
+                    settlement_party_name: SIGNING_COMPANY,
+                    payment_term_name: "货到 15 天",
+                    invoice_type: "增值税专用发票",
+                    contract_no: null,
+                    gross_amount: "274.00",
+                    lines: [
+                        {
+                            line_no: 1,
+                            item_name_snapshot: expect.stringContaining("龙井"),
+                            quantity: "2",
+                            unit_price_gross: "137.00",
+                            gross_amount: "274.00",
+                        },
+                    ],
                 })
-                await expect(
-                    materialsDialog.getByRole("heading", {
-                        name: "销售单提交预览",
-                        exact: true,
-                    }),
-                ).toBeVisible(VISIBLE)
-                await expect(materialsDialog).toContainText("龙井")
-                await expect(materialsDialog).toContainText("¥274")
-                await expect(materialsDialog).toContainText(
-                    "sales-order-evidence.png",
+                const source = originalApproval.materials.display.source
+                expect(frozenSale.lines).toHaveLength(
+                    source.lines.length + source.more_count,
                 )
-                await expect(materialsDialog).not.toContainText(
+                const currentTask = workPage(restrictedPage).getByRole("region", {
+                    name: "当前工作台任务",
+                    exact: true,
+                })
+                await expect(currentTask).toContainText(
+                    originalApproval.materials.document_no,
+                )
+                await expect(currentTask).toContainText(
+                    `提交版本 ${frozenSale.submission_no}`,
+                )
+                const facts = currentTask.locator(
+                    'dl[aria-label="单据与商业信息"]',
+                )
+                await expect(facts).toContainText(frozenSale.customer_name)
+                await expect(facts).toContainText(frozenSale.settlement_party_name!)
+                await expect(facts).toContainText("无合同")
+                await expect(currentTask).not.toContainText(
                     firstContract.contract_no,
                 )
-                await expectApprovalMaterialPreviewAndDownload(restrictedPage, {
-                    instanceId: originalApproval.instanceId,
-                    file: originalApproval.materials.attachments[0]!,
-                    bytes: PNG,
+                const metrics = currentTask.getByRole("region", {
+                    name: "销售审批关键决策指标",
+                    exact: true,
                 })
+                for (const value of [
+                    frozenSale.payment_term_name,
+                    frozenSale.invoice_type,
+                    `¥${frozenSale.gross_amount}`,
+                    `¥${frozenSale.net_amount}`,
+                    `¥${frozenSale.tax_amount}`,
+                ]) {
+                    await expect(metrics).toContainText(value)
+                }
+                const rows = currentTask
+                    .getByRole("table", { name: "销售明细对照", exact: true })
+                    .locator("tbody tr[id]")
+                await expect(rows).toHaveCount(frozenSale.lines.length)
+                const [line] = frozenSale.lines
+                const row = rows.first()
+                await expect(
+                    row.getByRole("cell").first().getByText(
+                        String(line!.line_no),
+                        { exact: true },
+                    ),
+                ).toBeVisible(VISIBLE)
+                await expect(row).toContainText(line!.item_name_snapshot)
+                await expect(
+                    row.locator('[data-slot="quantity-value"] > span').first(),
+                ).toHaveText(/^2(?:\.0+)?$/)
+                await expect(row).toContainText(`¥${line!.unit_price_gross}`)
+                await expect(row).toContainText(`¥${line!.gross_amount}`)
+                await expect(row).toContainText(`¥${line!.tax_amount}`)
+                await expectDockedEvidencePreviewAndDownload(
+                    restrictedPage,
+                    originalApproval.instanceId,
+                    originalApproval.materials.attachments[0]!,
+                    PNG,
+                )
                 for (const action of ["preview", "download"] as const) {
                     const foreignFile = await restrictedPage.request.get(
                         `${API_BASE}/admin/approval-instances/${originalApproval.instanceId}/materials/${pdfDraft.order.evidence_file_asset_ids[0]!}/${action}`,
@@ -802,9 +952,6 @@ test("[flow-21] 信用代码可空、无合同凭证采购审批、合同筛选�
                         "当前审批实例不得读取另一销售单上传的凭证",
                     ).toBe(404)
                 }
-                await workPage(restrictedPage)
-                    .locator("#workspace-document-paper-dialog-close")
-                    .click()
                 await approveCurrentDocument(restrictedPage)
             } finally {
                 await restrictedContext.close()

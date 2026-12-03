@@ -87,6 +87,7 @@ import type {
 } from "@/features/sales-orders/lib/acceptance-types"
 import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { mergeSelectedFiles, removeSelectedFile } from "@/lib/file-selection"
 import {
     compareDecimal,
     formatCurrencyFixed,
@@ -122,6 +123,7 @@ const RETURN_ROUTES: readonly SalesReturnRoute[] = [
 
 const MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
 const MAX_EVIDENCE_FILES = 10
+const EVIDENCE_UPLOAD_ID = "sales-return-create-evidence"
 const REASON_MAX_CHARS = 170
 const REASON_MAX_BYTES = 512
 const OWN_STOCK_GROUP_KEY = "__OWN_STOCK__"
@@ -1046,13 +1048,20 @@ export function SalesReturnCaseCreateDialog({
         form.reset(defaults)
     }, [defaults, form, open, order.id])
 
-    // 激活工作台 iframe 内按 Escape 时，若未展开下拉菜单则稳定关闭弹窗（design-qa.md §5.4）。
+    // Escape 先交给打开的下拉菜单或凭证预览。
     useEffect(() => {
         if (!open) return
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.key !== "Escape" || event.isComposing || busy) return
             if (!isWorkspaceFrameActive()) return
             if (hasOpenComboboxPopup()) return
+            if (
+                document
+                    .getElementById(`${EVIDENCE_UPLOAD_ID}-preview-close`)
+                    ?.closest('[data-slot="dialog-content"][data-open]')
+            ) {
+                return
+            }
             event.preventDefault()
             event.stopPropagation()
             onOpenChange(false)
@@ -2695,11 +2704,13 @@ export function SalesReturnCaseCreateDialog({
                                     ) : null}
 
                                     <Field>
-                                        <FieldLabel htmlFor="sales-return-create-evidence-input">
+                                        <FieldLabel
+                                            htmlFor={`${EVIDENCE_UPLOAD_ID}-input`}
+                                        >
                                             异常凭证（选填）
                                         </FieldLabel>
                                         <FileUpload
-                                            idPrefix="sales-return-create-evidence"
+                                            idPrefix={EVIDENCE_UPLOAD_ID}
                                             accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp"
                                             multiple
                                             density="compact"
@@ -2712,10 +2723,11 @@ export function SalesReturnCaseCreateDialog({
                                                 form.setFieldValue(
                                                     "evidenceFiles",
                                                     (prev) => {
-                                                        const merged = [
-                                                            ...prev,
-                                                            ...files,
-                                                        ]
+                                                        const merged =
+                                                            mergeSelectedFiles(
+                                                                prev,
+                                                                files,
+                                                            )
                                                         if (
                                                             merged.length >
                                                             MAX_EVIDENCE_FILES
@@ -2737,9 +2749,9 @@ export function SalesReturnCaseCreateDialog({
                                                 form.setFieldValue(
                                                     "evidenceFiles",
                                                     (prev) =>
-                                                        prev.filter(
-                                                            (item) =>
-                                                                item !== file,
+                                                        removeSelectedFile(
+                                                            prev,
+                                                            file,
                                                         ),
                                                 )
                                             }

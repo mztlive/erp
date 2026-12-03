@@ -9,12 +9,16 @@ import type { SalesOrderCreateFormApi } from "@/features/sales-orders/lib/sales-
 import { getErrorMessage } from "@/lib/api/errors"
 
 /** 上传成功身份保留在建单表单中，后续保存与结果未知重试复用该身份。 */
-export function useSalesOrderEvidenceUpload(form: SalesOrderCreateFormApi) {
+export function useSalesOrderEvidenceUpload(
+    form: SalesOrderCreateFormApi,
+    onUploaded: (id: string, file: File) => void,
+) {
     return useMutation({
         mutationFn: uploadEvidenceFileAsset,
         onMutate: () => form.setFieldValue("evidenceUploadPending", true),
         onSettled: () => form.setFieldValue("evidenceUploadPending", false),
-        onSuccess: (asset) => {
+        onSuccess: (asset, file) => {
+            onUploaded(asset.id, file)
             const current = form.state.values.evidenceAttachments ?? []
             if (current.some((item) => item.id === asset.id)) return
             form.setFieldValue("evidenceAttachments", [

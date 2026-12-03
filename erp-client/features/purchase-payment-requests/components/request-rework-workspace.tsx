@@ -42,7 +42,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
-import { FileUpload } from "@/components/ui/file-upload"
+import { FileUpload, type FileUploadItem } from "@/components/ui/file-upload"
 import { Input } from "@/components/ui/input"
 import {
     Table,
@@ -60,7 +60,11 @@ import { mapDocumentApprovalViewDto } from "@/features/approval-workflow/types"
 import { uploadEvidenceFileAsset } from "@/features/file-assets/api/file-assets"
 import { getErrorMessage } from "@/lib/api"
 import { toAutomationIdSegment } from "@/lib/automation-id"
-import { selectedFileKey } from "@/lib/file-selection"
+import {
+    mergeSelectedFiles,
+    removeSelectedFile,
+    selectedFileKey,
+} from "@/lib/file-selection"
 import {
     clampZeroFixed,
     compareDecimal,
@@ -919,6 +923,38 @@ function RequestReworkWorkspaceInner({
             ),
         [keptAttachmentIds, request.attachment_ids],
     )
+
+    const attachmentItems = [
+        ...keptAttachmentIds.map<FileUploadItem>((fileId) => {
+            const attachment = ownAttachmentMap.get(fileId)
+            return {
+                id: fileId,
+                name: attachment?.file_name ?? "原附件",
+                mimeType: attachment?.content_type,
+                status: "saved",
+                onPreview: onSelectFile
+                    ? () => onSelectFile(fileId)
+                    : undefined,
+                previewLabel: "对照",
+                onRemove: () =>
+                    setKeptAttachmentIds((current) =>
+                        current.filter((id) => id !== fileId),
+                    ),
+            }
+        }),
+        ...newFiles.map<FileUploadItem>((file) => {
+            const id = selectedFileKey(file)
+            return {
+                id,
+                name: file.name,
+                file,
+                status: "pending",
+                statusText: fileUploadText.pendingSave,
+                onRemove: () =>
+                    setNewFiles((current) => removeSelectedFile(current, file)),
+            }
+        }),
+    ]
 
     const busy =
         saveMutation.isPending ||
@@ -2694,74 +2730,27 @@ function RequestReworkWorkspaceInner({
                                     本申请附件
                                 </span>
 
-                                {keptAttachmentIds.length > 0 && (
-                                    <ul className="divide-y divide-border/60 rounded-lg border border-border/60 bg-card">
-                                        {keptAttachmentIds.map((fileId) => {
-                                            const file =
-                                                ownAttachmentMap.get(fileId)
-                                            const seg =
-                                                toAutomationIdSegment(fileId)
-                                            return (
-                                                <li
-                                                    key={fileId}
-                                                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-body-compact"
-                                                >
-                                                    <span className="min-w-0 flex-1 truncate">
-                                                        {file?.file_name ??
-                                                            fileId}
-                                                    </span>
-                                                    <div className="flex shrink-0 items-center gap-1">
-                                                        {onSelectFile && (
-                                                            <Button
-                                                                id={`${idPrefix}-att-edit-preview-${seg}`}
-                                                                type="button"
-                                                                variant="ghost"
-                                                                size="xs"
-                                                                onClick={() =>
-                                                                    onSelectFile(
-                                                                        fileId,
-                                                                    )
-                                                                }
-                                                            >
-                                                                <EyeIcon
-                                                                    data-icon="inline-start"
-                                                                    aria-hidden="true"
-                                                                />
-                                                                对照
-                                                            </Button>
-                                                        )}
-                                                        <Button
-                                                            id={`${idPrefix}-att-remove-${seg}`}
-                                                            type="button"
-                                                            variant="ghost"
-                                                            size="xs"
-                                                            className="text-muted-foreground hover:text-destructive"
-                                                            onClick={() =>
-                                                                setKeptAttachmentIds(
-                                                                    (prev) =>
-                                                                        prev.filter(
-                                                                            (
-                                                                                id,
-                                                                            ) =>
-                                                                                id !==
-                                                                                fileId,
-                                                                        ),
-                                                                )
-                                                            }
-                                                        >
-                                                            <Trash2Icon
-                                                                data-icon="inline-start"
-                                                                aria-hidden="true"
-                                                            />
-                                                            移除
-                                                        </Button>
-                                                    </div>
-                                                </li>
-                                            )
-                                        })}
-                                    </ul>
-                                )}
-
+                                <FileUpload
+                                    idPrefix={`${idPrefix}-new-attachments`}
+                                    inputId={`${idPrefix}-new-attachments-input`}
+                                    selectId={`${idPrefix}-new-attachments-trigger`}
+                                    density="button"
+                                    label="补充新附件"
+                                    selectLabel="补充附件"
+                                    description="选填 · PDF / 图片，每份不超过 5 MB；右侧「附件对照」可随时对照历史材料"
+                                    multiple
+                                    accept="application/pdf,image/jpeg,image/png,image/webp"
+                                    maxFileSize={5 * 1024 * 1024}
+                                    items={attachmentItems}
+                                    onFilesSelected={(selected) =>
+                                        setNewFiles((current) =>
+                                            mergeSelectedFiles(
+                                                current,
+                                                selected,
+                                            ),
+                                        )
+                                    }
+                                />
                                 {removedAttachmentIds.length > 0 && (
                                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-surface-sunken px-3 py-1.5 text-xs text-muted-foreground">
                                         <span>
@@ -2790,49 +2779,6 @@ function RequestReworkWorkspaceInner({
                                         </Button>
                                     </div>
                                 )}
-
-                                <FileUpload
-                                    selectedDescription={
-                                        fileUploadText.pendingSave
-                                    }
-                                    idPrefix={`${idPrefix}-new-attachments`}
-                                    inputId={`${idPrefix}-new-attachments-input`}
-                                    selectId={`${idPrefix}-new-attachments-trigger`}
-                                    density="button"
-                                    label="补充新附件"
-                                    selectLabel="补充附件"
-                                    description="选填 · PDF / 图片，每份不超过 5 MB；右侧「附件对照」可随时对照历史材料"
-                                    multiple
-                                    accept="application/pdf,image/jpeg,image/png,image/webp"
-                                    maxFileSize={5 * 1024 * 1024}
-                                    selectedFiles={newFiles}
-                                    onFileRemove={(file) =>
-                                        setNewFiles((prev) =>
-                                            prev.filter(
-                                                (item) =>
-                                                    selectedFileKey(item) !==
-                                                    selectedFileKey(file),
-                                            ),
-                                        )
-                                    }
-                                    onFilesSelected={(selectedList) => {
-                                        setNewFiles((prev) => {
-                                            const map = new Map(
-                                                prev.map((file) => [
-                                                    selectedFileKey(file),
-                                                    file,
-                                                ]),
-                                            )
-                                            for (const file of selectedList) {
-                                                map.set(
-                                                    selectedFileKey(file),
-                                                    file,
-                                                )
-                                            }
-                                            return Array.from(map.values())
-                                        })
-                                    }}
-                                />
                             </div>
                         </div>
                     )}

@@ -258,10 +258,14 @@ export type PortalFileSource =
     | { request_id: string }
     | { offering_id: string }
     | { sku_id: string }
-export const portalFile = (source: PortalFileSource, fileId: string) =>
+export const portalFile = (
+    source: PortalFileSource,
+    fileId: string,
+    signal?: AbortSignal,
+) =>
     apiGetBlob(
         `/supplier-portal/files/${encodeURIComponent(fileId)}/download?${new URLSearchParams(source)}`,
-        options,
+        { ...options, signal },
     )
 
 export const portalCategoryMappingSuggestion = (query: {

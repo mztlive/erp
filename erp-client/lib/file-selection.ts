@@ -61,6 +61,25 @@ export function selectedFileKey(file: File): string {
     return `${encodeURIComponent(file.name)}:${file.size}:${file.lastModified}`
 }
 
+export function mergeSelectedFiles(
+    current: readonly File[],
+    incoming: readonly File[],
+    fileKey = selectedFileKey,
+): File[] {
+    const merged = new Map(current.map((file) => [fileKey(file), file]))
+    for (const file of incoming) merged.set(fileKey(file), file)
+    return [...merged.values()]
+}
+
+export function removeSelectedFile(
+    files: readonly File[],
+    removed: File,
+    fileKey = selectedFileKey,
+): File[] {
+    const key = fileKey(removed)
+    return files.filter((file) => fileKey(file) !== key)
+}
+
 /** 文件名作为业务引用时，拒绝整批中的重名，避免覆盖已有文件。 */
 export function fileNameConflictError(
     files: readonly File[],

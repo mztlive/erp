@@ -4,10 +4,13 @@ import { apiGetBlob, apiPostForm } from "@/lib/api"
 import { downloadBlob } from "@/lib/download-blob"
 
 /** 通过受控预览接口读取文件内容；调用方负责创建并释放 Blob URL。 */
-export function fetchFileAssetPreviewBlob(assetId: string): Promise<Blob> {
+export function fetchFileAssetPreviewBlob(
+    assetId: string,
+    signal?: AbortSignal,
+): Promise<Blob> {
     return apiGetBlob(
         `/admin/file-assets/${encodeURIComponent(assetId)}/preview`,
-        { timeoutMs: 30_000, cache: "no-store" },
+        { timeoutMs: 30_000, cache: "no-store", signal },
     )
 }
 

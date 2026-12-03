@@ -3,6 +3,7 @@
 import * as React from "react"
 
 import { pendingFileReference } from "@/features/master-data/api/pending-assets"
+import { parseMediaList } from "@/features/master-data/lib/resource-fields"
 import type { SupplierEditorFormValues } from "@/features/master-data/lib/supplier-editor-model"
 import type {
     MasterDataCenterView,
@@ -28,53 +29,38 @@ const QUALIFICATION_TYPE_BY_FIELD: Record<
     legalPersonIdCard: "legal_person_id",
 }
 
-/** 已登记资质附件：字段 key → fileName → { assetId, url }（回显链接 + 再次保存不重复上传）。 */
+const EMPTY_MEDIA: Readonly<Record<string, string>> = Object.create(null)
+
+/** 管理已登记资质和本次选择的原件，保存时按文件名提交附件引用。 */
 export function useSupplierMediaAssets(
     data: MasterDataCenterView | null | undefined,
 ) {
-    const mediaAssetMaps = React.useMemo(() => {
-        const maps: Record<
+    const mediaByField = React.useMemo(() => {
+        const fields = new Map<
             string,
-            Record<string, { assetId: string; url: string }>
-        > = {}
+            { assetIds: Record<string, string>; urls: Record<string, string> }
+        >()
         for (const [key, entries] of Object.entries(data?.mediaAssets ?? {})) {
-            const map: Record<string, { assetId: string; url: string }> = {}
+            const assetIds: Record<string, string> = Object.create(null)
+            const urls: Record<string, string> = Object.create(null)
             for (const entry of entries) {
-                map[entry.fileName] = { assetId: entry.assetId, url: entry.url }
+                assetIds[entry.fileName] = entry.assetId
+                urls[entry.fileName] = entry.url
             }
-            maps[key] = map
+            fields.set(key, { assetIds, urls })
         }
-        return maps
-    }, [data])
-    /** 本会话选择但尚未上传的资质文件；保存时按文件名上传并回填 asset id。 */
-    const pendingFilesRef = React.useRef<Map<string, File>>(new Map())
-    const rememberMediaFiles = React.useCallback((files: File[]) => {
-        for (const file of files) {
-            pendingFilesRef.current.set(file.name, file)
-        }
-    }, [])
+        return fields
+    }, [data?.mediaAssets])
+    const pendingMediaFiles = React.useRef(new Map<string, File>()).current
 
     const mediaUrlsFor = React.useCallback(
-        (fieldKey: string): Readonly<Record<string, string>> => {
-            const entries = mediaAssetMaps[fieldKey] ?? {}
-            return Object.fromEntries(
-                Object.entries(entries).map(([name, info]) => [name, info.url]),
-            )
-        },
-        [mediaAssetMaps],
+        (fieldKey: string) => mediaByField.get(fieldKey)?.urls ?? EMPTY_MEDIA,
+        [mediaByField],
     )
-
     const mediaAssetIdsFor = React.useCallback(
-        (fieldKey: string): Readonly<Record<string, string>> => {
-            const entries = mediaAssetMaps[fieldKey] ?? {}
-            return Object.fromEntries(
-                Object.entries(entries).map(([name, info]) => [
-                    name,
-                    info.assetId,
-                ]),
-            )
-        },
-        [mediaAssetMaps],
+        (fieldKey: string) =>
+            mediaByField.get(fieldKey)?.assetIds ?? EMPTY_MEDIA,
+        [mediaByField],
     )
 
     /** 形成临时资产引用；文件与供应商根命令由一次 multipart 请求提交。 */
@@ -88,19 +74,16 @@ export function useSupplierMediaAssets(
             const out: Record<string, Record<string, string>> = {}
             const pendingAssetUploads: PendingAssetUpload[] = []
             for (const key of MEDIA_FIELDS) {
-                const names = (values[key] ?? "")
-                    .split(",")
-                    .map((s) => s.trim())
-                    .filter(Boolean)
-                const existing = mediaAssetMaps[key] ?? {}
-                const map: Record<string, string> = {}
+                const names = parseMediaList(values[key])
+                const existing = mediaAssetIdsFor(key)
+                const map: Record<string, string> = Object.create(null)
                 for (const [index, name] of names.entries()) {
-                    const known = existing[name]
-                    if (known?.assetId) {
-                        map[name] = known.assetId
+                    const assetId = existing[name]
+                    if (assetId) {
+                        map[name] = assetId
                         continue
                     }
-                    const file = pendingFilesRef.current.get(name)
+                    const file = pendingMediaFiles.get(name)
                     if (!file) continue
                     const reference = pendingFileReference(
                         "supplier",
@@ -114,11 +97,11 @@ export function useSupplierMediaAssets(
             }
             return { assetMaps: out, pendingAssetUploads }
         },
-        [mediaAssetMaps],
+        [mediaAssetIdsFor, pendingMediaFiles],
     )
 
     return {
-        rememberMediaFiles,
+        pendingMediaFiles,
         mediaUrlsFor,
         mediaAssetIdsFor,
         preparePendingMedia,

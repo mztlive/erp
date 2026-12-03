@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 
 const attachmentVariants = cva(
-    "group/attachment relative flex w-fit max-w-full min-w-0 shrink-0 flex-wrap rounded-lg border bg-card text-card-foreground transition-colors focus-within:border-primary focus-within:ring-3 focus-within:ring-ring has-[>a,>button]:hover:bg-muted/50 data-[state=error]:border-destructive-border data-[state=idle]:border-dashed",
+    "group/attachment relative flex w-fit max-w-full min-w-0 shrink-0 flex-wrap rounded-lg border bg-card text-card-foreground transition-colors focus-within:border-primary focus-within:ring-3 focus-within:ring-ring has-[>a,>button]:hover:bg-muted/50 data-[state=uploading]:border-primary/45 data-[state=uploading]:bg-accent/30 data-[state=error]:border-destructive-border data-[state=idle]:border-dashed",
     {
         variants: {
             size: {
@@ -170,7 +170,10 @@ function AttachmentTrigger({
         props: mergeProps<"button">(
             {
                 type: render ? type : (type ?? "button"),
-                className: cn("absolute inset-0 z-10 outline-none", className),
+                className: cn(
+                    "absolute inset-0 z-10 cursor-zoom-in rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-50",
+                    className,
+                ),
             },
             props,
         ),

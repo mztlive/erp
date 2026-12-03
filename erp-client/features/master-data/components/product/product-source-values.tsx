@@ -4,12 +4,7 @@ import * as React from "react"
 import Image from "next/image"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-    Dialog,
-    DialogContent,
-    DialogHeader,
-    DialogTitle,
-} from "@/components/ui/dialog"
+import { FilePreviewDialog } from "@/components/ui/file-preview-dialog"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import { hasPermission } from "@/lib/permissions"
 import { useFileAssetQuery } from "../../hooks/queries"
@@ -149,13 +144,11 @@ function SourceImage({
     ) {
         return <p className="text-xs text-muted-foreground">第 {position} 张</p>
     }
+    const imageTitle = `第 ${position} 张商品图片`
     return (
         <div className="space-y-2">
             <div className="flex aspect-square items-center justify-center overflow-hidden rounded-md border bg-muted/20">
-                <SourceImagePreview
-                    image={image}
-                    alt={`第 ${position} 张商品图片`}
-                />
+                <SourceImagePreview image={image} alt={imageTitle} />
             </div>
             <p className="text-xs text-muted-foreground">第 {position} 张</p>
             <Button
@@ -167,23 +160,19 @@ function SourceImage({
             >
                 放大查看
             </Button>
-            <Dialog open={expanded} onOpenChange={setExpanded}>
-                <DialogContent
-                    size="xl"
-                    closeButtonId={`${idPrefix}-preview-close`}
-                >
-                    <DialogHeader>
-                        <DialogTitle>第 {position} 张商品图片</DialogTitle>
-                    </DialogHeader>
-                    <div className="min-h-0 overflow-y-auto">
-                        <SourceImagePreview
-                            image={image}
-                            alt={`第 ${position} 张商品图片原图`}
-                            expanded
-                        />
-                    </div>
-                </DialogContent>
-            </Dialog>
+            <FilePreviewDialog
+                open={expanded}
+                onOpenChange={setExpanded}
+                idPrefix={idPrefix}
+                name={imageTitle}
+                mimeType="image/*"
+            >
+                <SourceImagePreview
+                    image={image}
+                    alt={`${imageTitle}原图`}
+                    expanded
+                />
+            </FilePreviewDialog>
         </div>
     )
 }

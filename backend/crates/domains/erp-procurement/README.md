@@ -33,7 +33,9 @@
 
 ### 协作示例
 
-已生效销售单出现供给缺口时，采购人员在自己的开放供给分配任务中选择来源。[依据建单](../../orchestration/erp-procure-to-pay/src/procure_to_pay/creation_basis/create.rs)在事务内核验任务、推进销售单的采购并发守卫，再按当前销售版本重算缺口和可供数量；本域根据[精确创建依据](src/entity/purchase_order/creation_basis.rs)校验数量与拆单范围。依据指纹绑定销售当前版本、守卫、任务、逐行供给版本和数量；专项报价版本参与分组和指纹，选定目标仓时也纳入依据。一个精确依据只能生成一张采购单，由[唯一索引](src/indexes/purchase_order.rs)兜底。[批量选源](../../orchestration/erp-procure-to-pay/src/procure_to_pay/sourcing_create.rs)还可在同一事务内落地现有库存预占；两种采购建单路径都在建单事务内冻结提交并启动审批，不把中间草稿作为成功结果返回。
+已生效销售单出现供给缺口时，采购人员在自己的开放供给分配任务中选择来源。[依据建单](../../orchestration/erp-procure-to-pay/src/procure_to_pay/creation_basis/create.rs)在事务内核验任务、推进销售单的采购并发守卫，再按当前销售版本重算缺口和可供数量。每张采购单的[创建依据指纹](src/entity/purchase_order/creation_basis.rs)绑定销售当前版本、守卫、任务、逐行供给及报价版本、数量和已选目标仓，并受[唯一索引](src/indexes/purchase_order.rs)约束。
+
+[批量选源](../../orchestration/erp-procure-to-pay/src/procure_to_pay/sourcing_create.rs)按供应商、采购类型、付款条件、履约责任、价格依据和目标仓合单。各明细分别保存报价来源、数量和收货地址。同一销售行拆到同组多个供给来源时，各部分进入不同采购单。两种采购建单路径均在原事务内冻结提交并启动审批，批量选源在同一事务内登记已选库存预占。
 
 ### 订单：草稿、提交与生效版本
 

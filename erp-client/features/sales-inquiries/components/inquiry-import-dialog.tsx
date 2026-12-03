@@ -112,7 +112,7 @@ export function InquiryImportDialog({
                     value.file.size > INQUIRY_IMPORT_MAX_BYTES
                 )
                     return {
-                        fields: { file: "请选择非空且不超过 5 MiB 的文件" },
+                        fields: { file: "请选择非空且不超过 5 MB 的文件" },
                     }
                 if (value.preview?.errors.length)
                     return { fields: { file: "请修正文件中的问题后重新预览" } }
@@ -514,7 +514,7 @@ export function InquiryImportDialog({
                                                     INQUIRY_IMPORT_MAX_BYTES
                                                 }
                                                 label="上传客户填写的工作簿"
-                                                description="仅支持 XLSX，最大 5 MiB、2,000 条配送行，分组后最多 200 条需求。系统自动公式可直接导入，自行添加的公式须先粘贴为值。"
+                                                description="仅支持 XLSX，最大 5 MB、2,000 条配送行，分组后最多 200 条需求。系统自动公式可直接导入，自行添加的公式须先粘贴为值。"
                                                 selectedFiles={
                                                     field.state.value
                                                         ? [field.state.value]

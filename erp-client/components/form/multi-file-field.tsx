@@ -5,15 +5,15 @@ import type { ReactNode } from "react"
 import { useFieldA11y } from "@/components/form/field-a11y"
 import { FieldFrame } from "@/components/form/field-frame"
 import { FileUpload } from "@/components/ui/file-upload"
+import {
+    mergeSelectedFiles,
+    removeSelectedFile,
+    selectedFileKey,
+} from "@/lib/file-selection"
 import { fileUploadText } from "@/lib/ui-text"
-import { cn } from "@/lib/utils"
-
-function defaultMultiFileKey(file: File): string {
-    return `${file.name}:${file.size}:${file.lastModified}`
-}
 
 export type MultiFileFieldProps = {
-    label: string
+    label: ReactNode
     hideLabel?: boolean
     description?: ReactNode
     className?: string
@@ -21,6 +21,9 @@ export type MultiFileFieldProps = {
     disabled?: boolean
     required?: boolean
     id?: string
+    inputId?: string
+    selectId?: string
+    selectLabel?: string
     accept?: string
     maxFileSize?: number
     /** 允许选择的最多文件数量。 */
@@ -48,10 +51,13 @@ export function MultiFileField({
     disabled,
     required,
     id,
+    inputId,
+    selectId,
+    selectLabel,
     accept,
     maxFileSize,
     maxFiles,
-    fileKey = defaultMultiFileKey,
+    fileKey = selectedFileKey,
     validateFiles,
     uploadLabel = fileUploadText.upload,
     uploadDescription = fileUploadText.hint,
@@ -69,23 +75,18 @@ export function MultiFileField({
     } = useFieldA11y<File[]>(description, id)
     const files = field.state.value ?? []
 
-    const mergeFiles = (
-        current: readonly File[],
-        incoming: readonly File[],
-    ) => {
-        const merged = new Map(current.map((file) => [fileKey(file), file]))
-        for (const file of incoming) {
-            merged.set(fileKey(file), file)
-        }
-        return [...merged.values()]
+    const updateFiles = (next: File[]) => {
+        field.handleChange(next)
+        field.handleBlur()
+        onFilesChange?.(next)
     }
 
     return (
         <FieldFrame
-            className={cn(className)}
+            className={className}
             label={label}
             labelClassName={hideLabel ? "sr-only" : undefined}
-            htmlFor={`${resolvedId}-input`}
+            htmlFor={selectId ?? inputId ?? `${resolvedId}-input`}
             required={required}
             description={description}
             descriptionId={descriptionId}
@@ -98,6 +99,9 @@ export function MultiFileField({
                 selectedDescription={selectedDescription}
                 density={density}
                 idPrefix={resolvedId}
+                inputId={inputId}
+                selectId={selectId}
+                selectLabel={selectLabel}
                 name={field.name}
                 accept={accept}
                 multiple
@@ -106,29 +110,20 @@ export function MultiFileField({
                 selectedFiles={files}
                 fileKey={fileKey}
                 validateFiles={(selected) => {
-                    const merged = mergeFiles(files, selected)
+                    const merged = mergeSelectedFiles(files, selected, fileKey)
                     if (maxFiles !== undefined && merged.length > maxFiles) {
                         return `最多上传 ${maxFiles} 个文件`
                     }
                     return validateFiles?.(merged)
                 }}
-                onFileRemove={(removed) => {
-                    const removedKey = fileKey(removed)
-                    const next = files.filter(
-                        (item) => fileKey(item) !== removedKey,
-                    )
-                    field.handleChange(next)
-                    field.handleBlur()
-                    onFilesChange?.(next)
-                }}
+                onFileRemove={(removed) =>
+                    updateFiles(removeSelectedFile(files, removed, fileKey))
+                }
                 label={uploadLabel}
                 description={uploadDescription}
-                onFilesSelected={(selected) => {
-                    const next = mergeFiles(files, selected)
-                    field.handleChange(next)
-                    field.handleBlur()
-                    onFilesChange?.(next)
-                }}
+                onFilesSelected={(selected) =>
+                    updateFiles(mergeSelectedFiles(files, selected, fileKey))
+                }
                 aria-describedby={describedBy || undefined}
                 aria-invalid={isInvalid || undefined}
             />

@@ -253,7 +253,7 @@ export function SupplierQuoteImportButton({
                         />
                         <p className="text-xs text-muted-foreground">
                             最多 20 个文件，合计不超过 50
-                            MiB。空白行保留为未报价；可供数量为 0
+                            MB。空白行保留为未报价；可供数量为 0
                             时须填写原因。日期格式 YYYY-MM-DD。
                         </p>
                         {((preview.error &&

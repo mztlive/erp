@@ -6,9 +6,7 @@ use erp_core::money::Quantity;
 use rust_decimal::Decimal;
 
 use super::super::PurchaseDeliveryAllocation;
-use super::super::creation_basis::{
-    BasisGroup, RequestedLine, basis_id_for, basis_scope_key, stable_line_id,
-};
+use super::super::creation_basis::{BasisGroup, BasisLine, RequestedLine, basis_id_for, stable_line_id};
 use super::super::types::FulfillmentResponsibility;
 use super::assignment::{SourcingAssignment, SourcingAssignmentSet, SupplySourceType};
 use super::stock::{RequestedStockLine, StockAllocationPlan, StockBasisGroup, stock_basis_id_for};
@@ -17,7 +15,7 @@ use crate::entity::facts::SalesOrderBasisFact;
 /// 已归入一张采购单的选源计划。
 #[derive(Debug, Clone)]
 pub struct SourcingDraftPlan {
-    /// 命中的精确依据分组。
+    /// 按表头条件合并的逐行选源依据，与请求行同序。
     pub group: BasisGroup,
     /// 仓库履约采购的目标收货仓。
     pub target_warehouse_id: Option<WarehouseId>,
@@ -119,24 +117,27 @@ impl SourcingPlan {
     ///
     /// 一条销售行可以拆到多个方案，但一次命令的总量不得突破同一份最新剩余量；同一供应商供给跨销售行或履约责任时仍共享该供给的可用量。
     ///
-    /// 全部拆分数量未超过最新销售剩余量且同一供给未被跨方案超量占用时返回`Ok(())`。依据失效、
+    /// 全部拆分数量未超过最新销售剩余量且同一供给未被跨方案超量占用时，按采购计划顺序返回重验后的依据。依据失效、
     /// 销售行累计超量或同一供给跨履约责任累计超量时返回[`SourcingPlanError::StaleFacts`]。
     pub fn validate_against_latest_sourcing(
         &self,
         latest_groups: &[BasisGroup],
-    ) -> std::result::Result<(), SourcingPlanError> {
+    ) -> std::result::Result<Vec<BasisGroup>, SourcingPlanError> {
         let mut line_totals = HashMap::new();
         let mut supply_totals = HashMap::new();
+        let mut verified_groups = Vec::with_capacity(self.purchase_plans.len());
         for plan in &self.purchase_plans {
-            let latest = latest_groups
-                .iter()
-                .find(|group| group.scope == plan.group.scope)
-                .ok_or(SourcingPlanError::StaleFacts)?;
-            for requested in &plan.requested_lines {
-                let basis = latest
-                    .lines
+            let mut verified = plan.group.clone();
+            let mut scope = plan.group.scope.clone();
+            for (requested, selected_basis) in plan.requested_lines.iter().zip(&mut verified.lines) {
+                scope.inquiry_quote_revision_id =
+                    selected_basis.inquiry_quote.as_ref().map(|quote| quote.quote_revision_id.clone());
+                let basis = latest_groups
                     .iter()
-                    .find(|line| stable_line_id(line) == requested.sales_order_line_id)
+                    .filter(|group| group.scope == scope)
+                    .find_map(|group| {
+                        group.lines.iter().find(|line| stable_line_id(line) == requested.sales_order_line_id)
+                    })
                     .ok_or(SourcingPlanError::StaleFacts)?;
                 validate_quantity(&basis.coverage, requested.quantity)?;
 
@@ -159,13 +160,15 @@ impl SourcingPlan {
                             .unwrap_or(Decimal::MAX),
                     );
                 }
+                *selected_basis = basis.clone();
             }
+            verified_groups.push(verified);
         }
 
         if exceeds_any_cap(&line_totals) || exceeds_any_cap(&supply_totals) {
             return Err(SourcingPlanError::StaleFacts);
         }
-        Ok(())
+        Ok(verified_groups)
     }
 
     /// 按固定拆单顺序提供采购草稿计划，使下游逐单写入和分配审计序号使用同一顺序。
@@ -179,7 +182,7 @@ impl SourcingPlan {
     }
 }
 
-// 把采购来源行归入精确依据分组，形成待创建采购单计划。
+// 把采购来源行按表头条件合并。同一张采购单的销售明细须唯一，拆到多个来源的同一明细分入不同采购单。
 //
 // 同一拆分维度的选源行合并为一张采购单；不同目标仓必须拆分。
 //
@@ -193,17 +196,17 @@ fn plan_sourcing_drafts(
     work_item_id: &str,
     assignments: &SourcingAssignmentSet,
 ) -> std::result::Result<Vec<SourcingDraftPlan>, SourcingPlanError> {
-    let mut plans: BTreeMap<String, SourcingDraftPlan> = BTreeMap::new();
+    let mut plans: BTreeMap<String, Vec<SourcingDraftPlan>> = BTreeMap::new();
     for assignment in assignments
         .assignments()
         .iter()
         .filter(|assignment| assignment.source_type == SupplySourceType::Purchase)
     {
-        let group = find_assignment_group(order, groups, work_item_id, assignment)?;
+        let (group, basis) = find_assignment_basis(order, groups, work_item_id, assignment)?;
         let target_warehouse_id = target_warehouse_for_assignment(group, assignment)?;
         let key = format!(
             "{}|{}",
-            basis_scope_key(&group.scope),
+            group.scope.purchase_order_key(),
             target_warehouse_id.as_ref().map(ToString::to_string).unwrap_or_default()
         );
 
@@ -213,20 +216,31 @@ fn plan_sourcing_drafts(
             expected_delivery_date: assignment.expected_delivery_date,
             delivery_allocations: assignment.delivery_allocations.clone(),
         };
-        if let Some(plan) = plans.get_mut(&key) {
+        let plans_for_header = plans.entry(key).or_default();
+        if let Some(plan) = plans_for_header.iter_mut().find(|plan| {
+            plan.requested_lines
+                .last()
+                .is_none_or(|last| last.sales_order_line_id != requested.sales_order_line_id)
+        }) {
+            if plan.group.scope.inquiry_quote_revision_id != group.scope.inquiry_quote_revision_id {
+                plan.group.scope.inquiry_quote_revision_id = None;
+            }
+            plan.group.lines.push(basis.clone());
             plan.requested_lines.push(requested);
         } else {
-            plans.insert(
-                key,
-                SourcingDraftPlan {
-                    group: group.clone(),
-                    target_warehouse_id,
-                    requested_lines: vec![requested],
+            plans_for_header.push(SourcingDraftPlan {
+                group: BasisGroup {
+                    revision: group.revision.clone(),
+                    scope: group.scope.clone(),
+                    business_category: group.business_category.clone(),
+                    lines: vec![basis.clone()],
                 },
-            );
+                target_warehouse_id,
+                requested_lines: vec![requested],
+            });
         }
     }
-    Ok(plans.into_values().collect())
+    Ok(plans.into_values().flatten().collect())
 }
 
 // 校验采购选源行的目标仓库契约。
@@ -388,17 +402,19 @@ fn latest_stock_group<'a>(
 // 返回同时包含该销售行且 ID 与客户端选择一致的依据分组。销售行不存在或依据已失效时返回 [`SourcingPlanError::StaleFacts`]。
 //
 // `groups` 为当前任务范围内的精确依据。
-fn find_assignment_group<'a>(
+fn find_assignment_basis<'a>(
     order: &SalesOrderBasisFact,
     groups: &'a [BasisGroup],
     work_item_id: &str,
     assignment: &SourcingAssignment,
-) -> std::result::Result<&'a BasisGroup, SourcingPlanError> {
+) -> std::result::Result<(&'a BasisGroup, &'a BasisLine), SourcingPlanError> {
     groups
         .iter()
-        .find(|group| {
-            basis_id_for(order, group, work_item_id, None) == assignment.basis_id
-                && group.lines.iter().any(|line| stable_line_id(line) == assignment.sales_order_line_id)
+        .filter(|group| basis_id_for(order, group, work_item_id, None) == assignment.basis_id)
+        .find_map(|group| {
+            let line =
+                group.lines.iter().find(|line| stable_line_id(line) == assignment.sales_order_line_id)?;
+            Some((group, line))
         })
         .ok_or(SourcingPlanError::StaleFacts)
 }

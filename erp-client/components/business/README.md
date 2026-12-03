@@ -84,6 +84,23 @@
 
 遮罩、状态、边框、表格行和应用壳尺寸均由 `app/globals.css` 的语义 token 提供。业务组件不接受任意颜色或任意尺寸 props。
 
+## 上传与预览契约
+
+| 场景                                       | 组件与导入路径                                                         | 调用方责任                                                                        |
+| ------------------------------------------ | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| 文件选择、即时上传、旧附件与新文件混合编辑 | `FileUpload`（`@/components/ui/file-upload`）                          | 在 `items` 中维护文件状态及操作。纯本地文件可传 `selectedFiles` 与 `onFileRemove` |
+| TanStack Form 文件字段                     | `SingleFileField`、`MultiFileField`（`@/components/form`）             | 绑定字段值与校验信息。多文件字段按文件键合并，有 `maxFiles` 时校验整批选择        |
+| 发票附件                                   | `InvoiceFilesField`（`@/components/business/invoice-files-field`）     | 传入业务表单状态并沿用发票附件校验。保留现有入口的 `idPrefix`                     |
+| 只读单图                                   | `ImagePreviewCard`（`@/components/ui/image-preview-card`）             | 提供图片来源及加载、错误状态。图片 Blob 由卡片生成和回收临时 URL                  |
+| 图片和 PDF 单文件放大                      | `FilePreviewDialog`（`@/components/ui/file-preview-dialog`）           | 提供文件名及 `File`、`Blob`、直接 URL 或可取消的加载回调                          |
+| 审批与单据材料对照                         | `UnifiedMaterialViewer`、`MaterialFileList`（`@/components/business`） | 提供材料清单、对照模式、文件读取和下载回调                                        |
+
+- 编辑字段按用途选择 `presentation`。多文件用 `list`，图片与 PDF 单文件用 `card`，方形图片入口用 `tile`。
+- 调用方必须为每个上传控件提供稳定的 `idPrefix`。已有输入和触发器 ID 使用 `inputId`、`selectId` 保留。已有文件时仍须保留原生文件输入框。
+- 行级操作 ID 按附件身份派生。清洗后发生冲突时，组件按各附件的原始身份生成区分后缀。
+- 领域层必须通过 TanStack Query 执行上传、保存及受控文件读取，并按权限提供预览回调。受控预览在打开时加载，关闭后取消请求并释放临时 URL。
+- PDF 分页渲染使用 `components/ui/pdf-document-canvas.tsx`。历史业务层导入通过原路径继续解析。
+
 ## DataTable 契约
 
 `DataTable` 基于 `@tanstack/react-table` v8 当前稳定版实现。它是 headless table 的 ERP 适配层，不取数；页面把 TanStack Query 的结果和查询状态传入（标准列表页优先直接使用内置三态空态与失败重试的 `ListDataTable`）。

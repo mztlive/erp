@@ -193,8 +193,10 @@ export function FulfillmentServiceForm({
                         density="compact"
                         label="上传现场图片"
                         description="支持 JPG、PNG、WebP，单张不超过 5 MB"
-                        previewSelectedImage
-                        selectedImageFile={draft.evidenceFile ?? null}
+                        presentation="card"
+                        selectedFiles={
+                            draft.evidenceFile ? [draft.evidenceFile] : []
+                        }
                         onFilesSelected={(files) => {
                             const file = files[0]
                             onChange({
@@ -205,7 +207,7 @@ export function FulfillmentServiceForm({
                                     : "",
                             })
                         }}
-                        onPreviewRemove={() =>
+                        onFileRemove={() =>
                             onChange({
                                 ...draft,
                                 evidenceFile: undefined,

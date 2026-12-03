@@ -4,7 +4,11 @@ import * as React from "react"
 import { z } from "zod"
 
 import { DatePicker } from "@/components/ui/date-picker"
-import { FileUpload, imagePreviewSource } from "@/components/ui/file-upload"
+import {
+    FileUpload,
+    imagePreviewSource,
+    type FileUploadItem,
+} from "@/components/ui/file-upload"
 import { Label } from "@/components/ui/label"
 import { toast } from "@/components/ui/toast"
 import { pendingFileReference } from "@/features/master-data/api/pending-assets"
@@ -15,6 +19,8 @@ import type {
     PendingAssetUpload,
 } from "@/features/master-data/types"
 import { getErrorMessage } from "@/lib/api/errors"
+import { selectedFileKey } from "@/lib/file-selection"
+import { fileUploadText } from "@/lib/ui-text"
 
 export { newIdempotencyKey } from "@/lib/idempotency-key"
 
@@ -123,27 +129,54 @@ export function DateField({
 export function MediaSingleField({
     id,
     label,
+    uploadLabel = label,
     hint,
     value,
     onChange,
     required,
-    selectedHint = "已选择",
+    disabled,
+    selectedHint = fileUploadText.selected,
     aspectRatio,
     previewUrl,
     onFilesSelected,
 }: {
     id?: string
     label: string
+    uploadLabel?: string
     hint?: string
     value: string
     onChange: (next: string) => void
     required?: boolean
+    disabled?: boolean
     selectedHint?: string
     aspectRatio?: "1:1"
     previewUrl?: string
     onFilesSelected?: (files: File[]) => void
 }) {
     const [file, setFile] = React.useState<File | null>(null)
+    const selectedFile = file?.name === value ? file : undefined
+    const tile = aspectRatio === "1:1"
+    const items: FileUploadItem[] = value
+        ? [
+              {
+                  id: selectedFile ? selectedFileKey(selectedFile) : value,
+                  automationSegment: "",
+                  name: value,
+                  status: selectedFile ? "pending" : "saved",
+                  statusText: selectedFile ? selectedHint : undefined,
+                  mimeType: selectedFile?.type || "image/*",
+                  file: selectedFile,
+                  thumbnailSrc: selectedFile
+                      ? undefined
+                      : previewUrl?.trim() || imagePreviewSource(value),
+                  onRemove: () => {
+                      setFile(null)
+                      onChange("")
+                  },
+              },
+          ]
+        : []
+
     return (
         <div className="space-y-2">
             <Label htmlFor={id ? `${id}-input` : undefined}>
@@ -154,31 +187,15 @@ export function MediaSingleField({
             </Label>
             <FileUpload
                 idPrefix={id}
-                label={label}
+                label={uploadLabel}
                 description={hint ?? masterDataCopy.mediaUploadHint}
-                density={aspectRatio === "1:1" ? "tile" : "compact"}
-                className={aspectRatio === "1:1" ? "w-24" : undefined}
-                controlClassName={
-                    aspectRatio === "1:1" ? "aspect-square" : undefined
-                }
+                density="compact"
+                presentation={tile ? "tile" : "card"}
+                items={items}
+                className={tile ? "w-24" : undefined}
                 accept="image/jpeg,image/png,image/webp"
                 multiple={false}
-                previewSelectedImage
-                selectedImageFile={file?.name === value ? file : null}
-                preview={
-                    value
-                        ? {
-                              src:
-                                  previewUrl?.trim() ||
-                                  imagePreviewSource(value),
-                              name: value,
-                          }
-                        : null
-                }
-                onPreviewRemove={() => {
-                    setFile(null)
-                    onChange("")
-                }}
+                disabled={disabled}
                 onFilesSelected={(files) => {
                     if (!files[0]) return
                     setFile(files[0])
@@ -186,7 +203,7 @@ export function MediaSingleField({
                     onChange(files[0].name)
                 }}
             />
-            {value ? (
+            {tile && value ? (
                 <p className="text-xs text-muted-foreground">{selectedHint}</p>
             ) : null}
         </div>

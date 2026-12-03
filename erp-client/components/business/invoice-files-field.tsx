@@ -14,6 +14,7 @@ import {
     invoiceFileReference,
     invoiceFilesError,
 } from "@/lib/invoice-files"
+import { mergeSelectedFiles, removeSelectedFile } from "@/lib/file-selection"
 
 /**
  * 受控的开票附件选择；文件与登记命令同时上传。
@@ -22,7 +23,7 @@ import {
  * 因为 `features/customer-receivables/components/session-fact-fields.tsx` 未显式传参，
  * 且 `features/customer-receivables/hooks/use-allocation-session.ts` 与
  * `e2e/helpers/invoices.ts` 均依赖 `#customer-receivables-session-invoice-files-input`。
- * 新调用方请始终显式传入页面专属 `idPrefix`；待 Phase 4-D 迁移完调用方后再移除旧默认值。
+ * 新调用方请显式传入页面专属 `idPrefix`。
  */
 export function InvoiceFilesField({
     files,
@@ -54,6 +55,8 @@ export function InvoiceFilesField({
     const invalid = errors.length > 0
     const resolvedLabel = label ?? (required ? "发票附件" : "发票附件（可选）")
     const hasDescription = description.trim().length > 0
+    const mergeFiles = (selected: readonly File[]) =>
+        mergeSelectedFiles(files, selected, invoiceFileReference)
     const describedBy =
         [
             hasDescription ? `${baseId}-description` : undefined,
@@ -77,23 +80,14 @@ export function InvoiceFilesField({
                 density={density}
                 accept={INVOICE_FILE_ACCEPT}
                 multiple
-                validateFiles={(selected) => {
-                    const next = new Map(
-                        files.map((file) => [invoiceFileReference(file), file]),
-                    )
-                    for (const file of selected)
-                        next.set(invoiceFileReference(file), file)
-                    return invoiceFilesError([...next.values()], fileKind)
-                }}
+                validateFiles={(selected) =>
+                    invoiceFilesError(mergeFiles(selected), fileKind)
+                }
                 selectedFiles={files}
                 fileKey={invoiceFileReference}
                 onFileRemove={(file) =>
                     onChange(
-                        files.filter(
-                            (item) =>
-                                invoiceFileReference(item) !==
-                                invoiceFileReference(file),
-                        ),
+                        removeSelectedFile(files, file, invoiceFileReference),
                     )
                 }
                 maxFileSize={5 * 1024 * 1024}
@@ -102,15 +96,7 @@ export function InvoiceFilesField({
                 description="支持 PDF、JPG、PNG、WebP，最多 32 个，单个不超过 5 MB"
                 aria-describedby={describedBy}
                 aria-invalid={invalid || undefined}
-                onFilesSelected={(selected) => {
-                    const next = new Map(
-                        files.map((file) => [invoiceFileReference(file), file]),
-                    )
-                    for (const file of selected) {
-                        next.set(invoiceFileReference(file), file)
-                    }
-                    onChange([...next.values()])
-                }}
+                onFilesSelected={(selected) => onChange(mergeFiles(selected))}
             />
             {hasDescription ? (
                 <FieldDescription id={`${baseId}-description`}>

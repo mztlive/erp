@@ -18,8 +18,6 @@ export type SupplierMediaLookup = (
     fieldKey: string,
 ) => Readonly<Record<string, string>>
 
-export type SupplierRememberMediaFiles = (files: File[]) => void
-
 export type SupplierRefreshRevealToken = (
     labels: readonly string[],
 ) => Promise<string | undefined>

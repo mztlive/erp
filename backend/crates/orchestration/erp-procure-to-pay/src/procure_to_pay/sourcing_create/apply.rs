@@ -14,9 +14,9 @@ use super::{
     SourcingOrderReceipt, SourcingPlan, SourcingReceipt, VerifiedBasisInput, WorkItemExt,
     basis_groups_and_facts, basis_id_for, create_stock_delivery_drafts, load_effective_sales_order,
     load_owned_open_procurement_task, map_sourcing_plan_error, persist_basis_draft,
-    persist_stock_allocations, procurement_quantity_changed, replay_sourcing, sales_order_basis_fact,
-    sourcing_groups_for_order, sourcing_work_item_status, stock_basis_groups_for_order,
-    sync_procurement_tasks_for_sales_order, validate_requested_quantities, write_sourcing_receipt,
+    persist_stock_allocations, replay_sourcing, sales_order_basis_fact, sourcing_groups_for_order,
+    sourcing_work_item_status, stock_basis_groups_for_order, sync_procurement_tasks_for_sales_order,
+    validate_requested_quantities, write_sourcing_receipt,
 };
 use crate::procure_to_pay::PurchaseOrderPorts;
 
@@ -201,14 +201,13 @@ impl SourcingWriteContext<'_, '_> {
         let input = self.input;
         let (latest_groups, latest_facts) =
             basis_groups_and_facts(db, order, task.responsibility_scope_ids(), executor).await?;
-        plan.validate_against_latest_sourcing(&latest_groups).map_err(map_sourcing_plan_error)?;
+        let verified_groups =
+            plan.validate_against_latest_sourcing(&latest_groups).map_err(map_sourcing_plan_error)?;
 
         let mut orders = Vec::with_capacity(plan.purchase_plans().len());
-        for (draft, sequence) in plan.purchase_plans().iter().zip(sequences.orders()) {
-            let latest = latest_groups
-                .iter()
-                .find(|group| group.scope == draft.group.scope)
-                .ok_or_else(procurement_quantity_changed)?;
+        for ((draft, latest), sequence) in
+            plan.purchase_plans().iter().zip(&verified_groups).zip(sequences.orders())
+        {
             let selected_lines = validate_requested_quantities(&draft.requested_lines, latest)?;
             let verified = VerifiedBasisInput {
                 sales_order: order,

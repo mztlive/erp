@@ -2,14 +2,11 @@ import { ChevronDownIcon, SplitIcon } from "lucide-react"
 import { MoneyValue } from "@/components/business"
 import { Button } from "@/components/ui/button"
 import { fileUploadText } from "@/lib/ui-text"
-import { FileUpload } from "@/components/ui/file-upload"
-import { selectedFileKey } from "@/lib/file-selection"
 import {
     Collapsible,
     CollapsibleContent,
     CollapsibleTrigger,
 } from "@/components/ui/collapsible"
-import { Field } from "@/components/ui/field"
 import { formatCurrencyFixed } from "@/lib/fixed-decimal"
 import { cn } from "@/lib/utils"
 import { RequestDraftBankAccount } from "./request-draft-bank-account"
@@ -442,54 +439,24 @@ export function RequestDraftGroup({
                             />
                         )}
                     </form.AppField>
-                    <form.Field name={`groups[${index}].files`}>
+                    <form.AppField name={`groups[${index}].files`}>
                         {(field) => (
-                            <Field>
-                                <FileUpload
-                                    selectedDescription={
-                                        fileUploadText.pendingSave
-                                    }
-                                    idPrefix={`${id}-attachments`}
-                                    inputId={fieldId("attachments")}
-                                    selectId={`${id}-attachments-trigger`}
-                                    density="button"
-                                    label="添加附件"
-                                    selectLabel="添加附件"
-                                    description="选填 · PDF / 图片，每份不超过 5 MB"
-                                    multiple
-                                    accept="application/pdf,image/jpeg,image/png,image/webp"
-                                    maxFileSize={5 * 1024 * 1024}
-                                    selectedFiles={field.state.value}
-                                    onFileRemove={(file) =>
-                                        field.handleChange(
-                                            field.state.value.filter(
-                                                (item) =>
-                                                    selectedFileKey(item) !==
-                                                    selectedFileKey(file),
-                                            ),
-                                        )
-                                    }
-                                    onFilesSelected={(files) => {
-                                        const selected = new Map(
-                                            field.state.value.map((file) => [
-                                                selectedFileKey(file),
-                                                file,
-                                            ]),
-                                        )
-                                        for (const file of files)
-                                            selected.set(
-                                                selectedFileKey(file),
-                                                file,
-                                            )
-                                        field.handleChange([
-                                            ...selected.values(),
-                                        ])
-                                        field.handleBlur()
-                                    }}
-                                />
-                            </Field>
+                            <field.MultiFileField
+                                id={`${id}-attachments`}
+                                inputId={fieldId("attachments")}
+                                selectId={`${id}-attachments-trigger`}
+                                density="button"
+                                label="添加附件"
+                                hideLabel
+                                uploadLabel="添加附件"
+                                selectLabel="添加附件"
+                                uploadDescription="选填 · PDF / 图片，每份不超过 5 MB"
+                                selectedDescription={fileUploadText.pendingSave}
+                                accept="application/pdf,image/jpeg,image/png,image/webp"
+                                maxFileSize={5 * 1024 * 1024}
+                            />
                         )}
-                    </form.Field>
+                    </form.AppField>
                 </div>
             </div>
         </section>

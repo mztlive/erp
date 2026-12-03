@@ -1,6 +1,6 @@
 "use client"
 
-import * as React from "react"
+import type * as React from "react"
 import Link from "next/link"
 import {
     ExternalLinkIcon,
@@ -22,7 +22,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
-import { FileUpload } from "@/components/ui/file-upload"
+import { ImagePreviewCard } from "@/components/ui/image-preview-card"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useSupplierPaymentBankReceiptQuery } from "@/features/supplier-payables/hooks/queries"
@@ -421,17 +421,6 @@ function BankReceiptPreview({ row }: { row: PaymentRow }) {
         row.paymentId,
         Boolean(row.bankReceipt),
     )
-    const [previewUrl, setPreviewUrl] = React.useState<string>()
-    React.useEffect(() => {
-        if (!query.data) {
-            setPreviewUrl(undefined)
-            return
-        }
-        const url = URL.createObjectURL(query.data)
-        setPreviewUrl(url)
-        return () => URL.revokeObjectURL(url)
-    }, [query.data])
-
     if (!row.bankReceipt) {
         return (
             <p className="text-xs text-muted-foreground">
@@ -441,25 +430,14 @@ function BankReceiptPreview({ row }: { row: PaymentRow }) {
     }
 
     return (
-        <div className="max-w-md">
-            <FileUpload
-                idPrefix="supplier-payables-payment-detail-receipt-preview"
-                onFilesSelected={() => undefined}
-                readOnly
-                multiple={false}
-                density="compact"
-                preview={{
-                    src: previewUrl,
-                    name: row.bankReceipt.fileName,
-                    status: "uploaded",
-                }}
-            />
-            {query.isError ? (
-                <p className="mt-2 text-xs text-destructive">
-                    回单预览加载失败，请稍后重试。
-                </p>
-            ) : null}
-        </div>
+        <ImagePreviewCard
+            idPrefix="supplier-payables-payment-detail-receipt-preview"
+            name={row.bankReceipt.fileName}
+            blob={query.data}
+            loading={query.isPending}
+            error={query.isError ? "回单预览加载失败，请稍后重试。" : undefined}
+            className="max-w-md"
+        />
     )
 }
 

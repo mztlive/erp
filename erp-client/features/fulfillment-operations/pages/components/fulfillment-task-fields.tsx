@@ -153,12 +153,14 @@ export function FulfillmentTaskFields({
                     density="compact"
                     label="上传交付凭证"
                     description="上传已脱敏的交付记录图片，支持 JPG、PNG、WebP"
-                    previewSelectedImage
-                    selectedImageFile={draft.evidenceFile ?? null}
+                    presentation="card"
+                    selectedFiles={
+                        draft.evidenceFile ? [draft.evidenceFile] : []
+                    }
                     onFilesSelected={(files) =>
                         onChange({ ...draft, evidenceFile: files[0] })
                     }
-                    onPreviewRemove={() =>
+                    onFileRemove={() =>
                         onChange({ ...draft, evidenceFile: undefined })
                     }
                 />
@@ -253,8 +255,10 @@ export function FulfillmentTaskFields({
                     density="compact"
                     label="上传现场图片"
                     description="支持 JPG、PNG、WebP，单张不超过 5 MB"
-                    previewSelectedImage
-                    selectedImageFile={draft.evidenceFile ?? null}
+                    presentation="card"
+                    selectedFiles={
+                        draft.evidenceFile ? [draft.evidenceFile] : []
+                    }
                     onFilesSelected={(files) => {
                         const file = files[0]
                         onChange({
@@ -265,7 +269,7 @@ export function FulfillmentTaskFields({
                                 : "",
                         })
                     }}
-                    onPreviewRemove={() =>
+                    onFileRemove={() =>
                         onChange({
                             ...draft,
                             evidenceFile: undefined,

@@ -17,12 +17,7 @@ import {
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-    Dialog,
-    DialogContent,
-    DialogHeader,
-    DialogTitle,
-} from "@/components/ui/dialog"
+import { FilePreviewDialog } from "@/components/ui/file-preview-dialog"
 import { FileUpload, imagePreviewSource } from "@/components/ui/file-upload"
 import { masterDataCopy } from "@/features/master-data/lib/copy"
 import { moveListItem } from "@/features/master-data/lib/move-list-item"
@@ -479,33 +474,16 @@ function MediaListEditor({
                 </p>
             ) : null}
 
-            <Dialog
+            <FilePreviewDialog
                 open={Boolean(expandedPreview)}
                 onOpenChange={(open) => {
                     if (!open) setExpandedPreview(null)
                 }}
-            >
-                <DialogContent
-                    size="xl"
-                    className="gap-4 p-4"
-                    closeButtonId={`${derivedBasePrefix}-preview-close`}
-                >
-                    <DialogHeader className="pr-10">
-                        <DialogTitle>
-                            {expandedPreview?.name ?? "图片预览"}
-                        </DialogTitle>
-                    </DialogHeader>
-                    <div className="flex min-h-0 items-center justify-center overflow-hidden rounded-lg bg-surface-sunken">
-                        {expandedPreview ? (
-                            <img
-                                src={expandedPreview.src}
-                                alt={expandedPreview.name}
-                                className="max-h-[75dvh] max-w-full object-contain"
-                            />
-                        ) : null}
-                    </div>
-                </DialogContent>
-            </Dialog>
+                idPrefix={derivedBasePrefix}
+                name={expandedPreview?.name ?? fileUploadText.imagePreview}
+                src={expandedPreview?.src}
+                mimeType="image/*"
+            />
         </div>
     )
 }
@@ -918,33 +896,16 @@ function ProductBasicMediaRail({
                 </Button>
             </div>
 
-            <Dialog
+            <FilePreviewDialog
                 open={Boolean(expandedPreview)}
                 onOpenChange={(open) => {
                     if (!open) setExpandedPreview(null)
                 }}
-            >
-                <DialogContent
-                    size="xl"
-                    className="gap-4 p-4"
-                    closeButtonId={`${idPrefix}-preview-close`}
-                >
-                    <DialogHeader className="pr-10">
-                        <DialogTitle>
-                            {expandedPreview?.name ?? "图片预览"}
-                        </DialogTitle>
-                    </DialogHeader>
-                    <div className="flex min-h-0 items-center justify-center overflow-hidden rounded-lg bg-surface-sunken">
-                        {expandedPreview ? (
-                            <img
-                                src={expandedPreview.src}
-                                alt={expandedPreview.name}
-                                className="max-h-[75dvh] max-w-full object-contain"
-                            />
-                        ) : null}
-                    </div>
-                </DialogContent>
-            </Dialog>
+                idPrefix={idPrefix}
+                name={expandedPreview?.name ?? fileUploadText.imagePreview}
+                src={expandedPreview?.src}
+                mimeType="image/*"
+            />
         </aside>
     )
 }
@@ -964,7 +925,8 @@ function SkuMainImageField({
     disabled?: boolean
     idPrefix?: string
 }) {
-    const [file, setFile] = React.useState<File | null>(null)
+    const src = previewUrl ?? imagePreviewSource(value)
+    const isPending = src?.startsWith("blob:")
     return (
         <FileUpload
             idPrefix={idPrefix ?? "master-data-product-sku-main-image"}
@@ -972,36 +934,29 @@ function SkuMainImageField({
             multiple={false}
             label={masterDataCopy.fMainImage}
             description="1:1"
-            density="tile"
+            presentation="tile"
             className="w-12"
-            controlClassName="aspect-square"
-            selectedDescription={fileUploadText.pendingSave}
             readOnly={disabled}
-            previewActions="overlay"
             showPreviewStatus={false}
-            previewSelectedImage
-            selectedImageFile={
-                previewUrl?.startsWith("blob:") && file?.name === value
-                    ? file
-                    : null
-            }
-            preview={
+            items={
                 value
-                    ? {
-                          src: previewUrl ?? imagePreviewSource(value),
-                          name: value,
-                          status: previewUrl?.startsWith("blob:")
-                              ? "pending"
-                              : "saved",
-                      }
-                    : null
+                    ? [
+                          {
+                              id: value,
+                              name: value,
+                              mimeType: "image/*",
+                              thumbnailSrc: src,
+                              status: isPending ? "pending" : "saved",
+                              statusText: isPending
+                                  ? fileUploadText.pendingSave
+                                  : undefined,
+                              onRemove: () => onChange(""),
+                              automationSegment: "",
+                          },
+                      ]
+                    : []
             }
-            onPreviewRemove={() => {
-                setFile(null)
-                onChange("")
-            }}
             onFilesSelected={(files) => {
-                setFile(files[0] ?? null)
                 onFilesSelected?.(files)
                 if (files[0]) onChange(files[0].name)
             }}

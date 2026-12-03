@@ -667,8 +667,10 @@ function BankRequestPaymentForm({
                                 description="点击选择或拖入 JPG、PNG、WebP 图片"
                                 density="compact"
                                 multiple={false}
-                                previewSelectedImage
-                                selectedImageFile={field.state.value}
+                                presentation="card"
+                                selectedFiles={
+                                    field.state.value ? [field.state.value] : []
+                                }
                                 aria-invalid={
                                     field.state.meta.errors.length > 0
                                 }
@@ -679,7 +681,7 @@ function BankRequestPaymentForm({
                                     field.handleChange(files[0] ?? null)
                                     field.handleBlur()
                                 }}
-                                onPreviewRemove={() => {
+                                onFileRemove={() => {
                                     field.handleChange(null)
                                     field.handleBlur()
                                 }}

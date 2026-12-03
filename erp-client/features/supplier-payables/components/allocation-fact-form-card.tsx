@@ -262,9 +262,11 @@ export function AllocationFactFormCard({
                                                 density="compact"
                                                 label="上传银行回单"
                                                 description="支持 JPG、PNG、WebP，单张不超过 5 MB"
-                                                previewSelectedImage
-                                                selectedImageFile={
+                                                presentation="card"
+                                                selectedFiles={
                                                     field.state.value
+                                                        ? [field.state.value]
+                                                        : []
                                                 }
                                                 maxFileSize={5 * 1024 * 1024}
                                                 onFilesSelected={(files) => {
@@ -277,7 +279,7 @@ export function AllocationFactFormCard({
                                                     )
                                                     field.handleBlur()
                                                 }}
-                                                onPreviewRemove={() => {
+                                                onFileRemove={() => {
                                                     field.handleChange(null)
                                                     paymentForm.setFieldValue(
                                                         "bankReceiptAssetId",

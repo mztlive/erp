@@ -11,7 +11,6 @@ import {
 import type {
     SupplierEditorSectionProps,
     SupplierMediaLookup,
-    SupplierRememberMediaFiles,
 } from "@/features/master-data/components/supplier/supplier-editor-section-props"
 import { MediaListField } from "@/features/master-data/components/shared/media-list-field"
 import { masterDataCopy } from "@/features/master-data/lib/copy"
@@ -26,11 +25,11 @@ export function SupplierEditorContractSection({
     canEdit,
     mediaUrlsFor,
     mediaAssetIdsFor,
-    rememberMediaFiles,
+    pendingMediaFiles,
 }: SupplierEditorSectionProps & {
     mediaUrlsFor: SupplierMediaLookup
     mediaAssetIdsFor: SupplierMediaLookup
-    rememberMediaFiles: SupplierRememberMediaFiles
+    pendingMediaFiles: Map<string, File>
 }) {
     const existingFileNames = [
         values.contractFile,
@@ -146,7 +145,7 @@ export function SupplierEditorContractSection({
                                 assetIdByFileName={mediaAssetIdsFor(
                                     "contractFile",
                                 )}
-                                onFilesSelected={rememberMediaFiles}
+                                pendingFiles={pendingMediaFiles}
                                 disabled={!canEdit}
                                 accept={QUALIFICATION_ACCEPT}
                             />
@@ -213,7 +212,7 @@ export function SupplierEditorContractSection({
                                 assetIdByFileName={mediaAssetIdsFor(
                                     "authorizationFile",
                                 )}
-                                onFilesSelected={rememberMediaFiles}
+                                pendingFiles={pendingMediaFiles}
                                 disabled={!canEdit}
                                 accept={QUALIFICATION_ACCEPT}
                             />
@@ -237,7 +236,7 @@ export function SupplierEditorContractSection({
                                 assetIdByFileName={mediaAssetIdsFor(
                                     "qualification",
                                 )}
-                                onFilesSelected={rememberMediaFiles}
+                                pendingFiles={pendingMediaFiles}
                                 disabled={!canEdit}
                                 accept={QUALIFICATION_ACCEPT}
                             />
@@ -256,7 +255,7 @@ export function SupplierEditorContractSection({
                                 assetIdByFileName={mediaAssetIdsFor(
                                     "foodLicense",
                                 )}
-                                onFilesSelected={rememberMediaFiles}
+                                pendingFiles={pendingMediaFiles}
                                 disabled={!canEdit}
                                 accept={QUALIFICATION_ACCEPT}
                             />
@@ -277,7 +276,7 @@ export function SupplierEditorContractSection({
                                 assetIdByFileName={mediaAssetIdsFor(
                                     "legalPersonIdCard",
                                 )}
-                                onFilesSelected={rememberMediaFiles}
+                                pendingFiles={pendingMediaFiles}
                                 disabled={!canEdit}
                                 accept={QUALIFICATION_ACCEPT}
                             />

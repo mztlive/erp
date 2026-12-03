@@ -2,15 +2,7 @@
 
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import {
-    Dialog,
-    DialogBody,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from "@/components/ui/dialog"
+import { FilePreviewDialog } from "@/components/ui/file-preview-dialog"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import type { CatalogImage, CatalogItem } from "../../api/catalog"
 import { hasVerifiedCatalogImage } from "../../lib/catalog-media"
@@ -96,47 +88,31 @@ export function CatalogPreviewGallery({
     const index = available.findIndex((entry) => entry.key === activeKey)
     const active = available[index]
     return (
-        <Dialog
+        <FilePreviewDialog
             open={Boolean(active)}
             onOpenChange={(open) => {
                 if (!open) onChange(null)
             }}
-        >
-            <DialogContent
-                size="xl"
-                scroll="body"
-                closeButtonId="supplier-catalog-preview-gallery-close"
-                onKeyDown={(event) => {
-                    if (event.key === "ArrowLeft" && index > 0) {
-                        event.preventDefault()
-                        onChange(available[index - 1].key)
-                    } else if (
-                        event.key === "ArrowRight" &&
-                        index < available.length - 1
-                    ) {
-                        event.preventDefault()
-                        onChange(available[index + 1].key)
-                    }
-                }}
-            >
-                <DialogHeader>
-                    <DialogTitle>{name}</DialogTitle>
-                    <DialogDescription>
-                        {active?.label} · {index + 1} / {available.length}
-                    </DialogDescription>
-                </DialogHeader>
-                <DialogBody key={activeKey}>
-                    {active ? (
-                        <CatalogSourceImage
-                            image={active.image}
-                            alt={`${name} · ${active.label}`}
-                            width={1200}
-                            height={1200}
-                            className="h-auto w-full object-contain"
-                        />
-                    ) : null}
-                </DialogBody>
-                <DialogFooter>
+            name={name}
+            description={
+                active && `${active.label} · ${index + 1} / ${available.length}`
+            }
+            mimeType="image/*"
+            closeButtonId="supplier-catalog-preview-gallery-close"
+            onKeyDown={(event) => {
+                if (event.key === "ArrowLeft" && index > 0) {
+                    event.preventDefault()
+                    onChange(available[index - 1].key)
+                } else if (
+                    event.key === "ArrowRight" &&
+                    index < available.length - 1
+                ) {
+                    event.preventDefault()
+                    onChange(available[index + 1].key)
+                }
+            }}
+            footer={
+                <>
                     <Button
                         id="supplier-catalog-preview-gallery-previous"
                         variant="outline"
@@ -155,8 +131,19 @@ export function CatalogPreviewGallery({
                         下一张
                         <ChevronRightIcon aria-hidden="true" />
                     </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+                </>
+            }
+        >
+            {active ? (
+                <CatalogSourceImage
+                    key={active.key}
+                    image={active.image}
+                    alt={`${name} · ${active.label}`}
+                    width={1200}
+                    height={1200}
+                    className="h-auto w-full object-contain"
+                />
+            ) : null}
+        </FilePreviewDialog>
     )
 }

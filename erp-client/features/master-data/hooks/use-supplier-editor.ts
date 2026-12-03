@@ -131,7 +131,7 @@ export function useSupplierEditor(stableId: string) {
         newIdempotencyKey(isCreate ? "create-supplier" : "revise-supplier"),
     )
     const {
-        rememberMediaFiles,
+        pendingMediaFiles,
         mediaUrlsFor,
         mediaAssetIdsFor,
         preparePendingMedia,
@@ -472,10 +472,11 @@ export function useSupplierEditor(stableId: string) {
         if (isCreate || !data) return
         const key = `${data.stableId}:${data.lockVersion}:${data.currentRevision.revisionId}`
         if (hydratedKeyRef.current === key) return
+        pendingMediaFiles.clear()
         form.reset(hydrateSupplierEditor(data))
         clearEditedSensitive()
         hydratedKeyRef.current = key
-    }, [clearEditedSensitive, data, form, isCreate])
+    }, [clearEditedSensitive, data, form, isCreate, pendingMediaFiles])
 
     // 账号晚于用户录入加载时，只补内部责任字段，不重置已填写的资料。
     React.useEffect(() => {
@@ -598,7 +599,7 @@ export function useSupplierEditor(stableId: string) {
         clearEditedSensitive,
         pendingChangeReasonRef,
         dirtyRef,
-        rememberMediaFiles,
+        pendingMediaFiles,
         mediaUrlsFor,
         mediaAssetIdsFor,
         initialFormValues,

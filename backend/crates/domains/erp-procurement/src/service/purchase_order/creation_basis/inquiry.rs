@@ -23,7 +23,7 @@ pub struct InquiryBasisCandidate {
 }
 
 /// 计算已生效销售单的采购创建依据时，只把当前责任范围内、与稳定销售行及精确 SKU 匹配的专项报价加入候选。
-/// 按报价修订和既有拆单维度分组；按销售缺口、报价及地址剩余、可供量和交期约束筛选。不用通用供给价替代专项条款。
+/// 按报价修订和表头条件生成可选依据，按销售缺口、报价及地址剩余量和交期筛选。采购明细沿用专项条款。
 pub fn inquiry_basis_groups(
     order: &SalesOrderBasisFact,
     coverage: &SalesProcurementCoverage,

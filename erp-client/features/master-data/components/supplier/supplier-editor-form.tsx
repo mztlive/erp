@@ -79,7 +79,7 @@ export function SupplierEditorForm({
         editedSensitive,
         markSensitiveEdited,
         clearEditedSensitive,
-        rememberMediaFiles,
+        pendingMediaFiles,
         mediaUrlsFor,
         mediaAssetIdsFor,
         navigateAway,
@@ -266,7 +266,7 @@ export function SupplierEditorForm({
                                 canEdit={canEdit}
                                 mediaUrlsFor={mediaUrlsFor}
                                 mediaAssetIdsFor={mediaAssetIdsFor}
-                                rememberMediaFiles={rememberMediaFiles}
+                                pendingMediaFiles={pendingMediaFiles}
                             />
 
                             <SupplierEditorInvoiceSection
@@ -403,6 +403,7 @@ export function SupplierEditorForm({
                         confirmLabel="取消修改"
                         cancelLabel="继续编辑"
                         onConfirm={() => {
+                            pendingMediaFiles.clear()
                             form.reset({
                                 ...initialFormValues,
                                 capabilityOwnerUserId:

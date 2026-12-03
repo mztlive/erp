@@ -27,16 +27,26 @@ type PreviewGroup = {
  *
  * @param order 当前选源销售单。
  * @param lines 表单选源行。
- * @returns 按供应商、采购类型、付款条件、履约责任和目标仓分组的预览单。
+ * @returns 按表头条件合单的预览单，每张采购单只包含一次同一销售明细。
  */
 export function buildPurchaseOrderPreviews(
     order: SourcingSalesOrder | undefined,
     lines: readonly SourcingLineInput[],
 ): PurchaseOrderPreview[] {
     if (!order) return []
-    const groups = new Map<string, PreviewGroup>()
+    const groups = new Map<string, PreviewGroup[]>()
+    const selectedByLine = new Map<string, SourcingLineInput[]>()
     for (const input of lines) {
         if (!input.selected || !input.basisId) continue
+        const selected = selectedByLine.get(input.salesOrderLineId)
+        if (selected) selected.push(input)
+        else selectedByLine.set(input.salesOrderLineId, [input])
+    }
+    // 同一销售明细拆到多个来源时，与正式建单采用相同的选源顺序。
+    const selected = Array.from(selectedByLine.values()).flatMap((inputs) =>
+        inputs.sort((left, right) => left.basisId.localeCompare(right.basisId)),
+    )
+    for (const input of selected) {
         const product = order.lines.find(
             (line) => line.salesOrderLineId === input.salesOrderLineId,
         )
@@ -50,21 +60,30 @@ export function buildPurchaseOrderPreviews(
             option.paymentTermCode,
             option.fulfillmentResponsibility,
             option.priceBasis ?? "",
-            option.inquirySource?.quote_revision_id ?? "",
             input.targetWarehouseId,
         ].join("|")
-        const existing = groups.get(key)
+        const orders = groups.get(key) ?? []
+        const existing = orders.find(
+            (group) =>
+                group.lines.at(-1)?.salesOrderLineId !== input.salesOrderLineId,
+        )
         if (existing) {
             existing.lines.push(previewLine)
             continue
         }
-        groups.set(key, purchasePreviewGroup(key, option, input, previewLine))
+        const orderKey = orders.length
+            ? `${key}|${input.salesOrderLineId}|${input.basisId}`
+            : key
+        orders.push(purchasePreviewGroup(orderKey, option, input, previewLine))
+        groups.set(key, orders)
     }
-    return [...groups.values()].map((group) => ({
-        ...group.preview,
-        lines: group.lines,
-        totals: sumPreviewTotals(group.lines),
-    }))
+    return Array.from(groups.values()).flatMap((orders) =>
+        orders.map((group) => ({
+            ...group.preview,
+            lines: group.lines,
+            totals: sumPreviewTotals(group.lines),
+        })),
+    )
 }
 
 /** 预览金额按行先舍入；表头只汇总已舍入结果。 */

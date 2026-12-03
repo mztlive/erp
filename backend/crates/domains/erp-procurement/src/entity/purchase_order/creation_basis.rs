@@ -82,10 +82,10 @@ impl BasisLine {
     }
 }
 
-/// 一张采购单的精确拆分维度。
+/// 选源依据的表头条件与专项报价版本。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BasisScope {
-    /// 专项报价版本参与拆单；与通用供给保持独立。
+    /// 专项报价版本区分可选依据，合单后的采用来源由明细记录。
     pub inquiry_quote_revision_id: Option<String>,
     /// 唯一供应商。
     pub supplier_id: SupplierAccountId,
@@ -99,12 +99,25 @@ pub struct BasisScope {
     pub price_basis: SupplyPriceBasis,
 }
 
+impl BasisScope {
+    pub(super) fn purchase_order_key(&self) -> String {
+        format!(
+            "{}|{}|{}|{}|{}",
+            self.supplier_id,
+            self.purchase_type.as_str(),
+            self.payment_term_code,
+            self.fulfillment_responsibility.as_str(),
+            self.price_basis.as_str(),
+        )
+    }
+}
+
 /// 一条精确采购创建依据。
 #[derive(Debug, Clone)]
 pub struct BasisGroup {
     /// 销售当前版本。
     pub revision: SalesOrderRevision,
-    /// 精确拆分维度。
+    /// 选源依据范围，或合单后的表头条件。
     pub scope: BasisScope,
     /// 供应商经营类目（不参与拆单，仅随依据展示）。
     pub business_category: Option<String>,
@@ -269,21 +282,14 @@ fn basis_line_fingerprint(line: &BasisLine) -> String {
     )
 }
 
-/// 形成精确拆分范围规范化键。
-///
-/// 该键只用于分组和指纹，不作为数据库自然键。
-///
-/// 返回供应商、采购类型、付款条件、履约责任和价格依据拼接键。
+/// 拼接表头条件与专项报价版本，区分选源依据并参与指纹。
 pub fn basis_scope_key(scope: &BasisScope) -> String {
-    format!(
-        "{}|{}|{}|{}|{}{}",
-        scope.supplier_id,
-        scope.purchase_type.as_str(),
-        scope.payment_term_code,
-        scope.fulfillment_responsibility.as_str(),
-        scope.price_basis.as_str(),
-        scope.inquiry_quote_revision_id.as_ref().map(|id| format!("|INQUIRY:{id}")).unwrap_or_default(),
-    )
+    let mut key = scope.purchase_order_key();
+    if let Some(id) = &scope.inquiry_quote_revision_id {
+        key.push_str("|INQUIRY:");
+        key.push_str(id);
+    }
+    key
 }
 
 /// 返回依据行的稳定销售行 ID。

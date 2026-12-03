@@ -1,6 +1,5 @@
 "use client"
 
-import { useEffect, useState } from "react"
 import { useSelector } from "@tanstack/react-form"
 import { FileTextIcon } from "lucide-react"
 
@@ -12,42 +11,27 @@ import {
     FieldError,
     FieldLabel,
 } from "@/components/ui/field"
+import { useFilePreviewUrl } from "@/components/ui/file-preview-dialog"
 import { FileUpload } from "@/components/ui/file-upload"
 import { RequiredMark } from "@/components/ui/required-mark"
 import { fileUploadText } from "@/lib/ui-text"
 import { cn } from "@/lib/utils"
-import { isWorkspaceFrameActive } from "@/lib/workspace-hotkeys"
 import type { AcceptanceFormApi } from "@/features/sales-orders/hooks/use-acceptance-form"
 import { ACCEPTANCE_REASON_MAX_BYTES } from "@/features/sales-orders/lib/acceptance-model"
 
-const ACCEPTED_EVIDENCE_MIME = new Set([
-    "application/pdf",
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-])
 const MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
 
 /** 核对确认态共用的签收单预览：图片展示本地缩略图，PDF 展示文档图标与文件名。 */
 export function ConfirmEvidencePreview({ file }: { file: File | null }) {
-    const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-    const isImage = Boolean(file && file.type.startsWith("image/"))
-
-    useEffect(() => {
-        if (!file || !file.type.startsWith("image/")) {
-            setPreviewUrl(null)
-            return
-        }
-        const url = URL.createObjectURL(file)
-        setPreviewUrl(url)
-        return () => URL.revokeObjectURL(url)
-    }, [file])
+    const previewUrl = useFilePreviewUrl(
+        file?.type.startsWith("image/") ? file : undefined,
+    )
 
     if (!file) {
         return <span className="text-muted-foreground">已选择</span>
     }
 
-    if (isImage && previewUrl) {
+    if (previewUrl) {
         return (
             <div className="flex min-w-0 items-center gap-2.5">
                 {/* eslint-disable-next-line @next/next/no-img-element -- 本地签收单 blob URL 预览 */}
@@ -105,7 +89,6 @@ export function AcceptanceEvidencePanel({
     pulse?: (id: string) => string | false
     summary?: AcceptanceEvidencePanelSummary
 }) {
-    const [pasteError, setPasteError] = useState<string | null>(null)
     const commentValue = useSelector(
         form.store,
         (state) => state.values.comment,
@@ -113,44 +96,6 @@ export function AcceptanceEvidencePanel({
     const resolvedDateId = dateId ?? `${idPrefix}-accepted-at`
     const evidenceIdPrefix = `${idPrefix}-evidence`
     const commentId = `${idPrefix}-comment`
-
-    useEffect(() => {
-        if (!active || !canPost || busy) return
-        const handlePaste = (event: ClipboardEvent) => {
-            if (respectWorkspaceFrame) {
-                if (!isWorkspaceFrameActive()) return
-                if (
-                    document.querySelector(
-                        '[role="dialog"]:not([data-closed]):not([data-slot="toast"]):not([data-business-component="task-action-sheet"]), [role="alertdialog"]:not([data-closed])',
-                    )
-                ) {
-                    return
-                }
-            }
-            const files = event.clipboardData?.files
-            if (!files || files.length === 0) return
-            const candidate = Array.from(files).find(
-                (file) =>
-                    file.type.startsWith("image/") ||
-                    file.type === "application/pdf",
-            )
-            if (!candidate) return
-            event.preventDefault()
-            if (!ACCEPTED_EVIDENCE_MIME.has(candidate.type)) {
-                setPasteError("粘贴的凭证仅支持 PDF、JPG、PNG 或 WebP 格式")
-                return
-            }
-            if (candidate.size === 0 || candidate.size > MAX_EVIDENCE_BYTES) {
-                setPasteError("粘贴的凭证文件不能超过 5 MB")
-                return
-            }
-            setPasteError(null)
-            form.setFieldValue("evidenceFile", candidate)
-            void form.validateField("evidenceFile", "change")
-        }
-        window.addEventListener("paste", handlePaste)
-        return () => window.removeEventListener("paste", handlePaste)
-    }, [active, busy, canPost, form, respectWorkspaceFrame])
 
     const dateField = (
         <form.AppField name="acceptedAt">
@@ -173,7 +118,6 @@ export function AcceptanceEvidencePanel({
         <form.AppField name="evidenceFile">
             {(field) => {
                 const file = field.state.value
-                const isImage = Boolean(file && file.type.startsWith("image/"))
                 const fieldErrors = toFieldErrors(field.state.meta.errors)
                 return (
                     <Field
@@ -181,11 +125,7 @@ export function AcceptanceEvidencePanel({
                             "rounded-md",
                             pulse?.(`${evidenceIdPrefix}-input`),
                         )}
-                        data-invalid={
-                            fieldErrors.length > 0 ||
-                            Boolean(pasteError) ||
-                            undefined
-                        }
+                        data-invalid={fieldErrors.length > 0 || undefined}
                     >
                         <FieldLabel htmlFor={`${evidenceIdPrefix}-input`}>
                             签收单凭证
@@ -196,36 +136,18 @@ export function AcceptanceEvidencePanel({
                             accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp"
                             multiple={false}
                             density="compact"
+                            presentation="card"
+                            allowPaste={active}
+                            respectWorkspaceFrame={respectWorkspaceFrame}
                             disabled={!canPost || busy}
+                            aria-invalid={fieldErrors.length > 0 || undefined}
                             label="上传签收单凭证"
                             description="点击、拖拽或粘贴图片 / PDF"
-                            previewSelectedImage
-                            previewFit="contain"
-                            selectedImageFile={file}
-                            selectedDescription={
-                                isImage && file
-                                    ? file.name
-                                    : fileUploadText.pendingSubmit
-                            }
+                            selectedDescription={fileUploadText.pendingSubmit}
                             selectedFiles={file ? [file] : []}
                             maxFileSize={MAX_EVIDENCE_BYTES}
-                            controlClassName={
-                                isImage
-                                    ? layout === "rail"
-                                        ? "min-h-32"
-                                        : "min-h-24"
-                                    : undefined
-                            }
-                            onPreviewRemove={() => {
-                                setPasteError(null)
-                                field.handleChange(null)
-                            }}
-                            onFileRemove={() => {
-                                setPasteError(null)
-                                field.handleChange(null)
-                            }}
+                            onFileRemove={() => field.handleChange(null)}
                             onFilesSelected={(files) => {
-                                setPasteError(null)
                                 field.handleChange(files[0] ?? null)
                                 field.handleBlur()
                             }}
@@ -238,14 +160,6 @@ export function AcceptanceEvidencePanel({
                                 </span>{" "}
                                 粘贴截图。
                             </FieldDescription>
-                        ) : null}
-                        {pasteError ? (
-                            <p
-                                role="alert"
-                                className="text-xs text-destructive"
-                            >
-                                {pasteError}
-                            </p>
                         ) : null}
                         <FieldError errors={fieldErrors} />
                     </Field>

@@ -17,7 +17,7 @@ import {
     PreviewNote,
 } from "@/components/business/financial-preview"
 import { Button } from "@/components/ui/button"
-import { FileUpload } from "@/components/ui/file-upload"
+import { ImagePreviewCard } from "@/components/ui/image-preview-card"
 import { formatDateTime } from "@/lib/datetime"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import type {
@@ -364,40 +364,18 @@ function InlineBankReceiptPreview({ payment }: { payment: PaymentRow }) {
         payment.paymentId,
         Boolean(payment.bankReceipt),
     )
-    const [previewUrl, setPreviewUrl] = React.useState<string>()
-    React.useEffect(() => {
-        if (!query.data) {
-            setPreviewUrl(undefined)
-            return
-        }
-        const url = URL.createObjectURL(query.data)
-        setPreviewUrl(url)
-        return () => URL.revokeObjectURL(url)
-    }, [query.data])
-
     if (!payment.bankReceipt) {
         return <PreviewNote>历史付款未留存银行回单图片</PreviewNote>
     }
 
     return (
-        <div className="max-w-md">
-            <FileUpload
-                idPrefix="supplier-payables-preview-record-receipt-file"
-                onFilesSelected={() => undefined}
-                readOnly
-                multiple={false}
-                density="compact"
-                preview={{
-                    src: previewUrl,
-                    name: payment.bankReceipt.fileName,
-                    status: "uploaded",
-                }}
-            />
-            {query.isError ? (
-                <p className="mt-2 text-xs text-destructive">
-                    回单预览加载失败，请稍后重试。
-                </p>
-            ) : null}
-        </div>
+        <ImagePreviewCard
+            idPrefix="supplier-payables-preview-record-receipt-file"
+            name={payment.bankReceipt.fileName}
+            blob={query.data}
+            loading={query.isPending}
+            error={query.isError ? "回单预览加载失败，请稍后重试。" : undefined}
+            className="max-w-md"
+        />
     )
 }

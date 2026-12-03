@@ -1102,6 +1102,106 @@ fn split_suppliers_cannot_double_allocate_an_address() {
 }
 
 #[test]
+fn inquiry_quote_lines_share_purchase_order_and_keep_their_terms() {
+    use crate::entity::purchase_order::{PurchaseDeliveryAllocation, PurchaseInquiryQuoteSource};
+
+    let order = sales_order("so-inquiry");
+    let mut groups = Vec::new();
+    let mut assignments = Vec::new();
+    for index in 1..=44 {
+        let sales_line = format!("sol-{index:02}");
+        let quote_revision = format!("qr-{index:02}");
+        let mut group = basis_group(
+            "supplier-1",
+            "NET-30",
+            FulfillmentResponsibility::SupplierDirect,
+            "0",
+            &[(&sales_line, "10", "0")],
+        );
+        group.scope.inquiry_quote_revision_id = Some(quote_revision.clone());
+        let line = &mut group.lines[0];
+        line.supply.offering.stable.current_revision_id = Some(line.supply.revision.base.id.clone());
+        line.inquiry_quote = Some(PurchaseInquiryQuoteSource {
+            inquiry_id: "iq-1".into(),
+            requirement_version: 1,
+            feedback_round: 1,
+            inquiry_line_id: format!("demand-{index:02}"),
+            quote_id: format!("q-{index:02}"),
+            quote_revision_id: quote_revision,
+            quote_revision_no: 1,
+            quote_version: 1,
+            unit_cost_gross: "100".parse().unwrap(),
+            input_tax_rate: if index == 1 { "0.06" } else { "0.13" }.parse().unwrap(),
+            available_quantity: "10".parse().unwrap(),
+            address_limits: vec![],
+            expected_delivery_date: "2026-08-25".parse().unwrap(),
+            valid_to: None,
+        });
+        let delivery = PurchaseDeliveryAllocation {
+            recipient: "张三".into(),
+            phone: "13800000000".into(),
+            region_code: erp_core::region::RegionCode::parse("310115").unwrap(),
+            region_name: "上海市浦东新区".into(),
+            address: format!("收货地址 {index:02}"),
+            quantity: "10".parse().unwrap(),
+        };
+        line.coverage.goods_line.delivery_allocations = vec![delivery.clone()];
+        let mut selected = assignment(
+            &sales_line,
+            &basis_id_for(&order, &group, "wi-1", None),
+            SupplySourceType::Purchase,
+            None,
+            "10",
+        );
+        selected.delivery_allocations = vec![delivery];
+        assignments.push(selected);
+        groups.push(group);
+    }
+
+    let assignments = SourcingAssignmentSet::normalize(&assignments).unwrap();
+    let plan = SourcingPlan::plan(&order, &groups, &[], "wi-1", &assignments).unwrap();
+    let [purchase] = plan.purchase_plans() else { panic!("相同表头应生成一张采购单") };
+    assert_eq!(purchase.requested_lines.len(), 44);
+    groups.reverse();
+    let verified = plan.validate_against_latest_sourcing(&groups).unwrap();
+    let selected = validate_requested_quantities(&purchase.requested_lines, &verified[0]).unwrap();
+    let computed = compute_selected_lines(&selected, verified[0].scope.price_basis).unwrap();
+    assert_eq!(computed.totals.0, "44000".parse::<Amount>().unwrap());
+    for (index, line) in computed.lines.iter().enumerate() {
+        let expected = &groups[43 - index].lines[0];
+        let submission = build_submission_line(&"draft".to_string().into(), index as u32 + 1, line).unwrap();
+        assert_eq!(submission.input_tax_rate, Some(expected.tax_rate()));
+        assert_eq!(submission.unit_cost_gross, Some("100".parse().unwrap()));
+        assert_eq!(submission.delivery_allocations, expected.coverage.goods_line.delivery_allocations);
+        assert_eq!(submission.supplier_offering_source.unwrap().inquiry_quote, expected.inquiry_quote);
+    }
+
+    let inquiry = groups.pop().unwrap();
+    assert_eq!(plan.validate_against_latest_sourcing(&groups).unwrap_err(), SourcingPlanError::StaleFacts);
+
+    let mut general = inquiry.clone();
+    general.scope.inquiry_quote_revision_id = None;
+    general.lines[0].inquiry_quote = None;
+    general.lines[0].supply.availability.available_quantity = Some("5".parse().unwrap());
+    let mut split = assignments.assignments()[0].clone();
+    split.quantity = "5".parse().unwrap();
+    split.delivery_allocations[0].quantity = split.quantity;
+    let mut general_assignment = split.clone();
+    general_assignment.basis_id = basis_id_for(&order, &general, "wi-1", None);
+    let split_assignments =
+        SourcingAssignmentSet::normalize(&[split, general_assignment, assignments.assignments()[1].clone()])
+            .unwrap();
+    let groups = [inquiry, general, groups.pop().unwrap()];
+    let plan = SourcingPlan::plan(&order, &groups, &[], "wi-1", &split_assignments).unwrap();
+    let verified = plan.validate_against_latest_sourcing(&groups).unwrap();
+    assert_eq!(verified.iter().map(|group| group.lines.len()).collect::<Vec<_>>(), vec![2, 1]);
+    assert_eq!(
+        verified.iter().flat_map(|group| &group.lines).filter(|line| line.inquiry_quote.is_none()).count(),
+        1
+    );
+}
+
+#[test]
 fn validate_against_latest_sourcing_exempts_inquiry_quote_from_general_availability() {
     use crate::entity::purchase_order::PurchaseInquiryQuoteSource;
     let order = sales_order("so-iq");

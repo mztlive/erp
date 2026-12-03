@@ -30,7 +30,6 @@ import { useAppForm } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { DatePicker } from "@/components/ui/date-picker"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { FileUpload } from "@/components/ui/file-upload"
 import {
     InputGroup,
     InputGroupAddon,
@@ -68,7 +67,6 @@ import type {
 import { getErrorMessage } from "@/lib/api"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { formatDate, unixSecondsToIsoOrEmpty } from "@/lib/datetime"
-import { selectedFileKey } from "@/lib/file-selection"
 import {
     clampZeroFixed,
     compareDecimal,
@@ -84,6 +82,7 @@ import {
     type FormalCommandIdentity,
 } from "@/lib/formal-command"
 import { hasPermission } from "@/lib/permissions"
+import { fileUploadText } from "@/lib/ui-text"
 import { cn } from "@/lib/utils"
 import { utf8ByteLength } from "@/lib/validation/reason-length"
 import { useWorkspaceDirtyState } from "@/lib/workspace-form-guard"
@@ -415,7 +414,7 @@ function PaymentArrangementSurface({
         },
     })
     const values = useStore(form.store, (state) => state.values)
-    const { files, ...localDraft } = values
+    const { files: _files, ...localDraft } = values
     const serializedDraft = JSON.stringify(localDraft)
     useEffect(() => {
         if (
@@ -1388,55 +1387,34 @@ function PaymentArrangementSurface({
                                     )}
                                 </form.Field>
 
-                                <Field className="gap-1.5">
-                                    <FieldLabel
-                                        htmlFor={`${idPrefix}-attachment-select`}
-                                    >
-                                        付款附件
-                                        <span className="font-normal text-muted-foreground">
-                                            （选填）
-                                        </span>
-                                    </FieldLabel>
-                                    <FileUpload
-                                        idPrefix={`${idPrefix}-attachments`}
-                                        inputId={`${idPrefix}-attachment-input`}
-                                        selectId={`${idPrefix}-attachment-select`}
-                                        density="compact"
-                                        label="上传付款依据或凭证"
-                                        selectLabel="添加附件"
-                                        description="支持 PDF、JPG、PNG、WebP，每份不超过 5 MB"
-                                        multiple
-                                        accept="application/pdf,image/jpeg,image/png,image/webp"
-                                        maxFileSize={5 * 1024 * 1024}
-                                        selectedFiles={files}
-                                        disabled={busy || Boolean(unknown)}
-                                        onFilesSelected={(selected) => {
-                                            const merged = new Map(
-                                                [...files, ...selected].map(
-                                                    (file) => [
-                                                        selectedFileKey(file),
-                                                        file,
-                                                    ],
-                                                ),
-                                            )
-                                            form.setFieldValue("files", [
-                                                ...merged.values(),
-                                            ])
-                                        }}
-                                        onFileRemove={(file) =>
-                                            form.setFieldValue(
-                                                "files",
-                                                files.filter(
-                                                    (item) =>
-                                                        selectedFileKey(
-                                                            item,
-                                                        ) !==
-                                                        selectedFileKey(file),
-                                                ),
-                                            )
-                                        }
-                                    />
-                                </Field>
+                                <form.AppField name="files">
+                                    {(field) => (
+                                        <field.MultiFileField
+                                            id={`${idPrefix}-attachments`}
+                                            inputId={`${idPrefix}-attachment-input`}
+                                            selectId={`${idPrefix}-attachment-select`}
+                                            density="compact"
+                                            className="gap-1.5"
+                                            label={
+                                                <>
+                                                    付款附件
+                                                    <span className="font-normal text-muted-foreground">
+                                                        （选填）
+                                                    </span>
+                                                </>
+                                            }
+                                            uploadLabel="上传付款依据或凭证"
+                                            selectLabel="添加附件"
+                                            uploadDescription="支持 PDF、JPG、PNG、WebP，每份不超过 5 MB"
+                                            selectedDescription={
+                                                fileUploadText.selected
+                                            }
+                                            accept="application/pdf,image/jpeg,image/png,image/webp"
+                                            maxFileSize={5 * 1024 * 1024}
+                                            disabled={busy || Boolean(unknown)}
+                                        />
+                                    )}
+                                </form.AppField>
                             </DetailFormGrid>
                         </fieldset>
                     </form>
