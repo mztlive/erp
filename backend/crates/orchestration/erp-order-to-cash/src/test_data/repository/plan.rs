@@ -1,3 +1,5 @@
+mod finance;
+
 use std::collections::BTreeSet;
 
 use application_core::CommandFingerprint;
@@ -29,32 +31,7 @@ impl Plan {
         for number in &order_numbers {
             let found = sales.iter().filter(|row| row.get_str("order_no").ok() == Some(number.as_str()));
             let rows = found.collect::<Vec<_>>();
-            let blocker = match rows.as_slice() {
-                [] => Some("找不到销售单，请核对单号"),
-                [row] if row.contains_key(isolation::FIELD) => Some("该销售单已隔离，可在隔离记录中查看"),
-                [row] if deleted(row) => Some("该销售单已删除，请核对单号"),
-                [row]
-                    if row.get_str("origin_system").ok() != Some("ERP")
-                        || row.get("source_identity_id").is_some_and(|value| value != &Bson::Null) =>
-                {
-                    Some("销售单来自外部系统，请核对外部业务影响")
-                },
-                [row]
-                    if progressed(
-                        row,
-                        &[
-                            ("fulfillment_progress", "NOT_STARTED"),
-                            ("collection_progress", "NOT_COLLECTED"),
-                            ("invoice_progress", "NOT_INVOICED"),
-                        ],
-                    ) =>
-                {
-                    Some("销售单已有履约、回款或开票进度，请核对原单")
-                },
-                [_] => None,
-                _ => Some("销售单号对应多条记录，请核对原单"),
-            };
-            plan.item("销售单", number, rows.len(), blocker);
+            plan.item("销售单", number, rows.len(), sales_blocker(&rows));
         }
         if plan.blocked() {
             return Ok(plan.finish(order_numbers));
@@ -64,21 +41,7 @@ impl Plan {
         let inquiries = plan.inquiries(&sale_ids).await?;
         let buy = plan.rows("purchase_orders", by("sales_order_id", &sale_ids)).await?;
         for row in buy.iter().filter(|row| !deleted(row)) {
-            let executed = matches!(row.get_str("status").ok(), Some("PARTIALLY_EXECUTED" | "COMPLETED"))
-                || progressed(
-                    row,
-                    &[
-                        ("fulfillment_progress", "NONE"),
-                        ("payment_progress", "NONE"),
-                        ("invoice_progress", "NONE"),
-                    ],
-                );
-            plan.item(
-                "采购单",
-                row.get_str("purchase_no").unwrap_or_default(),
-                1,
-                executed.then_some("采购单已有履约、付款或收票进度，请核对原单"),
-            );
+            plan.item("采购单", row.get_str("purchase_no").unwrap_or_default(), 1, None);
         }
         let buy_ids = plan.add("purchase_orders", &buy)?;
         let fulfillment = plan.fulfillment(&sale_ids, &buy_ids).await?;
@@ -86,9 +49,11 @@ impl Plan {
 
         let (sale_lines, sale_revision_lines) = plan.sales_dependents(&sale_ids).await?;
         plan.purchase_dependents(&buy_ids, &sale_lines, &sale_revision_lines).await?;
+        let finance = plan.financial_sources(&sale_ids, &buy_ids, &documents).await?;
+        let documents = merge([&documents, &finance]);
         plan.block_business_effects(&sale_ids, &buy_ids, &sale_lines, &documents).await?;
-        let accounts = plan.financial_sources(&sale_ids, &buy_ids, &documents).await?;
-        plan.workflow(&merge([&documents, &accounts])).await?;
+        plan.costs(&sale_ids, &documents).await?;
+        plan.workflow(&documents).await?;
 
         Ok(plan.finish(order_numbers))
     }
@@ -170,9 +135,7 @@ impl Builder<'_> {
     fn fulfillment_documents(&mut self, kind: &str, number_field: &str, rows: &[Document]) {
         for row in rows.iter().filter(|row| !deleted(row)) {
             let number = row.get_str(number_field).unwrap_or_default();
-            let blocker = (row.get_str("status").ok() != Some("DRAFT"))
-                .then_some("已产生履约或出入库记录，请由对应业务负责人核对");
-            self.item(kind, number, 1, blocker);
+            self.item(kind, number, 1, None);
         }
     }
 
@@ -525,98 +488,12 @@ impl Builder<'_> {
                 "采购来源更新",
                 "已有采购来源更新，请先核对",
             ),
-            (
-                "cost_entries",
-                by("source_document_id", documents),
-                "成本过账",
-                "已形成成本流水，请由财务负责人核对",
-            ),
-            (
-                "cost_allocations",
-                by("sales_order_id", sales),
-                "成本分摊",
-                "已形成成本分摊，请由财务负责人核对",
-            ),
         ] {
             if exists(self.db, collection, filter, self.executor).await? {
                 self.item(label, "", 1, Some(reason));
             }
         }
         Ok(())
-    }
-
-    async fn financial_sources(
-        &mut self,
-        sales: &[String],
-        purchases: &[String],
-        documents: &[String],
-    ) -> Result<Vec<String>> {
-        let mut financial_accounts = Vec::new();
-        for (
-            kind,
-            accounts_collection,
-            entries_collection,
-            source,
-            account_field,
-            entry_field,
-            allocations,
-            invoice_allocations,
-            request_collection,
-            request_field,
-            cash_collection,
-        ) in [
-            (
-                "应收",
-                "receivable_accounts",
-                "receivable_entries",
-                by("sales_order_id", sales),
-                "receivable_account_id",
-                "receivable_entry_id",
-                "receipt_allocations",
-                "sales_invoice_allocations",
-                "sales_invoice_requests",
-                "sales_order_id",
-                "customer_receipts",
-            ),
-            (
-                "应付",
-                "payable_accounts",
-                "payable_entries",
-                by("source_document_id", documents),
-                "payable_account_id",
-                "payable_entry_id",
-                "payment_allocations",
-                "purchase_invoice_allocations",
-                "purchase_payment_requests",
-                "lines.purchase_order_id",
-                "supplier_payments",
-            ),
-        ] {
-            let accounts = self.rows(accounts_collection, source).await?;
-            let account_ids = self.add(accounts_collection, &accounts)?;
-            let entries = self.rows(entries_collection, by(account_field, &account_ids)).await?;
-            let source_has_entries = entries.iter().any(|entry| {
-                !deleted(entry)
-                    && (entry.get_str("entry_type").ok() != Some("original")
-                        || entry.get_str("source_document_id").map_or(true, |id| !contains(documents, id)))
-            });
-            let entry_ids = self.add(entries_collection, &entries)?;
-            let request_ids = if kind == "应收" { sales } else { purchases };
-            let pending_field = format!("pending_allocations.{entry_field}");
-            let blocked = source_has_entries
-                || exists(self.db, allocations, by(entry_field, &entry_ids), self.executor).await?
-                || exists(self.db, invoice_allocations, by(account_field, &account_ids), self.executor)
-                    .await?
-                || exists(self.db, request_collection, by(request_field, request_ids), self.executor).await?
-                || exists(self.db, cash_collection, by(&pending_field, &entry_ids), self.executor).await?;
-            if blocked {
-                self.item(kind, "", 1, Some("已有收付款、开票、冲减或财务申请记录，请由财务负责人核对"));
-            } else if !accounts.is_empty() {
-                self.item(kind, "", accounts.len(), None);
-            }
-            financial_accounts.extend(account_ids);
-        }
-        Ok(financial_accounts)
     }
 }
 
@@ -632,8 +509,20 @@ fn contains(ids: &[String], id: &str) -> bool {
     ids.iter().any(|candidate| candidate == id)
 }
 
-fn progressed(row: &Document, initial: &[(&str, &str)]) -> bool {
-    initial.iter().any(|(field, initial)| row.get_str(*field).is_ok_and(|value| value != *initial))
+fn sales_blocker(rows: &[&Document]) -> Option<&'static str> {
+    match rows {
+        [] => Some("找不到销售单，请核对单号"),
+        [row] if row.contains_key(isolation::FIELD) => Some("该销售单已隔离，可在隔离记录中查看"),
+        [row] if deleted(row) => Some("该销售单已删除，请核对单号"),
+        [row]
+            if row.get_str("origin_system").ok() != Some("ERP")
+                || row.get("source_identity_id").is_some_and(|value| value != &Bson::Null) =>
+        {
+            Some("销售单来自外部系统，请核对外部业务影响")
+        },
+        [_] => None,
+        _ => Some("销售单号对应多条记录，请核对原单"),
+    }
 }
 
 fn deleted(row: &Document) -> bool {
@@ -650,6 +539,17 @@ mod tests {
     use persistence_core::NoTransaction;
 
     use super::*;
+
+    #[test]
+    fn closed_erp_order_can_reach_dependency_review() {
+        let mut order = doc! {
+            "origin_system": "ERP", "fulfillment_progress": "COMPLETED", "collection_progress": "COLLECTED",
+            "invoice_progress": "COMPLETED", "close_status": "CLOSED",
+        };
+        assert_eq!(sales_blocker(&[&order]), None);
+        order.insert("source_identity_id", "external-order");
+        assert!(sales_blocker(&[&order]).is_some());
+    }
 
     #[tokio::test]
     async fn preview_token_binds_target_versions_and_disappears_for_blocked_chains() {

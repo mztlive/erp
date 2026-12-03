@@ -4,7 +4,7 @@ use mongodb::bson::{Bson, Document, doc};
 
 pub const FIELD: &str = "test_data_batch_id";
 
-// 仅这些集合允许写入隔离标记。主数据、账本和幂等回执不使用此标记。
+// 仅这些集合允许写入隔离标记。主数据、共享库存及供应商资金账本、幂等回执不使用此标记。
 pub fn supports(collection: &str) -> bool {
     matches!(
         collection,
@@ -53,8 +53,15 @@ pub fn supports(collection: &str) -> bool {
             | "document_attachments"
             | "receivable_accounts"
             | "receivable_entries"
+            | "customer_receipts"
+            | "receipt_allocations"
+            | "sales_invoice_requests"
+            | "invoices"
+            | "sales_invoice_allocations"
             | "payable_accounts"
             | "payable_entries"
+            | "cost_entries"
+            | "cost_allocations"
     )
 }
 
@@ -135,6 +142,24 @@ mod tests {
         let isolated = filter("sales_orders", query);
         assert_eq!(isolated.get_str("id").unwrap(), "so-1");
         assert_eq!(isolated.get_document(FIELD).unwrap(), &doc! { "$exists": false });
+    }
+
+    #[test]
+    fn filters_sales_financial_records_without_touching_shared_balances() {
+        for collection in [
+            "customer_receipts",
+            "receipt_allocations",
+            "sales_invoice_requests",
+            "invoices",
+            "sales_invoice_allocations",
+            "cost_entries",
+            "cost_allocations",
+        ] {
+            assert!(filter(collection, doc! {}).contains_key(FIELD));
+        }
+        for collection in ["stock_balances", "stock_movements", "supplier_deposit_ledger"] {
+            assert!(filter(collection, doc! {}).is_empty());
+        }
     }
 
     #[test]

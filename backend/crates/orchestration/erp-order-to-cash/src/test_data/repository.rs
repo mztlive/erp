@@ -131,19 +131,59 @@ pub(super) async fn records(
     filter: Document,
     executor: &mut dyn Executor,
 ) -> Result<Vec<Document>> {
+    let projection: Document = [
+        "_id",
+        "id",
+        "version",
+        "updated_at",
+        "deleted_at",
+        isolation::FIELD,
+        "order_no",
+        "inquiry_no",
+        "purchase_no",
+        "delivery_no",
+        "receipt_no",
+        "acceptance_no",
+        "fulfillment_no",
+        "document_no",
+        "document_type",
+        "source_identity_id",
+        "origin_system",
+        "status",
+        "inquiry_id",
+        "sales_order_id",
+        "purchase_order_id",
+        "sales_order_line_id",
+        "sales_order_revision_line_id",
+        "purchase_order_revision_line_id",
+        "entry_type",
+        "source_document_id",
+        "from_document_id",
+        "to_document_id",
+        "delivery_status",
+        "current_round_no",
+        "business_object_id",
+        "approval_node_execution_id",
+        "receivable_account_id",
+        "receivable_entry_id",
+        "customer_receipt_id",
+        "pending_allocations.receivable_entry_id",
+        "reverses_allocation_id",
+        "request_no",
+        "invoice_id",
+        "invoice_no",
+        "invoice_direction",
+        "sales_invoice_request_id",
+        "original_invoice_id",
+        "cost_entry_id",
+        "adjusts_cost_entry_id",
+    ]
+    .into_iter()
+    .map(|field| (field.to_owned(), Bson::Int32(1)))
+    .collect();
     let options = FindOptions::builder()
         .sort(doc! { "_id": 1 })
-        .projection(doc! {
-            "_id": 1, "id": 1, "version": 1, "updated_at": 1, "deleted_at": 1, "test_data_batch_id": 1,
-            "order_no": 1, "inquiry_no": 1, "purchase_no": 1, "delivery_no": 1, "receipt_no": 1, "acceptance_no": 1,
-            "fulfillment_no": 1, "document_no": 1, "document_type": 1, "source_identity_id": 1, "origin_system": 1,
-            "status": 1, "inquiry_id": 1, "sales_order_id": 1, "purchase_order_id": 1,
-            "fulfillment_progress": 1, "collection_progress": 1, "payment_progress": 1, "invoice_progress": 1,
-            "sales_order_line_id": 1, "sales_order_revision_line_id": 1, "purchase_order_revision_line_id": 1,
-            "entry_type": 1, "source_document_id": 1,
-            "from_document_id": 1, "to_document_id": 1, "delivery_status": 1,
-            "current_round_no": 1, "business_object_id": 1, "approval_node_execution_id": 1,
-        })
+        .projection(projection)
         .limit((RECORD_LIMIT + 1) as i64)
         .build();
     let records =

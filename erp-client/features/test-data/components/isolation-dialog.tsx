@@ -17,13 +17,14 @@ import { LoadingButton } from "@/components/ui/loading-button"
 import type { IsolationBatch } from "@/features/test-data/api"
 import { IsolationItems } from "@/features/test-data/components/isolation-items"
 import {
+    IsolationOrderField,
+    MAX_ISOLATION_ORDERS,
+    type IsolationOrderOption,
+} from "@/features/test-data/components/isolation-order-field"
+import {
     useIsolationCommands,
     usePreviewIsolation,
 } from "@/features/test-data/hooks/queries"
-
-function splitOrderNumbers(value: string) {
-    return [...new Set(value.split(/[\s,，、;；]+/).filter(Boolean))]
-}
 
 export function IsolationDialog({
     canManage,
@@ -39,10 +40,10 @@ export function IsolationDialog({
     const busy = preview.isPending || isolate.isPending
     const result = preview.data
     const form = useAppForm({
-        defaultValues: { orderNumbers: "", reason: "" },
+        defaultValues: { orders: [] as IsolationOrderOption[], reason: "" },
         onSubmit: ({ value }) => {
             if (!result) {
-                preview.mutate(splitOrderNumbers(value.orderNumbers))
+                preview.mutate(value.orders.map((order) => order.orderNumber))
                 return
             }
             if (canManage && result.preview_token && value.reason.trim()) {
@@ -72,8 +73,8 @@ export function IsolationDialog({
                     </DialogTitle>
                     <DialogDescription>
                         {result
-                            ? "确认这些单据属于测试业务。隔离后可从隔离记录整批恢复。"
-                            : "输入已确认为测试用途的销售单号，系统会查找关联记录。"}
+                            ? "请确认本批单据均为 ERP 内模拟，未发生实际发货、收付款或开票。隔离后可整批恢复。"
+                            : "选择已确认为测试用途的销售单，预览关联记录。"}
                     </DialogDescription>
                 </DialogHeader>
                 <form
@@ -89,7 +90,7 @@ export function IsolationDialog({
                             {!result.preview_token ? (
                                 <Alert variant="warning" role="status">
                                     <AlertDescription>
-                                        本批存在需核对的记录。处理提示事项或修改销售单号后，重新预览。
+                                        本批存在需核对的记录。处理提示事项或调整所选销售单后，重新预览。
                                     </AlertDescription>
                                 </Alert>
                             ) : null}
@@ -119,28 +120,16 @@ export function IsolationDialog({
                         </>
                     ) : (
                         <form.AppField
-                            name="orderNumbers"
+                            name="orders"
                             validators={{
-                                onSubmit: ({ value }) => {
-                                    const numbers = splitOrderNumbers(value)
-                                    return numbers.length < 1 ||
-                                        numbers.length > 20
-                                        ? "每批请输入 1 至 20 个销售单号"
-                                        : undefined
-                                },
+                                onSubmit: ({ value }) =>
+                                    value.length < 1 ||
+                                    value.length > MAX_ISOLATION_ORDERS
+                                        ? `每批请选择 1 至 ${MAX_ISOLATION_ORDERS} 张销售单`
+                                        : undefined,
                             }}
                         >
-                            {(field) => (
-                                <field.TextareaField
-                                    id="test-data-isolation-orders"
-                                    label="销售单号"
-                                    required
-                                    rows={5}
-                                    description="每批最多 20 个，可用换行或逗号分隔。"
-                                    maxLength={2600}
-                                    disabled={busy}
-                                />
-                            )}
+                            {() => <IsolationOrderField disabled={busy} />}
                         </form.AppField>
                     )}
                     {preview.isError || isolate.isError ? (

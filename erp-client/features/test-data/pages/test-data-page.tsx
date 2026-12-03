@@ -44,6 +44,8 @@ function formatTime(value: number | null) {
 export function TestDataPage() {
     const account = useAccountProfileQuery()
     const canRead = hasPermission(account.data?.permissions, "test_data:read")
+    const canPreview =
+        canRead && hasPermission(account.data?.permissions, "sales_order:list")
     const canManage = hasPermission(
         account.data?.permissions,
         "test_data:manage",
@@ -147,7 +149,7 @@ export function TestDataPage() {
                 ) : null
             }
             actions={
-                canRead
+                canPreview
                     ? [
                           {
                               actionKey: "preview",
@@ -208,7 +210,7 @@ export function TestDataPage() {
                 ),
             }}
         >
-            {canRead && creating ? (
+            {canPreview && creating ? (
                 <IsolationDialog
                     canManage={canManage}
                     onClose={() => setCreating(false)}
