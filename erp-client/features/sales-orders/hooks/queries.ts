@@ -3,7 +3,12 @@
 import { useMemo } from "react"
 import { useProductUnitNames } from "@/hooks/use-product-unit-names"
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+    matchQuery,
+    useMutation,
+    useQuery,
+    useQueryClient,
+} from "@tanstack/react-query"
 
 import { accountProfileKeys } from "@/features/auth/hooks/queries"
 import { fetchAccountProfile } from "@/features/auth/api"
@@ -20,6 +25,7 @@ import { queryKeyRoots } from "@/lib/query-key-roots"
 import { fetchHasEligibleAcceptance } from "@/features/sales-orders/api/acceptance"
 import { fetchSalesOrderDeliveryProgress } from "../api/sales-order-delivery-progress"
 import { acceptanceFactUnit } from "../lib/acceptance-model"
+import { inquirySalesBasisKey } from "./use-inquiry-sales-basis"
 import type { SalesOrderLineItem } from "../types"
 import {
     fetchSalesExtraCosts,
@@ -294,10 +300,26 @@ export function useCreateSalesOrderMutation() {
     const queryClient = useQueryClient()
     return useMutation({
         mutationFn: createSalesOrder,
-        onSuccess: async (data) => {
+        onSuccess: async (data, { inquirySource }) => {
+            const submittedBasis = inquirySource && {
+                queryKey: inquirySalesBasisKey(
+                    inquirySource.inquiry_id,
+                    inquirySource.feedback_round,
+                ),
+                exact: true,
+            }
+            if (submittedBasis) {
+                // 开单可能用完余量，等下次进入开单页时再核对。
+                await queryClient.invalidateQueries({
+                    ...submittedBasis,
+                    refetchType: "none",
+                })
+            }
             await Promise.all([
                 queryClient.invalidateQueries({
                     queryKey: salesOrderKeys.all,
+                    predicate: (query) =>
+                        !submittedBasis || !matchQuery(submittedBasis, query),
                 }),
                 queryClient.invalidateQueries({
                     queryKey: salesOrderKeys.detail(data.salesOrderId),
