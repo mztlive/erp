@@ -1962,6 +1962,7 @@ dependencies = [
  "erp-permissions",
  "erp-procure-to-pay",
  "erp-procurement",
+ "erp-read-finance",
  "erp-read-models",
  "erp-read-reporting",
  "erp-read-returns",
@@ -2367,6 +2368,26 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "erp-read-finance"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "entity-core",
+ "erp-core",
+ "erp-finance",
+ "erp-identity",
+ "erp-permissions",
+ "erp-read-models",
+ "erp-sales",
+ "mongodb",
+ "persistence-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "validator",
 ]
 
 [[package]]

@@ -24,22 +24,6 @@ impl Error {
         Self::NotFound("银行回单不存在".into())
     }
 
-    pub(crate) fn cost_allocation_created_at_missing() -> Self {
-        Self::Internal("成本分配缺少持久化创建时间".into())
-    }
-
-    pub(crate) fn cost_allocation_query_limit() -> Self {
-        Self::ValidationError("成本分配超过查询上限，请收窄业务条件".into())
-    }
-
-    pub(crate) fn cost_not_visible() -> Self {
-        Self::NotFound("成本不存在或无权查看".into())
-    }
-
-    pub(crate) fn cost_query_limit() -> Self {
-        Self::ValidationError("成本查询超过上限，请指定供应商或成本类型".into())
-    }
-
     pub(crate) fn cost_sales_source_missing() -> Self {
         Self::ValidationError("成本入口没有销售来源".into())
     }
@@ -394,10 +378,6 @@ impl Error {
 
     pub(crate) fn receivable_source_revision_not_found() -> Self {
         Self::NotFound("应收来源版本不存在或不匹配".into())
-    }
-
-    pub(crate) fn sales_fee_order_not_visible() -> Self {
-        Self::NotFound("销售单不存在或无权查看附加费用".into())
     }
 
     pub(crate) fn sales_receivable_not_found() -> Self {

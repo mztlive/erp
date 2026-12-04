@@ -1,12 +1,12 @@
 //! 完整范围的轻量版本读取；身份、来源和顺序与首次金额快照一致。
 use erp_finance::repository::cost::read_scope::{CostAllocationScopeVersion, CostEntryScopeVersion};
-use erp_permissions::Permission as AccessPermission;
+use erp_read_models::finance::funds_scope::CostVisibility;
 
 use super::*;
 
 pub(super) struct VersionFacts {
     pub entries: Vec<CostEntryScopeVersion>,
-    allocations: Vec<CostAllocationScopeVersion>,
+    pub(super) allocations: Vec<CostAllocationScopeVersion>,
 }
 
 impl VersionFacts {
@@ -38,22 +38,25 @@ impl VersionFacts {
         }
     }
 
-    /// 处理成本列表范围重验时，原指纹先关联销售，再完整分配，最后完整成本；不能改成当前页版本。
-    ///
-    /// # 参数
-    /// * `fingerprint` - 已绑定授权和关联销售版本的哈希器。
-    ///
-    /// # 返回
-    /// 将全部分配及成本的身份和版本追加到原哈希器。
-    pub fn hash(&self, fingerprint: &mut DefaultHasher) {
+    // 跨页版本需兼容已有游标。各字段逐个哈希，整账身份保留集合的哈希格式。
+    pub(super) fn scope_version(&self, visible: &CostVisibility) -> String {
+        let mut fingerprint = DefaultHasher::new();
+        visible.root_version.hash(&mut fingerprint);
+        visible.whole_version.hash(&mut fingerprint);
+        for (id, version) in &visible.sales_versions {
+            id.hash(&mut fingerprint);
+            version.hash(&mut fingerprint);
+        }
+        visible.whole_costs.hash(&mut fingerprint);
         for line in &self.allocations {
-            line.id.hash(fingerprint);
-            line.version.hash(fingerprint);
+            line.id.hash(&mut fingerprint);
+            line.version.hash(&mut fingerprint);
         }
         for row in &self.entries {
-            row.id.hash(fingerprint);
-            row.version.hash(fingerprint);
+            row.id.hash(&mut fingerprint);
+            row.version.hash(&mut fingerprint);
         }
+        format!("{:x}", fingerprint.finish())
     }
 }
 
@@ -70,32 +73,28 @@ impl CostReadModel {
         &self,
         params: &CostEntryListParams,
         selection: &CostSelection,
-        permission: &AccessPermission,
+        action: CostReadAction,
         actor: &AuditActor,
     ) -> Result<String> {
         let filter = cost_entry_filter(params)?;
         let this = self.clone();
         let actor = actor.clone();
         let id = selection.id.clone();
-        let permission = permission.clone();
         self.db
             .client()
             .clone()
             .with_transaction(move |executor| {
                 Box::pin(async move {
-                    let mut access = this.authorize(&actor, &permission, executor).await?;
-                    access.context.ensure_current(executor)?;
-                    access.whole.ensure_current(executor)?;
-                    access.require_filter(&filter)?;
-
+                    let access =
+                        CostReadScope::resolve(&this.rbac, &actor, action, &filter, executor).await?;
                     let facts = this.candidate_versions(&filter, id.as_deref(), &access, executor).await?;
-                    this.authorized_orders(&facts, &mut access, executor).await?;
-                    this.whole_orders(&facts, &access.whole, executor).await?.hash(&mut access.fingerprint);
-                    facts.hash(&mut access.fingerprint);
+                    let visible =
+                        access.visibility(&this.db, &facts.entries, &facts.allocations, executor).await?;
+                    let version = facts.scope_version(&visible);
 
                     // 同一根凭证只在全部读取结束后交付一次。
-                    access.context.validate(executor).await?;
-                    Ok(format!("{:x}", access.fingerprint.finish()))
+                    this.rbac.validate(access.root(), executor).await?;
+                    Ok(version)
                 })
             })
             .await
@@ -113,13 +112,13 @@ impl CostReadModel {
         &self,
         filter: &CostEntryFilter,
         id: Option<&str>,
-        access: &CostAuthorization,
+        access: &CostReadScope,
         executor: &mut dyn Executor,
     ) -> Result<VersionFacts> {
         let entries =
-            self.db.cost_entries().scope_candidate_versions(filter, id, &access.access, executor).await?;
+            self.db.cost_entries().scope_candidate_versions(filter, id, access.root(), executor).await?;
         if entries.len() > ENTRY_LIMIT {
-            return Err(Error::cost_query_limit());
+            return Err(cost::cost_query_limit());
         }
 
         let ids = entries.iter().map(|row| row.id.clone()).collect::<Vec<_>>();
@@ -127,69 +126,10 @@ impl CostReadModel {
         for chunk in ids.chunks(500) {
             allocations.extend(self.db.cost_allocations().scope_allocation_versions(chunk, executor).await?);
             if allocations.len() > ALLOCATION_LIMIT {
-                return Err(Error::cost_allocation_query_limit());
+                return Err(cost::cost_allocation_query_limit());
             }
         }
         Ok(VersionFacts { entries, allocations })
-    }
-
-    // 读取成本列表范围重验时，在完整实际分配引用上应用 identity 查询，只返回获准读取整笔金额的成本身份。
-    pub(super) async fn whole_orders(
-        &self,
-        facts: &VersionFacts,
-        access: &WholeAccess,
-        executor: &mut dyn Executor,
-    ) -> Result<BTreeSet<String>> {
-        access.ensure_current(executor)?;
-        let stages = access.stages();
-        let ids = facts.entries.iter().map(|row| row.id.clone()).collect::<Vec<_>>();
-        let mut result = BTreeSet::new();
-        for batch in ids.chunks(500) {
-            result.extend(
-                self.db
-                    .cost_entries()
-                    .scope_whole_ids(batch, &stages, executor)
-                    .await?
-                    .into_iter()
-                    .map(|row| row.id),
-            );
-        }
-
-        access.ensure_current(executor)?;
-        Ok(result)
-    }
-
-    // 检查成本列表范围重验资格时，相同销售范围读取窄身份版本；包含所有原候选分配的获授权来源。
-    //
-    // 调用参数：
-    // 完整候选版本、当前授权与调用方事务执行器。
-    //
-    // 返回获授权来源身份，并按原身份顺序将其版本写入授权指纹。
-    //
-    // 持久化读取或反序列化失败时返回错误。
-    pub(super) async fn authorized_orders(
-        &self,
-        facts: &VersionFacts,
-        access: &mut CostAuthorization,
-        executor: &mut dyn Executor,
-    ) -> Result<BTreeSet<String>> {
-        let ids = facts
-            .allocations
-            .iter()
-            .filter_map(|line| line.sales_order_id.clone())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect::<Vec<_>>();
-        let mut orders = BTreeSet::new();
-        for chunk in ids.chunks(500) {
-            let current = access.sales.versions_in(&self.db, chunk, executor).await?;
-            for order in current {
-                order.id.hash(&mut access.fingerprint);
-                order.version.hash(&mut access.fingerprint);
-                orders.insert(order.id);
-            }
-        }
-        Ok(orders)
     }
 }
 
@@ -220,10 +160,34 @@ mod tests {
         }
     }
 
-    fn version(facts: &VersionFacts) -> u64 {
-        let mut fingerprint = DefaultHasher::new();
-        facts.hash(&mut fingerprint);
-        fingerprint.finish()
+    fn visibility() -> CostVisibility {
+        CostVisibility {
+            root_version: "root-v".into(),
+            whole_version: "ledger-v".into(),
+            sales_versions: vec![("sales-a".into(), 4), ("sales-b".into(), 7)],
+            whole_costs: BTreeSet::from(["cost-b".into()]),
+        }
+    }
+
+    fn version(facts: &VersionFacts) -> String {
+        facts.scope_version(&visibility())
+    }
+
+    #[test]
+    fn scope_version_accepts_previous_cost_page_tokens() {
+        let mut previous = DefaultHasher::new();
+        "root-v".hash(&mut previous);
+        "ledger-v".hash(&mut previous);
+        "sales-a".hash(&mut previous);
+        4_u64.hash(&mut previous);
+        "sales-b".hash(&mut previous);
+        7_u64.hash(&mut previous);
+        BTreeSet::from(["cost-b".to_owned()]).hash(&mut previous);
+        for (id, revision) in [("allocation-a", 2_u64), ("allocation-b", 4), ("cost-a", 1), ("cost-b", 3)] {
+            id.hash(&mut previous);
+            revision.hash(&mut previous);
+        }
+        assert_eq!(version(&facts()), format!("{:x}", previous.finish()));
     }
 
     #[test]

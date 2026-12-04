@@ -2,7 +2,8 @@
 use std::sync::Arc;
 
 use erp_identity::AuthorizationService;
-use erp_permissions::cost as cost_permissions;
+use erp_read_models::ensure_deep_page as ensure_page;
+use erp_read_models::finance::funds_scope::{CostReadAction, CostReadScope};
 mod paging;
 mod snapshot;
 
@@ -14,7 +15,8 @@ use mongodb::Database;
 use serde::Serialize;
 use snapshot::CostSelection;
 
-use crate::{Error, Result};
+use crate::Result;
+use crate::errors::cost;
 
 /// 查询直接复用领域 DTO；避免将 URL 数值参数经 serde flatten 再解码。
 pub type CostReadParams = CostEntryListParams;
@@ -70,7 +72,7 @@ impl CostReadModel {
             .checked(
                 &params,
                 &CostSelection::default(),
-                &cost_permissions::ENTRY_LIST,
+                CostReadAction::EntryList,
                 actor,
                 params.scope_version.as_deref(),
             )
@@ -92,9 +94,9 @@ impl CostReadModel {
     /// 不可见与不存在统一为 NotFound；撤权后不交付旧宽范围事实。
     pub async fn detail(&self, id: &str, actor: &AuditActor) -> Result<CostReadResult<ScopedCostEntryView>> {
         let mut snapshot = self
-            .checked(&empty_query(), &CostSelection::entry(id), &cost_permissions::ENTRY_DETAIL, actor, None)
+            .checked(&empty_query(), &CostSelection::entry(id), CostReadAction::EntryDetail, actor, None)
             .await?;
-        let row = snapshot.rows.pop().ok_or_else(Error::cost_not_visible)?;
+        let row = snapshot.rows.pop().ok_or_else(cost::cost_not_visible)?;
         Ok(snapshot.result(row))
     }
     /// 处理成本列表时，分配列表使用自己的读取权限，只输出当前授权且匹配业务条件的行。
@@ -121,7 +123,7 @@ impl CostReadModel {
             .checked(
                 &empty_query(),
                 &selection,
-                &cost_permissions::ALLOCATION_LIST,
+                CostReadAction::AllocationList,
                 actor,
                 params.scope_version.as_deref(),
             )
@@ -132,10 +134,6 @@ impl CostReadModel {
         let page = paging::allocations(rows, &snapshot.allocation_created_at, &query)?;
         Ok(snapshot.result(page))
     }
-}
-// 核对成本列表边界时，首页面后必须携带同一范围版本，禁止不同授权页拼接。
-fn ensure_page(page: u64, version: Option<&str>) -> Result<()> {
-    crate::support::ensure_deep_page(page, version)
 }
 // 组装成本列表时，使用饱和乘法避免非法大页码溢出。
 fn page_offset(page: u64, size: u32) -> usize {

@@ -517,6 +517,12 @@
         "crates/read-models/erp-read-customer"
       ]
     },
+    "erp-read-finance": {
+      "layer": "read-models",
+      "paths": [
+        "crates/read-models/erp-read-finance"
+      ]
+    },
     "erp-read-models": {
       "layer": "read-models",
       "paths": [

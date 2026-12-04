@@ -154,7 +154,7 @@ flowchart TD
     D_Other --> RM_Other
 
     RM_Sales --> O_O2C
-    RM_Fin --> O_Fin
+    RM_Fin --> Http
     RM_Proc --> O_P2P
     RM_Other --> O_Rev
     RM_Other --> O_Imp
@@ -251,6 +251,8 @@ flowchart TD
 #### 2.1 按业务中心拆分 `erp-read-models`（108,232 行 → 多个 1 万～2.5 万行独立读模型库）
 
 下表按诊断时的目录估算规模。实施时以[跨域读模型清单](../../backend/crates/README.md#跨域读模型)为准。客户中心归 [erp-read-customer](../../backend/crates/read-models/erp-read-customer/README.md)。工作台展示查询与履约队列归 [erp-read-workbench](../../backend/crates/read-models/erp-read-workbench/README.md)，共用事实、审批材料快照与审批绑定查询归 `erp-read-models`。
+
+成本台账与销售单附加费用查询归 [erp-read-finance](../../backend/crates/read-models/erp-read-finance/README.md)。财务过账、采购审批与经营盈亏所用的共享费用事实归 `erp-read-models`。
 
 | 拟拆分子 Crate | 对应现 `erp-read-models/src/` 模块 | 预估行数 | 主要上游领域依赖（大幅收窄） |
 | --- | --- | ---: | --- |

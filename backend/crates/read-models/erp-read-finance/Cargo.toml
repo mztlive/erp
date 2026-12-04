@@ -1,0 +1,25 @@
+[package]
+name = "erp-read-finance"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+application-core = { workspace = true }
+erp-finance = { workspace = true }
+erp-identity = { workspace = true }
+erp-permissions = { workspace = true }
+erp-read-models = { workspace = true }
+erp-sales = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }
+serde = { workspace = true }
+validator = { workspace = true }
+
+[dev-dependencies]
+entity-core = { workspace = true }
+erp-core = { workspace = true }
+erp-identity = { workspace = true, features = ["test-support"] }
+persistence-core = { workspace = true, features = ["test-support"] }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["rt", "macros"] }

@@ -13,13 +13,11 @@ use erp_finance::repository::cost::read_scope::{ALLOCATION_LIMIT, ENTRY_LIMIT};
 use erp_finance::repository::cost::{CostEntryFilter, CostEntryRow};
 use erp_finance::repository::prelude::*;
 use erp_finance::service::cost::{cost_entry_filter, cost_entry_row_view};
-use erp_permissions::Permission as AccessPermission;
 use persistence_core::{Executor, Transactional};
 use versions::VersionFacts;
 
 use super::*;
-use crate::finance::funds_scope::{SourceQuery, WholeAccess};
-use crate::sales_center::access::SalesReadContext;
+use crate::Error;
 
 #[derive(Clone, Default)]
 pub(super) struct CostSelection {
@@ -64,30 +62,14 @@ pub(super) struct Snapshot {
     as_of: String,
 }
 
-struct CostAuthorization {
-    access: Arc<erp_identity::CompiledAccess>,
-    sales: SourceQuery,
-    whole: WholeAccess,
-    context: SalesReadContext,
-    fingerprint: DefaultHasher,
-}
-impl CostAuthorization {
-    // 确定成本列表的适用条件时，部分来源范围禁止探测整笔来源引用，初读与返回前重验使用相同规则。
-    fn require_filter(&self, filter: &CostEntryFilter) -> Result<()> {
-        if self.whole.is_empty() && filter.source_document_id.is_some() {
-            return Err(Error::cost_source_document_filter_unsupported());
-        }
-        Ok(())
-    }
-}
 impl Snapshot {
     // 装配成本列表时，记录授权元信息，金额和范围指纹由同事务读取完成。
-    fn new(access: &CostAuthorization) -> Self {
+    fn new(access: &CostReadScope) -> Self {
         Self {
             rows: vec![],
             allocation_created_at: HashMap::new(),
             version: String::new(),
-            as_of: access.context.as_of.as_utc().to_rfc3339(),
+            as_of: access.root().as_of().as_utc().to_rfc3339(),
         }
     }
     /// 生成成本列表展示时，为当前结果附加已经复验的范围凭据。
@@ -147,80 +129,56 @@ impl CostReadModel {
         &self,
         params: &CostEntryListParams,
         selection: &CostSelection,
-        permission: &AccessPermission,
+        action: CostReadAction,
         actor: &AuditActor,
         expected: Option<&str>,
     ) -> Result<Snapshot> {
-        let snapshot = self.snapshot(params, selection, permission, actor).await?;
-        checked_snapshot(snapshot, expected, || self.current_version(params, selection, permission, actor))
-            .await
+        let snapshot = self.snapshot(params, selection, action, actor).await?;
+        checked_snapshot(snapshot, expected, || self.current_version(params, selection, action, actor)).await
     }
     // 读取成本列表事实时，将身份解析与业务查询放在调用方同一事务中，不复用缓存的授权结论。
     async fn snapshot(
         &self,
         params: &CostEntryListParams,
         selection: &CostSelection,
-        permission: &AccessPermission,
+        action: CostReadAction,
         actor: &AuditActor,
     ) -> Result<Snapshot> {
         let filter = cost_entry_filter(params)?;
         let this = self.clone();
         let actor = actor.clone();
         let selection = selection.clone();
-        let permission = permission.clone();
         self.db
             .client()
             .clone()
             .with_transaction(move |executor| {
                 Box::pin(async move {
-                    let access = this.authorize(&actor, &permission, executor).await?;
+                    let access =
+                        CostReadScope::resolve(&this.rbac, &actor, action, &filter, executor).await?;
                     this.load_snapshot(&filter, &selection, access, executor).await
                 })
             })
             .await
-    }
-    // 检查成本列表资格时，证明目标成本动作并继承销售来源边界；整账职责独立重验。
-    async fn authorize(
-        &self,
-        actor: &AuditActor,
-        permission: &AccessPermission,
-        executor: &mut dyn Executor,
-    ) -> Result<CostAuthorization> {
-        let access = Arc::new(self.rbac.query(actor, permission, executor).await?);
-        let sales =
-            SourceQuery::new(access.clone(), "sales_source")?.ok_or_else(Error::cost_sales_source_missing)?;
-        let context = SalesReadContext::from_access(access.clone(), self.rbac.clone());
-        let whole = WholeAccess::new(access.clone());
-
-        let mut fingerprint = DefaultHasher::new();
-        context.scope_version.hash(&mut fingerprint);
-        whole.version().hash(&mut fingerprint);
-        Ok(CostAuthorization { access, sales, whole, context, fingerprint })
     }
     // 读取成本列表时，隐藏来源条件拒绝，空范围保持空集；完整装载并裁剪后才允许分页。
     async fn load_snapshot(
         &self,
         filter: &CostEntryFilter,
         selection: &CostSelection,
-        mut access: CostAuthorization,
+        access: CostReadScope,
         executor: &mut dyn Executor,
     ) -> Result<Snapshot> {
-        access.context.ensure_current(executor)?;
-        access.whole.ensure_current(executor)?;
         let mut snapshot = Snapshot::new(&access);
-        access.require_filter(filter)?;
 
         let (candidates, allocations, versions) =
             self.candidate_facts(filter, selection, &access, executor).await?;
-        let orders = self.authorized_orders(&versions, &mut access, executor).await?;
-        let whole_ids = self.whole_orders(&versions, &access.whole, executor).await?;
-        whole_ids.hash(&mut access.fingerprint);
-        versions.hash(&mut access.fingerprint);
-        snapshot.project(candidates, allocations, &orders, &whole_ids)?;
+        let visible = access.visibility(&self.db, &versions.entries, &versions.allocations, executor).await?;
+        snapshot.version = versions.scope_version(&visible);
+        let orders = visible.sales_versions.into_iter().map(|(id, _)| id).collect();
+        snapshot.project(candidates, allocations, &orders, &visible.whole_costs)?;
 
         // 来源与整账计划共享根凭证，交付后不得再使用旧读取阶段。
-        access.context.validate(executor).await?;
-        snapshot.version = format!("{:x}", access.fingerprint.finish());
+        self.rbac.validate(access.root(), executor).await?;
         Ok(snapshot)
     }
     // 准备成本列表候选时，候选成本超过上限必须整体拒绝，不把截断集合当成完整统计。
@@ -228,13 +186,12 @@ impl CostReadModel {
         &self,
         filter: &CostEntryFilter,
         id: Option<&str>,
-        access: &CostAuthorization,
+        access: &CostReadScope,
         executor: &mut dyn Executor,
     ) -> Result<Vec<CostEntryRow>> {
-        let candidates =
-            self.db.cost_entries().scope_candidates(filter, id, &access.access, executor).await?;
+        let candidates = self.db.cost_entries().scope_candidates(filter, id, access.root(), executor).await?;
         if candidates.len() > ENTRY_LIMIT {
-            return Err(Error::cost_query_limit());
+            return Err(cost::cost_query_limit());
         }
         Ok(candidates)
     }
@@ -244,7 +201,7 @@ impl CostReadModel {
         &self,
         filter: &CostEntryFilter,
         selection: &CostSelection,
-        access: &CostAuthorization,
+        access: &CostReadScope,
         executor: &mut dyn Executor,
     ) -> Result<(Vec<CostEntryRow>, Vec<CostAllocation>, VersionFacts)> {
         let Some(query) = &selection.allocations else {
@@ -291,7 +248,7 @@ impl CostReadModel {
         for chunk in ids.chunks(500) {
             allocations.extend(self.db.cost_allocations().scope_allocations(chunk, executor).await?);
             if allocations.len() > ALLOCATION_LIMIT {
-                return Err(Error::cost_allocation_query_limit());
+                return Err(cost::cost_allocation_query_limit());
             }
         }
         Ok(allocations)

@@ -6,7 +6,7 @@
 
 - [erp-finance](../../domains/erp-finance/README.md) 拥有应收、应付、收付款、发票、成本及分配事实，维护金额、额度和状态规则、仓储与命令回执。过账编排负责从采购、销售、供应商等领域取得所需事实并协调写入，不另实现核销和分摊规则。
 - [erp-workflow](../../domains/erp-workflow/README.md) 定义审批政策和工作项规则；本 crate 实现审批达到相应结果时的财务动作，例如核销客户回款或为已批准的付款申请派发出纳任务。
-- [erp-read-models](../../read-models/erp-read-models/README.md) 负责财务中心与跨域列表读取。[实际经营盈亏报表](../../read-models/erp-read-reporting/src/actual_profit_loss/mod.rs) 按读取权限和筛选口径聚合正式收入与成本；它不执行过账。Process 可以复用读模型取得来源事实或命令结果视图，但不维护报表口径。
+- [erp-read-models](../../read-models/erp-read-models/README.md) 提供应收应付等单据读取与[共享费用事实](../../read-models/erp-read-models/src/finance/extra_cost.rs)。成本台账与销售单附加费用查询由 HTTP 直接调用 [erp-read-finance](../../read-models/erp-read-finance/README.md)。[实际经营盈亏报表](../../read-models/erp-read-reporting/src/actual_profit_loss/mod.rs) 按读取权限和筛选口径聚合正式收入与成本；它不执行过账。Process 可以复用读模型取得来源事实或命令结果视图，但不维护报表口径。
 
 ## 目录结构
 

@@ -2,6 +2,8 @@
 
 mod allocation;
 mod authorization;
+mod cost;
+pub use cost::{CostReadAction, CostReadScope, CostVisibility};
 mod guard;
 mod invoice;
 mod invoice_files;

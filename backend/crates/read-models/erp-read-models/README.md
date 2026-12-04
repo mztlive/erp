@@ -23,7 +23,7 @@
 | 销售与采购 | [`sales_center`](src/sales_center/mod.rs)：[销售单](src/sales_center/order/mod.rs)、[询价](src/sales_center/inquiry/mod.rs)、[选品册与方案](src/sales_center/selection/mod.rs)；[`purchase_center`](src/purchase_center/mod.rs)：采购列表、对象中心、创建依据与责任规则。 |
 | 商品与供给 | [`catalog_center`](src/catalog_center/mod.rs)：商品中心、配送覆盖及采购责任；[`catalog_supply`](../erp-read-catalog/src/catalog_supply/mod.rs)：商品与供给的跨域聚合及可售资格。 |
 | 履约、库存与逆向业务 | [`fulfillment_center`](src/fulfillment_center/mod.rs)：客户验收资格与登记结果；[`inventory_center`](src/inventory_center/mod.rs)：库存调整详情与审批投影；[`returns_center`](src/returns_center/mod.rs)：采购退货、退款及冲正相关跨域视图。 |
-| 财务单据 | [`finance`](src/finance/mod.rs) 组合应收应付、收付款、开票单据与成本事实。 |
+| 财务单据 | [`finance`](src/finance/mod.rs) 组合应收应付、收付款和开票单据。[共享费用事实](src/finance/extra_cost.rs)供过账、采购审批、经营报表及附加费用查询使用。 |
 | 工作台、审批与授权检查 | [`workbench`](src/workbench/mod.rs)：工作项授权所需的对象事实、写流程与查询共用的实时简报事实、审批材料转授校验和快照采集；内部 [`approval_runtime`](src/approval_runtime/mod.rs) 组装单据审批运行信息；[`approval_subject`](src/approval_subject/mod.rs) 读取审批绑定升级所需的强业务事实；[`access_inspection`](src/access_inspection.rs) 检查权限配置及已接入的销售单条件，不交付单据。 |
 | 导入与集成 | [`import_center`](src/import_center.rs)：导入批次与来源系统名称；[`integration_center`](src/integration_center/mod.rs)：集成异常、对账差异及其责任与证据。 |
 
@@ -65,6 +65,7 @@
 | --- | --- |
 | 客户账户自身资料的普通列表、分配记录 | [erp-customer](../../domains/erp-customer/README.md) 的 Service/Repository。 |
 | 完整客户资料详情，或客户关联的合同、销售与应收摘要 | [erp-read-customer](../erp-read-customer/README.md) 的资料详情、关联业务及应收查询入口。 |
+| 成本列表、详情、分配列表与销售单附加费用列表 | HTTP 调用 [erp-read-finance](../erp-read-finance/README.md) 的授权查询入口。 |
 | 采购列表补齐供应商名称、销售单号、负责人等外域事实 | 本库的 [`purchase_center`](src/purchase_center/mod.rs)。 |
 | 询价、选品册与方案 | 使用本库的 [`inquiry`](src/sales_center/inquiry/mod.rs) 和 [`selection`](src/sales_center/selection/mod.rs)，复用其原权限常量、授权结果和事务快照。 |
 | 供应商履约与结算列表 | 使用 `erp-read-supplier` 的[履约列表](../erp-read-supplier/src/supplier_center/fulfillment_list.rs)和[结算列表](../erp-read-supplier/src/supplier_center/settlement/list.rs)，复用其原权限常量、授权结果和事务快照。 |

@@ -10,7 +10,6 @@ pub mod receivable;
 
 mod search;
 
-pub mod cost;
 pub mod extra_cost;
 pub mod funds_scope;
 pub mod supplier_deposits;

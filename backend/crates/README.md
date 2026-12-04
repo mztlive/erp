@@ -98,6 +98,7 @@
 | --- | --- |
 | [erp-read-catalog](read-models/erp-read-catalog/README.md) | 商品供给、配送覆盖、采购选源及供应商门户目录的跨域读模型。 |
 | [erp-read-customer](read-models/erp-read-customer/README.md) | 查询客户资料详情、关联合同与销售单摘要、应收汇总。 |
+| [erp-read-finance](read-models/erp-read-finance/README.md) | 查询成本台账、成本分配和销售单附加费用。 |
 | [erp-read-models](read-models/erp-read-models/README.md) | 查询合同附件、销售、采购、履约及财务单据，提供工作项授权、审批冻结与展示共用的事实。 |
 | [erp-read-returns](read-models/erp-read-returns/README.md) | 查询销售退货、采购退货、退款和冲正的跨域详情。 |
 | [erp-read-reporting](read-models/erp-read-reporting/README.md) | 查询和导出客户经营质量及非卡券实际经营盈亏。 |

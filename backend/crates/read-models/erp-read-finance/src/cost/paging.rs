@@ -6,7 +6,7 @@ use erp_finance::dto::cost::{
     CostAllocationListQuery, CostAllocationView, PageParams, ScopedCostEntryView, SortDir,
 };
 
-use super::{Error, Result, page_offset};
+use super::{Result, cost, page_offset};
 
 // 调用此入口时，成本列表金额排序使用可见分配份额，稳定次序以成本身份收尾。
 //
@@ -53,8 +53,7 @@ pub(super) fn allocations(
             query.sales_order_id.as_ref().is_none_or(|id| line.sales_order_id.as_deref() == Some(id.as_ref()))
         })
         .map(|line| {
-            let time =
-                created.get(&line.id).copied().ok_or_else(Error::cost_allocation_created_at_missing)?;
+            let time = created.get(&line.id).copied().ok_or_else(cost::cost_allocation_created_at_missing)?;
             Ok((time, line))
         })
         .collect::<Result<Vec<_>>>()?;
