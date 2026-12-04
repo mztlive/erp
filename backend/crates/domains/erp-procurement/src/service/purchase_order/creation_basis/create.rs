@@ -153,10 +153,10 @@ pub fn find_requested_group<'a>(
 /// 一致时返回 `Ok(())`。采购类型或付款条件不一致时返回校验错误。
 pub fn ensure_request_scope(req: &CreatePurchaseOrderFromBasisRequest, scope: &BasisScope) -> Result<()> {
     if req.purchase_type != scope.purchase_type {
-        return Err(crate::error::basis_purchase_type_mismatch());
+        return Err(Error::basis_purchase_type_mismatch());
     }
     if req.payment_term_code.trim() != scope.payment_term_code {
-        return Err(crate::error::basis_payment_term_mismatch());
+        return Err(Error::basis_payment_term_mismatch());
     }
     Ok(())
 }
@@ -284,7 +284,7 @@ pub fn ensure_expected_delivery_within_sales_due(
     sales_due: BusinessDate,
 ) -> Result<()> {
     if expected_delivery_date > sales_due {
-        return Err(crate::error::delivery_beyond_sales_due(sales_due));
+        return Err(Error::delivery_beyond_sales_due(sales_due));
     }
     Ok(())
 }

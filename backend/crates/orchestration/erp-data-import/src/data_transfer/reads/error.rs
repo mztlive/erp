@@ -1,12 +1,5 @@
 use erp_query_error::Error;
 
-pub(super) fn payment_lookup(error: Error) -> Error {
-    match error {
-        Error::CommittedResultUnavailable(payload) => Error::ConflictError(payload),
-        other => other,
-    }
-}
-
 pub(super) fn invalid_workbench_filters() -> Error {
     Error::ValidationError("工作台筛选条件格式不正确".into())
 }
@@ -81,17 +74,4 @@ pub(super) fn payment_task_submission_version_missing() -> Error {
 
 pub(super) fn payment_task_version_missing() -> Error {
     Error::Internal("付款任务版本缺失".into())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn committed_payment_without_a_view_remains_an_export_conflict() {
-        let source = erp_finance_posting::Error::CommittedResultUnavailable("当前资料不可读取".into());
-        assert!(
-            matches!(payment_lookup(source), Error::ConflictError(detail) if detail == "当前资料不可读取")
-        );
-    }
 }

@@ -5,9 +5,9 @@ use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_finance::entity::payable::{PaymentRequestAllocation, SupplierPayment};
 use erp_finance::ports::payment_restoration::PaymentRequestRestorationPort;
+use erp_finance_posting::FinancePostingPorts;
 use erp_finance_posting::finance_posting::payable::payment_request::restore_reversed_payment;
 use erp_finance_posting::wiring::finance_posting_ports;
-use erp_finance_posting::{Error as PostingError, FinancePostingPorts};
 use erp_flow_wiring::return_finance;
 use erp_identity::{AuthorizationService, SharedRbacService};
 use erp_reverse_flow::Error as ReverseError;
@@ -40,58 +40,6 @@ impl PaymentRequestRestorationPort for PaymentRequestRestoration {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<(), Self::Error> {
-        restore_reversed_payment(&self.db, &self.ports, payment, allocations, actor, executor)
-            .await
-            .map_err(map_error)
-    }
-}
-fn map_error(error: PostingError) -> ReverseError {
-    match error {
-        // 恢复步骤在调用方事务内执行，提交后的结果错误在此处不可达。
-        PostingError::CommittedResultUnavailable(_) => {
-            ReverseError::Internal("PAYMENT_RESTORATION_PORT_UNEXPECTED_COMMITTED_RESPONSE".into())
-        },
-        other => other,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use erp_workflow::ErrorCode;
-    use persistence_core::Error as PersistenceError;
-
-    use super::*;
-    #[test]
-    fn restoration_bridge_keeps_structured_failure_and_stable_code() {
-        let code = ErrorCode::ApprovalTaskVersionConflict;
-        assert!(
-            matches!(map_error(PostingError::Coded(code)), ReverseError::Coded(actual) if actual == code)
-        );
-        assert!(
-            matches!(map_error(PostingError::Rbac("rbac-payload".into())), ReverseError::Rbac(value) if value == "rbac-payload")
-        );
-        let source = PersistenceError::EntityMetadataOutOfRange("source-marker");
-        assert!(matches!(
-            map_error(PostingError::OutcomeUnknown(source)),
-            ReverseError::OutcomeUnknown(PersistenceError::EntityMetadataOutOfRange("source-marker"))
-        ));
-    }
-    #[test]
-    fn restoration_bridge_keeps_conflict_distinct_from_validation() {
-        assert!(
-            matches!(map_error(PostingError::ConflictError("version".into())), ReverseError::ConflictError(value) if value == "version")
-        );
-        assert!(
-            matches!(map_error(PostingError::ValidationError("field".into())), ReverseError::ValidationError(value) if value == "field")
-        );
-    }
-
-    #[test]
-    fn restoration_port_rejects_impossible_committed_response() {
-        let error = map_error(PostingError::CommittedResultUnavailable("unreadable invoice contents".into()));
-        assert!(matches!(
-            error,
-            ReverseError::Internal(message) if message == "PAYMENT_RESTORATION_PORT_UNEXPECTED_COMMITTED_RESPONSE"
-        ));
+        restore_reversed_payment(&self.db, &self.ports, payment, allocations, actor, executor).await
     }
 }

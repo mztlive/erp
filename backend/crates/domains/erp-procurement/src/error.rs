@@ -7,21 +7,10 @@ pub use erp_query_error::{Error, Result};
 
 pub use erp_query_error::duplicate::procurement as known_duplicate_index_message;
 
-pub(crate) fn basis_purchase_type_mismatch() -> Error {
-    Error::ValidationError("采购类型与采购来源单据不一致，请核对后重试".to_string())
-}
-
-pub(crate) fn basis_payment_term_mismatch() -> Error {
-    Error::ValidationError("付款条件与采购来源单据不一致，请核对后重试".to_string())
-}
-
-pub(crate) fn delivery_beyond_sales_due(sales_due: impl std::fmt::Display) -> Error {
-    Error::ValidationError(format!("预计交付日不能晚于销售承诺期限 {sales_due}"))
-}
-
-/// 采购授权保留已公开的拒绝、并发与参数校验语义；其余设施失败按内部错误处理。
+/// 保留采购授权的公开分类和命令恢复所需的原始事务错误。
 pub(crate) fn authorization_failure(error: Error) -> Error {
     match error {
+        error if error.command_may_have_committed() => error,
         Error::Forbidden(_) | Error::ConflictError(_) | Error::ValidationError(_) => error,
         Error::RepositoryError(source) => source.into(),
         other => Error::Internal(other.to_string()),
@@ -33,7 +22,7 @@ mod tests {
     use application_core::ErrorClass;
     use mongodb::error::Error as MongoError;
 
-    use super::Error;
+    use crate::Error;
 
     #[test]
     fn procurement_unique_conflicts_keep_original_messages() {
@@ -96,15 +85,15 @@ mod tests {
 
     #[test]
     fn named_basis_constructors_keep_original_texts_and_classes() {
-        let type_mismatch = super::basis_purchase_type_mismatch();
+        let type_mismatch = Error::basis_purchase_type_mismatch();
         assert_eq!(type_mismatch.to_string(), "参数验证失败: 采购类型与采购来源单据不一致，请核对后重试");
         assert_eq!(type_mismatch.class(), ErrorClass::BusinessRule);
 
-        let term_mismatch = super::basis_payment_term_mismatch();
+        let term_mismatch = Error::basis_payment_term_mismatch();
         assert_eq!(term_mismatch.to_string(), "参数验证失败: 付款条件与采购来源单据不一致，请核对后重试");
         assert_eq!(term_mismatch.class(), ErrorClass::BusinessRule);
 
-        let delivery = super::delivery_beyond_sales_due("2026-10-31");
+        let delivery = Error::delivery_beyond_sales_due("2026-10-31");
         assert_eq!(delivery.to_string(), "参数验证失败: 预计交付日不能晚于销售承诺期限 2026-10-31");
         assert_eq!(delivery.class(), ErrorClass::BusinessRule);
     }
@@ -119,6 +108,33 @@ mod tests {
 
         let repository = Error::RepositoryError(persistence_core::Error::OptimisticLockingError);
         assert!(matches!(super::authorization_failure(repository), Error::ConflictError(_)));
+    }
+
+    #[test]
+    fn authorization_failure_preserves_recovery_variants_and_sources() {
+        use persistence_core::Error as PersistenceError;
+
+        let source = || MongoError::custom("original driver detail");
+        for original in [
+            Error::ReceiptDuplicate(PersistenceError::DuplicateKey(source())),
+            Error::TransientTransaction(PersistenceError::TransientTransactionConflict(source())),
+            Error::OutcomeUnknown(PersistenceError::CommitOutcomeUnknown(source())),
+            Error::CommittedResultUnavailable("original read failure".into()),
+        ] {
+            let variant = std::mem::discriminant(&original);
+            let error = super::authorization_failure(original);
+            assert_eq!(std::mem::discriminant(&error), variant);
+            assert!(error.command_may_have_committed());
+            match error {
+                Error::ReceiptDuplicate(PersistenceError::DuplicateKey(driver))
+                | Error::TransientTransaction(PersistenceError::TransientTransactionConflict(driver))
+                | Error::OutcomeUnknown(PersistenceError::CommitOutcomeUnknown(driver)) => {
+                    assert_eq!(driver.get_custom::<&str>(), Some(&"original driver detail"));
+                },
+                Error::CommittedResultUnavailable(detail) => assert_eq!(detail, "original read failure"),
+                other => panic!("unexpected procurement recovery error: {other:?}"),
+            }
+        }
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 mod approval_code;
 pub mod duplicate;
+mod procurement_compat;
 use application_core::{ErrorClass, ValidationIssues};
 pub use approval_code::ErrorCode as WorkflowErrorCode;
 
