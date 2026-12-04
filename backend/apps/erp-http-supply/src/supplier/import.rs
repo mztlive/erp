@@ -8,6 +8,7 @@ use erp_app::http::errors::Result;
 use erp_app::http::extractor::Json;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_import_wiring::{http_error, supplier_import_process};
 
 /// 返回各行成功、重复、失败或结果待确认状态。
 ///
@@ -31,7 +32,7 @@ pub async fn supplier_import_submit(
     Json(request): Json<erp_supplier::dto::import_job::SupplierImportJobRequest>,
 ) -> Result<erp_support::BackgroundJobView> {
     Ok(ApiResponse::ok_with_data(
-        state.application().supplier_import_process().submit(request, &actor).await?,
+        supplier_import_process(state.application()).submit(request, &actor).await.map_err(http_error)?,
     ))
 }
 
@@ -41,5 +42,7 @@ pub async fn supplier_import_failures(
     Extension(actor): Extension<AuditActor>,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Result<erp_supplier::dto::import_job::SupplierImportFailures> {
-    Ok(ApiResponse::ok_with_data(state.application().supplier_import_process().failures(&id, &actor).await?))
+    Ok(ApiResponse::ok_with_data(
+        supplier_import_process(state.application()).failures(&id, &actor).await.map_err(http_error)?,
+    ))
 }

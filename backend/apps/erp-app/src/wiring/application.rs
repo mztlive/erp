@@ -4,11 +4,7 @@ use std::sync::Arc;
 use config::{Config, SafeConfig};
 use erp_connector_dangaoshushu::DangaoshushuRuntime;
 use erp_contract::ContractTemplateService;
-use erp_contract_recognition::{AliyunContractOcr, OpenAiContractExtractor};
 use erp_customer::CustomerAccess;
-use erp_data_import::contract_import::{ContractImportProcess, ContractImportServices, RecognitionProviders};
-use erp_data_import::product_import::ProductImportServices;
-use erp_data_import::sales_inquiry_import::SalesInquiryImportProcess;
 use erp_finance_posting::{FailClosedReturnFinance, ReturnFinancePort};
 use erp_identity::{AuthorizationService, IdentityAuditPort, SharedRbacService};
 use erp_integration::IntegrationAccess;
@@ -45,7 +41,6 @@ use tokio::sync::watch;
 use super::authorization::resource_grants::ResourceGrantRuntime;
 use super::notification::ApprovalNotifications;
 use crate::wiring::approval_actions::{ApprovalActionSource, FailClosedApprovalActions};
-use crate::wiring::catalog_supply_query::MongoCatalogSupplyQuery;
 use crate::wiring::supplier_api::UnavailableSupplierApiGateway;
 use crate::wiring::supplier_fulfillment_gateway::UnavailableSupplierGateway;
 use crate::wiring::workflow::{WorkflowAuth, work_item_service, workflow_audit, workflow_auth};
@@ -304,14 +299,6 @@ impl Application {
             crate::wiring::support_audit::MongoSupportAudit::shared(self.db()),
             crate::wiring::support_documents::MongoBusinessDocument::shared(self.db()),
             self.authorization(),
-        )
-    }
-
-    /// 装配跨 Tier A 与 Tier B 的个人统一任务中心服务。
-    pub fn task_center_service(&self) -> erp_data_import::task_center::TaskCenterService {
-        erp_data_import::task_center::TaskCenterService::new(
-            self.db(),
-            crate::wiring::data_transfer::process(self),
         )
     }
 
@@ -790,5 +777,3 @@ access_token = "test-token-123456"
 }
 
 mod supplier_operations;
-
-mod imports;

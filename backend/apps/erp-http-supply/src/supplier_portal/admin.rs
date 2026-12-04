@@ -1,6 +1,7 @@
 //! 内部专项接口仍使用真实后台身份、专属权限及目标对象范围。
 use std::sync::Arc;
 
+use super::read_authorization::PortalReadAuthorization;
 use application_core::{AuditActor, PageView};
 use axum::Extension;
 use axum::extract::{Path, State};
@@ -9,7 +10,6 @@ use erp_identity::{PortalAccountCreate, PortalAccountUpdate, PortalAccountView, 
 use erp_read_models::supplier_portal::{
     PortalAdminListParams, PortalListParams, PortalOfferingImpactReadService, SupplierPortalReadService,
 };
-use erp_supplier_catalog::supplier_portal::authorization::PortalReadAuthorization;
 use erp_supplier_catalog::supplier_portal::{PortalGrantInput, PortalReview};
 use erp_supply::portal::QuoteAccessGrant;
 use erp_workflow::WorkItemReadService;

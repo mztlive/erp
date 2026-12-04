@@ -4,15 +4,14 @@ use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_catalog::CatalogExt;
 use erp_supply::portal::PortalSupplyExt;
 use erp_supply::repository::SupplierOfferingExt;
-use mongodb::Database;
-use mongodb::bson::{Document, doc};
+use mongodb::bson::{Document, deserialize_from_document, doc};
+use mongodb::{Collection, Database};
 use persistence_core::Executor;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
-use super::super::catalog::PortalCatalogSku;
-use super::catalog_facts::{catalog_projection, current_catalog_facts, join};
-use super::query::{PortalQuery, aggregate};
-use crate::Result;
+use super::pipeline::{catalog_projection, current_catalog_facts, join};
+use super::{CatalogReadError, PortalCatalogSku};
 
 #[derive(Deserialize)]
 struct CatalogPage {
@@ -32,17 +31,20 @@ struct CatalogCount {
 // 返回同一资格过滤下的外部目录和总数。
 //
 // 联查、聚合或允许列表解析失败时拒绝。
-pub(in crate::supplier_portal) async fn catalog_page(
+pub async fn catalog_page(
     db: &Database,
     supplier_id: &str,
-    query: &PortalQuery,
+    q: Option<&str>,
+    skip: i64,
+    page_size: u32,
     executor: &mut dyn Executor,
-) -> Result<(Vec<PortalCatalogSku>, i64)> {
+) -> Result<(Vec<PortalCatalogSku>, i64), CatalogReadError> {
     let collection = db.portal_quote_grants().collection().clone_with_type::<Document>();
-    let page = aggregate::<CatalogPage>(collection, catalog_pipeline(supplier_id, query), executor)
-        .await?
-        .into_iter()
-        .next();
+    let page =
+        aggregate::<CatalogPage>(collection, catalog_pipeline(supplier_id, q, skip, page_size), executor)
+            .await?
+            .into_iter()
+            .next();
     let Some(page) = page else {
         return Ok((Vec::new(), 0));
     };
@@ -51,14 +53,14 @@ pub(in crate::supplier_portal) async fn catalog_page(
 }
 
 // 组装门户定向开放目录的聚合管道时，开放、正式状态与搜索在分页前执行，保持目录和统计一致。
-fn catalog_pipeline(supplier_id: &str, query: &PortalQuery) -> Vec<Document> {
+fn catalog_pipeline(supplier_id: &str, q: Option<&str>, skip: i64, page_size: u32) -> Vec<Document> {
     let mut pipeline = vec![
         doc! {"$match":{"supplier_id":supplier_id,"active":true,"deleted_at":NOT_DELETED_TIMESTAMP_BSON}},
     ];
     pipeline.extend(join(<Database as CatalogExt>::SKUS, "sku_id", "sku"));
     pipeline.extend(current_catalog_facts());
 
-    if let Some(q) = &query.q {
+    if let Some(q) = q {
         let regex = regex::escape(q);
         pipeline.push(doc! {"$match":{"$or":[{"sku.sku_no":{"$regex":&regex,"$options":"i"}},{"revision.name":{"$regex":&regex,"$options":"i"}},{"sku.specification_signature":{"$regex":regex,"$options":"i"}}]}});
     }
@@ -66,7 +68,7 @@ fn catalog_pipeline(supplier_id: &str, query: &PortalQuery) -> Vec<Document> {
     pipeline.push(own_offering(supplier_id));
     pipeline.push(catalog_projection());
     pipeline.push(doc! {"$sort":{"sku_no":1,"id":1}});
-    pipeline.push(doc! {"$facet":{"items":[{"$skip":query.skip},{"$limit":i64::from(query.page_size)}],"count":[{"$count":"total"}]}});
+    pipeline.push(doc! {"$facet":{"items":[{"$skip":skip},{"$limit":i64::from(page_size)}],"count":[{"$count":"total"}]}});
     pipeline
 }
 
@@ -83,11 +85,11 @@ fn own_offering(supplier_id: &str) -> Document {
 // 返回精确当前启用事实，失效身份或指针返回空。
 //
 // 联查或解析失败时拒绝。
-pub(in crate::supplier_portal) async fn current_sku(
+pub(super) async fn current_sku(
     db: &Database,
     sku_id: &str,
     executor: &mut dyn Executor,
-) -> Result<Option<PortalCatalogSku>> {
+) -> Result<Option<PortalCatalogSku>, CatalogReadError> {
     let mut pipeline = vec![doc! {"$match":{"id":sku_id}}, doc! {"$replaceWith":{"sku":"$$ROOT"}}];
     pipeline.extend(current_catalog_facts());
     pipeline.push(catalog_projection());
@@ -97,4 +99,18 @@ pub(in crate::supplier_portal) async fn current_sku(
         .into_iter()
         .next()
         .map(PortalCatalogSku::freeze_current))
+}
+
+async fn aggregate<T: DeserializeOwned>(
+    collection: Collection<Document>,
+    pipeline: Vec<Document>,
+    executor: &mut dyn Executor,
+) -> Result<Vec<T>, CatalogReadError> {
+    let documents: Vec<Document> = persistence_core::aggregate::rows(&collection, pipeline, executor).await?;
+    documents
+        .into_iter()
+        .map(|document| {
+            deserialize_from_document(document).map_err(|error| CatalogReadError::Decode(error.to_string()))
+        })
+        .collect()
 }

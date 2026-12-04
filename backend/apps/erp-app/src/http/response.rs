@@ -34,9 +34,27 @@ where
 {
     // 把业务信封序列化为 JSON，并用其状态码作为真实 HTTP 状态；无法转换的状态回退到 HTTP 500。
     fn into_response(self) -> Response {
-        let http_status = StatusCode::from_u16(self.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-        (http_status, Json(self)).into_response()
+        let Self { status, message, code, required_permission, field_errors, retryable, data, success } =
+            self;
+        let data = data.as_ref().map(|value| value as &dyn erased_serde::Serialize);
+        json_envelope(ApiResponse {
+            status,
+            message,
+            code,
+            required_permission,
+            field_errors,
+            retryable,
+            data,
+            success,
+        })
     }
+}
+
+// 各类业务数据共用信封和 HTTP 响应的序列化入口，数据仍直接写入同一 JSON 响应体。
+#[inline(never)]
+fn json_envelope(envelope: ApiResponse<&dyn erased_serde::Serialize>) -> Response {
+    let http_status = StatusCode::from_u16(envelope.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    (http_status, Json(envelope)).into_response()
 }
 
 impl ApiResponse<()> {
@@ -126,6 +144,7 @@ mod tests {
     use axum::body::to_bytes;
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
+    use serde::{Serialize, Serializer};
     use serde_json::{Value, json};
 
     use super::ApiResponse;
@@ -184,5 +203,30 @@ mod tests {
                 "success": false
             })
         );
+    }
+
+    #[tokio::test]
+    async fn shared_response_serializer_keeps_payload_and_serialization_rejection() {
+        struct Invalid;
+
+        impl Serialize for Invalid {
+            fn serialize<S: Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+                Err(serde::ser::Error::custom("invalid response payload"))
+            }
+        }
+
+        async fn compare<T: Serialize>(data: T) {
+            let envelope = ApiResponse::ok_with_data(data);
+            let expected = (StatusCode::OK, axum::Json(&envelope)).into_response();
+            let actual = envelope.into_response();
+            assert_eq!(actual.status(), expected.status());
+            assert_eq!(actual.headers(), expected.headers());
+            let expected = to_bytes(expected.into_body(), usize::MAX).await.unwrap();
+            let actual = to_bytes(actual.into_body(), usize::MAX).await.unwrap();
+            assert_eq!(actual, expected);
+        }
+
+        compare(json!({ "rows": [{ "message": "测试\n数据" }], "count": 1 })).await;
+        compare(Invalid).await;
     }
 }

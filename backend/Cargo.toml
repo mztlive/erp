@@ -10,6 +10,7 @@ members = [
   "apps/erp-http-trade",
   "apps/erp-approval-dispatch",
   "apps/erp-flow-wiring",
+  "apps/erp-import-wiring",
   "apps/erp-timeline-access",
   "apps/erp-server",
   # 领域
@@ -39,6 +40,7 @@ members = [
   "crates/orchestration/erp-demo-data",
   "crates/orchestration/erp-file-assets",
   "crates/orchestration/erp-finance-posting",
+  "crates/orchestration/erp-invoice-task-sync",
   "crates/orchestration/erp-fulfillment-execution",
   "crates/orchestration/erp-master-data",
   "crates/orchestration/erp-order-to-cash",
@@ -48,6 +50,7 @@ members = [
   "crates/orchestration/erp-supplier-orders",
   "crates/orchestration/erp-supply-settlement",
   # 读模型
+  "crates/read-models/erp-read-catalog",
   "crates/read-models/erp-read-models",
   "crates/read-models/erp-read-returns",
   # 外部适配器
@@ -112,6 +115,7 @@ erp-data-import = { path = "crates/orchestration/erp-data-import" }
 erp-demo-data = { path = "crates/orchestration/erp-demo-data" }
 erp-file-assets = { path = "crates/orchestration/erp-file-assets" }
 erp-finance-posting = { path = "crates/orchestration/erp-finance-posting" }
+erp-invoice-task-sync = { path = "crates/orchestration/erp-invoice-task-sync" }
 erp-fulfillment-execution = { path = "crates/orchestration/erp-fulfillment-execution" }
 erp-master-data = { path = "crates/orchestration/erp-master-data" }
 erp-order-to-cash = { path = "crates/orchestration/erp-order-to-cash" }
@@ -121,6 +125,7 @@ erp-supplier-catalog = { path = "crates/orchestration/erp-supplier-catalog" }
 erp-supplier-orders = { path = "crates/orchestration/erp-supplier-orders" }
 erp-supply-settlement = { path = "crates/orchestration/erp-supply-settlement" }
 # 读模型
+erp-read-catalog = { path = "crates/read-models/erp-read-catalog" }
 erp-read-models = { path = "crates/read-models/erp-read-models" }
 erp-read-returns = { path = "crates/read-models/erp-read-returns" }
 # 外部适配器
@@ -153,10 +158,10 @@ erp-http-supply = { path = "apps/erp-http-supply" }
 erp-http-trade = { path = "apps/erp-http-trade" }
 erp-approval-dispatch = { path = "apps/erp-approval-dispatch" }
 erp-flow-wiring = { path = "apps/erp-flow-wiring" }
+erp-import-wiring = { path = "apps/erp-import-wiring" }
 erp-timeline-access = { path = "apps/erp-timeline-access" }
 reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls"] }
-rig-core = { version = "=0.43.0", default-features = false }
-rig-agent = { version = "=0.43.0", default-features = false }
+schemars = "1.2.2"
 bytes = "1"
 
 # 异步运行时
@@ -254,28 +259,23 @@ rust_xlsxwriter = "=0.100.0"
 # Excel 导入（xlsx 为 zip 包）
 zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
 
-# 日常 debug：压缩调试信息以加快 codegen 和链接。
-# 完整调试器用 `cargo build --profile debugging`。
+# 日常开发构建省去调试信息，降低代码生成与链接开销。
+# 需要源代码行号或变量信息时使用 `cargo build --profile debugging`。
 [profile.dev]
-debug = "line-tables-only"
-incremental = true
-
-# 冷编译的代码生成主要耗在依赖上。默认 opt-level 0，只把登录和每个请求的热路径
-# （argon2、bson、serde、mongodb）留在 opt-level 2，避免 dev 二进制的鉴权与文档编解码变慢。
-# 工作区 crate 仍不优化，增量编译速度不受影响。
-[profile.dev.package."*"]
 debug = false
-opt-level = 0
+incremental = true
+codegen-units = 32
 
+# 加快跨工作区反复展开的过程宏。应用与普通依赖仍使用默认 opt-level 0。
+[profile.dev.build-override]
+opt-level = 1
+
+# 保留登录和每个请求的鉴权、文档编解码优化。
 [profile.dev.package.argon2]
 opt-level = 2
 
 [profile.dev.package.bson]
 opt-level = 2
-
-# 驱动代码生成在 opt-level 2 下单独占满一个核。dev 改为 0，bson/serde 仍为 2，文档编解码速度保留。
-[profile.dev.package.mongodb]
-opt-level = 0
 
 [profile.dev.package.serde]
 opt-level = 2
@@ -286,11 +286,34 @@ opt-level = 2
 [profile.dev.package.serde_json]
 opt-level = 2
 
-# release 小改动复用工作区 crate 的编译结果，保持默认 opt-level = 3。
-# 显式保留 16 个代码生成单元，避免开启增量时切换到默认的 256。
+# 保留 release 语义和增量编译，减少 LLVM 优化与跨代码生成单元的链接工作。
 [profile.release]
+opt-level = 1
+lto = "off"
 incremental = true
 codegen-units = 16
+
+# 保留鉴权、文档编解码和异步调度的优化级别。
+[profile.release.package.argon2]
+opt-level = 3
+
+[profile.release.package.blake2]
+opt-level = 3
+
+[profile.release.package.bson]
+opt-level = 3
+
+[profile.release.package.serde]
+opt-level = 3
+
+[profile.release.package.serde_core]
+opt-level = 3
+
+[profile.release.package.serde_json]
+opt-level = 3
+
+[profile.release.package.tokio]
+opt-level = 3
 
 [profile.debugging]
 inherits = "dev"

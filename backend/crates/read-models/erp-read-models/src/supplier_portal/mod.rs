@@ -2,9 +2,7 @@
 
 mod applications;
 mod catalog;
-mod image_source;
 mod impacts;
-pub use image_source::{PortalSkuImageSource, portal_sku_image_source};
 mod management;
 pub use impacts::{
     PortalImpactLine, PortalImpactTask, PortalOfferingImpactReadService, PortalOfferingImpactView,
@@ -21,7 +19,7 @@ use std::sync::Arc;
 
 use application_core::AuditActor;
 use async_trait::async_trait;
-pub use catalog::PortalCatalogSku;
+pub use erp_read_catalog::portal_catalog::{PortalCatalogSku, PortalSkuImageSource};
 pub use management::PortalGrantView;
 use mongodb::Database;
 use persistence_core::Executor;
@@ -35,6 +33,15 @@ use crate::Result;
 pub use crate::supplier_center::offering::portal::{
     PortalOfferingParams, PortalOfferingReadService, PortalOfferingView, PortalRevisionView,
 };
+
+/// 读取已授权 SKU 的精确当前展示图片和来源版本。
+pub async fn portal_sku_image_source(
+    db: &Database,
+    sku_id: &str,
+    executor: &mut dyn Executor,
+) -> Result<Option<PortalSkuImageSource>> {
+    Ok(erp_read_catalog::portal_catalog::portal_sku_image_source(db, sku_id, executor).await?)
+}
 
 /// 外部统一分页筛选，只能收窄当前供应商的授权结果。
 #[derive(Clone, Debug, Default, Deserialize)]

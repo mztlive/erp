@@ -14,6 +14,7 @@ use erp_app::http::errors::Error;
 use erp_app::http::extractor::Query;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_import_wiring::{http_error, task_center_service};
 
 /// 分页查询当前认证账号的统一任务中心列表（覆盖 Tier A + Tier B）。
 pub async fn list(
@@ -21,7 +22,7 @@ pub async fn list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<TaskCenterListParams>,
 ) -> Result<Response, Error> {
-    let page = state.application().task_center_service().list(&params, &actor).await?;
+    let page = task_center_service(state.application()).list(&params, &actor).await.map_err(http_error)?;
     Ok(private(ApiResponse::ok_with_data(page).into_response()))
 }
 
@@ -31,7 +32,8 @@ pub async fn detail(
     Extension(actor): Extension<AuditActor>,
     Path((source, id)): Path<(TaskCenterSource, String)>,
 ) -> Result<Response, Error> {
-    let item = state.application().task_center_service().detail(source, &id, &actor).await?;
+    let item =
+        task_center_service(state.application()).detail(source, &id, &actor).await.map_err(http_error)?;
     Ok(private(ApiResponse::ok_with_data(item).into_response()))
 }
 

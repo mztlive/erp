@@ -14,6 +14,7 @@ use erp_app::http::errors::Error;
 use erp_app::http::rate_limit::Error as RateLimitError;
 use erp_app::http::state::HttpState;
 use erp_app::http::tasks::RequestTasks;
+use erp_import_wiring::{contract_import_process, http_error};
 
 type Result<T> = std::result::Result<T, Error>;
 static CAPACITY: OnceLock<Arc<Semaphore>> = OnceLock::new();
@@ -25,7 +26,7 @@ pub(crate) async fn start(state: HttpState, actor: AuditActor, id: String) -> Re
         .clone()
         .try_acquire_owned()
         .map_err(|_| Error::RateLimited(RateLimitError::ConcurrencyExceeded))?;
-    let process = state.application().contract_import_process();
+    let process = contract_import_process(state.application());
     let claiming = process.clone();
     let claimant = actor.clone();
     let task_id = id.clone();
@@ -33,7 +34,7 @@ pub(crate) async fn start(state: HttpState, actor: AuditActor, id: String) -> Re
     launch(
         &tasks,
         permit,
-        async move { claiming.claim(&task_id, &claimant).await.map_err(Into::into) },
+        async move { claiming.claim(&task_id, &claimant).await.map_err(http_error) },
         move |attempt| execute(state, process, actor, id, attempt),
     )
     .await

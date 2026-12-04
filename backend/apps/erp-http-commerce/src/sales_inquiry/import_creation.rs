@@ -11,6 +11,7 @@ use erp_app::http::errors::{Error, Result};
 use erp_app::http::extractor::Json;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_import_wiring::{http_error, inquiry_import_process};
 
 /// 校验客户绑定的新建文件，不创建空草稿。
 /// multipart 必须包含一个 customer_id 和一个 file，身份取当前账号。
@@ -23,11 +24,10 @@ pub async fn creation_preview(
 ) -> Result<InquiryImportPreviewView> {
     let (customer, name, bytes) = read_upload(multipart).await?;
     Ok(ApiResponse::ok_with_data(
-        state
-            .application()
-            .inquiry_import_process()
+        inquiry_import_process(state.application())
             .preview_creation(&actor, &customer, &name, bytes)
-            .await?,
+            .await
+            .map_err(http_error)?,
     ))
 }
 
@@ -41,7 +41,10 @@ pub async fn creation_confirm(
     Json(request): Json<CreateInquiryImportCommand>,
 ) -> Result<InquiryImportResult> {
     Ok(ApiResponse::ok_with_data(
-        state.application().inquiry_import_process().create_from_preview(&actor, request).await?,
+        inquiry_import_process(state.application())
+            .create_from_preview(&actor, request)
+            .await
+            .map_err(http_error)?,
     ))
 }
 

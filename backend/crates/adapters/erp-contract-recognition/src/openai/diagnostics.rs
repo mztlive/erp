@@ -2,17 +2,12 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
-use rig_agent::agent::{AgentHook, HookContext, OutcomeAction, OutcomeEvent};
-use rig_agent::completion::{PromptError, StructuredOutputError};
-use rig_core::ProviderError;
-use rig_core::completion::CompletionResponse;
-use rig_core::http_client::{HeaderMap, StatusCode};
+use reqwest::header::HeaderMap;
 use serde_json::Value as JsonValue;
 
 use super::Result;
-use super::output::{DecodeError, validate_response};
+use super::output::DecodeError;
 use super::rejection::Rejection;
-use super::transport::Failure;
 
 #[derive(Clone, Default)]
 pub(super) struct Diagnostics(Arc<Mutex<ResponseMetadata>>);
@@ -20,10 +15,9 @@ pub(super) struct Diagnostics(Arc<Mutex<ResponseMetadata>>);
 #[derive(Default)]
 struct ResponseMetadata {
     status: Option<u16>,
-    transport_failure: Option<Failure>,
     request_id: Option<String>,
     headers: Vec<(String, String)>,
-    sdk_error: Option<String>,
+    transport_error: Option<String>,
     response_body: Option<String>,
     decoded_response: Option<JsonValue>,
     finish_reason: Option<String>,
@@ -31,83 +25,9 @@ struct ResponseMetadata {
     rejection: Rejection,
 }
 
-impl ResponseMetadata {
-    fn record_provider_error(
-        &mut self,
-        sdk_error: String,
-        status: Option<StatusCode>,
-        headers: Option<&HeaderMap>,
-        body: Option<&str>,
-    ) {
-        self.sdk_error = Some(sdk_error);
-        if let Some(status) = status {
-            self.status = Some(status.as_u16());
-        }
-        if let Some(headers) = headers {
-            if self.headers.is_empty() {
-                self.headers = response_headers(headers);
-            }
-            if self.request_id.is_none() {
-                self.request_id = request_id(headers);
-            }
-        }
-
-        if self.rejection.body_state.is_none()
-            && let Some(body) = body
-        {
-            self.rejection = Rejection::parse(body.to_owned());
-        }
-    }
-}
-
-impl AgentHook for Diagnostics {
-    async fn on_outcome(&self, _: &HookContext, event: OutcomeEvent<'_>) -> OutcomeAction {
-        if let Some(response) = event.completion() {
-            self.output(response);
-            if let Err(error) = validate_response(response) {
-                self.output_error(&error);
-                return OutcomeAction::stop(error.to_string());
-            }
-        }
-        OutcomeAction::proceed()
-    }
-}
-
 impl Diagnostics {
     fn metadata(&self) -> MutexGuard<'_, ResponseMetadata> {
         self.0.lock().unwrap_or_else(|error| error.into_inner())
-    }
-
-    // 发送请求或读取响应正文失败时，存下原传输分类，避免 Rig 包装错误后丢失超时阶段等信息；锁中毒仍写入。
-    pub(super) fn transport_failure(&self, failure: Failure) {
-        self.metadata().transport_failure = Some(failure);
-    }
-
-    // 提取失败分类时取回底层传输错误，以补足 Rig 报告中丢失的类型；未记录时返回 None，锁中毒仍读取。
-    pub(super) fn failure(&self) -> Option<Failure> {
-        self.metadata().transport_failure
-    }
-
-    // Rig 提取失败后补记 SDK 错误及供应商响应；模型调用阶段的供应商错误沿用专门的诊断路径。
-    // 若响应 hook 已给出更具体的校验原因，不用后续取消错误覆盖。
-    pub(super) fn extraction_error(&self, error: &StructuredOutputError) {
-        if let StructuredOutputError::PromptError(PromptError::CompletionError(error)) = error {
-            self.error(error);
-            return;
-        }
-
-        let mut metadata = self.metadata();
-        metadata.record_provider_error(
-            format!("{error:?}"),
-            error.provider_response_status(),
-            error.provider_response_headers(),
-            error.provider_response_body(),
-        );
-
-        // hook 已记录完成状态等具体拒绝原因时，不用取消错误覆盖。
-        if metadata.validation_error.is_none() {
-            metadata.validation_error = Some(error.to_string());
-        }
     }
 
     // 成功响应的正文读完后保留一份有损 UTF-8 文本，供诊断 JSON 解码及输出校验失败；锁中毒仍写入。
@@ -115,14 +35,14 @@ impl Diagnostics {
         self.metadata().response_body = Some(String::from_utf8_lossy(body).into_owned());
     }
 
-    // 响应 hook 在校验完成结果前保存原始响应对象和结束原因，便于区分模型截断与提交结构异常。
-    pub(super) fn output(&self, response: &CompletionResponse) {
+    // 保存原始 JSON 和结束原因，便于区分模型截断与提交结构异常。
+    pub(super) fn output(&self, response: JsonValue, finish_reason: Option<String>) {
         let mut metadata = self.metadata();
-        metadata.decoded_response = Some(response.raw.clone());
-        metadata.finish_reason = response.finish_reason().map(|reason| format!("{reason:?}"));
+        metadata.decoded_response = Some(response);
+        metadata.finish_reason = finish_reason;
     }
 
-    // 响应 hook 或领域结果转换拒绝输出时，保留具体校验原因供任务结束日志使用。
+    // 保留具体校验原因供任务结束日志使用。
     pub(super) fn output_error(&self, error: &DecodeError) {
         self.metadata().validation_error = Some(error.to_string());
     }
@@ -150,15 +70,8 @@ impl Diagnostics {
         self.metadata().rejection = rejection;
     }
 
-    // Rig 报告供应商错误时收集调试文本、状态、响应头与可用正文，便于和 HTTP 记录对照。
-    // 已有拒绝正文状态时保留传输层记录，不用 SDK 转述覆盖。
-    pub(super) fn error(&self, error: &ProviderError) {
-        self.metadata().record_provider_error(
-            format!("{error:?}"),
-            error.provider_response_status(),
-            error.provider_response_headers(),
-            error.provider_response_body(),
-        );
+    pub(super) fn error(&self, error: &reqwest::Error) {
+        self.metadata().transport_error = Some(format!("{error:?}"));
     }
 
     // 提取结束后按结果写一条任务日志，用开始时间计算耗时；失败时附上阶段、错误码与收集到的响应证据。
@@ -187,7 +100,7 @@ impl Diagnostics {
                 provider_error_code = metadata.rejection.code.as_deref(),
                 provider_error_param = metadata.rejection.param.as_deref(),
                 provider_error_message = metadata.rejection.message.as_deref(),
-                provider_response_headers = ?metadata.headers, provider_sdk_error = metadata.sdk_error.as_deref(),
+                provider_response_headers = ?metadata.headers, provider_sdk_error = metadata.transport_error.as_deref(),
                 provider_response_body = metadata.response_body.as_deref(),
                 provider_decoded_response = metadata.decoded_response.as_ref().map(JsonValue::to_string).as_deref(),
                 provider_finish_reason = metadata.finish_reason.as_deref(),
@@ -218,11 +131,10 @@ fn response_headers(headers: &HeaderMap) -> Vec<(String, String)> {
 mod tests {
     use std::thread;
 
-    use rig_core::http_client::{Error as HttpError, HeaderValue};
+    use reqwest::header::HeaderValue;
 
     use super::super::invalid_output;
     use super::super::tests::{capture, event};
-    use super::super::transport::TimeoutSource;
     use super::*;
 
     #[tokio::test]
@@ -230,7 +142,6 @@ mod tests {
         for poisoned in [false, true] {
             let diagnostics = Diagnostics::default();
             assert_eq!(diagnostics.status(), None);
-            assert!(diagnostics.failure().is_none());
             let mut headers = HeaderMap::new();
             headers.insert("x-request-id", HeaderValue::from_static("req-recovery"));
             diagnostics.response(429, &headers);
@@ -248,16 +159,10 @@ mod tests {
             }
 
             assert_eq!(diagnostics.status(), Some(429));
-            diagnostics.transport_failure(Failure::Timeout(TimeoutSource::ResponseBody));
-            assert!(matches!(diagnostics.failure(), Some(Failure::Timeout(TimeoutSource::ResponseBody))));
             diagnostics.body(b"original response\xff");
             let body = r#"{"error":{"code":"vendor-limit","message":"try later"}}"#;
             diagnostics.rejection(Rejection::parse(body.into()));
             diagnostics.output_error(&DecodeError::Shape("original output failure"));
-            let error = ProviderError::from(HttpError::instance(Failure::ResponseSize));
-            diagnostics.error(&error);
-            diagnostics
-                .extraction_error(&StructuredOutputError::PromptError(PromptError::Report(error.report())));
 
             let (_, logs) = capture(async {
                 let result: Result<()> = Err(invalid_output());

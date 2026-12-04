@@ -2,14 +2,63 @@ use std::future::Future;
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
 
+use bytes::Bytes;
 use erp_contract::entity::recognition::{ConfirmImport, ContractField, OcrPage};
-use rig_core::http_client::{HeaderMap, HeaderValue, StatusCode};
-use rig_core::test_utils::RecordingHttpClient;
+use reqwest::header::{HeaderMap, HeaderValue};
+use reqwest::{Request, StatusCode};
 use serde_json::{Value, json};
 use tracing::Instrument;
 use tracing::instrument::WithSubscriber;
 
+use super::transport::{RequestError, ResponsesTransport, receive};
 use super::*;
+
+#[derive(Clone, Default)]
+struct RecordingHttpClient {
+    status: StatusCode,
+    headers: HeaderMap,
+    body: Bytes,
+    requests: Arc<Mutex<Vec<RecordedRequest>>>,
+}
+
+#[derive(Clone)]
+struct RecordedRequest {
+    uri: String,
+    headers: HeaderMap,
+    body: Vec<u8>,
+}
+
+impl RecordingHttpClient {
+    fn new(body: impl Into<Bytes>) -> Self {
+        Self { body: body.into(), ..Self::default() }
+    }
+
+    fn with_status(status: StatusCode, body: impl Into<Bytes>, headers: HeaderMap) -> Self {
+        Self { status, headers, ..Self::new(body) }
+    }
+
+    fn requests(&self) -> Vec<RecordedRequest> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+impl ResponsesTransport for RecordingHttpClient {
+    async fn send(
+        &self,
+        request: Request,
+        diagnostics: &Diagnostics,
+    ) -> std::result::Result<Bytes, RequestError> {
+        self.requests.lock().unwrap().push(RecordedRequest {
+            uri: request.url().to_string(),
+            headers: request.headers().clone(),
+            body: request.body().and_then(reqwest::Body::as_bytes).unwrap().to_vec(),
+        });
+        let mut response = http::Response::new(self.body.clone());
+        *response.status_mut() = self.status;
+        *response.headers_mut() = self.headers.clone();
+        receive(response.into(), diagnostics).await
+    }
+}
 
 fn extractor() -> OpenAiContractExtractor {
     OpenAiContractExtractor::new(
@@ -71,7 +120,7 @@ fn response(content: &str, status: &str) -> String {
 }
 
 #[tokio::test]
-async fn rig_sends_all_pages_as_data_and_decodes_typed_evidence() {
+async fn sends_all_pages_as_data_and_decodes_typed_evidence() {
     let (document, output) = sample();
     let http = RecordingHttpClient::new(response(&output.to_string(), "completed"));
     let extraction = extractor().extract_with(&document, http.clone(), Diagnostics::default()).await.unwrap();
@@ -117,7 +166,7 @@ async fn rig_sends_all_pages_as_data_and_decodes_typed_evidence() {
 }
 
 #[tokio::test]
-async fn rig_derives_strict_submit_schema_and_preserves_configured_openai_model() {
+async fn derives_strict_submit_schema_and_preserves_configured_openai_model() {
     let (document, output) = sample();
     let http = RecordingHttpClient::new(response(&output.to_string(), "completed"));
     let mut extractor = extractor();
@@ -337,9 +386,10 @@ async fn sanitizes_provider_errors_and_never_retries() {
         (504, "AI_TIMEOUT"),
         (400, "AI_REJECTED"),
     ] {
-        let http = RecordingHttpClient::with_error(
+        let http = RecordingHttpClient::with_status(
             StatusCode::from_u16(status).unwrap(),
             "secret-key confidential-contract",
+            HeaderMap::new(),
         );
         let error =
             extractor().extract_with(&document, http.clone(), Diagnostics::default()).await.unwrap_err();
@@ -515,12 +565,8 @@ async fn rejects_chat_completions_envelope_without_fallback() {
 
 #[tokio::test]
 async fn cancels_pending_request_at_deadline_without_retry() {
-    use std::future::{Future, pending, ready};
-    use std::sync::Arc;
+    use std::future::pending;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-
-    use bytes::Bytes;
-    use rig_core::http_client::{self, LazyBody, MultipartForm, Request, Response, StreamingResponse};
 
     struct PendingHttp {
         calls: Arc<AtomicUsize>,
@@ -532,40 +578,12 @@ async fn cancels_pending_request_at_deadline_without_retry() {
             self.0.store(true, Ordering::SeqCst);
         }
     }
-    impl HttpClientExt for PendingHttp {
-        fn send<T, U>(
-            &self,
-            _: Request<T>,
-        ) -> impl Future<Output = http_client::Result<Response<LazyBody<U>>>> + Send + 'static
-        where
-            T: Into<Bytes> + Send,
-            U: From<Bytes> + Send + 'static,
-        {
+    impl ResponsesTransport for PendingHttp {
+        async fn send(&self, _: Request, _: &Diagnostics) -> std::result::Result<Bytes, RequestError> {
             self.calls.fetch_add(1, Ordering::SeqCst);
-            let guard = Guard(self.dropped.clone());
-            async move {
-                tracing::error!("sdk-private-payload");
-                let _guard = guard;
-                pending().await
-            }
-        }
-        fn send_multipart<U>(
-            &self,
-            _: Request<MultipartForm>,
-        ) -> impl Future<Output = http_client::Result<Response<LazyBody<U>>>> + Send + 'static
-        where
-            U: From<Bytes> + Send + 'static,
-        {
-            ready(Err(http_client::Error::instance(Failure::Unsupported)))
-        }
-        fn send_streaming<T>(
-            &self,
-            _: Request<T>,
-        ) -> impl Future<Output = http_client::Result<StreamingResponse>> + Send
-        where
-            T: Into<Bytes> + Send,
-        {
-            ready(Err(http_client::Error::instance(Failure::Unsupported)))
+            let _guard = Guard(self.dropped.clone());
+            tracing::error!("transport-private-payload");
+            pending().await
         }
     }
 
@@ -583,7 +601,7 @@ async fn cancels_pending_request_at_deadline_without_retry() {
     assert_eq!(finished["fields"]["timeout_source"], "application_deadline");
     assert_eq!(finished["fields"]["error_code"], "AI_TIMEOUT");
     assert!(finished["fields"].get("http_status").is_none());
-    assert!(serde_json::to_string(&logs).unwrap().contains("sdk-private-payload"));
+    assert!(serde_json::to_string(&logs).unwrap().contains("transport-private-payload"));
 
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert!(dropped.load(Ordering::SeqCst));
@@ -641,8 +659,6 @@ async fn invalid_output_logs_original_response_and_specific_validation_failure()
     ] {
         let body = raw.to_string();
         let diagnostics = Diagnostics::default();
-        diagnostics.response(200, &HeaderMap::new());
-        diagnostics.body(body.as_bytes());
         let http = RecordingHttpClient::new(body.clone());
         let (result, logs) = capture(extractor().extract_with(&document, http.clone(), diagnostics)).await;
         assert_eq!(result.unwrap_err().code, "AI_INVALID_OUTPUT");
@@ -664,8 +680,8 @@ async fn successful_call_logs_model_endpoint_and_task_context() {
     let mut headers = HeaderMap::new();
     headers.insert("x-request-id", HeaderValue::from_static("req-success-123"));
     headers.insert("set-cookie", HeaderValue::from_static("private-cookie"));
-    diagnostics.response(200, &headers);
-    let http = RecordingHttpClient::new(response(&output.to_string(), "completed"));
+    let http =
+        RecordingHttpClient::with_status(StatusCode::OK, response(&output.to_string(), "completed"), headers);
     let (result, logs) = capture(async {
         let span = tracing::info_span!(
             "contract_import",
@@ -685,7 +701,7 @@ async fn successful_call_logs_model_endpoint_and_task_context() {
     assert_eq!(started["span"]["model"], "contract-model");
     assert_eq!(started["span"]["base_url"], "https://gateway.example/compatible/v1/");
     assert_eq!(started["span"]["protocol"], "responses");
-    assert_eq!(started["span"]["extraction_method"], "rig_extractor");
+    assert_eq!(started["span"]["extraction_method"], "responses_tool");
     assert_eq!(started["span"]["output_tool"], "submit");
     assert_eq!(started["span"]["prompt_version"], "contract-v4");
 
@@ -706,7 +722,7 @@ async fn upstream_timeout_logs_original_provider_body_headers_and_request_id() {
         let mut headers = HeaderMap::new();
         headers.insert("x-dashscope-request-id", HeaderValue::from_static("req-upstream-123"));
         headers.insert("set-cookie", HeaderValue::from_static("private-cookie"));
-        let http = RecordingHttpClient::with_error_headers(
+        let http = RecordingHttpClient::with_status(
             StatusCode::from_u16(status).unwrap(),
             "secret-key confidential-contract",
             headers,
@@ -757,35 +773,15 @@ fn transport_timeouts_keep_distinct_sources_and_the_existing_business_code() {
         (TimeoutSource::ResponseHeaders, "response_headers"),
         (TimeoutSource::ResponseBody, "response_body"),
     ] {
-        let error = ProviderError::from(HttpError::instance(Failure::Timeout(source)));
-        let (failure, timeout_source) = provider_failure(&error);
+        let (failure, timeout_source) = transport_failure(Failure::Timeout(source));
         assert_eq!(failure, ImportFailure::new("AI_TIMEOUT", "合同字段提取超时，请稍后重试"));
         assert_eq!(timeout_source, Some(expected));
-        let diagnostics = Diagnostics::default();
-        diagnostics.transport_failure(Failure::Timeout(source));
-        let report = StructuredOutputError::PromptError(PromptError::Report(error.report()));
-        let (result, timeout_source) = extraction_failure(&report, &diagnostics);
-        assert_eq!(result, ImportFailure::new("AI_TIMEOUT", "合同字段提取超时，请稍后重试"));
-        assert_eq!(timeout_source, Some(expected));
     }
 
-    let error = ProviderError::from(HttpError::instance(Failure::Unavailable));
-    let (failure, timeout_source) = provider_failure(&error);
+    let (failure, timeout_source) = transport_failure(Failure::Unavailable);
     assert_eq!(failure, ImportFailure::new("AI_UNAVAILABLE", "字段提取服务暂不可用，请稍后重试"));
     assert_eq!(timeout_source, None);
-}
-
-#[test]
-fn rig_error_reports_preserve_transport_failures_without_misclassifying_output() {
-    for (failure, code) in
-        [(Failure::Unavailable, "AI_UNAVAILABLE"), (Failure::ResponseSize, "AI_INVALID_OUTPUT")]
-    {
-        let diagnostics = Diagnostics::default();
-        diagnostics.transport_failure(failure);
-        let error = ProviderError::from(HttpError::instance(failure));
-        let report = StructuredOutputError::PromptError(PromptError::Report(error.report()));
-        let (result, source) = extraction_failure(&report, &diagnostics);
-        assert_eq!(result.code, code);
-        assert_eq!(source, None);
-    }
+    let (failure, timeout_source) = transport_failure(Failure::ResponseSize);
+    assert_eq!(failure.code, "AI_INVALID_OUTPUT");
+    assert_eq!(timeout_source, None);
 }

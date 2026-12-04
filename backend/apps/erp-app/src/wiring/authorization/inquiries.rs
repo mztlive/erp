@@ -1,5 +1,4 @@
 //! 询价和导入预览的事实及静态查询实现绑定。
-use erp_data_import::sales_inquiry_import::preview_facts_reader;
 use erp_identity::Result;
 use erp_order_to_cash::authorization_bindings::{
     inquiry_facts, inquiry_mapping, procurement_facts, procurement_mapping,
@@ -8,6 +7,9 @@ use erp_permissions::{internal, resources, sales_inquiry};
 use mongodb::Database;
 
 use super::{FactsBindings, MappingBindings};
+
+mod preview;
+use preview::preview_facts_reader;
 
 // 绑定销售询价、精确采购任务和本人导入预览的完整实现。
 // 按资源唯一的事实和按权限唯一的查询映射。

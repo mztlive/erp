@@ -1,14 +1,15 @@
 //! 带调用方执行器的聚合读取；阶段顺序由拥有集合的仓储确定。
 mod cursor;
 pub use cursor::RowCursor;
-use futures_util::TryStreamExt;
-use mongodb::Collection;
+use mongodb::action::Aggregate;
 use mongodb::bson::{Document, doc};
 use mongodb::options::FindOptions;
+use mongodb::{ClientSession, Collection};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use crate::executor::session;
+use crate::raw_cursor::{self, RawRowCursor};
 use crate::{Executor, Result};
 
 /// 用调用方的执行器运行仓储组装的完整聚合管道，收集并解码所有结果。事务游标继续借原会话，不结束当前读取阶段；
@@ -18,10 +19,23 @@ pub async fn rows<T: DeserializeOwned + Send + Sync>(
     pipeline: Vec<Document>,
     executor: &mut dyn Executor,
 ) -> Result<Vec<T>> {
-    let operation = collection.aggregate(pipeline).with_type::<T>();
-    Ok(match session(executor) {
-        Some(session) => operation.session(&mut *session).await?.stream(session).try_collect().await?,
-        None => operation.await?.try_collect().await?,
+    let mut session = session(executor);
+    let mut cursor = open_raw_aggregate(collection.aggregate(pipeline), session.as_deref_mut()).await?;
+    let mut rows = Vec::new();
+    while let Some(row) = cursor.next(session.as_deref_mut()).await? {
+        rows.push(raw_cursor::decode(row)?);
+    }
+    Ok(rows)
+}
+
+async fn open_raw_aggregate(
+    operation: Aggregate<'_>,
+    session: Option<&mut ClientSession>,
+) -> Result<RawRowCursor> {
+    let operation = operation.with_type();
+    Ok(match session {
+        Some(session) => RawRowCursor::Transactional(operation.session(session).await?),
+        None => RawRowCursor::Independent(operation.await?),
     })
 }
 
@@ -70,15 +84,18 @@ pub async fn count<T: Send + Sync>(
 
 #[cfg(test)]
 mod tests {
-    use mongodb::bson::{deserialize_from_slice, doc, serialize_to_vec};
+    use mongodb::bson::{doc, serialize_to_raw_document_buf};
+    use mongodb::error::ErrorKind;
 
     use super::Count;
+    use crate::Error;
+    use crate::raw_cursor::decode;
 
     #[test]
     fn aggregate_count_decodes_both_bson_integer_widths() {
         let cases = [(doc! { "count": 1_i32 }, 1), (doc! { "count": 2_147_483_648_i64 }, 2_147_483_648)];
         for (row, expected) in cases {
-            let count = deserialize_from_slice::<Count>(&serialize_to_vec(&row).unwrap()).unwrap();
+            let count = decode::<Count>(&serialize_to_raw_document_buf(&row).unwrap()).unwrap();
             assert_eq!(count.count, expected);
         }
     }
@@ -86,7 +103,10 @@ mod tests {
     #[test]
     fn aggregate_count_rejects_invalid_values() {
         for row in [doc! {}, doc! { "count": -1_i32 }, doc! { "count": "1" }] {
-            assert!(deserialize_from_slice::<Count>(&serialize_to_vec(&row).unwrap()).is_err());
+            let raw = serialize_to_raw_document_buf(&row).unwrap();
+            assert!(
+                matches!(decode::<Count>(&raw), Err(Error::DatabaseError(error)) if matches!(error.kind.as_ref(), ErrorKind::Bson(_)))
+            );
         }
     }
 }

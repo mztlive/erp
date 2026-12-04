@@ -774,17 +774,7 @@ mod tests {
             Error::from(wiring_errors::Error::from(erp_finance_posting::Error::CommittedResultUnavailable(
                 "private invoice customer total=123 account scope revoked".into(),
             ))),
-            Error::from(erp_order_to_cash::Error::from(
-                erp_finance_posting::Error::CommittedResultUnavailable("private invoice".into()),
-            )),
-            Error::from(erp_data_import::Error::from(erp_order_to_cash::Error::from(
-                erp_finance_posting::Error::CommittedResultUnavailable("private invoice".into()),
-            ))),
-            Error::from(wiring_errors::Error::from(erp_data_import::Error::from(
-                erp_order_to_cash::Error::from(erp_finance_posting::Error::CommittedResultUnavailable(
-                    "private invoice".into(),
-                )),
-            ))),
+            Error::from(erp_order_to_cash::Error::CommittedResultUnavailable("private invoice".into())),
         ];
         for error in sources {
             let response = error.into_response();

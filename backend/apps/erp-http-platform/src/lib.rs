@@ -3,7 +3,6 @@ pub mod access_control;
 pub mod admin;
 pub mod auth;
 pub mod bulk_job;
-pub mod data_transfer;
 pub mod demo_master_data;
 pub mod document_registry;
 pub mod integration_ops;
@@ -14,6 +13,8 @@ pub mod party;
 pub mod region;
 pub mod source_registry;
 pub mod task_center;
+
+pub use erp_import_wiring::http::data_transfer;
 
 #[path = "routes/access_control.rs"]
 mod route_access_control;

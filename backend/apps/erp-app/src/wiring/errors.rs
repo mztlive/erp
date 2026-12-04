@@ -103,7 +103,6 @@ macro_rules! from_domain {
 }
 
 from_domain!(erp_identity, Rbac);
-from_domain!(erp_data_import, Rbac, Coded, CommittedResultUnavailable);
 from_domain!(erp_supplier_catalog, Rbac, Coded);
 from_domain!(erp_approval_runtime, Rbac, Coded);
 from_domain!(erp_file_assets);

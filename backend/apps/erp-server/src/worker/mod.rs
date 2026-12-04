@@ -10,6 +10,9 @@ use std::time::Duration;
 
 use axum::Router;
 use background_runtime::BackgroundRunner;
+use erp_import_wiring::{
+    brand_import_process, customer_import_process, product_import_process, supplier_import_process,
+};
 use erp_order_to_cash::background::SalesSelectionTaskAdapter;
 use erp_order_to_cash::sales_selection::SalesSelectionProcess;
 use erp_supplier_catalog::background::{
@@ -133,10 +136,10 @@ impl Workers {
 // Worker 启动时按既有认领顺序注册导入、供应商目录采纳、选品及投影刷新适配器；目录流程装配失败时不启动消费循环。
 fn build_runner(state: &Application) -> Result<BackgroundRunner> {
     Ok(BackgroundRunner::new(Duration::from_secs(2))
-        .register(state.product_import_process())
-        .register(state.supplier_import_process())
-        .register(state.brand_import_process())
-        .register(state.customer_import_process())
+        .register(product_import_process(state))
+        .register(supplier_import_process(state))
+        .register(brand_import_process(state))
+        .register(customer_import_process(state))
         .register(SupplierCatalogAdoptionTaskAdapter::new(
             state.db(),
             state.supplier_catalog_adoption_process()?,

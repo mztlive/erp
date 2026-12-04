@@ -132,6 +132,17 @@ from_domain!(erp_integration);
 from_domain!(erp_supply);
 from_domain!(erp_returns);
 
+impl From<erp_read_catalog::portal_catalog::CatalogReadError> for Error {
+    fn from(error: erp_read_catalog::portal_catalog::CatalogReadError) -> Self {
+        use erp_read_catalog::portal_catalog::CatalogReadError;
+
+        match error {
+            CatalogReadError::Persistence(error) => Self::from(error),
+            CatalogReadError::Decode(message) => Self::Internal(message),
+        }
+    }
+}
+
 impl From<persistence_core::Error> for Error {
     // 保留持久化分类和原错误，重复键冲突按索引所属领域生成提示。
     fn from(error: persistence_core::Error) -> Self {
@@ -220,9 +231,6 @@ impl AuditFailure for Error {
         matches!(self, Self::OutcomeUnknown(_))
     }
 }
-
-// 读取合同的错误载荷保持类型化。
-from_domain!(erp_read_models, Rbac, Coded);
 
 #[cfg(test)]
 mod tests {
@@ -461,19 +469,17 @@ mod tests {
     }
 
     #[test]
-    fn read_model_bridge_preserves_typed_errors_and_workflow_code() {
-        let error = Error::from(erp_read_models::Error::ReceiptDuplicate(named_duplicate("receipt-index")));
-        assert!(
-            matches!(&error, Error::ReceiptDuplicate(source) if source.duplicate_index_name() == Some("receipt-index"))
-        );
-        assert!(error.command_may_have_committed());
+    fn catalog_read_errors_keep_decode_and_persistence_failures_distinct() {
+        use erp_read_catalog::portal_catalog::CatalogReadError;
 
-        let code = WorkflowErrorCode::ApprovalAlreadyStarted;
-        assert!(
-            matches!(Error::from(erp_read_models::Error::Coded(code)), Error::Coded(actual) if actual == code)
-        );
-        assert!(
-            matches!(Error::from(erp_read_models::Error::Rbac("rbac".to_string())), Error::Rbac(message) if message == "rbac")
-        );
+        assert!(matches!(
+            Error::from(CatalogReadError::Decode("document field".into())),
+            Error::Internal(message) if message == "document field"
+        ));
+        let error = persistence_core::Error::EntityMetadataOutOfRange("version");
+        assert!(matches!(
+            Error::from(CatalogReadError::Persistence(error)),
+            Error::RepositoryError(persistence_core::Error::EntityMetadataOutOfRange("version"))
+        ));
     }
 }

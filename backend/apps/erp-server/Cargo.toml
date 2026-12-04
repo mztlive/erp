@@ -20,6 +20,7 @@ background-runtime = { workspace = true }
 chrono = { workspace = true }
 config = { workspace = true }
 erp-app = { workspace = true }
+erp-import-wiring = { workspace = true }
 erp-approval-dispatch = { workspace = true }
 erp-flow-wiring = { workspace = true }
 erp-audit = { workspace = true }

@@ -8,7 +8,7 @@ use erp_core::common::time::Instant;
 use erp_core::ids::FileAssetId;
 use erp_identity::{PortalActor, PortalIdentityService};
 use erp_permissions::supplier_portal;
-use erp_read_models::supplier_portal::{PortalSkuImageSource, portal_sku_image_source};
+use erp_read_catalog::portal_catalog::{PortalSkuImageSource, portal_sku_image_source};
 use erp_supply::portal::{PortalOfferingService, PortalSupplyExt};
 use erp_support::FileAssetExt;
 use erp_support::entity::file_asset::{FileAsset, FileAssetData, RetentionClass};

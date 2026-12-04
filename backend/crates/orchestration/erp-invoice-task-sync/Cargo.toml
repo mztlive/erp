@@ -1,0 +1,13 @@
+[package]
+name = "erp-invoice-task-sync"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+erp-core = { workspace = true }
+erp-finance = { workspace = true }
+erp-workflow = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }
+thiserror = { workspace = true }

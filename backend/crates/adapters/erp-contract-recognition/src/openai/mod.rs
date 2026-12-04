@@ -1,4 +1,4 @@
-//! Rig OpenAI Responses API 到合同全文提取 Port 的适配。
+//! OpenAI Responses API 到合同全文提取 Port 的适配。
 mod diagnostics;
 mod output;
 mod rejection;
@@ -6,25 +6,36 @@ mod rejection;
 mod tests;
 mod transport;
 
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use diagnostics::Diagnostics;
 use erp_contract::entity::recognition::{ContractExtraction, ImportFailure, OcrDocument};
 use erp_contract::ports::recognition::ContractExtractor;
-use rig_agent::completion::{PromptError, StructuredOutputError};
-use rig_agent::extractor::ExtractorBuilder;
-use rig_core::http_client::{Error as HttpError, HttpClientExt};
-use rig_core::providers::openai::OpenAIConfig;
-use rig_core::{ErrorKind, ProviderError};
-use serde_json::json;
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue};
+use reqwest::{Method, Request, Url};
+use serde_json::{Value, json};
 use tokio::time::timeout;
-use transport::{BoundedHttp, Failure};
+
+use crate::errors::openai::{
+    ai_invalid_output as invalid_output, ai_timeout as timeout_error, ai_unavailable as unavailable,
+};
+use transport::{BoundedHttp, Failure, RequestError, ResponsesTransport};
 
 type Result<T> = std::result::Result<T, ImportFailure>;
 const PROMPT_VERSION: &str = "contract-v4";
+const INSTRUCTIONS: &str = concat!(
+    "You are an AI assistant whose purpose is to extract structured data from the provided text.\n",
+    "You will have access to a `submit` function that defines the structure of the data to extract from the provided text.\n",
+    "Use the `submit` function to submit the structured data.\n",
+    "Be sure to fill out every field and ALWAYS CALL THE `submit` function, even with default values!!!.\n",
+    "\n=============== ADDITIONAL INSTRUCTIONS ===============\n",
+    include_str!("prompt.txt"),
+);
+static SUBMIT_SCHEMA: LazyLock<Value> = LazyLock::new(|| schemars::schema_for!(output::Output).to_value());
 
-/// 每个任务冻结配置；仅允许 Rig submit 输出，无业务工具及主数据访问权限，不自动重试。
+/// 每个任务冻结配置；仅允许 submit 输出，无业务工具及主数据访问权限，不自动重试。
 pub struct OpenAiContractExtractor {
     provider_id: String,
     base_url: String,
@@ -55,61 +66,71 @@ impl OpenAiContractExtractor {
         }
     }
 
+    fn request(&self, document: &OcrDocument) -> Result<Request> {
+        let count = u32::try_from(document.pages.len()).map_err(|_| invalid_output())?;
+        document.validate(count)?;
+        let prompt = serde_json::to_string(&document.pages).map_err(|_| invalid_output())?;
+        let url = Url::parse(&format!("{}/responses", self.base_url.trim_end_matches('/')))
+            .map_err(|_| unavailable())?;
+        let mut authorization =
+            HeaderValue::from_str(&format!("Bearer {}", self.api_key)).map_err(|_| unavailable())?;
+        authorization.set_sensitive(true);
+        let mut request = Request::new(Method::POST, url);
+        request.headers_mut().insert(AUTHORIZATION, authorization);
+        request.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        let body = json!({
+            "model": self.model,
+            "instructions": INSTRUCTIONS,
+            "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": prompt}]}],
+            "tools": [{
+                "type": "function",
+                "name": "submit",
+                "description": "Submit the structured data you extracted from the provided text.",
+                "parameters": &*SUBMIT_SCHEMA,
+                "strict": true,
+            }],
+            "tool_choice": "required",
+            "max_output_tokens": self.max_output_tokens,
+            "store": false,
+            "parallel_tool_calls": false,
+        });
+        *request.body_mut() = Some(serde_json::to_vec(&body).map_err(|_| invalid_output())?.into());
+        Ok(request)
+    }
+
     #[tracing::instrument(name = "contract_ai", skip_all, fields(
         provider_id = %self.provider_id, page_count = document.pages.len(),
         model = %self.model, base_url = %self.base_url,
-        protocol = "responses", extraction_method = "rig_extractor", output_tool = "submit",
+        protocol = "responses", extraction_method = "responses_tool", output_tool = "submit",
         prompt_version = PROMPT_VERSION,
         timeout_seconds = self.timeout.as_secs(), max_output_tokens = self.max_output_tokens
     ))]
     async fn extract_with(
         &self,
         document: &OcrDocument,
-        http: impl HttpClientExt + 'static,
+        http: impl ResponsesTransport,
         diagnostics: Diagnostics,
     ) -> Result<ContractExtraction> {
-        let count = u32::try_from(document.pages.len()).map_err(|_| invalid_output())?;
-        document.validate(count)?;
-        let prompt = serde_json::to_string(&document.pages).map_err(|_| invalid_output())?;
-
-        let client = OpenAIConfig::new(self.api_key.clone())
-            .with_base_url(self.base_url.trim_end_matches('/'))
-            .connect(http);
-        let mut model = client.responses(&self.model);
-        model.wire = model.wire.with_strict_tools();
-        let extractor = ExtractorBuilder::<output::Output>::new(model)
-            .append_preamble(include_str!("prompt.txt"))
-            .max_tokens(self.max_output_tokens)
-            .additional_params(json!({"store": false, "parallel_tool_calls": false}))
-            .add_hook(diagnostics.clone())
-            .retries(0)
-            .build();
-
-        let extraction = extractor.extract(prompt).record_content_telemetry(true);
+        let request = self.request(document)?;
         let start = Instant::now();
         tracing::info!(event = "contract_ai_started", "开始提取合同字段");
-        // SDK 与适配器共享任务上下文，错误正文由诊断字段完整记录。
-        let (result, timeout_source) = match timeout(self.timeout, extraction).await {
+        let (result, timeout_source) = match timeout(self.timeout, http.send(request, &diagnostics)).await {
             Err(_) => {
                 let (error, source) = deadline_failure(&diagnostics);
                 (Err(error), source)
             },
             Ok(Err(error)) => {
-                diagnostics.extraction_error(&error);
-                let (error, source) = extraction_failure(&error, &diagnostics);
+                let (error, source) = match error {
+                    RequestError::Rejected(status) => status_failure(status),
+                    RequestError::Transport(failure) => transport_failure(failure),
+                };
                 (Err(error), source)
             },
-            Ok(Ok(response)) => {
-                let reported = response
-                    .completion_calls
-                    .last()
-                    .and_then(|call| call.raw["model"].as_str())
-                    .unwrap_or("unreported");
-                let result = output::convert(response.output, &self.model, reported, &self.provider_id)
-                    .map_err(|error| {
-                        diagnostics.output_error(&error);
-                        invalid_output()
-                    });
+            Ok(Ok(body)) => {
+                let result = self.decode(&body, &diagnostics).map_err(|error| {
+                    diagnostics.output_error(&error);
+                    invalid_output()
+                });
                 (result, None)
             },
         };
@@ -117,56 +138,26 @@ impl OpenAiContractExtractor {
         diagnostics.finish(start, &result, timeout_source);
         result
     }
+
+    fn decode(
+        &self,
+        body: &[u8],
+        diagnostics: &Diagnostics,
+    ) -> std::result::Result<ContractExtraction, output::DecodeError> {
+        let response: Value = serde_json::from_slice(body).map_err(output::DecodeError::Deserialize)?;
+        let finish_reason = output::finish_reason(&response);
+        let result = output::decode(&response, finish_reason.as_deref(), &self.model, &self.provider_id);
+        diagnostics.output(response, finish_reason);
+        result
+    }
 }
 
 #[async_trait]
 impl ContractExtractor for OpenAiContractExtractor {
     async fn extract(&self, document: &OcrDocument) -> Result<ContractExtraction> {
-        let diagnostics = Diagnostics::default();
-        let http = BoundedHttp::new(self.timeout, diagnostics.clone()).map_err(|_| unavailable())?;
-        self.extract_with(document, http, diagnostics).await
+        let http = BoundedHttp::new(self.timeout).map_err(|_| unavailable())?;
+        self.extract_with(document, http, Diagnostics::default()).await
     }
-}
-
-fn extraction_failure(
-    error: &StructuredOutputError,
-    diagnostics: &Diagnostics,
-) -> (ImportFailure, Option<&'static str>) {
-    if let StructuredOutputError::PromptError(PromptError::CompletionError(error)) = error {
-        return provider_failure(error);
-    }
-    if let Some(status) = error.provider_response_status().filter(|status| !status.is_success()) {
-        return status_failure(status.as_u16());
-    }
-
-    // Rig runtime 的 ErrorReport 不保留自定义 Rust 错误类型，传输边界保留原始分类。
-    if let Some(failure) = diagnostics.failure() {
-        return transport_failure(failure);
-    }
-    if let StructuredOutputError::PromptError(PromptError::Report(report)) = error
-        && report.kind == ErrorKind::Http
-    {
-        return (unavailable(), None);
-    }
-    (invalid_output(), None)
-}
-
-use crate::errors::openai::{
-    ai_invalid_output as invalid_output, ai_timeout as timeout_error, ai_unavailable as unavailable,
-};
-
-fn provider_failure(error: &ProviderError) -> (ImportFailure, Option<&'static str>) {
-    if let Some(status) = error.provider_response_status() {
-        // Responses 解码失败也可能保留 HTTP 200；这不是供应商拒绝请求。
-        return if status.is_success() { (invalid_output(), None) } else { status_failure(status.as_u16()) };
-    }
-    let ProviderError::Http(error) = error else { return (invalid_output(), None) };
-    if let HttpError::Instance(inner) = error.as_ref()
-        && let Some(failure) = inner.downcast_ref::<Failure>()
-    {
-        return transport_failure(*failure);
-    }
-    (unavailable(), None)
 }
 
 fn status_failure(status: u16) -> (ImportFailure, Option<&'static str>) {
@@ -192,6 +183,6 @@ fn transport_failure(failure: Failure) -> (ImportFailure, Option<&'static str>) 
     match failure {
         Failure::Timeout(source) => (timeout_error(), Some(source.as_str())),
         Failure::ResponseSize => (invalid_output(), None),
-        Failure::Unavailable | Failure::Unsupported => (unavailable(), None),
+        Failure::Unavailable => (unavailable(), None),
     }
 }

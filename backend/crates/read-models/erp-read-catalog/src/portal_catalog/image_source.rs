@@ -4,9 +4,8 @@ use mongodb::Database;
 use persistence_core::Executor;
 use serde::Serialize;
 
-use super::PortalCatalogSku;
-use super::repository::catalog::current_sku;
-use crate::Result;
+use super::repository::current_sku;
+use super::{CatalogReadError, PortalCatalogSku};
 
 /// 图片来自当前 SKU 图或其精确当前商品修订的公共轮播主图。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -39,7 +38,7 @@ pub async fn portal_sku_image_source(
     db: &Database,
     sku_id: &str,
     executor: &mut dyn Executor,
-) -> Result<Option<PortalSkuImageSource>> {
+) -> Result<Option<PortalSkuImageSource>, CatalogReadError> {
     Ok(current_sku(db, sku_id, executor).await?.and_then(PortalSkuImageSource::from_catalog))
 }
 

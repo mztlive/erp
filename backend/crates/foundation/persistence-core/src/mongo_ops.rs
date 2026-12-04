@@ -4,16 +4,16 @@
 //! `&mut ClientSession`，`find` 还会返回类型不同的 `SessionCursor`。本模块把这层分支
 //! 收敛到一处，使 Repository 只面向 [`Executor`](crate::Executor) 编写一份实现。
 //!
-//! 各操作返回装箱的 `BoxFuture` 而非 `async fn`：驱动内部的游标、会话等类型不再泄漏到
-//! 调用方 Future 中，上层 Port 实现证明 `Send` 时不必逐层展开驱动类型（erp-processes
-//! 全量编译实测减少约 20%）。改回 `async fn` 前须重新评估编译耗时。
+//! 不需要编解码实体的操作复用驱动的具体 Action 类型。泛型入口只构造 Action，会话与执行逻辑
+//! 由非泛型 Future 处理。批量查询同样复用原始 BSON 游标，每条记录在推进游标前解码成实体。
 
 use std::borrow::Borrow;
+use std::future::Future;
 
-use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use mongodb::Collection;
-use mongodb::bson::{Bson, Document, doc};
+use mongodb::action::{CountDocuments, Delete, Distinct, Update};
+use mongodb::bson::{Bson, Document, RawDocument, RawDocumentBuf, doc};
 use mongodb::options::{FindOptions, ReturnDocument};
 use mongodb::results::{DeleteResult, UpdateResult};
 use serde::de::DeserializeOwned;
@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::Executor;
 use crate::errors::Result;
 use crate::executor::session;
+use crate::raw_cursor::{RawRowCursor, decode};
 
 /// 按执行器是否携带会话，展开 MongoDB 驱动的带/不带 `session` 调用。
 ///
@@ -87,15 +88,11 @@ pub fn update_one<'a, T>(
     update: Document,
     upsert: bool,
     executor: &'a mut dyn Executor,
-) -> BoxFuture<'a, Result<UpdateResult>>
+) -> impl Future<Output = Result<UpdateResult>> + Send + 'a
 where
     T: Send + Sync + 'a,
 {
-    Box::pin(async move {
-        executor.next_read();
-        let result = exec_with_session!(executor, collection.update_one(filter, update).upsert(upsert));
-        Ok(result)
-    })
+    execute_update(collection.update_one(filter, update).upsert(upsert), executor)
 }
 
 /// 将同一更新应用于全部命中文档，返回匹配与修改计数供批处理核对；沿用当前执行器，写入尝试前结束旧读取阶段。
@@ -104,15 +101,11 @@ pub fn update_many<'a, T>(
     filter: Document,
     update: Document,
     executor: &'a mut dyn Executor,
-) -> BoxFuture<'a, Result<UpdateResult>>
+) -> impl Future<Output = Result<UpdateResult>> + Send + 'a
 where
     T: Send + Sync + 'a,
 {
-    Box::pin(async move {
-        executor.next_read();
-        let result = exec_with_session!(executor, collection.update_many(filter, update));
-        Ok(result)
-    })
+    execute_update(collection.update_many(filter, update), executor)
 }
 
 /// 批量依赖文档现值计算新字段时，提交领域构造的过滤和更新管道，并返回匹配计数供核对完整 CAS。
@@ -122,15 +115,16 @@ pub fn update_many_pipeline<'a, T>(
     filter: Document,
     pipeline: Vec<Document>,
     executor: &'a mut dyn Executor,
-) -> BoxFuture<'a, Result<UpdateResult>>
+) -> impl Future<Output = Result<UpdateResult>> + Send + 'a
 where
     T: Send + Sync + 'a,
 {
-    Box::pin(async move {
-        executor.next_read();
-        let result = exec_with_session!(executor, collection.update_many(filter, pipeline));
-        Ok(result)
-    })
+    execute_update(collection.update_many(filter, pipeline), executor)
+}
+
+async fn execute_update<'a>(operation: Update<'a>, executor: &'a mut dyn Executor) -> Result<UpdateResult> {
+    executor.next_read();
+    Ok(exec_with_session!(executor, operation))
 }
 
 /// 当前字段必须同时生成历史事实、推进版本等场景，可用管道原子计算并返回更新后的文档。领域负责过滤与管道；
@@ -158,15 +152,11 @@ pub fn delete_many<'a, T>(
     collection: &'a Collection<T>,
     filter: Document,
     executor: &'a mut dyn Executor,
-) -> BoxFuture<'a, Result<DeleteResult>>
+) -> impl Future<Output = Result<DeleteResult>> + Send + 'a
 where
     T: Send + Sync + 'a,
 {
-    Box::pin(async move {
-        executor.next_read();
-        let result = exec_with_session!(executor, collection.delete_many(filter));
-        Ok(result)
-    })
+    execute_delete(collection.delete_many(filter), executor)
 }
 
 /// 仅需物理删除一条匹配记录时使用，调用方可凭删除计数识别未命中；沿用原执行器，写入尝试前撤销旧凭证。
@@ -174,15 +164,16 @@ pub fn delete_one<'a, T>(
     collection: &'a Collection<T>,
     filter: Document,
     executor: &'a mut dyn Executor,
-) -> BoxFuture<'a, Result<DeleteResult>>
+) -> impl Future<Output = Result<DeleteResult>> + Send + 'a
 where
     T: Send + Sync + 'a,
 {
-    Box::pin(async move {
-        executor.next_read();
-        let result = exec_with_session!(executor, collection.delete_one(filter));
-        Ok(result)
-    })
+    execute_delete(collection.delete_one(filter), executor)
+}
+
+async fn execute_delete<'a>(operation: Delete<'a>, executor: &'a mut dyn Executor) -> Result<DeleteResult> {
+    executor.next_read();
+    Ok(exec_with_session!(executor, operation))
 }
 
 /// 用本次读取的执行器取第一条匹配记录；不改变读取阶段，无匹配返回 `None`，查询或反序列化错误照常上报。
@@ -202,33 +193,41 @@ where
 
 /// 按过滤及排序、分页等选项取完本次游标。若有会话，每次游标读取都继续借用同一会话；
 /// 任何查询、取数或解码错误均返回，不交付部分结果。
-pub fn find_many<'a, T>(
-    collection: &'a Collection<T>,
+pub async fn find_many<T>(
+    collection: &Collection<T>,
     filter: Document,
     options: FindOptions,
-    executor: &'a mut dyn Executor,
-) -> BoxFuture<'a, Result<Vec<T>>>
+    executor: &mut dyn Executor,
+) -> Result<Vec<T>>
 where
-    T: DeserializeOwned + Send + Sync + 'a,
+    T: DeserializeOwned + Send + Sync,
 {
-    Box::pin(async move {
-        let mut documents = Vec::new();
-        match session(executor) {
-            Some(session) => {
-                let mut cursor = collection.find(filter).with_options(options).session(&mut *session).await?;
-                while let Some(document) = cursor.next(&mut *session).await.transpose()? {
-                    documents.push(document);
-                }
-            },
-            None => {
-                let mut cursor = collection.find(filter).with_options(options).await?;
-                while let Some(document) = cursor.next().await.transpose()? {
-                    documents.push(document);
-                }
-            },
-        }
-        Ok(documents)
+    let mut documents = Vec::new();
+    visit_find(collection.clone_with_type(), filter, options, executor, &mut |document| {
+        documents.push(decode(document)?);
+        Ok(())
     })
+    .await?;
+    Ok(documents)
+}
+
+async fn visit_find(
+    collection: Collection<RawDocumentBuf>,
+    filter: Document,
+    options: FindOptions,
+    executor: &mut dyn Executor,
+    visit: &mut (dyn FnMut(&RawDocument) -> Result<()> + Send),
+) -> Result<()> {
+    let operation = collection.find(filter).with_options(options);
+    let mut session = session(executor);
+    let mut cursor = match session.as_deref_mut() {
+        Some(session) => RawRowCursor::Transactional(operation.session(session).await?),
+        None => RawRowCursor::Independent(operation.await?),
+    };
+    while let Some(document) = cursor.next(session.as_deref_mut()).await? {
+        visit(document)?;
+    }
+    Ok(())
 }
 
 /// 只判断条件是否命中时投影 `_id` 并在首条停止，不载入完整业务文档。
@@ -237,16 +236,21 @@ pub fn exists<'a, T>(
     collection: &'a Collection<T>,
     filter: Document,
     executor: &'a mut dyn Executor,
-) -> BoxFuture<'a, Result<bool>>
+) -> impl Future<Output = Result<bool>> + Send + 'a
 where
     T: Send + Sync + 'a,
 {
-    Box::pin(async move {
-        let collection = collection.clone_with_type::<ExistsDocument>();
-        let projection = doc! { "_id": 1 };
-        let document = exec_with_session!(executor, collection.find_one(filter).projection(projection));
-        Ok(document.is_some())
-    })
+    exists_document(collection.clone_with_type(), filter, executor)
+}
+
+async fn exists_document(
+    collection: Collection<ExistsDocument>,
+    filter: Document,
+    executor: &mut dyn Executor,
+) -> Result<bool> {
+    let projection = doc! { "_id": 1 };
+    let document = exec_with_session!(executor, collection.find_one(filter).projection(projection));
+    Ok(document.is_some())
 }
 
 /// 存在性查询只关心是否命中；忽略 `_id` 的存储类型及所有业务字段。
@@ -258,14 +262,15 @@ pub fn count_documents<'a, T>(
     collection: &'a Collection<T>,
     filter: Document,
     executor: &'a mut dyn Executor,
-) -> BoxFuture<'a, Result<u64>>
+) -> impl Future<Output = Result<u64>> + Send + 'a
 where
     T: Send + Sync + 'a,
 {
-    Box::pin(async move {
-        let count = exec_with_session!(executor, collection.count_documents(filter));
-        Ok(count)
-    })
+    execute_count(collection.count_documents(filter), executor)
+}
+
+async fn execute_count<'a>(operation: CountDocuments<'a>, executor: &'a mut dyn Executor) -> Result<u64> {
+    Ok(exec_with_session!(executor, operation))
 }
 
 /// 需要字段候选值时在原读取阶段做去重，不暴露或撤销事务边界；结果保留 BSON 类型，读取失败返回持久化错误。
@@ -274,11 +279,15 @@ pub fn distinct<'a, T>(
     field: &'a str,
     filter: Document,
     executor: &'a mut dyn Executor,
-) -> BoxFuture<'a, Result<Vec<Bson>>>
+) -> impl Future<Output = Result<Vec<Bson>>> + Send + 'a
 where
     T: Send + Sync + 'a,
 {
-    Box::pin(async move { Ok(exec_with_session!(executor, collection.distinct(field, filter))) })
+    execute_distinct(collection.distinct(field, filter), executor)
+}
+
+async fn execute_distinct<'a>(operation: Distinct<'a>, executor: &'a mut dyn Executor) -> Result<Vec<Bson>> {
+    Ok(exec_with_session!(executor, operation))
 }
 
 /// 从多个匹配候选中按领域指定顺序原子选取并更新第一条，返回更新后的文档，未命中返回 `None`。
@@ -310,14 +319,11 @@ pub fn update_one_pipeline<'a, T>(
     filter: Document,
     pipeline: Vec<Document>,
     executor: &'a mut dyn Executor,
-) -> BoxFuture<'a, Result<UpdateResult>>
+) -> impl Future<Output = Result<UpdateResult>> + Send + 'a
 where
     T: Send + Sync + 'a,
 {
-    Box::pin(async move {
-        executor.next_read();
-        Ok(exec_with_session!(executor, collection.update_one(filter, pipeline)))
-    })
+    execute_update(collection.update_one(filter, pipeline), executor)
 }
 
 #[cfg(test)]
@@ -416,6 +422,22 @@ mod tests {
 
         let document = TracedDocument { id: 1, visits: Arc::default(), fail: true };
         let error = insert_many(&collection, vec![document], &mut executor).await.unwrap_err();
+        assert!(matches!(error, Error::DatabaseError(_)));
+        assert!(!before.is_current(&executor));
+    }
+
+    #[tokio::test]
+    async fn update_invalidates_old_read_only_when_attempted() {
+        let collection = traced_collection();
+        let mut executor = ReadExecutor::default();
+        let before = executor.boundary().unwrap();
+
+        drop(update_one(&collection, doc! {}, doc! { "invalid": 1 }, false, &mut executor));
+        assert!(before.is_current(&executor));
+
+        // 驱动在发送请求前拒绝缺少更新修饰符的文档。
+        let error =
+            update_one(&collection, doc! {}, doc! { "invalid": 1 }, false, &mut executor).await.unwrap_err();
         assert!(matches!(error, Error::DatabaseError(_)));
         assert!(!before.is_current(&executor));
     }

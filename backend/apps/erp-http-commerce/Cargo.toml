@@ -15,6 +15,7 @@ erp-contract = { workspace = true }
 erp-core = { workspace = true }
 erp-customer = { workspace = true }
 erp-data-import = { workspace = true }
+erp-import-wiring = { workspace = true }
 erp-fulfillment = { workspace = true }
 erp-fulfillment-execution = { workspace = true }
 erp-master-data = { workspace = true }

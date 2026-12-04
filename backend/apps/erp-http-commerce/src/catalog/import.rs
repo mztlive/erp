@@ -17,6 +17,7 @@ use erp_app::http::extractor::{Json, Query};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
 use erp_app::http::upload;
+use erp_import_wiring::{http_error, product_import_process};
 
 /// 上传产品报价表并登记异步导入任务。
 ///
@@ -29,13 +30,15 @@ pub async fn product_import_submit(
     Extension(actor): Extension<AuditActor>,
     mut multipart: Multipart,
 ) -> Result<ProductImportJobView> {
-    state.application().product_import_process().prepare_attachment_upload(&actor).await?;
+    product_import_process(state.application())
+        .prepare_attachment_upload(&actor)
+        .await
+        .map_err(http_error)?;
     let extracted = extract_import_form(&mut multipart).await?;
-    let view = state
-        .application()
-        .product_import_process()
+    let view = product_import_process(state.application())
         .submit(extracted.file_name, extracted.upload, extracted.request_id, &actor)
-        .await?;
+        .await
+        .map_err(http_error)?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -46,7 +49,8 @@ pub async fn product_import_job_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<ProductImportJobListParams>,
 ) -> Result<PageView<ProductImportJobView>> {
-    let view = state.application().product_import_process().job_list(&params, &actor).await?;
+    let view =
+        product_import_process(state.application()).job_list(&params, &actor).await.map_err(http_error)?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -57,7 +61,8 @@ pub async fn product_import_job_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<ProductImportJobView> {
-    let view = state.application().product_import_process().job_detail(&id, &actor).await?;
+    let view =
+        product_import_process(state.application()).job_detail(&id, &actor).await.map_err(http_error)?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -69,7 +74,10 @@ pub async fn product_import_job_items(
     Path(id): Path<String>,
     Query(params): Query<ProductImportItemListParams>,
 ) -> Result<PageView<ProductImportItemView>> {
-    let view = state.application().product_import_process().job_items(&id, &params, &actor).await?;
+    let view = product_import_process(state.application())
+        .job_items(&id, &params, &actor)
+        .await
+        .map_err(http_error)?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -87,7 +95,10 @@ pub async fn product_import_result_rows(
     Path(id): Path<String>,
     Query(query): Query<ProductImportResultsQuery>,
 ) -> Result<ProductImportResults> {
-    let rows = state.application().product_import_process().result_rows(&id, query.status, &actor).await?;
+    let rows = product_import_process(state.application())
+        .result_rows(&id, query.status, &actor)
+        .await
+        .map_err(http_error)?;
     Ok(ApiResponse::ok_with_data(rows))
 }
 
@@ -116,7 +127,10 @@ pub async fn product_import_direct_upload_init(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<ProductImportDirectUploadInitRequest>,
 ) -> Result<ProductImportDirectUploadInitView> {
-    let view = state.application().product_import_process().init_direct_upload(req, &actor).await?;
+    let view = product_import_process(state.application())
+        .init_direct_upload(req, &actor)
+        .await
+        .map_err(http_error)?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -133,11 +147,10 @@ pub async fn product_import_direct_upload_part_url(
     Path((upload_id, part_number)): Path<(String, i32)>,
     Query(params): Query<DirectUploadPartQuery>,
 ) -> Result<ProductImportDirectUploadPartView> {
-    let url = state
-        .application()
-        .product_import_process()
+    let url = product_import_process(state.application())
         .direct_upload_part_url(&params.object_key, &upload_id, part_number, &params.request_id, &actor)
-        .await?;
+        .await
+        .map_err(http_error)?;
     Ok(ApiResponse::ok_with_data(ProductImportDirectUploadPartView {
         url,
         expires_in_secs: erp_catalog::PRODUCT_IMPORT_DIRECT_PART_URL_TTL_SECS,
@@ -157,8 +170,10 @@ pub async fn product_import_direct_upload_complete(
     Path(upload_id): Path<String>,
     Json(req): Json<ProductImportDirectUploadCompleteRequest>,
 ) -> Result<ProductImportJobView> {
-    let view =
-        state.application().product_import_process().submit_direct_upload(&upload_id, req, &actor).await?;
+    let view = product_import_process(state.application())
+        .submit_direct_upload(&upload_id, req, &actor)
+        .await
+        .map_err(http_error)?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -172,11 +187,10 @@ pub async fn product_import_direct_upload_abort(
     Path(upload_id): Path<String>,
     Query(params): Query<DirectUploadAbortQuery>,
 ) -> Result<()> {
-    state
-        .application()
-        .product_import_process()
+    product_import_process(state.application())
         .abort_direct_upload(&params.object_key, &upload_id, &params.request_id, &actor)
-        .await?;
+        .await
+        .map_err(http_error)?;
     Ok(ApiResponse::ok())
 }
 
@@ -217,9 +231,9 @@ async fn extract_import_form(multipart: &mut Multipart) -> std::result::Result<E
         if upload::normalized_extension(&uploaded_name).as_deref() != Some("xlsx") {
             return Err(Error::product_workbook_requires_xlsx());
         }
-        let mut content = ProductWorkbookUpload::new().await?;
+        let mut content = ProductWorkbookUpload::new().await.map_err(http_error)?;
         while let Some(chunk) = field.chunk().await.map_err(|_| Error::uploaded_file_read_failed())? {
-            content.write_chunk(&chunk).await?;
+            content.write_chunk(&chunk).await.map_err(http_error)?;
         }
         workbook = Some((uploaded_name, content));
     }

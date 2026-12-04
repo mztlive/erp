@@ -1,6 +1,7 @@
 //! 应用合同：分页、命令身份/回执、错误分类与调用人数据。
 
 mod audit_context;
+mod collections;
 pub mod command;
 pub mod command_recovery;
 pub mod context;
@@ -13,6 +14,7 @@ mod query_ids;
 pub mod scope_version;
 mod structured_receipt;
 pub use audit_context::AuditContext;
+pub use collections::dedup_ordered;
 pub use command::{CommandFingerprint, CommandIdentity, CommandReceipt};
 pub use context::AuditActor;
 pub use error::{Error, ErrorClass, Result};

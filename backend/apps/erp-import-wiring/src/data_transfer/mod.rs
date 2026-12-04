@@ -5,12 +5,12 @@ use std::sync::Arc;
 use erp_data_import::data_transfer::{BusinessTransferServices, BusinessTransfers, DataTransferProcess};
 use erp_supplier_catalog::supplier_portal::SupplierPortalProcess;
 
-use crate::wiring::{Application, catalog_services, scoped_offering_process};
+use erp_app::wiring::{Application, catalog_services, scoped_offering_process};
 
-pub fn process(state: &Application) -> DataTransferProcess {
+pub fn data_transfer_process(state: &Application) -> DataTransferProcess {
     let reader = Arc::new(reads::Reads(state.clone()));
     let services = BusinessTransferServices {
-        inquiry: state.inquiry_import_process(),
+        inquiry: crate::inquiry_import_process(state),
         offerings: Arc::new(scoped_offering_process(state.db(), state.authorization())),
         portal: Arc::new(SupplierPortalProcess::new(
             state.db(),

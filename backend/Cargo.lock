@@ -1653,6 +1653,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
 
 [[package]]
+name = "erased-serde"
+version = "0.4.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e59b668157f32d3459d4bd634861a06ffa2503a461ca5f0916b9f0252605e66"
+dependencies = [
+ "serde",
+ "serde_core",
+ "typeid",
+]
+
+[[package]]
 name = "erp-app"
 version = "0.1.0"
 dependencies = [
@@ -1662,16 +1673,15 @@ dependencies = [
  "chrono",
  "config",
  "entity-core",
+ "erased-serde",
  "erp-approval-runtime",
  "erp-audit",
  "erp-catalog",
  "erp-connector-dangaoshushu",
  "erp-connector-jd-vop",
  "erp-contract",
- "erp-contract-recognition",
  "erp-core",
  "erp-customer",
- "erp-data-import",
  "erp-demo-data",
  "erp-file-assets",
  "erp-finance",
@@ -1704,6 +1714,7 @@ dependencies = [
  "hmac 0.12.1",
  "id-generator",
  "jwt",
+ "mime",
  "mongodb",
  "opentelemetry",
  "opentelemetry_sdk",
@@ -1893,10 +1904,10 @@ dependencies = [
  "async-trait",
  "bytes",
  "erp-contract",
+ "http 1.4.0",
  "image",
  "reqwest",
- "rig-agent",
- "rig-core",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",
@@ -2099,6 +2110,7 @@ dependencies = [
  "erp-file-assets",
  "erp-finance",
  "erp-identity",
+ "erp-invoice-task-sync",
  "erp-party",
  "erp-permissions",
  "erp-procure-to-pay",
@@ -2247,6 +2259,7 @@ dependencies = [
  "erp-flow-wiring",
  "erp-fulfillment",
  "erp-fulfillment-execution",
+ "erp-import-wiring",
  "erp-master-data",
  "erp-order-to-cash",
  "erp-permissions",
@@ -2279,6 +2292,7 @@ dependencies = [
  "erp-demo-data",
  "erp-identity",
  "erp-import",
+ "erp-import-wiring",
  "erp-integration",
  "erp-master-data",
  "erp-notification",
@@ -2304,6 +2318,7 @@ name = "erp-http-supply"
 version = "0.1.0"
 dependencies = [
  "application-core",
+ "async-trait",
  "axum",
  "config",
  "erp-app",
@@ -2313,8 +2328,8 @@ dependencies = [
  "erp-core",
  "erp-finance",
  "erp-fulfillment-execution",
- "erp-http-platform",
  "erp-identity",
+ "erp-import-wiring",
  "erp-master-data",
  "erp-permissions",
  "erp-read-models",
@@ -2422,6 +2437,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "erp-import-wiring"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "async-trait",
+ "axum",
+ "erp-app",
+ "erp-audit",
+ "erp-contract",
+ "erp-contract-recognition",
+ "erp-core",
+ "erp-customer",
+ "erp-data-import",
+ "erp-finance",
+ "erp-finance-posting",
+ "erp-fulfillment",
+ "erp-identity",
+ "erp-party",
+ "erp-permissions",
+ "erp-procurement",
+ "erp-read-models",
+ "erp-sales",
+ "erp-supplier",
+ "erp-supplier-catalog",
+ "erp-supply",
+ "erp-support",
+ "erp-workflow",
+ "mongodb",
+ "persistence-core",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "validator",
+]
+
+[[package]]
 name = "erp-integration"
 version = "0.1.0"
 dependencies = [
@@ -2471,6 +2522,18 @@ dependencies = [
  "tokio",
  "tracing",
  "validator",
+]
+
+[[package]]
+name = "erp-invoice-task-sync"
+version = "0.1.0"
+dependencies = [
+ "erp-core",
+ "erp-finance",
+ "erp-workflow",
+ "mongodb",
+ "persistence-core",
+ "thiserror",
 ]
 
 [[package]]
@@ -2533,8 +2596,8 @@ dependencies = [
  "erp-core",
  "erp-customer",
  "erp-finance",
- "erp-finance-posting",
  "erp-identity",
+ "erp-invoice-task-sync",
  "erp-party",
  "erp-permissions",
  "erp-procure-to-pay",
@@ -2671,6 +2734,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "erp-read-catalog"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "entity-core",
+ "erp-catalog",
+ "erp-core",
+ "erp-party",
+ "erp-procurement",
+ "erp-supplier",
+ "erp-supply",
+ "mongodb",
+ "persistence-core",
+ "regex",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "erp-read-models"
 version = "0.1.0"
 dependencies = [
@@ -2693,6 +2777,7 @@ dependencies = [
  "erp-party",
  "erp-permissions",
  "erp-procurement",
+ "erp-read-catalog",
  "erp-returns",
  "erp-sales",
  "erp-supplier",
@@ -2876,6 +2961,7 @@ dependencies = [
  "erp-http-trade",
  "erp-identity",
  "erp-import",
+ "erp-import-wiring",
  "erp-integration",
  "erp-inventory",
  "erp-notification",
@@ -2956,7 +3042,7 @@ dependencies = [
  "erp-integration",
  "erp-party",
  "erp-permissions",
- "erp-read-models",
+ "erp-read-catalog",
  "erp-returns",
  "erp-supplier",
  "erp-supply",
@@ -3339,16 +3425,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cd417de3d1d015fc3bfd2b1ea46dfc7bab72ef86f1cc7cc9c78e728b34a6d1fd"
 
 [[package]]
-name = "futures-timer"
-version = "3.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af43fadb8a98512d547e37b4e92e0ced13e205c061b87b4623eff01d918d6968"
-dependencies = [
- "gloo-timers",
- "send_wrapper",
-]
-
-[[package]]
 name = "futures-util"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3363,21 +3439,6 @@ dependencies = [
  "memchr",
  "pin-project-lite",
  "slab",
-]
-
-[[package]]
-name = "generator"
-version = "0.8.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "54ade96dc9003043bce7c035c85a9df5a858bfb2039c5a2e6fdf00f324f6c551"
-dependencies = [
- "cc",
- "cfg-if",
- "libc",
- "log",
- "rustversion",
- "windows-link",
- "windows-result",
 ]
 
 [[package]]
@@ -3441,24 +3502,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2eecf2d5dc9b66b732b97707a0210906b1d30523eb773193ab777c0c84b3e8d5"
 dependencies = [
  "polyval",
-]
-
-[[package]]
-name = "glob"
-version = "0.3.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
-
-[[package]]
-name = "gloo-timers"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "482ce8a491a501da4cd806bd190275363d674f2845005c6ddbd5d3e1dd54495d"
-dependencies = [
- "futures-channel",
- "futures-core",
- "js-sys",
- "wasm-bindgen",
 ]
 
 [[package]]
@@ -4173,19 +4216,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5e5032e24019045c762d3c0f28f5b6b8bbf38563a65908389bf7978758920897"
 
 [[package]]
-name = "loom"
-version = "0.7.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "419e0dc8046cb947daa77eb95ae174acfbddb7673b4151f56d1eed8e93fbfaca"
-dependencies = [
- "cfg-if",
- "generator",
- "scoped-tls",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "lopdf"
 version = "0.45.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4725,15 +4755,6 @@ dependencies = [
  "portable-atomic",
  "rand 0.9.4",
  "thiserror",
-]
-
-[[package]]
-name = "ordered-float"
-version = "5.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c7c9e0d9b23589f26070720bac724174bfec1083e82f7854cdd0267518343c0"
-dependencies = [
- "num-traits",
 ]
 
 [[package]]
@@ -5383,68 +5404,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rig-agent"
-version = "0.43.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb11364e7ec4cb4cc20b7dda77a1963652baab01070f0ef2ac275aea3a6081f8"
-dependencies = [
- "async-stream",
- "futures",
- "http 1.4.0",
- "indexmap",
- "loom",
- "rig-core",
- "schemars",
- "serde",
- "serde_json",
- "thiserror",
- "tracing",
- "tracing-futures",
-]
-
-[[package]]
-name = "rig-core"
-version = "0.43.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82919b6bebd878efc3dae97093e313584ebc7c46518514b0e26bde2e838271fd"
-dependencies = [
- "async-stream",
- "base64 0.22.1",
- "bytes",
- "fastrand",
- "futures",
- "glob",
- "http 1.4.0",
- "mime",
- "mime_guess",
- "ordered-float",
- "rig-http",
- "schemars",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror",
- "tracing",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "rig-http"
-version = "0.43.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8359e3dbb4ba32c5d9ea08d59fa74819deb71915c86ebfc93ad9b30abebeaa27"
-dependencies = [
- "bytes",
- "futures",
- "futures-timer",
- "http 1.4.0",
- "mime",
- "thiserror",
- "url",
-]
-
-[[package]]
 name = "ring"
 version = "0.17.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5714,12 +5673,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "scoped-tls"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e1cf6437eb19a8f4a6cc0f7dca544973b0b78843adbfeb3683d1a94a0024a294"
-
-[[package]]
 name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5773,12 +5726,6 @@ name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
-
-[[package]]
-name = "send_wrapper"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd0b0ec5f1c1ca621c432a25813d8d60c88abe6d3e08a3eb9cf37d97a0fe3d73"
 
 [[package]]
 name = "separator"
@@ -6584,18 +6531,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tracing-futures"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97d095ae15e245a057c8e8451bab9b3ee1e1f68e9ba2b4fbc18d0ac5237835f2"
-dependencies = [
- "futures",
- "futures-task",
- "pin-project",
- "tracing",
-]
-
-[[package]]
 name = "tracing-log"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6682,6 +6617,12 @@ name = "typed-path"
 version = "0.12.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54ec2755506471f54baf5e4bb5499d8e510cc1caf271270e778a736bd2d7336c"
+
+[[package]]
+name = "typeid"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc7d623258602320d5c55d1bc22793b57daff0ec7efc270ea7d55ce1d5f5471c"
 
 [[package]]
 name = "typenum"

@@ -10,6 +10,7 @@ use erp_app::http::errors::Result;
 use erp_app::http::extractor::{Json, Query};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_import_wiring::{customer_import_process, http_error};
 
 /// 提交后台任务，并返回持久化的登记结果。
 pub async fn submit(
@@ -17,7 +18,8 @@ pub async fn submit(
     Extension(actor): Extension<AuditActor>,
     Json(request): Json<CustomerImportRequest>,
 ) -> Result<BackgroundJobView> {
-    let job = state.application().customer_import_process().submit(request, &actor).await?;
+    let job =
+        customer_import_process(state.application()).submit(request, &actor).await.map_err(http_error)?;
     Ok(ApiResponse::ok_with_data(job))
 }
 
@@ -33,6 +35,9 @@ pub async fn result_rows(
     Path(id): Path<String>,
     Query(params): Query<ResultParams>,
 ) -> Result<Vec<CustomerImportResultRow>> {
-    let rows = state.application().customer_import_process().result_rows(&id, params.status, &actor).await?;
+    let rows = customer_import_process(state.application())
+        .result_rows(&id, params.status, &actor)
+        .await
+        .map_err(http_error)?;
     Ok(ApiResponse::ok_with_data(rows))
 }

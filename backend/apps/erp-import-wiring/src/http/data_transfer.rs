@@ -9,11 +9,11 @@ use erp_identity::PortalActor;
 use erp_support::BackgroundJobListParams;
 use serde_json::json;
 
+use crate::{data_transfer_process, http_error};
 use erp_app::http::errors::Error;
 use erp_app::http::extractor::{Json, Query};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
-use erp_app::wiring::data_transfer::process;
 use erp_app::wiring::errors::Error as ProcessError;
 
 /// 登记已认证用户在当前业务权限内发起的固定类型导入导出任务，返回持久化任务 ID 供轮询；越权、输入非法或登记失败时拒绝。
@@ -23,8 +23,10 @@ pub async fn submit(
     Json(request): Json<TransferRequest>,
 ) -> Result<Response, Error> {
     Ok(private(
-        ApiResponse::ok_with_data(process(state.application()).submit(request, &actor).await?)
-            .into_response(),
+        ApiResponse::ok_with_data(
+            data_transfer_process(state.application()).submit(request, &actor).await.map_err(http_error)?,
+        )
+        .into_response(),
     ))
 }
 /// 根据任务 ID 查询该操作人自己提交的任务进度；非本人或任务不存在时拒绝。
@@ -34,7 +36,10 @@ pub async fn status(
     Path(id): Path<String>,
 ) -> Result<Response, Error> {
     Ok(private(
-        ApiResponse::ok_with_data(process(state.application()).status(&id, &actor).await?).into_response(),
+        ApiResponse::ok_with_data(
+            data_transfer_process(state.application()).status(&id, &actor).await.map_err(http_error)?,
+        )
+        .into_response(),
     ))
 }
 /// 为现有任务读取导出分类或导入续办信息，包括受控业务引用、续办状态与取消能力；源文件不可恢复或业务授权失效时拒绝，导入只向本人交付。
@@ -44,7 +49,10 @@ pub async fn context(
     Path(id): Path<String>,
 ) -> Result<Response, Error> {
     Ok(private(
-        ApiResponse::ok_with_data(process(state.application()).context(&id, &actor).await?).into_response(),
+        ApiResponse::ok_with_data(
+            data_transfer_process(state.application()).context(&id, &actor).await.map_err(http_error)?,
+        )
+        .into_response(),
     ))
 }
 
@@ -54,7 +62,7 @@ pub async fn recover(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<Response, Error> {
-    let result = process(state.application()).recover(&id, &actor).await?;
+    let result = data_transfer_process(state.application()).recover(&id, &actor).await.map_err(http_error)?;
     Ok(private(ApiResponse::ok_with_data(json!({"file_name":result.file_name,"content_type":result.content_type,"content_base64":result.content_base64,"metadata":result.metadata})).into_response()))
 }
 
@@ -64,7 +72,7 @@ pub async fn result(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<Response, Error> {
-    let result = process(state.application()).result(&id, &actor).await?;
+    let result = data_transfer_process(state.application()).result(&id, &actor).await.map_err(http_error)?;
     Ok(private(ApiResponse::ok_with_data(json!({"file_name":result.file_name,"content_type":result.content_type,"content_base64":result.content_base64,"metadata":result.metadata})).into_response()))
 }
 /// 仅受理供应商门户批量任务，从认证会话写入账号与绑定版本，供异步处理时重验；不接受后台任务类型。

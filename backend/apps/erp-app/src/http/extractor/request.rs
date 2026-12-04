@@ -1,8 +1,10 @@
 //! 请求解码统一返回业务信封，不把框架的英文正文直接交给页面。
 
+use axum::body::Bytes;
+use axum::extract::rejection::{JsonRejection, MissingJsonContentType};
 use axum::extract::{FromRequest, FromRequestParts, Request};
-use axum::http::Uri;
 use axum::http::request::Parts;
+use axum::http::{HeaderMap, Uri, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -22,12 +24,32 @@ where
 {
     type Rejection = RequestError;
 
-    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
-        axum::Json::<T>::from_request(request, state)
-            .await
-            .map(|value| Self(value.0))
-            .map_err(RequestError::json)
+    async fn from_request(request: Request, _: &S) -> Result<Self, Self::Rejection> {
+        let bytes = json_request_body(request).await?;
+        axum::Json::<T>::from_bytes(&bytes).map(|value| Self(value.0)).map_err(RequestError::json)
     }
+}
+
+// 所有 JSON DTO 共用请求体读取，统一保留 Axum 的媒体类型规则及请求体大小限制。
+async fn json_request_body(request: Request) -> Result<Bytes, RequestError> {
+    if !has_json_content_type(request.headers()) {
+        return Err(RequestError::json(MissingJsonContentType::default().into()));
+    }
+
+    Bytes::from_request(request, &()).await.map_err(|error| RequestError::json(JsonRejection::from(error)))
+}
+
+fn has_json_content_type(headers: &HeaderMap) -> bool {
+    let Some(content_type) = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|header| header.to_str().ok())
+        .and_then(|header| header.parse::<mime::Mime>().ok())
+    else {
+        return false;
+    };
+
+    content_type.type_() == mime::APPLICATION
+        && (content_type.subtype() == mime::JSON || content_type.suffix() == Some(mime::JSON))
 }
 
 impl<T: Serialize> IntoResponse for Json<T> {
@@ -47,11 +69,8 @@ where
 {
     type Rejection = RequestError;
 
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        axum::extract::Query::<T>::from_request_parts(parts, state)
-            .await
-            .map(|value| Self(value.0))
-            .map_err(RequestError::query)
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        Self::try_from_uri(&parts.uri)
     }
 }
 
@@ -122,6 +141,7 @@ where
 #[cfg(test)]
 mod tests {
     use axum::body::{Body, to_bytes};
+    use axum::extract::DefaultBodyLimit;
     use axum::http::StatusCode;
     use erp_supplier_catalog::supplier_catalog_adoption::SaveBatchRequest;
     use serde::Deserialize;
@@ -156,6 +176,31 @@ mod tests {
             assert!(json["fieldErrors"]["count"].is_string());
             assert!(!String::from_utf8_lossy(&bytes).contains("private-value"));
         }
+    }
+
+    #[tokio::test]
+    async fn shared_json_extractor_accepts_json_suffix_and_enforces_body_limit() {
+        let request = |content_type| {
+            Request::builder()
+                .header(header::CONTENT_TYPE, content_type)
+                .body(Body::from(r#"{"count":2}"#))
+                .unwrap()
+        };
+
+        let vendor_json = "application/vnd.erp+json; charset=utf-8";
+        assert_eq!(Json::<Input>::from_request(request(vendor_json), &()).await.unwrap().0.count, 2);
+
+        let mut limited = request(vendor_json);
+        DefaultBodyLimit::max(4).apply(&mut limited);
+        assert_eq!(
+            Json::<Input>::from_request(limited, &()).await.unwrap_err().status(),
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+
+        assert_eq!(
+            Json::<Input>::from_request(request("text/plain"), &()).await.unwrap_err().status(),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
     }
 
     #[tokio::test]

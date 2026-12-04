@@ -101,17 +101,6 @@ impl From<erp_finance_posting::Error> for Error {
     }
 }
 
-impl From<erp_data_import::Error> for Error {
-    // 接收 `erp_data_import::Error` 的编排失败，将其原有错误载荷与分类投影到统一 HTTP 响应。
-    fn from(err: erp_data_import::Error) -> Self {
-        boundary_error!(err, erp_data_import;
-            erp_data_import::Error::CommittedResultUnavailable(message) => Self::CommittedResultUnavailable(message),
-            error @ erp_data_import::Error::Rbac(_) => Self::Internal(error.to_string()),
-            erp_data_import::Error::Coded(code) => Self::Coded(code),
-        )
-    }
-}
-
 impl From<erp_supplier_catalog::Error> for Error {
     // 接收 `erp_supplier_catalog::Error` 的编排失败，将其原有错误载荷与分类投影到统一 HTTP 响应。
     fn from(err: erp_supplier_catalog::Error) -> Self {

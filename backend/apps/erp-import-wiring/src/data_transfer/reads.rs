@@ -6,7 +6,7 @@ use erp_procurement::PurchaseDataScope;
 use erp_supply::OfferingAccess;
 use persistence_core::{Executor, NoTransaction};
 
-use crate::wiring::{customer_access, funds_access};
+use erp_app::wiring::{customer_access, funds_access};
 mod error;
 mod invoice;
 mod payment;
@@ -20,7 +20,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::wiring::Application;
+use erp_app::wiring::Application;
 
 pub struct Reads(pub Application);
 fn input<T: DeserializeOwned>(value: &Value) -> Result<T> {

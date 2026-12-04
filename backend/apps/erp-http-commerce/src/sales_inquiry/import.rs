@@ -9,6 +9,7 @@ use erp_app::http::errors::{Error, Result};
 use erp_app::http::extractor::Json;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_import_wiring::{http_error, inquiry_import_process};
 
 /// 解析客户选品工作簿并保存当前询价权限绑定的预览。
 /// `state` 为应用，`actor` 为当前销售，`id` 为询价；multipart 包含 file 和 expected_version。
@@ -21,11 +22,10 @@ pub async fn sales_import_preview(
     multipart: Multipart,
 ) -> Result<InquiryImportPreviewView> {
     let upload = read_upload(multipart).await?;
-    let result = state
-        .application()
-        .inquiry_import_process()
+    let result = inquiry_import_process(state.application())
         .preview(&actor, &id, upload.version, &upload.file_name, upload.bytes)
-        .await?;
+        .await
+        .map_err(http_error)?;
     Ok(ApiResponse::ok_with_data(result))
 }
 
@@ -40,7 +40,10 @@ pub async fn sales_import_confirm(
     Json(request): Json<ConfirmInquiryImportCommand>,
 ) -> Result<InquiryImportResult> {
     Ok(ApiResponse::ok_with_data(
-        state.application().inquiry_import_process().confirm(&actor, &id, request).await?,
+        inquiry_import_process(state.application())
+            .confirm(&actor, &id, request)
+            .await
+            .map_err(http_error)?,
     ))
 }
 

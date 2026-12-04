@@ -21,7 +21,7 @@
 | --- | --- |
 | 客户与合同 | [`customer_center`](src/customer_center/mod.rs)：客户资料、合同与销售摘要、应收汇总；[`contract_attachment`](src/contract_attachment/mod.rs)：合同附件元数据与预览。 |
 | 销售与采购 | [`sales_center`](src/sales_center/mod.rs)：[销售单](src/sales_center/order/mod.rs)、[询价](src/sales_center/inquiry/mod.rs)、[选品册与方案](src/sales_center/selection/mod.rs)；[`sales_timeline`](src/sales_timeline/mod.rs)：销售全流程与任务动态；[`purchase_center`](src/purchase_center/mod.rs)：采购列表、对象中心、创建依据与责任规则。 |
-| 商品、供给与供应商 | [`catalog_center`](src/catalog_center/mod.rs)：商品中心、配送覆盖及采购责任；[`catalog_supply`](src/catalog_supply/mod.rs)：商品与供给的跨域聚合及可售资格；[`supplier_center`](src/supplier_center/mod.rs)：供给、连接、履约及结算；[`supplier_portal`](src/supplier_portal/mod.rs)：门户的商品、合作和申请视图。 |
+| 商品、供给与供应商 | [`catalog_center`](src/catalog_center/mod.rs)：商品中心、配送覆盖及采购责任；[`catalog_supply`](../erp-read-catalog/src/catalog_supply/mod.rs)：商品与供给的跨域聚合及可售资格；[`supplier_center`](src/supplier_center/mod.rs)：供给、连接、履约及结算；[`supplier_portal`](src/supplier_portal/mod.rs)：门户的商品、合作和申请视图。 |
 | 履约、库存与逆向业务 | [`fulfillment_center`](src/fulfillment_center/mod.rs)：客户验收资格与登记结果；[`fulfillment_queue`](src/fulfillment_queue/mod.rs)：履约队列聚合仓储；[`inventory_center`](src/inventory_center/mod.rs)：库存调整详情与审批投影；[`returns_center`](src/returns_center/mod.rs)：采购退货、退款及冲正相关跨域视图。 |
 | 财务与经营报表 | [`finance`](src/finance/mod.rs)：应收应付、收付款与开票单据、成本和[非卡券实际经营盈亏](src/finance/actual_profit_loss/mod.rs)；[`customer_quality`](src/customer_quality/mod.rs)：按当前主责或首次生效归属分别查询及导出客户经营质量；[`historical_directory`](src/historical_directory.rs)：报表共用的历史人员及组织目录合同。 |
 | 工作台、审批与授权检查 | [`workbench`](src/workbench/mod.rs)：业务对象事实、审批材料与简报、履约责任队列入口；内部 [`approval_runtime`](src/approval_runtime/mod.rs) 组装单据审批运行信息；[`approval_subject`](src/approval_subject/mod.rs) 读取审批绑定升级所需的强业务事实；[`access_inspection`](src/access_inspection.rs) 检查权限配置及已接入的销售单条件，不交付单据。 |
@@ -58,7 +58,7 @@
 
 - **依赖方向。** 本库可依赖多个领域的公开接口，不依赖编排库，也不得被领域 crate 反向依赖。HTTP/应用组合层负责协议与装配；Process 可调用本库读取来源事实或结果，事务与业务写入仍由 Process 持有。例如 [`work_item_links::capture`](src/work_item_links/mod.rs) 只在创建任务或切换业务版本的原写事务中采集链路，任务列表、详情和统计只消费已保存的链路，不重新向上遍历。
 - **库存调整。** [`InventoryAdjustmentReadService`](src/inventory_center/detail.rs) 复用同一 `Executor` 读取授权、单据、明细、过账流水、审批绑定、实例和人员身份。独立详情入口创建快照，核心事实成功后沿原执行器补齐可降级的姓名与 SKU 名称。命令收据指定审批实例和主题版本时必须精确读取，不得回落到最新实例。
-- **商品与供给。** [`catalog_supply`](src/catalog_supply/repository/sellable_search.rs) 提供实时聚合和已建投影查询，不负责追平或写入投影。[应用层 Port 装配](../../../apps/erp-server/src/wiring/catalog_supply_query/mod.rs) 先读取配送范围与勾选范围的交集，空集直接返回，不触发写入；仅当资格业务日为当天时，才调用[目录编排的刷新器](../../orchestration/erp-supplier-catalog/src/sellable_projection_refresh.rs)尝试追平。投影不可用时走实时聚合。
+- **商品与供给。** [`catalog_supply`](../erp-read-catalog/src/catalog_supply/repository/sellable_search.rs) 提供实时聚合和已建投影查询，不负责追平或写入投影。[应用层 Port 装配](../../../apps/erp-server/src/wiring/catalog_supply_query/mod.rs) 先读取配送范围与勾选范围的交集，空集直接返回，不触发写入；仅当资格业务日为当天时，才调用[目录编排的刷新器](../../orchestration/erp-supplier-catalog/src/sellable_projection_refresh.rs)尝试追平。投影不可用时走实时聚合。
 - **合同附件。** 必须通过 [`ContractAttachmentReadService::metadata/preview`](src/contract_attachment/mod.rs) 读取：沿同一快照校验合同完整详情权限、文件与不可变修订的关联，读取资产元数据，预览时记录审计，并在交付前复验原凭证。不额外要求文件管理菜单资格；[HTTP 预览入口](../../../apps/erp-server/src/http/handler/contract/mod.rs)在事务结束后读取对象存储内容。
 
 ## 查询归属判定

@@ -261,6 +261,7 @@
         "erp-file-assets",
         "erp-finance",
         "erp-identity",
+        "erp-invoice-task-sync",
         "erp-party",
         "erp-permissions",
         "erp-procure-to-pay",
@@ -349,6 +350,20 @@
         "crates/domains/erp-integration"
       ]
     },
+    "erp-invoice-task-sync": {
+      "layer": "orchestration",
+      "paths": [
+        "crates/orchestration/erp-invoice-task-sync"
+      ],
+      "dependencies": [
+        "erp-core",
+        "erp-finance",
+        "erp-workflow",
+        "mongodb",
+        "persistence-core",
+        "thiserror"
+      ]
+    },
     "erp-inventory": {
       "layer": "domains",
       "paths": [
@@ -403,8 +418,8 @@
         "erp-core",
         "erp-customer",
         "erp-finance",
-        "erp-finance-posting",
         "erp-identity",
+        "erp-invoice-task-sync",
         "erp-party",
         "erp-permissions",
         "erp-procure-to-pay",
@@ -488,6 +503,12 @@
       "layer": "domains",
       "paths": [
         "crates/domains/erp-procurement"
+      ]
+    },
+    "erp-read-catalog": {
+      "layer": "read-models",
+      "paths": [
+        "crates/read-models/erp-read-catalog"
       ]
     },
     "erp-read-models": {
@@ -575,7 +596,7 @@
         "erp-integration",
         "erp-party",
         "erp-permissions",
-        "erp-read-models",
+        "erp-read-catalog",
         "erp-returns",
         "erp-supplier",
         "erp-supply",
@@ -772,6 +793,12 @@
       "layer": "apps",
       "paths": [
         "apps/erp-flow-wiring"
+      ]
+    },
+    "erp-import-wiring": {
+      "layer": "apps",
+      "paths": [
+        "apps/erp-import-wiring"
       ]
     },
     "erp-timeline-access": {

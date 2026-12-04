@@ -17,16 +17,15 @@ axum = { workspace = true, features = ["macros"] }
 chrono = { workspace = true }
 config = { workspace = true }
 entity-core = { workspace = true }
+erased-serde = "0.4"
 erp-approval-runtime = { workspace = true }
 erp-audit = { workspace = true }
 erp-catalog = { workspace = true }
 erp-connector-dangaoshushu = { workspace = true }
 erp-connector-jd-vop = { workspace = true }
 erp-contract = { workspace = true }
-erp-contract-recognition = { workspace = true }
 erp-core = { workspace = true }
 erp-customer = { workspace = true }
-erp-data-import = { workspace = true }
 erp-demo-data = { workspace = true }
 erp-file-assets = { workspace = true }
 erp-finance = { workspace = true }
@@ -60,6 +59,7 @@ id-generator = { workspace = true }
 jwt = { workspace = true }
 jwt-hmac = { workspace = true }
 jwt-sha2 = { workspace = true }
+mime = "0.3"
 mongodb = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true }

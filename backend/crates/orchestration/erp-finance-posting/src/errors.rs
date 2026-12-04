@@ -142,6 +142,18 @@ impl From<erp_sales::Error> for Error {
     }
 }
 
+impl From<erp_invoice_task_sync::Error> for Error {
+    fn from(error: erp_invoice_task_sync::Error) -> Self {
+        use erp_invoice_task_sync::Error as SyncError;
+        match error {
+            SyncError::ReceivableNotFound => Self::NotFound(error.to_string()),
+            SyncError::CapacityInsufficient => Self::ConflictError(error.to_string()),
+            SyncError::Logic(error) => Self::Logic(error),
+            SyncError::Persistence(error) => Self::from(error),
+        }
+    }
+}
+
 impl From<persistence_core::Error> for Error {
     // 持久化错误跨出编排时保留原分类和错误内容，重复键冲突按索引所属领域生成提示。
     fn from(error: persistence_core::Error) -> Self {

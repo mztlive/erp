@@ -41,7 +41,7 @@
 1. 开通阿里云 `RecognizeDocumentStructure` 并授予 RAM 权限 `ocr:RecognizeDocumentStructure`。ERP PDF 识别环境另须提供 Poppler `pdftoppm` 和中文字体；[运行镜像](../../../Dockerfile)安装了 `poppler-utils` 和 `fonts-noto-cjk`。本地 macOS 安装 Poppler 后，可使用 PATH 中的 `pdftoppm`，也可配置可执行文件的绝对路径。
 2. 服务端从 [`SafeConfig` 的本地 TOML 或 Nacos](../../../config/README.md) 取快照，按[配置示例](../../../config.toml.example)填写。`[aliyun_ocr]` 整节省略时不启用 OCR；配置该节时必须提供 `[aliyun_ocr.credentials]` 下的 `access_key_id`、`access_key_secret`，使用临时凭据时还需 `security_token`。`pdftoppm_path` 默认是 `pdftoppm`，显式配置时不能为空。缺少必填项或格式不合法时，配置校验失败；本地校验不会验证云端权限或令牌有效期。
 3. 真实凭据只存放在受控配置中，不提交、不记录。新启动的识别任务使用当前有效快照，已启动的任务不切换快照。客户端不自动续期；STS 到期后应更新配置并在新快照生效后手动重试原任务。
-4. AI 字段提取由 `[contract_ai]` 单独配置，使用 Rig 的 OpenAI Responses 适配器，见[适配器执行合同](../../adapters/erp-contract-recognition/README.md#执行合同)。仅配置 OCR 时，已完成的 OCR 结果可以保留，但缺少 AI 配置仍会使任务失败，不能归档。
+4. AI 字段提取由 `[contract_ai]` 单独配置，使用 OpenAI Responses 适配器，见[适配器执行合同](../../adapters/erp-contract-recognition/README.md#执行合同)。仅配置 OCR 时，已完成的 OCR 结果可以保留，但缺少 AI 配置仍会使任务失败，不能归档。
 
 ## 验收
 

@@ -244,7 +244,6 @@ pub use finance_responsibility::{finance_responsibility, finance_tasks};
 pub mod application;
 pub use application::JdVopCredentialMaintenance;
 pub use application::{Application, ExternalConnectorPorts, ExternalConnectorReadiness};
-pub mod data_transfer;
 
 pub mod notification;
 

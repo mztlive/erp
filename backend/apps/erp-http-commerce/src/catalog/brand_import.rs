@@ -9,6 +9,7 @@ use erp_app::http::errors::Result;
 use erp_app::http::extractor::Json;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_import_wiring::{brand_import_process, http_error};
 
 /// 持久化品牌导入任务，返回已登记的任务。
 /// 统一后台任务视图。
@@ -18,7 +19,9 @@ pub async fn submit(
     Extension(actor): Extension<AuditActor>,
     Json(request): Json<BrandImportJobRequest>,
 ) -> Result<BackgroundJobView> {
-    Ok(ApiResponse::ok_with_data(state.application().brand_import_process().submit(request, &actor).await?))
+    Ok(ApiResponse::ok_with_data(
+        brand_import_process(state.application()).submit(request, &actor).await.map_err(http_error)?,
+    ))
 }
 
 /// 读取原提交人已结束任务的待处理行。
@@ -29,7 +32,9 @@ pub async fn failures(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<BrandImportFailures> {
-    Ok(ApiResponse::ok_with_data(state.application().brand_import_process().failures(&id, &actor).await?))
+    Ok(ApiResponse::ok_with_data(
+        brand_import_process(state.application()).failures(&id, &actor).await.map_err(http_error)?,
+    ))
 }
 
 #[cfg(test)]

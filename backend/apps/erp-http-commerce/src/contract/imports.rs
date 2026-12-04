@@ -20,6 +20,7 @@ use erp_app::http::handler::file_asset::{
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
 use erp_app::http::upload;
+use erp_import_wiring::{contract_import_process, http_error};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,18 +35,21 @@ pub async fn upload(
     Extension(actor): Extension<AuditActor>,
     mut multipart: Multipart,
 ) -> Result<ImportView> {
-    state.application().contract_import_process().prepare_attachment_upload(&actor).await?;
+    contract_import_process(state.application())
+        .prepare_attachment_upload(&actor)
+        .await
+        .map_err(http_error)?;
     let file = read_file(&mut multipart).await?;
     if file.content_type != "application/pdf" {
         return Err(Error::contract_requires_pdf());
     }
     let command = parse_command(&mut multipart).await?;
     command.validate()?;
-    let digest = inspect_pdf(file.content.clone()).await?;
+    let digest = inspect_pdf(file.content.clone()).await.map_err(http_error)?;
     let asset =
         store_asset_file(&state, file, SensitivityClass::Sensitive, RetentionClass::LongTerm, None).await?;
     let object_key = asset.storage_object_key.clone();
-    let result = state.application().contract_import_process().create(command, asset, digest, &actor).await;
+    let result = contract_import_process(state.application()).create(command, asset, digest, &actor).await;
     match result {
         Ok((view, used)) => {
             if !used {
@@ -57,7 +61,7 @@ pub async fn upload(
             if should_compensate_pending_assets(&error) {
                 let _ = state.application().storage().delete(&object_key).await;
             }
-            Err(error.into())
+            Err(http_error(error))
         },
     }
 }
@@ -89,11 +93,10 @@ pub async fn list(
     Query(query): Query<ImportListQuery>,
 ) -> Result<PageView<ImportView>> {
     Ok(ApiResponse::ok_with_data(
-        state
-            .application()
-            .contract_import_process()
+        contract_import_process(state.application())
             .list(query.page.unwrap_or(1), query.revision_contract_id.as_deref(), &actor)
-            .await?,
+            .await
+            .map_err(http_error)?,
     ))
 }
 
@@ -103,7 +106,9 @@ pub async fn detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<ImportView> {
-    Ok(ApiResponse::ok_with_data(state.application().contract_import_process().detail(&id, &actor).await?))
+    Ok(ApiResponse::ok_with_data(
+        contract_import_process(state.application()).detail(&id, &actor).await.map_err(http_error)?,
+    ))
 }
 
 /// 开始或重试已登记合同的识别时，正文必须为空。先返回任务领取状态，识别由后台继续；只有确认接口才归档。文件、并发、权限或数据库失败时拒绝。
@@ -127,7 +132,10 @@ pub async fn confirm(
     Json(command): Json<ConfirmImport>,
 ) -> Result<ImportView> {
     Ok(ApiResponse::ok_with_data(
-        state.application().contract_import_process().confirm(&id, command, &actor).await?,
+        contract_import_process(state.application())
+            .confirm(&id, command, &actor)
+            .await
+            .map_err(http_error)?,
     ))
 }
 
@@ -137,7 +145,8 @@ pub async fn preview(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> std::result::Result<Response, Error> {
-    let source = state.application().contract_import_process().source(&id, &actor).await?;
+    let source =
+        contract_import_process(state.application()).source(&id, &actor).await.map_err(http_error)?;
     let pdf = state
         .application()
         .storage()

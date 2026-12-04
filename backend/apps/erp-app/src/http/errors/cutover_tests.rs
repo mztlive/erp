@@ -226,7 +226,6 @@ async fn orchestration_and_read_model_common_variants_keep_http_contract() {
         ("wiring", common_cases!(wiring_errors)),
         ("read_model", common_cases!(erp_read_models)),
         ("erp_approval_runtime", common_cases!(erp_approval_runtime)),
-        ("erp_data_import", common_cases!(erp_data_import)),
         ("erp_demo_data", common_cases!(erp_demo_data)),
         ("erp_file_assets", common_cases!(erp_file_assets)),
         ("erp_finance_posting", common_cases!(erp_finance_posting)),
@@ -254,7 +253,6 @@ async fn rbac_errors_remain_internal_at_every_real_provider() {
             "erp_approval_runtime",
             Error::from(erp_approval_runtime::Error::Rbac("secret policy details".into())),
         ),
-        ("erp_data_import", Error::from(erp_data_import::Error::Rbac("secret policy details".into()))),
         ("erp_demo_data", Error::from(erp_demo_data::Error::Rbac("secret policy details".into()))),
         (
             "erp_finance_posting",
@@ -323,7 +321,6 @@ async fn workflow_codes_keep_the_shared_http_contract_across_providers() {
             ("workflow", Error::from(erp_workflow::Error::Coded(code))),
             ("process", Error::from(wiring_errors::Error::Coded(code))),
             ("erp_approval_runtime", Error::from(erp_approval_runtime::Error::Coded(code))),
-            ("erp_data_import", Error::from(erp_data_import::Error::Coded(code))),
             ("erp_demo_data", Error::from(erp_demo_data::Error::Coded(code))),
             ("erp_finance_posting", Error::from(erp_finance_posting::Error::Coded(code))),
             ("erp_fulfillment_execution", Error::from(erp_fulfillment_execution::Error::Coded(code))),

@@ -21,6 +21,7 @@ use erp_app::http::errors::Result;
 use erp_app::http::extractor::{Json, Query};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_import_wiring::{http_error, import_apply_process};
 
 /// 按请求条件查询导入批次列表。
 /// 功能资格、参数或批次及来源名称读取失败时返回对应错误。
@@ -48,7 +49,8 @@ pub async fn legacy_import_batch_create(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<CreateLegacyImportBatchRequest>,
 ) -> Result<LegacyImportBatchView> {
-    let view = state.application().import_apply_process().create_batch(req, &actor).await?;
+    let view =
+        import_apply_process(state.application()).create_batch(req, &actor).await.map_err(http_error)?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -80,7 +82,8 @@ pub async fn legacy_import_batch_apply(
     Path(id): Path<String>,
     Json(req): Json<ApplyLegacyImportBatchRequest>,
 ) -> Result<LegacyImportBatchView> {
-    let view = state.application().import_apply_process().apply_batch(&id, req, &actor).await?;
+    let view =
+        import_apply_process(state.application()).apply_batch(&id, req, &actor).await.map_err(http_error)?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -95,8 +98,10 @@ pub async fn legacy_import_execution_command(
     Path(id): Path<String>,
     Json(command): Json<ImportExecutionCommand>,
 ) -> Result<ImportExecutionResult> {
-    let result =
-        state.application().import_apply_process().execute_import_command(&id, command, &actor).await?;
+    let result = import_apply_process(state.application())
+        .execute_import_command(&id, command, &actor)
+        .await
+        .map_err(http_error)?;
 
     Ok(ApiResponse::ok_with_data(result))
 }
@@ -120,7 +125,10 @@ pub async fn legacy_import_confirmation_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<LegacyImportConfirmationListParams>,
 ) -> Result<PageView<LegacyImportConfirmationView>> {
-    let page = state.application().import_apply_process().confirmation_list(&params, &actor).await?;
+    let page = import_apply_process(state.application())
+        .confirmation_list(&params, &actor)
+        .await
+        .map_err(http_error)?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -132,7 +140,10 @@ pub async fn legacy_import_confirmation_create(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<CreateLegacyImportConfirmationRequest>,
 ) -> Result<LegacyImportConfirmationView> {
-    let view = state.application().import_apply_process().create_confirmation(req, &actor).await?;
+    let view = import_apply_process(state.application())
+        .create_confirmation(req, &actor)
+        .await
+        .map_err(http_error)?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -145,8 +156,10 @@ pub async fn legacy_import_confirmation_complete(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<CompleteImportBusinessConfirmationCommand>,
 ) -> Result<CompleteImportBusinessConfirmationResult> {
-    let view =
-        state.application().import_apply_process().complete_import_business_confirmation(req, &actor).await?;
+    let view = import_apply_process(state.application())
+        .complete_import_business_confirmation(req, &actor)
+        .await
+        .map_err(http_error)?;
 
     Ok(ApiResponse::ok_with_data(view))
 }

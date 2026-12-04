@@ -4,6 +4,7 @@ mod asset_pdf;
 pub mod assets;
 pub mod auth;
 pub mod read;
+mod read_authorization;
 pub mod write;
 
 use erp_supplier_catalog::supplier_portal::SupplierPortalProcess;
