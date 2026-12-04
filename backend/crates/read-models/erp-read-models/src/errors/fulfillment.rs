@@ -81,15 +81,3 @@ impl Error {
         Self::purchase_source_unconfirmed(fact_id, "库存预占的入库行无法追溯原采购单")
     }
 }
-
-pub(crate) fn fulfillment_queue_authorization_missing() -> persistence_core::Error {
-    persistence_core::Error::UnsupportedDeployment("履约队列缺少任务授权")
-}
-
-pub(crate) fn fulfillment_queue_authorization_model_mismatch() -> persistence_core::Error {
-    persistence_core::Error::UnsupportedDeployment("履约队列任务授权模型不匹配")
-}
-
-pub(crate) fn fulfillment_queue_offset_overflow() -> persistence_core::Error {
-    persistence_core::Error::EntityMetadataOutOfRange("fulfillment_queue_offset")
-}

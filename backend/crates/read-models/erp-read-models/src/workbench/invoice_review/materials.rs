@@ -1,7 +1,6 @@
 //! 开票审批唯一来源的当前生效销售资料，不改写历史申请快照。
 
 use application_core::AuditActor;
-use erp_finance::repository::ReceivableExt;
 use erp_workflow::WorkflowAuthorizationPort;
 use erp_workflow::entity::approval_integration::ApprovalMaterialFile;
 use erp_workflow::entity::approval_integration::display_snapshot::ApprovalRelatedSalesSnapshot;
@@ -13,7 +12,7 @@ use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 use serde::Serialize;
 
-use super::{request, source};
+use super::source;
 use crate::sales_center::approval_source_sales::{ApprovalSourceSalesOrder, sources};
 use crate::sales_center::materials::revision_materials;
 use crate::workbench::approval_materials::related_sales::material_unavailable;
@@ -86,19 +85,7 @@ pub(crate) async fn sales_basis(
     materials: &ApprovalMaterialsView,
     executor: &mut dyn Executor,
 ) -> Result<InvoiceSalesBasis> {
-    if materials.document_type != "sales_invoice_request" {
-        return Err(Error::approval_subject_not_invoice_request());
-    }
-    let request = request(db, &materials.document_id, materials.subject_version, executor).await?;
-    if materials.display.root_document_id != request.sales_order_id.as_ref() {
-        return Err(Error::approval_sales_source_mismatch());
-    }
-    let account = db
-        .receivable_accounts()
-        .find_by_id(request.receivable_account_id.as_ref(), executor)
-        .await?
-        .ok_or_else(Error::bound_receivable_missing)?;
-    source::validate_binding(&request, &account)?;
+    let (request, _) = source::bound_request(db, materials, executor).await?;
 
     let (_, revision, source) = source::load(db, &request, executor).await?;
     let sales_order = sources(db, std::slice::from_ref(&source), executor)

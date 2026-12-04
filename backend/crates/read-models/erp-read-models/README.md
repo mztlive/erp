@@ -2,7 +2,7 @@
 
 ## 职责
 
-组合多个领域的业务事实，为对象中心、工作台、列表、统计和导出提供面向使用场景的查询。业务记录、状态规则和写入仍归所属领域；本库定义跨域读取步骤、投影及展示口径，不执行提交、生效、审批决定或过账。
+组合多个领域的业务事实，为对象中心、列表、统计和导出提供查询，为工作台和审批编排提供业务事实。业务记录、状态规则和写入仍归所属领域；本库定义跨域读取步骤、投影及展示口径，不执行提交、生效、审批决定或过账。
 
 ### 负责的数据与能力
 
@@ -11,7 +11,7 @@
 
 ### 使用场景
 
-合同附件、销售、采购、履约、财务单据和工作台需要组合多域事实时，使用本库对应模块。客户中心、销售时间线、供应商中心与门户、经营报表分别使用 [erp-read-customer](../erp-read-customer/README.md)、[erp-read-timeline](../erp-read-timeline/README.md)、[erp-read-supplier](../erp-read-supplier/README.md) 和 [erp-read-reporting](../erp-read-reporting/README.md)。只处理一个领域自身事实的查询仍由该领域提供；需要原子更新多个领域的用例交给对应 Process。
+合同附件、销售、采购、履约和财务单据需要组合多域事实时，使用本库对应模块。审批列表、检索、开票核对与履约责任队列使用 [erp-read-workbench](../erp-read-workbench/README.md)。客户中心、销售时间线、供应商中心与门户、经营报表分别使用 [erp-read-customer](../erp-read-customer/README.md)、[erp-read-timeline](../erp-read-timeline/README.md)、[erp-read-supplier](../erp-read-supplier/README.md) 和 [erp-read-reporting](../erp-read-reporting/README.md)。只处理一个领域自身事实的查询仍由该领域提供；需要原子更新多个领域的用例交给对应 Process。
 
 ## 目录结构
 
@@ -22,16 +22,16 @@
 | 合同附件 | [`contract_attachment`](src/contract_attachment/mod.rs) 读取合同附件元数据与预览。 |
 | 销售与采购 | [`sales_center`](src/sales_center/mod.rs)：[销售单](src/sales_center/order/mod.rs)、[询价](src/sales_center/inquiry/mod.rs)、[选品册与方案](src/sales_center/selection/mod.rs)；[`purchase_center`](src/purchase_center/mod.rs)：采购列表、对象中心、创建依据与责任规则。 |
 | 商品与供给 | [`catalog_center`](src/catalog_center/mod.rs)：商品中心、配送覆盖及采购责任；[`catalog_supply`](../erp-read-catalog/src/catalog_supply/mod.rs)：商品与供给的跨域聚合及可售资格。 |
-| 履约、库存与逆向业务 | [`fulfillment_center`](src/fulfillment_center/mod.rs)：客户验收资格与登记结果；[`fulfillment_queue`](src/fulfillment_queue/mod.rs)：履约队列聚合仓储；[`inventory_center`](src/inventory_center/mod.rs)：库存调整详情与审批投影；[`returns_center`](src/returns_center/mod.rs)：采购退货、退款及冲正相关跨域视图。 |
+| 履约、库存与逆向业务 | [`fulfillment_center`](src/fulfillment_center/mod.rs)：客户验收资格与登记结果；[`inventory_center`](src/inventory_center/mod.rs)：库存调整详情与审批投影；[`returns_center`](src/returns_center/mod.rs)：采购退货、退款及冲正相关跨域视图。 |
 | 财务单据 | [`finance`](src/finance/mod.rs) 组合应收应付、收付款、开票单据与成本事实。 |
-| 工作台、审批与授权检查 | [`workbench`](src/workbench/mod.rs)：业务对象事实、审批材料与简报、履约责任队列入口；内部 [`approval_runtime`](src/approval_runtime/mod.rs) 组装单据审批运行信息；[`approval_subject`](src/approval_subject/mod.rs) 读取审批绑定升级所需的强业务事实；[`access_inspection`](src/access_inspection.rs) 检查权限配置及已接入的销售单条件，不交付单据。 |
+| 工作台、审批与授权检查 | [`workbench`](src/workbench/mod.rs)：工作项授权所需的对象事实、写流程与查询共用的实时简报事实、审批材料转授校验和快照采集；内部 [`approval_runtime`](src/approval_runtime/mod.rs) 组装单据审批运行信息；[`approval_subject`](src/approval_subject/mod.rs) 读取审批绑定升级所需的强业务事实；[`access_inspection`](src/access_inspection.rs) 检查权限配置及已接入的销售单条件，不交付单据。 |
 | 导入与集成 | [`import_center`](src/import_center.rs)：导入批次与来源系统名称；[`integration_center`](src/integration_center/mod.rs)：集成异常、对账差异及其责任与证据。 |
 
 ### 代码入口
 
 | 共享入口 | 用途 |
 | --- | --- |
-| [`ports`](src/ports/mod.rs) | 审批实例、[正式工作项授权](src/ports/work_item_authorization.rs)和开票授权所需的窄合同，由调用方装配实现。 |
+| [`ports`](src/ports/mod.rs) | [正式工作项授权](src/ports/work_item_authorization.rs)和开票授权所需的窄合同，由调用方装配实现。 |
 | [`work_item_links`](src/work_item_links/mod.rs) | 仅供写流程在原事务采集直接对象和真实上级链路，不供任务查询使用。 |
 | [`sales_attribution`](src/sales_attribution.rs)、[`sales_money_progress`](src/sales_money_progress.rs) | 分别采集与复验销售首次生效归属，以及按调用方执行器提供应收子账余额事实。 |
 
@@ -50,7 +50,6 @@
 ### 协作示例
 
 - **采购列表。** [`PurchaseOrderReadService::purchase_order_list`](src/purchase_center/query.rs) 在[首个快照](src/purchase_center/scope.rs)解析采购列表授权和外域关键词匹配。采购仓储负责范围内的筛选、排序、分页及总数；[列表事实读取](src/purchase_center/repository/list_facts.rs) 批量补齐当前页的供应商法定名称、来源销售单号、负责人、提交或版本及财务核销状态，不逐行查询。原快照先校验原凭证；后续页必须回传范围版本，交付前在独立快照重新计算授权范围与全部匹配采购单的版本指纹，变化则拒绝交付。
-- **履约责任队列。** [工作台入口](src/workbench/fulfillment_queue.rs) 通过 `WorkItemReadService` 取得正式任务授权，在同一事务对当前账号负责的开放履约作业做关联查询、分页与指标聚合，返回前复验任务授权。
 - **经营报表。** [实际经营盈亏](../erp-read-reporting/src/actual_profit_loss/mod.rs) 的列表和导出共用授权读取：按可见销售单读正式销售版本和财务成本分配，按完整匹配集计算指标；交付前在新快照复核授权与销售单范围版本，不按供应商推测成本归属。
 
 ### 使用与边界要求
@@ -70,7 +69,8 @@
 | 询价、选品册与方案 | 使用本库的 [`inquiry`](src/sales_center/inquiry/mod.rs) 和 [`selection`](src/sales_center/selection/mod.rs)，复用其原权限常量、授权结果和事务快照。 |
 | 供应商履约与结算列表 | 使用 `erp-read-supplier` 的[履约列表](../erp-read-supplier/src/supplier_center/fulfillment_list.rs)和[结算列表](../erp-read-supplier/src/supplier_center/settlement/list.rs)，复用其原权限常量、授权结果和事务快照。 |
 | 通用任务列表、详情、统计与人员显示名 | [erp-workflow 的 `WorkItemReadService`](../../domains/erp-workflow/README.md#任务查询与关联链路)。 |
-| 跨业务审批材料、简报及履约业务队列 | 本库的 [`workbench`](src/workbench/mod.rs)；任务列表可见性不能代替业务材料授权。 |
+| 审批启动时采集单据展示、冻结材料 | 编排库在原提交事务中调用本库的 [`workbench`](src/workbench/mod.rs)，按材料转授资格冻结本次审批的展示与文件版本。 |
+| 审批跟踪列表、搜索、开票核对及履约队列 | HTTP 调用 [erp-read-workbench](../erp-read-workbench/README.md) 的授权查询入口。 |
 | 销售退货单域列表、详情和命令结果装配 | [erp-returns](../../domains/erp-returns/README.md)：列表与详情使用 `SalesReturnQueryService`；已完成命令授权的结果装配使用 `ReturnsService::load_sales_return_case_view` 并传入原 `Executor`。本库不保留这些查询入口。 |
 | 执行订单提交、生效、财务过账或维护落库投影 | 对应业务 Process；如需结果视图或依据事实，调用本库只读入口。 |
 

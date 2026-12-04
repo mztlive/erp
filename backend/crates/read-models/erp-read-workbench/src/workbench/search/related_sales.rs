@@ -13,7 +13,8 @@ use persistence_core::Executor;
 use super::super::WorkbenchReadService;
 use super::SearchDocument;
 use super::sources::SubjectKey;
-use crate::{Error, Result};
+use crate::Result;
+use crate::errors::search;
 
 impl WorkbenchReadService {
     // 处理审批关联商品检索时，读取已授权审批的冻结来源版本，追加全部商品名称和规格。
@@ -71,7 +72,7 @@ impl WorkbenchReadService {
             for source in &display.source_sales {
                 let revision = revisions
                     .get(source.revision_id.as_str())
-                    .ok_or_else(Error::approval_source_sales_revision_missing)?;
+                    .ok_or_else(search::approval_source_sales_revision_missing)?;
                 append_source(doc, source, revision, &lines)?;
             }
         }
@@ -88,7 +89,7 @@ fn append_source(
     if revision.sales_order_id.as_ref() != source.document_id
         || revision.revision.revision_no != source.revision_no
     {
-        return Err(Error::approval_source_sales_revision_mismatch());
+        return Err(search::approval_source_sales_revision_mismatch());
     }
     doc.text("来源销售单", &source.document_no);
     doc.facet("sales_orders", &source.document_id, &source.document_no);

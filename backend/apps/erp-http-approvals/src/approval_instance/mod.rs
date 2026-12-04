@@ -15,7 +15,10 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
-use erp_read_models::WorkbenchReadService;
+use erp_app::http::extractor::{Json, Query};
+use erp_app::http::response::ApiResponse;
+use erp_app::http::state::HttpState;
+use erp_read_workbench::WorkbenchReadService;
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::service::approval::execution::{ApprovalRuntimeService, UpgradeBindingCommand};
 use erp_workflow::{ApprovalCancelBlockedCommand, ApprovalResumeCommand};
@@ -26,9 +29,6 @@ use self::http::{
     UpgradeBindingHttpRequest,
 };
 use crate::approval_instance::error::{ApprovalHttpError, parse_optional_version, parse_version};
-use erp_app::http::extractor::{Json, Query};
-use erp_app::http::response::ApiResponse;
-use erp_app::http::state::HttpState;
 
 /// 审批实例 Handler 结果。
 type ApprovalResult<T> = std::result::Result<ApiResponse<T>, ApprovalHttpError>;

@@ -71,7 +71,7 @@ impl WorkbenchFactsReader<'_> {
         let requests = self.db.purchase_payment_requests().list_active_by_ids(&ids, executor).await?;
         let history = request_history(self.db, &ids, executor).await?;
         let users = requests.iter().map(|request| request.created_by.clone()).collect::<Vec<_>>();
-        let names = self.load_account_names(&users, executor).await?;
+        let names = self.facts_reader().load_account_names(&users, executor).await?;
 
         for request in requests {
             let mut fact = WorkbenchObjectFact::from_authority(request_fact(

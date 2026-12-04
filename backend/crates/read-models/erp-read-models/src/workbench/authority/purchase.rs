@@ -104,13 +104,13 @@ impl super::WorkItemFactsReader {
     ) -> Result<HashMap<String, usize>> {
         Ok(purchase_line_counts(&self.purchase_submission_lines(submissions, executor).await?))
     }
-    // 处理采购工作项事实的版本事实时，仅读取原提交行来源；命令计数与显示行状态消费同一返回值。
-    //
-    // 调用参数：
-    // * `submissions` - 本批采购提交；为空时不读取。
-    //
-    // 返回这些提交的全部行。
-    pub(in crate::workbench) async fn purchase_submission_lines(
+    /// 处理采购工作项事实的版本事实时，仅读取原提交行来源；命令计数与显示行状态消费同一返回值。
+    ///
+    /// 调用参数：
+    /// * `submissions` - 本批采购提交；为空时不读取。
+    ///
+    /// 返回这些提交的全部行。
+    pub async fn purchase_submission_lines(
         &self,
         submissions: &[PurchaseOrderSubmission],
         executor: &mut dyn Executor,

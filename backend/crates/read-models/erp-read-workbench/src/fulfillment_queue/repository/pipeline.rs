@@ -14,6 +14,7 @@ use persistence_core::Result;
 
 use super::page::{append_optional_filters, page_facet};
 use super::{FulfillmentQueueFilter, prepayment};
+use crate::errors::queue;
 
 const PURCHASE_RECEIPTS: &str = <Database as FulfillmentExt>::PURCHASE_RECEIPTS;
 const DELIVERIES: &str = <Database as FulfillmentExt>::DELIVERIES;
@@ -33,24 +34,20 @@ const WAREHOUSE_REVISIONS: &str = <Database as WarehouseExt>::WAREHOUSE_REVISION
 //
 // 分页偏移超出 MongoDB 可表示范围时返回错误。
 pub(super) fn fulfillment_queue_pipeline(filter: &FulfillmentQueueFilter) -> Result<Vec<Document>> {
-    let access = filter
-        .authorization
-        .as_ref()
-        .ok_or(crate::errors::fulfillment::fulfillment_queue_authorization_missing())?;
+    let access = filter.authorization.as_ref().ok_or(queue::fulfillment_queue_authorization_missing())?;
     if access.model().resource != "work_item"
         || access.model().collection != <Database as WorkItemExt>::WORK_ITEMS
         || access.model().key.as_str() != "work_items"
         || access.model().output != QueryOutput::Object
     {
-        return Err(crate::errors::fulfillment::fulfillment_queue_authorization_model_mismatch());
+        return Err(queue::fulfillment_queue_authorization_model_mismatch());
     }
     page_pipeline(filter, access.stages())
 }
 
 // 组装履约责任队列的聚合管道时，授权阶段先于来源关联、指标和分页执行。
 fn page_pipeline(filter: &FulfillmentQueueFilter, authorization: &[Document]) -> Result<Vec<Document>> {
-    let offset = i64::try_from(filter.offset)
-        .map_err(|_| crate::errors::fulfillment::fulfillment_queue_offset_overflow())?;
+    let offset = i64::try_from(filter.offset).map_err(|_| queue::fulfillment_queue_offset_overflow())?;
     let page_size = i64::from(filter.page_size);
 
     let mut pipeline = fulfillment_facts_pipeline(base_match(filter));

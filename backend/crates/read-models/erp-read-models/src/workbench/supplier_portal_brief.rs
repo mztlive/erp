@@ -17,7 +17,7 @@ use super::brief::{
     BRIEF_LINE_LIMIT, BriefLine, ObjectBriefSource, format_instant_datetime, format_quantity,
     join_list_summary, push_section,
 };
-use super::{ObjectKind, WorkbenchObjectFactMap, WorkbenchReadService, WorkbenchSubjectDisplay, object_ids};
+use super::{ObjectKind, WorkbenchFactsReader, WorkbenchObjectFactMap, WorkbenchSubjectDisplay, object_ids};
 use crate::Result;
 
 /// 只含允许展示的供应商及申请人姓名。
@@ -26,7 +26,7 @@ struct PortalDisplayContext {
     applicants: HashMap<String, String>,
 }
 
-impl WorkbenchReadService {
+impl WorkbenchFactsReader<'_> {
     // 读取供应商申请简报时，为授权页补齐每次申请原稿的业务类型、原因、价格或新品规格摘要。
     //
     // 调用参数：
@@ -50,7 +50,7 @@ impl WorkbenchReadService {
 
         let offerings = self.db.portal_applications().list_active_by_ids(&ids, executor).await?;
         let products = self.db.new_product_drafts().list_active_by_ids(&ids, executor).await?;
-        let cooperation = CooperationRepository::new(&self.db).list_active_by_ids(&ids, executor).await?;
+        let cooperation = CooperationRepository::new(self.db).list_active_by_ids(&ids, executor).await?;
         let context = self
             .portal_display_context(
                 &supplier_ids(&offerings, &products, &cooperation),
@@ -72,8 +72,8 @@ impl WorkbenchReadService {
         applicant_ids: &[String],
         executor: &mut dyn Executor,
     ) -> Result<PortalDisplayContext> {
-        let suppliers = self.object_reader().supplier_display_names(supplier_ids, executor).await?;
-        let applicants = self.object_reader().load_account_names(applicant_ids, executor).await?;
+        let suppliers = self.supplier_display_names(supplier_ids, executor).await?;
+        let applicants = self.facts_reader().load_account_names(applicant_ids, executor).await?;
         Ok(PortalDisplayContext { suppliers, applicants })
     }
 }

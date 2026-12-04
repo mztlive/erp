@@ -1,13 +1,19 @@
 //! 本次开票申请唯一销售来源的版本摘要，不读取当前销售草稿。
+use application_core::AuditActor;
 use erp_core::ids::{SalesOrderRevisionId, SalesOrderRevisionLineId};
 use erp_finance::entity::receivable::{ReceivableAccount, SalesInvoiceRequest};
+use erp_finance::repository::ReceivableExt;
+use erp_finance::repository::prelude::*;
 use erp_sales::entity::sales_order::{
     LineType, SalesOrder, SalesOrderGoodsServiceLineRevision, SalesOrderRevision, SalesOrderRevisionLine,
     SalesOrderVoucherLineRevision,
 };
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
+use erp_workflow::WorkflowAuthorizationPort;
 use erp_workflow::entity::approval_integration::display_snapshot::ApprovalRelatedSalesSnapshot;
+use erp_workflow::service::approval::execution::ApprovalRuntimeService;
+use erp_workflow::service::approval::execution::runtime_service::ApprovalMaterialsView;
 use mongodb::Database;
 use persistence_core::Executor;
 
@@ -15,15 +21,71 @@ use super::super::brief::{BRIEF_LINE_LIMIT, BriefLine, BriefSection, ObjectBrief
 use super::super::presentation::format_yuan;
 use crate::{Error, Result};
 
-// 校验开票核对时，检查申请、应收和销售属于同一业务来源，禁止跨主体补取资料。
-//
-// 调用参数：
-// `request` 为已授权申请，`account` 为其绑定应收。
-//
-// 申请和应收的全部来源身份一致时成功。
-//
-// 应收、销售、客户或购方主体不一致时返回冲突。
-pub(super) fn validate_binding(request: &SalesInvoiceRequest, account: &ReceivableAccount) -> Result<()> {
+/// 在指定审批实例的授权快照中读取的唯一申请、当前来源及额度占用事实。
+pub struct ReviewFacts {
+    pub request: SalesInvoiceRequest,
+    pub account: ReceivableAccount,
+    pub reserved: Vec<SalesInvoiceRequest>,
+    pub order: SalesOrder,
+    pub source: ApprovalRelatedSalesSnapshot,
+    pub frozen_sources: Vec<ApprovalRelatedSalesSnapshot>,
+}
+
+/// 在原执行器上校验实例阅读资格、冻结版本与应收来源后，交付核对所需的事实。
+pub async fn review_facts<A: WorkflowAuthorizationPort>(
+    db: &Database,
+    runtime: &ApprovalRuntimeService<A>,
+    actor: &AuditActor,
+    instance_id: &str,
+    executor: &mut dyn Executor,
+) -> Result<ReviewFacts> {
+    let materials = runtime.materials_with(actor, instance_id, executor).await?;
+    let (request, account) = bound_request(db, &materials, executor).await?;
+    let reserved = db.sales_invoice_requests().reserved_for_account(&account.base.id, executor).await?;
+    for row in &reserved {
+        validate_binding(row, &account)?;
+    }
+    let (order, _, source) = load(db, &request, executor).await?;
+    Ok(ReviewFacts {
+        request,
+        account,
+        reserved,
+        order,
+        source,
+        frozen_sources: materials.display.source_sales,
+    })
+}
+
+pub(super) async fn bound_request(
+    db: &Database,
+    materials: &ApprovalMaterialsView,
+    executor: &mut dyn Executor,
+) -> Result<(SalesInvoiceRequest, ReceivableAccount)> {
+    if materials.document_type != "sales_invoice_request" {
+        return Err(Error::approval_subject_not_invoice_request());
+    }
+    let request = super::request(db, &materials.document_id, materials.subject_version, executor).await?;
+    if materials.display.root_document_id != request.sales_order_id.as_ref() {
+        return Err(Error::approval_sales_source_mismatch());
+    }
+    let account = db
+        .receivable_accounts()
+        .find_by_id(request.receivable_account_id.as_ref(), executor)
+        .await?
+        .ok_or_else(Error::bound_receivable_missing)?;
+    validate_binding(&request, &account)?;
+    Ok((request, account))
+}
+
+/// 校验开票核对时，检查申请、应收和销售属于同一业务来源，禁止跨主体补取资料。
+///
+/// 调用参数：
+/// `request` 为已授权申请，`account` 为其绑定应收。
+///
+/// 申请和应收的全部来源身份一致时成功。
+///
+/// 应收、销售、客户或购方主体不一致时返回冲突。
+pub fn validate_binding(request: &SalesInvoiceRequest, account: &ReceivableAccount) -> Result<()> {
     if request.receivable_account_id.as_ref() != account.base.id
         || request.sales_order_id != account.sales_order_id
         || request.customer_id != account.customer_id

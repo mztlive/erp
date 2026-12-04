@@ -130,7 +130,7 @@ fn assert_versions(fact: &WorkbenchObjectFact, old_party: &str, new_party: &str)
             fact.display.subject_briefs[&format!("s{version}")].brief_source.as_ref().unwrap().amount_label
         );
     }
-    assert!(crate::workbench::approval_list::document_summary(fact, Some(3)).is_none());
+    assert!(crate::workbench::approval_briefs::approval_brief(fact, Some(3)).is_none());
 }
 
 fn purchase_submission(id: &str, version: u32, amount: &str, party: &str) -> PurchaseChangeSubmission {
@@ -282,11 +282,11 @@ fn legacy_purchase_overlay_keeps_formal_history_and_never_falls_back_to_saved_dr
     let mut facts = WorkbenchObjectFactMap::from([(key.clone(), mapped_purchase(&change, &context))]);
     crate::workbench::approval_snapshot::apply_snapshot(&mut facts, snapshot.clone());
     assert_original_purchase(&facts[&key]);
-    let summary = crate::workbench::approval_list::document_summary(&facts[&key], Some(1)).unwrap();
-    assert!(!summary.list_summary.contains("草稿"));
+    let summary = crate::workbench::approval_briefs::approval_brief(&facts[&key], Some(1)).unwrap();
+    assert!(!summary.source.list_summary.contains("草稿"));
 
     context.submissions.remove("s1");
     facts.insert(key.clone(), mapped_purchase(&change, &context));
     crate::workbench::approval_snapshot::apply_snapshot(&mut facts, snapshot);
-    assert!(crate::workbench::approval_list::document_summary(&facts[&key], Some(1)).is_none());
+    assert!(crate::workbench::approval_briefs::approval_brief(&facts[&key], Some(1)).is_none());
 }

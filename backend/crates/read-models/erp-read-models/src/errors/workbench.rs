@@ -9,18 +9,6 @@ impl Error {
         Self::ValidationError("审批单据摘要缺失".into())
     }
 
-    pub(crate) fn approval_list_due_filter_unsupported() -> Self {
-        Self::ValidationError("审批列表不支持截止快捷条件".into())
-    }
-
-    pub(crate) fn approval_list_page_number_invalid() -> Self {
-        Self::ValidationError("页码必须大于0".into())
-    }
-
-    pub(crate) fn approval_list_requires_submission_time() -> Self {
-        Self::ValidationError("审批列表只支持按提交时间筛选".into())
-    }
-
     pub(crate) fn approval_material_binding_missing() -> Self {
         Self::ConflictError("审批材料缺少匹配的业务单据注册".into())
     }
@@ -37,14 +25,6 @@ impl Error {
         Self::ConflictError("本次审批与销售来源不一致".into())
     }
 
-    pub(crate) fn approval_source_sales_revision_mismatch() -> Self {
-        Self::ConflictError("审批来源销售版本不匹配，请核对资料".into())
-    }
-
-    pub(crate) fn approval_source_sales_revision_missing() -> Self {
-        Self::ConflictError("审批来源销售版本缺失，请核对资料".into())
-    }
-
     pub(crate) fn approval_subject_not_invoice_request() -> Self {
         Self::ValidationError("当前审批不是开票申请".into())
     }
@@ -59,30 +39,6 @@ impl Error {
 
     pub(crate) fn bound_receivable_missing() -> Self {
         Self::ConflictError("申请绑定的应收不存在".into())
-    }
-
-    pub(crate) fn fulfillment_due_timezone_invalid() -> Self {
-        Self::ValidationError("履约到期按北京时间计算，请切换为北京时间后重新查询".into())
-    }
-
-    pub(crate) fn fulfillment_operation_type_invalid() -> Self {
-        Self::ValidationError("请选择采购到货入库、仓库发货、供应商直发、电子交付或线下服务履约".into())
-    }
-
-    pub(crate) fn fulfillment_operation_type_required() -> Self {
-        Self::ValidationError("请选择至少一种履约作业类型，或清空筛选查看全部".into())
-    }
-
-    pub(crate) fn fulfillment_queue_operation_unregistered() -> Self {
-        Self::Internal("履约队列返回未注册作业类型".into())
-    }
-
-    pub(crate) fn fulfillment_queue_page_limit() -> Self {
-        Self::ValidationError("履约队列页码过大，请缩小筛选范围后从第一页查询".into())
-    }
-
-    pub(crate) fn fulfillment_queue_prerequisite_unregistered() -> Self {
-        Self::Internal("履约队列返回未注册先决条件状态".into())
     }
 
     pub(crate) fn invoice_request_receivable_mismatch() -> Self {

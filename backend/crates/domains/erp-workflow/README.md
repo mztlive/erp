@@ -55,7 +55,7 @@
 | 单条详情、业务模块检查可读性 | 详情用 `detail` 的查询凭证按精确 ID 读取并复验；业务模块可通过本域入口调用 `require` 检查精确任务 ID。 |
 | 转派、关闭、放弃返工、替代任务、幂等回放 | 在写事务中对真实任务执行 `require(work_item:manage)`；有替代任务时也核验其管理授权。展示资格和历史回执不能跳过此检查。 |
 | 管理按钮 | 只查询当前已授权展示批次中的 `manage` 任务 ID，不以读取资格代替管理资格。 |
-| 履约聚合队列 | [履约队列](../../read-models/erp-read-models/src/workbench/fulfillment_queue.rs)从 `QueueAccess::read_access` 取得完整约束，先过滤已授权任务，再关联业务事实、计算指标和分页，返回前复验授权。 |
+| 履约聚合队列 | 通过 `WorkItemReadService::task_access` 取得列表授权，先过滤已授权任务，再关联业务事实、计算指标和分页，返回前复验授权。[履约队列](../../read-models/erp-read-workbench/src/workbench/fulfillment_queue.rs) |
 
 **映射与办理合同：**
 

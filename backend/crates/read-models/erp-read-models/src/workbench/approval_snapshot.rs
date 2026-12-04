@@ -10,9 +10,7 @@ use erp_workflow::repository::prelude::*;
 use persistence_core::Executor;
 
 use super::facts::object_policy;
-use super::{
-    ObjectKind, WorkbenchFactsReader, WorkbenchObjectFactMap, WorkbenchReadService, WorkbenchSubjectDisplay,
-};
+use super::{ObjectKind, WorkbenchFactsReader, WorkbenchObjectFactMap, WorkbenchSubjectDisplay};
 use crate::errors::{Error, Result};
 
 /// 生成审批展示快照视图时，在已授权提交的事务内捕获当前业务展示，不读取历史覆盖，也不授予任何权限。
@@ -36,7 +34,7 @@ pub async fn capture_approval_display(
     let policy = object_policy(WorkItemType::DocumentApproval, document_type.as_str())
         .ok_or_else(Error::approval_summary_unsupported)?;
     let key = (policy.object_kind, id.to_owned());
-    let reader = WorkbenchReadService::new(db.clone());
+    let reader = WorkbenchFactsReader::new(db);
     let mut facts = reader.load_live_object_facts(&HashSet::from([key.clone()]), executor).await?;
     let fact = facts.remove(&key).ok_or_else(Error::approval_document_missing)?;
 
@@ -145,7 +143,7 @@ pub(super) fn apply_snapshot(facts: &mut WorkbenchObjectFactMap, snapshot: Appro
 // 组装审批展示快照时，旧快照只展示实际保存的金额、数量与提交时间；不得从当前单据补历史字段。
 fn apply_legacy(fact: &mut super::WorkbenchObjectFact, snapshot: &ApprovalSubjectSnapshot) {
     use super::brief::{ObjectBriefSource, format_instant_datetime, format_quantity, push_section};
-    if super::approval_list::document_summary(fact, Some(snapshot.subject_version)).is_some() {
+    if super::approval_briefs::approval_brief(fact, Some(snapshot.subject_version)).is_some() {
         return;
     }
 
@@ -226,23 +224,23 @@ mod tests {
             apply_snapshot(&mut facts, snapshot.clone());
             let fact = facts.get_mut(&(policy.object_kind, "document".into())).unwrap();
             fact.display.brief_source.as_mut().unwrap().list_summary = "再次修改".into();
-            let old = super::super::approval_list::document_summary(fact, Some(1)).unwrap();
+            let old = super::super::approval_briefs::approval_brief(fact, Some(1)).unwrap();
             assert_eq!(old.counterparty_label.as_deref(), Some("原往来方"));
-            assert!(old.summary_sections.iter().any(|s| s.value == "原始原因"));
-            assert!(!old.list_summary.contains("修改"));
-            assert!(super::super::approval_list::document_summary(fact, Some(2)).is_none());
+            assert!(old.source.extra_sections.iter().any(|s| s.value == "原始原因"));
+            assert!(!old.source.list_summary.contains("修改"));
+            assert!(super::super::approval_briefs::approval_brief(fact, Some(2)).is_none());
 
             let mut missing = snapshot;
             missing.subject_version = 3;
             missing.display = None;
             apply_snapshot(&mut facts, missing);
-            let old = super::super::approval_list::document_summary(
+            let old = super::super::approval_briefs::approval_brief(
                 &facts[&(policy.object_kind, "document".into())],
                 Some(3),
             )
             .unwrap();
             assert!(old.counterparty_label.is_none());
-            assert!(old.summary_sections.iter().any(|s| s.label == "历史资料"));
+            assert!(old.source.extra_sections.iter().any(|s| s.label == "历史资料"));
         }
     }
 
@@ -270,15 +268,15 @@ mod tests {
         let mut facts = WorkbenchObjectFactMap::from([(key.clone(), fact)]);
 
         apply_snapshot(&mut facts, snapshot.clone());
-        let summary = super::super::approval_list::document_summary(&facts[&key], Some(1)).unwrap();
+        let summary = super::super::approval_briefs::approval_brief(&facts[&key], Some(1)).unwrap();
         assert_eq!(summary.counterparty_label.as_deref(), Some("原往来方"));
-        assert_eq!(summary.list_summary, "客户：冻结客户");
+        assert_eq!(summary.source.list_summary, "客户：冻结客户");
 
         snapshot.subject_version = 2;
         snapshot.display.as_mut().unwrap().source_sales.clear();
         apply_snapshot(&mut facts, snapshot);
-        let summary = super::super::approval_list::document_summary(&facts[&key], Some(2)).unwrap();
-        assert_eq!(summary.list_summary, "旧供应商摘要");
+        let summary = super::super::approval_briefs::approval_brief(&facts[&key], Some(2)).unwrap();
+        assert_eq!(summary.source.list_summary, "旧供应商摘要");
     }
 
     // 验证审批展示快照：快照没有授权对象时不得制造可读事实。

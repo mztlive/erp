@@ -626,7 +626,7 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
             {"sales_orders"},
         ),
     )
-    if not is_repository_source("crates/erp-read-models/src/fulfillment_queue/repository.rs"):
+    if not is_repository_source("crates/read-models/erp-read-workbench/src/fulfillment_queue/repository.rs"):
         result.errors.append("repository.rs 文件应视为仓储源")
     if is_repository_source("crates/erp-workflow/src/service/approval/scope.rs"):
         result.errors.append("service 源不应视为仓储源")

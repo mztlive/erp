@@ -9,11 +9,12 @@ use erp_workflow::ports::{
 };
 use persistence_core::Executor;
 
-use super::super::WorkbenchReadService;
-use super::super::facts::{WorkbenchObjectFact, WorkbenchObjectFactMap, object_policy};
+use super::WorkbenchFactsReader;
+use super::authority::WorkItemFactsReader;
+use super::facts::{WorkbenchObjectFact, WorkbenchObjectFactMap, object_policy};
 
 #[async_trait]
-impl WorkItemCounterpartyPort for WorkbenchReadService {
+impl WorkItemCounterpartyPort for WorkItemFactsReader {
     async fn load_counterparties(
         &self,
         items: &[WorkItemCounterpartyLookup],
@@ -27,14 +28,15 @@ impl WorkItemCounterpartyPort for WorkbenchReadService {
             return Ok(HashMap::new());
         }
 
-        let mut facts = self
+        let reader = WorkbenchFactsReader::new(&self.db);
+        let mut facts = reader
             .load_object_facts(&keys, executor)
             .await
             .map_err(|error| erp_workflow::Error::Internal(error.to_string()))?;
 
         let parent_keys = missing_order_parent_keys(&facts);
         if !parent_keys.is_empty() {
-            let parents = self
+            let parents = reader
                 .load_object_facts(&parent_keys, executor)
                 .await
                 .map_err(|error| erp_workflow::Error::Internal(error.to_string()))?;

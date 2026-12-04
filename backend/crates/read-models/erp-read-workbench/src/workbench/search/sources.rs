@@ -6,6 +6,7 @@ use erp_catalog::repository::prelude::*;
 use erp_core::ids::{SalesOrderSubmissionId, SkuId};
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
+use erp_read_models::workbench::authority::WorkItemFactsReader;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use persistence_core::Executor;
@@ -136,7 +137,8 @@ impl WorkbenchReadService {
             })
             .collect::<Vec<_>>();
 
-        let lines = self.facts_reader().purchase_submission_lines(&selected, executor).await?;
+        let lines =
+            WorkItemFactsReader::new(self.db.clone()).purchase_submission_lines(&selected, executor).await?;
         let sku_ids = lines.iter().filter_map(|l| l.sku_id.clone()).collect::<Vec<_>>();
         let codes = self.search_sku_codes(&sku_ids, executor).await?;
 

@@ -575,9 +575,8 @@ mod tests {
             "¥500 · 重复到账".to_string(),
         );
         assert!(brief.amount_label.is_none());
-        let assembled = crate::workbench::brief::assemble_brief(&brief, None);
-        assert!(assembled.sections.iter().any(|s| s.label == "退款金额" && s.value == "¥500"));
-        assert!(!assembled.sections.iter().any(|s| s.label == "含税金额"));
+        assert!(brief.extra_sections.iter().any(|s| s.label == "退款金额" && s.value == "¥500"));
+        assert!(!brief.extra_sections.iter().any(|s| s.label == "含税金额"));
         assert!(brief.extra_sections.iter().any(|section| section.label == "原因"));
         assert_eq!(brief.list_summary, "¥500 · 重复到账");
     }

@@ -94,7 +94,7 @@ impl WorkbenchFactsReader<'_> {
         let ids = rows.iter().map(|row| row.sales_order_id.to_string()).collect::<Vec<_>>();
         let orders = self.db.sales_orders().list_active_by_ids(&ids, executor).await?;
         let owners = orders.iter().map(|row| row.sales_owner_user_id.clone()).collect::<Vec<_>>();
-        let names = self.load_account_names(&owners, executor).await?;
+        let names = self.facts_reader().load_account_names(&owners, executor).await?;
 
         let revisions = orders
             .iter()

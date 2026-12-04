@@ -547,6 +547,12 @@
         "crates/read-models/erp-read-timeline"
       ]
     },
+    "erp-read-workbench": {
+      "layer": "read-models",
+      "paths": [
+        "crates/read-models/erp-read-workbench"
+      ]
+    },
     "erp-returns": {
       "layer": "domains",
       "paths": [

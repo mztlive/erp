@@ -2,14 +2,14 @@
 use erp_core::money::Amount;
 use erp_finance::dto::receivable::{ReceivableInvoiceFactView, ReceivableReceiptFactView};
 use erp_finance::entity::receivable::ReceivableAccount;
+use erp_read_models::finance::receivable::snapshot::{
+    invoice_fact_views, load_receivable_snapshot, receipt_fact_views,
+};
 use mongodb::Database;
 use persistence_core::Executor;
 use serde::Serialize;
 
 use crate::Result;
-use crate::finance::receivable::snapshot::{
-    invoice_fact_views, load_receivable_snapshot, receipt_fact_views,
-};
 
 /// 当前应收最近的已登记票款；金额为本笔净分配金额。
 #[derive(Debug, Serialize)]

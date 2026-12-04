@@ -57,6 +57,7 @@ members = [
   "crates/read-models/erp-read-returns",
   "crates/read-models/erp-read-supplier",
   "crates/read-models/erp-read-timeline",
+  "crates/read-models/erp-read-workbench",
   # 外部适配器
   "crates/adapters/erp-connector-dangaoshushu",
   "crates/adapters/erp-connector-jd-vop",
@@ -136,6 +137,7 @@ erp-read-reporting = { path = "crates/read-models/erp-read-reporting" }
 erp-read-returns = { path = "crates/read-models/erp-read-returns" }
 erp-read-supplier = { path = "crates/read-models/erp-read-supplier" }
 erp-read-timeline = { path = "crates/read-models/erp-read-timeline" }
+erp-read-workbench = { path = "crates/read-models/erp-read-workbench" }
 # 外部适配器
 erp-connector-dangaoshushu = { path = "crates/adapters/erp-connector-dangaoshushu" }
 erp-connector-jd-vop = { path = "crates/adapters/erp-connector-jd-vop" }

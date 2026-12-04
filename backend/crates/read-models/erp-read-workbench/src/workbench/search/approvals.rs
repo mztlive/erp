@@ -12,8 +12,9 @@ use super::super::brief::BriefSection;
 use super::super::{ApprovalListItem, ApprovalListPage, WorkbenchReadService};
 use super::sources::SubjectKey;
 use super::{SearchDocument, SearchOptions, WorkspaceFilters, approval_label, collect_options};
+use crate::Result;
+use crate::errors::search;
 use crate::ports::approval_instance::ApprovalInstanceReadPort;
-use crate::{Error, Result};
 
 impl WorkbenchReadService {
     /// 准备审批工作台检索时，在同一快照内完成指定视图（`started` / `mine` / `managed` / `blocked`）的完整检索、筛选和分页。
@@ -37,15 +38,15 @@ impl WorkbenchReadService {
     ) -> BoxFuture<'_, Result<ApprovalListPage>> {
         Box::pin(async move {
             if page == 0 {
-                return Err(Error::approval_list_page_number_invalid());
+                return Err(search::approval_list_page_number_invalid());
             }
             if filters.date_field.as_deref().is_some_and(|v| v != "created")
                 && (filters.date_from.is_some() || filters.date_to.is_some() || filters.undated)
             {
-                return Err(Error::approval_list_requires_submission_time());
+                return Err(search::approval_list_requires_submission_time());
             }
             if filters.due.is_some() {
-                return Err(Error::approval_list_due_filter_unsupported());
+                return Err(search::approval_list_due_filter_unsupported());
             }
             if filters.date_field.is_none() {
                 filters.date_field = Some("created".into());

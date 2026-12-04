@@ -4,7 +4,8 @@
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use erp_read_models::workbench::WorkspaceFilters;
+use erp_app::http::extractor::Query;
+use erp_read_workbench::workbench::WorkspaceFilters;
 use erp_workflow::service::approval::execution::{
     ExecutionHistoryOrder, RuntimeInstanceListCursor, RuntimeInstanceListQuery, RuntimeInstanceListView,
     RuntimeInstanceStatusFilter,
@@ -12,7 +13,6 @@ use erp_workflow::service::approval::execution::{
 use serde::Deserialize;
 
 use super::error::ApprovalHttpError;
-use erp_app::http::extractor::Query;
 
 /// 历史默认页大小。
 pub const DEFAULT_HISTORY_LIMIT: u32 = 50;

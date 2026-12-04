@@ -205,17 +205,17 @@ mod tests {
             for raw in ["12800.50", "0"] {
                 let amount = raw.parse().unwrap();
                 let source = source_brief(kind, "source", "ORDER-1", "往来方", &amount);
-                let brief = super::super::brief::assemble_brief(&source, None);
+                assert!(source.amount_label.is_none());
                 assert!(
-                    brief
-                        .sections
+                    source
+                        .extra_sections
                         .iter()
                         .any(|entry| entry.label == label && entry.value == format_yuan(&amount))
                 );
-                assert!(!brief.sections.iter().any(|entry| entry.label == "含税金额"));
+                assert!(!source.extra_sections.iter().any(|entry| entry.label == "含税金额"));
                 assert_eq!(
-                    brief
-                        .sections
+                    source
+                        .extra_sections
                         .iter()
                         .find(|entry| entry.label.starts_with("来源") && !entry.numeric)
                         .unwrap()

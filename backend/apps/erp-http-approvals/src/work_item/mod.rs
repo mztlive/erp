@@ -9,7 +9,14 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse, Response};
-use erp_read_models::{
+use erp_app::http::errors::{Error as HttpError, Result};
+use erp_app::http::extractor::{Json, Query};
+use erp_app::http::response::ApiResponse;
+use erp_app::http::state::HttpState;
+use erp_app::wiring::errors::Error as ProcessError;
+use erp_app::wiring::workflow::work_item_service;
+use erp_read_models::workbench::authority::WorkItemFactsReader;
+use erp_read_workbench::{
     Error as ReadModelError, FulfillmentQueueListParams, FulfillmentQueuePageView, WorkbenchReadService,
 };
 use erp_workflow::entity::work_item::WorkItemType;
@@ -26,12 +33,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::approval_instance::error::ApprovalHttpError;
-use erp_app::http::errors::{Error as HttpError, Result};
-use erp_app::http::extractor::{Json, Query};
-use erp_app::http::response::ApiResponse;
-use erp_app::http::state::HttpState;
-use erp_app::wiring::errors::Error as ProcessError;
-use erp_app::wiring::workflow::work_item_service;
 
 pub mod finance_responsibility;
 
@@ -231,7 +232,7 @@ impl HttpWorkItemConflict {
 fn work_item_read_service(state: &HttpState) -> WorkItemReadService {
     let db = state.application().db();
     WorkItemReadService::new(db.clone(), state.application().authorization())
-        .with_counterparty_port(Arc::new(WorkbenchReadService::new(db)))
+        .with_counterparty_port(Arc::new(WorkItemFactsReader::new(db)))
 }
 
 /// 查询服务端责任过滤后的待办队列。

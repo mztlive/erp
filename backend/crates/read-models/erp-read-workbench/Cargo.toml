@@ -1,0 +1,29 @@
+[package]
+name = "erp-read-workbench"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+application-core = { workspace = true }
+entity-core = { workspace = true }
+erp-catalog = { workspace = true }
+erp-core = { workspace = true }
+erp-finance = { workspace = true }
+erp-fulfillment = { workspace = true }
+erp-identity = { workspace = true }
+erp-permissions = { workspace = true }
+erp-procurement = { workspace = true }
+erp-read-models = { workspace = true }
+erp-sales = { workspace = true }
+erp-warehouse = { workspace = true }
+erp-workflow = { workspace = true }
+futures-util = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+validator = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

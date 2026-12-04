@@ -1815,6 +1815,7 @@ dependencies = [
  "erp-permissions",
  "erp-read-models",
  "erp-read-timeline",
+ "erp-read-workbench",
  "erp-timeline-access",
  "erp-workflow",
  "persistence-core",
@@ -2527,6 +2528,32 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "erp-read-workbench"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "entity-core",
+ "erp-catalog",
+ "erp-core",
+ "erp-finance",
+ "erp-fulfillment",
+ "erp-identity",
+ "erp-permissions",
+ "erp-procurement",
+ "erp-read-models",
+ "erp-sales",
+ "erp-warehouse",
+ "erp-workflow",
+ "futures-util",
+ "mongodb",
+ "persistence-core",
+ "regex",
+ "serde",
+ "serde_json",
+ "validator",
 ]
 
 [[package]]

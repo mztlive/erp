@@ -11,7 +11,7 @@ use persistence_core::Executor;
 
 use super::authority::WorkItemFactsReader;
 pub(crate) use super::authority::object_ids;
-use super::{WorkbenchReadService, brief};
+use super::brief;
 use crate::errors::Result;
 
 /// 工作台对象事实与展示的只读装载器；授权由调用方单独执行。
@@ -170,7 +170,7 @@ pub(super) fn object_policy(
     work_item_type.brief_relation(business_object_type)
 }
 
-impl WorkbenchReadService {
+impl WorkbenchFactsReader<'_> {
     // 依据固定对象注册表分组查询；未注册类型不会进入本映射。
     //
     // 调用参数：
@@ -185,7 +185,7 @@ impl WorkbenchReadService {
         executor: &mut dyn Executor,
     ) -> Result<WorkbenchObjectFactMap> {
         let mut facts = self.load_live_object_facts(keys, executor).await?;
-        self.object_reader().load_approval_displays(keys, &mut facts, executor).await?;
+        self.load_approval_displays(keys, &mut facts, executor).await?;
         Ok(facts)
     }
 
@@ -202,10 +202,9 @@ impl WorkbenchReadService {
         keys: &HashSet<(ObjectKind, String)>,
         executor: &mut dyn Executor,
     ) -> Result<WorkbenchObjectFactMap> {
-        let reader = self.object_reader();
-        let mut facts = reader.load_document_facts(keys, executor).await?;
+        let mut facts = self.load_document_facts(keys, executor).await?;
         self.load_supplier_portal_briefs(keys, &mut facts, executor).await?;
-        reader.load_operational_briefs(keys, &mut facts, executor).await?;
+        self.load_operational_briefs(keys, &mut facts, executor).await?;
         Ok(facts)
     }
 }

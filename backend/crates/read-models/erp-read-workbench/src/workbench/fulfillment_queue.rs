@@ -11,7 +11,9 @@ use erp_core::common::time::Instant;
 use erp_fulfillment::entity::fulfillment::DeliveryTrackingEntry;
 use erp_permissions::work_item;
 use erp_workflow::WorkItemReadService;
-use erp_workflow::entity::work_item::{QueueContextField, QueueContextIdentity, WorkItemPriority};
+use erp_workflow::entity::work_item::{
+    QueueContextField, QueueContextIdentity, WorkItemDueFilter, WorkItemPriority,
+};
 use erp_workflow::service::work_item::read::context::{
     ensure_queue_context, ensure_scope_version, queue_scope_version,
 };
@@ -20,11 +22,12 @@ use persistence_core::{Executor, Transactional};
 use serde::{Deserialize, Serialize};
 use validator::Validate;
 
-use super::{WorkItemDueFilter, WorkbenchReadService};
-use crate::errors::{Error, Result};
+use super::WorkbenchReadService;
+use crate::errors::queue;
 use crate::fulfillment_queue::{
     FulfillmentQueueFilter as RepositoryFilter, FulfillmentQueueItemRow, FulfillmentQueueRepository,
 };
+use crate::{Error, Result};
 
 const ALL_OPERATION_TYPES: [FulfillmentQueueOperationType; 5] = [
     FulfillmentQueueOperationType::Receipt,
@@ -418,7 +421,7 @@ fn fulfillment_repository_filter(
         .page
         .checked_sub(1)
         .and_then(|page| page.checked_mul(u64::from(query.page_size)))
-        .ok_or_else(Error::fulfillment_queue_page_limit)?;
+        .ok_or_else(queue::fulfillment_queue_page_limit)?;
     let (due_from, due_before) = due_bounds(query.due)?;
     Ok(RepositoryFilter::new(actor_id.to_string())
         .with_operation_types(
@@ -448,11 +451,11 @@ fn parse_operation_types(value: Option<&str>) -> Result<Vec<FulfillmentQueueOper
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(|value| {
-            FulfillmentQueueOperationType::parse(value).ok_or_else(Error::fulfillment_operation_type_invalid)
+            FulfillmentQueueOperationType::parse(value).ok_or_else(queue::fulfillment_operation_type_invalid)
         })
         .collect::<Result<Vec<_>>>()?;
     if requested.is_empty() {
-        return Err(Error::fulfillment_operation_type_required());
+        return Err(queue::fulfillment_operation_type_required());
     }
     Ok(ALL_OPERATION_TYPES.into_iter().filter(|operation_type| requested.contains(operation_type)).collect())
 }
@@ -465,7 +468,7 @@ fn ensure_timezone(timezone: Option<&str>) -> Result<()> {
     {
         return Ok(());
     }
-    Err(Error::fulfillment_due_timezone_invalid())
+    Err(queue::fulfillment_due_timezone_invalid())
 }
 
 fn due_bounds(due: Option<WorkItemDueFilter>) -> Result<(Option<i64>, Option<i64>)> {
@@ -503,9 +506,9 @@ fn fulfillment_queue_context_id(
 
 fn map_item(row: FulfillmentQueueItemRow) -> Result<FulfillmentQueueItemView> {
     let operation_type = FulfillmentQueueOperationType::parse(&row.operation_type)
-        .ok_or_else(Error::fulfillment_queue_operation_unregistered)?;
+        .ok_or_else(queue::fulfillment_queue_operation_unregistered)?;
     let gate_state = FulfillmentQueueGateState::parse(&row.gate_state)
-        .ok_or_else(Error::fulfillment_queue_prerequisite_unregistered)?;
+        .ok_or_else(queue::fulfillment_queue_prerequisite_unregistered)?;
     Ok(FulfillmentQueueItemView {
         work_item_id: row.work_item_id,
         task_version: row.task_version.to_string(),

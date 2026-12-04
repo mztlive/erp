@@ -11,18 +11,7 @@ pub use support::{
 };
 
 pub mod contract_attachment;
-pub mod fulfillment_queue;
 pub mod workbench;
-
-pub use fulfillment_queue::{
-    FulfillmentQueueFilter, FulfillmentQueueItemRow, FulfillmentQueueMetricRow, FulfillmentQueueRepository,
-    FulfillmentQueueRepositoryPage,
-};
-pub use workbench::{
-    FulfillmentQueueGateFilter, FulfillmentQueueGateState, FulfillmentQueueItemView,
-    FulfillmentQueueListParams, FulfillmentQueueMetricView, FulfillmentQueueOperationType,
-    FulfillmentQueuePageView, WorkbenchReadService,
-};
 
 pub mod finance;
 
