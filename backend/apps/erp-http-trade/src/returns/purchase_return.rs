@@ -4,8 +4,8 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 use erp_procurement::PurchaseDataScope;
-use erp_read_models::returns_center::dto::{PurchaseReturnOrderListParams, PurchaseReturnOrderView};
-use erp_read_models::returns_center::{PurchaseReturnListView, ReturnsReadService};
+use erp_read_returns::returns_center::dto::{PurchaseReturnOrderListParams, PurchaseReturnOrderView};
+use erp_read_returns::returns_center::{PurchaseReturnListView, ReturnsReadService};
 use erp_returns::dto::{
     CancelPurchaseReturnOrderApprovalRequest, CompletePurchaseReturnOrderRequest,
     ConfirmSalesDirectReturnRequest, CreatePurchaseReturnOrderRequest, OutboundPurchaseReturnOrderRequest,
@@ -13,11 +13,11 @@ use erp_returns::dto::{
 };
 use erp_reverse_flow::reverse_flow::ReturnsProcess;
 
-use erp_app::http::errors::Result;
+use super::http_error::Result;
 use erp_app::http::extractor::{Json, Query};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
-use erp_app::wiring::{local_reverse_flow_ports, reverse_flow_ports};
+use erp_flow_wiring::{local_reverse_flow_ports, reverse_flow_ports};
 
 /// 按请求条件查询采购退货单列表。
 /// `query` 为分页与筛选参数（扁平传递，含跨页 `scope_version`）。

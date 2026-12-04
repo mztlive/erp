@@ -50,7 +50,7 @@ impl OrderLineReturnQuantityView {
 //
 // 失败边界：
 // * `ConflictError` - 后续页缺失范围版本时拒绝，要求从第一页刷新
-pub(crate) fn ensure_deep_page(page: u64, scope_version: Option<&str>) -> Result<()> {
+pub fn ensure_deep_page(page: u64, scope_version: Option<&str>) -> Result<()> {
     ScopeVersion::new(scope_version, EmptyScopeVersion::Missing)
         .require_for_page(page)
         .map_err(|error| Error::data_scope_changed(error.detail()))
@@ -62,7 +62,7 @@ pub(crate) fn ensure_deep_page(page: u64, scope_version: Option<&str>) -> Result
 // * `values` - 待去重的迭代器
 //
 // 返回按首次出现顺序去重后的集合。
-pub(crate) fn dedup_ordered<T>(values: impl IntoIterator<Item = T>) -> Vec<T>
+pub fn dedup_ordered<T>(values: impl IntoIterator<Item = T>) -> Vec<T>
 where
     T: Hash + Eq + Clone,
 {

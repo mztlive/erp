@@ -75,7 +75,8 @@ impl Application {
     // 返回订单编排消费的共享付款任务 Port。
     pub fn supplier_payment_tasks(&self) -> Arc<dyn OrdersPaymentTasks> {
         let db = self.db();
-        let ports = finance_posting_ports(db.clone(), self.rbac(), self.authorization());
+        let ports =
+            finance_posting_ports(db.clone(), self.rbac(), self.authorization(), self.return_finance());
         Arc::new(PaymentTasks(db, ports))
     }
 

@@ -2,10 +2,6 @@ pub fn supplier_callback_missing() -> erp_supplier_orders::Error {
     erp_supplier_orders::Error::NotFound("供应商回调未配置".into())
 }
 
-pub fn unexpected_payment_restoration_response() -> erp_reverse_flow::Error {
-    erp_reverse_flow::Error::Internal("PAYMENT_RESTORATION_PORT_UNEXPECTED_COMMITTED_RESPONSE".into())
-}
-
 pub fn inventory_people_limit_exceeded() -> erp_inventory::Error {
     erp_inventory::Error::ValidationError("库存范围超过 20000 个对象，请缩小人员筛选".into())
 }

@@ -103,6 +103,31 @@ impl FinancePostingPorts {
     }
 }
 
+/// 测试和未接线进程使用的失败关闭实现。正式进程在启动时注入真实退货同步。
+#[derive(Debug, Default)]
+pub struct FailClosedReturnFinance;
+
+#[async_trait]
+impl ReturnFinancePort for FailClosedReturnFinance {
+    async fn sync_sales_return_finance(
+        &self,
+        _order_id: &SalesOrderId,
+        _actor: &AuditActor,
+        _executor: &mut dyn Executor,
+    ) -> crate::Result<()> {
+        Err(crate::Error::Internal("退货财务同步尚未装配".into()))
+    }
+
+    async fn sync_purchase_return_completion(
+        &self,
+        _order_id: &PurchaseOrderId,
+        _actor: &AuditActor,
+        _executor: &mut dyn Executor,
+    ) -> crate::Result<()> {
+        Err(crate::Error::Internal("退货财务同步尚未装配".into()))
+    }
+}
+
 impl Deref for FinancePostingPorts {
     type Target = SharedRbacService;
 

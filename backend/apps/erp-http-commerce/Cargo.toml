@@ -8,6 +8,8 @@ autotests = false
 application-core = { workspace = true }
 axum = { workspace = true, features = ["macros"] }
 erp-app = { workspace = true }
+erp-flow-wiring = { workspace = true }
+erp-timeline-access = { workspace = true }
 erp-catalog = { workspace = true }
 erp-contract = { workspace = true }
 erp-core = { workspace = true }

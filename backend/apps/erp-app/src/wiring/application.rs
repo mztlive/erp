@@ -9,6 +9,7 @@ use erp_customer::CustomerAccess;
 use erp_data_import::contract_import::{ContractImportProcess, ContractImportServices, RecognitionProviders};
 use erp_data_import::product_import::ProductImportServices;
 use erp_data_import::sales_inquiry_import::SalesInquiryImportProcess;
+use erp_finance_posting::{FailClosedReturnFinance, ReturnFinancePort};
 use erp_identity::{AuthorizationService, IdentityAuditPort, SharedRbacService};
 use erp_integration::IntegrationAccess;
 use erp_integration::ports::evidence::IntegrationEvidenceAuthority;
@@ -35,7 +36,7 @@ use erp_supply::service::supplier_api::SupplierApiService;
 use erp_supply::service::supplier_fulfillment::SupplierFulfillmentService;
 use erp_support::{BulkJobService, FileAssetService, SourceRegistryService};
 use erp_workflow::service::approval::execution::ApprovalRuntimeService;
-use erp_workflow::{ApprovalNotificationOutboxPort, WorkItemService};
+use erp_workflow::{ApprovalDomainActionPort, ApprovalNotificationOutboxPort, WorkItemService};
 use mongodb::Database;
 use serde::Serialize;
 use storage::S3Storage;
@@ -43,7 +44,7 @@ use tokio::sync::watch;
 
 use super::authorization::resource_grants::ResourceGrantRuntime;
 use super::notification::ApprovalNotifications;
-use crate::wiring::approval_dispatch::ApprovalActionRegistry;
+use crate::wiring::approval_actions::{ApprovalActionSource, FailClosedApprovalActions};
 use crate::wiring::catalog_supply_query::MongoCatalogSupplyQuery;
 use crate::wiring::supplier_api::UnavailableSupplierApiGateway;
 use crate::wiring::supplier_fulfillment_gateway::UnavailableSupplierGateway;
@@ -149,6 +150,7 @@ pub struct Application {
     external_connectors: ExternalConnectorPorts,
     integration_evidence: Arc<dyn IntegrationEvidenceAuthority>,
     catalog_supply_query: Arc<dyn erp_catalog::ports::supply::CatalogSupplyQueryPort>,
+    return_finance: Arc<dyn ReturnFinancePort>,
 }
 
 impl Application {
@@ -170,7 +172,14 @@ impl Application {
     }
     /// 用已建立的数据库、配置和对象存储创建组合根；未显式提供外部连接器时使用失败关闭实现。
     pub fn new(db: Database, config: SafeConfig, storage: S3Storage) -> Self {
-        Self::new_with_connectors(db, config, storage, ExternalConnectorPorts::fail_closed())
+        Self::new_with_connectors(
+            db,
+            config,
+            storage,
+            ExternalConnectorPorts::fail_closed(),
+            &FailClosedApprovalActions,
+            Arc::new(FailClosedReturnFinance),
+        )
     }
 
     /// 在进程启动时用选定的外部连接器和共享基础资源装配应用，API 与 Worker 从同一组合根获取业务端口。
@@ -179,6 +188,8 @@ impl Application {
         config: SafeConfig,
         storage: S3Storage,
         external_connectors: ExternalConnectorPorts,
+        approval_actions: &dyn ApprovalActionSource,
+        return_finance: Arc<dyn ReturnFinancePort>,
     ) -> Self {
         let sensitive_data =
             Arc::new(SensitiveDataCodec::from_secret(config.snapshot().app.secret.as_bytes()));
@@ -186,8 +197,8 @@ impl Application {
         let authorization = crate::wiring::authorization::build(db.clone(), Arc::clone(&rbac))
             .expect("完整统一授权实现绑定必须有效");
         let resource_grants = ResourceGrantRuntime::new(db.clone(), Arc::clone(&authorization));
-        let approval_action_port =
-            Arc::new(ApprovalActionRegistry::new(db.clone(), Arc::clone(&rbac), Arc::clone(&authorization)));
+        let approval_action_port: Arc<dyn ApprovalDomainActionPort> =
+            approval_actions.build(db.clone(), Arc::clone(&rbac), Arc::clone(&authorization));
         let approval_runtime_service = Arc::new(ApprovalRuntimeService::with_ports(
             db.clone(),
             rbac.clone(),
@@ -220,7 +231,13 @@ impl Application {
             external_connectors,
             integration_evidence,
             catalog_supply_query,
+            return_finance,
         }
+    }
+
+    /// 启动时注入的退货财务同步。付款和红票命令沿用这一实例。
+    pub fn return_finance(&self) -> Arc<dyn ReturnFinancePort> {
+        Arc::clone(&self.return_finance)
     }
 
     /// 获取统一通知入口；首期未配置站外渠道。

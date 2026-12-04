@@ -19,8 +19,8 @@ use super::customer_refund_list::{
 };
 use super::dto::{CustomerRefundListParams, CustomerRefundView, PageView, SortDir};
 use super::repository::customer_refund as repo;
-use crate::sales_center::access::SalesAccess;
 use crate::{Error, Result};
+use erp_read_models::sales_center::access::SalesAccess;
 
 /// 客户退款列表筛选条件类型。
 type CustomerRefundFilter = <mongodb::Database as ReturnsExt>::CustomerRefundFilter;

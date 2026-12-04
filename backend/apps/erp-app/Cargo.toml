@@ -46,7 +46,6 @@ erp-procure-to-pay = { workspace = true }
 erp-procurement = { workspace = true }
 erp-read-models = { workspace = true }
 erp-returns = { workspace = true }
-erp-reverse-flow = { workspace = true }
 erp-sales = { workspace = true }
 erp-supplier = { workspace = true }
 erp-supplier-catalog = { workspace = true }

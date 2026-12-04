@@ -8,7 +8,7 @@ use erp_app::http::errors::Result;
 use erp_app::http::extractor::Query;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
-use erp_app::wiring::sales_timeline_service;
+use erp_timeline_access::sales_timeline_service;
 
 /// 读取销售单及关联单据的已授权时间线。
 /// `state`、`actor` 为应用与身份；`id`、`query` 为销售单及分页。

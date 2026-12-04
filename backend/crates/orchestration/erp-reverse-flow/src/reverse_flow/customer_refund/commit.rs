@@ -8,7 +8,7 @@ use erp_core::common::time::Instant;
 use erp_core::ids::CustomerReceiptId;
 use erp_identity::AccessTarget;
 use erp_permissions::returns;
-use erp_read_models::returns_center::dto::CustomerRefundView;
+use erp_read_returns::returns_center::dto::CustomerRefundView;
 use erp_returns::dto::CommitCustomerRefundRequest;
 use erp_returns::entity::returns::CustomerRefund;
 use erp_returns::service::ReturnsService;

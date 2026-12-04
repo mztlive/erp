@@ -17,10 +17,7 @@ mod route_parser;
 // 按模块顺序提取真实管理端路由，供权限分组和路由合同复用同一组注册事实。
 fn route_dirs(manifest: &Path) -> Vec<std::path::PathBuf> {
     let manifest = manifest.canonicalize().unwrap_or_else(|_| manifest.to_path_buf());
-    let backend = manifest
-        .parent()
-        .and_then(|path| path.parent())
-        .unwrap_or(&manifest);
+    let backend = manifest.parent().and_then(|path| path.parent()).unwrap_or(&manifest);
     vec![
         manifest.join("src/http/routes"),
         backend.join("apps/erp-app/src/routes"),
@@ -36,7 +33,8 @@ pub(crate) fn collect_routes(manifest: &Path) -> Result<Vec<RouteHandler>, Strin
     let dirs = route_dirs(manifest);
     let mut routes = Vec::new();
     for module in std::iter::once("admin").chain(DOMAIN_MODULES.iter().copied()) {
-        let Some(path) = dirs.iter().map(|root| root.join(format!("{module}.rs"))).find(|path| path.exists()) else {
+        let Some(path) = dirs.iter().map(|root| root.join(format!("{module}.rs"))).find(|path| path.exists())
+        else {
             continue;
         };
         println!("cargo:rerun-if-changed={}", path.display());

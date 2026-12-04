@@ -8,6 +8,9 @@ members = [
   "apps/erp-http-platform",
   "apps/erp-http-supply",
   "apps/erp-http-trade",
+  "apps/erp-approval-dispatch",
+  "apps/erp-flow-wiring",
+  "apps/erp-timeline-access",
   "apps/erp-server",
   # 领域
   "crates/domains/erp-audit",
@@ -46,6 +49,7 @@ members = [
   "crates/orchestration/erp-supply-settlement",
   # 读模型
   "crates/read-models/erp-read-models",
+  "crates/read-models/erp-read-returns",
   # 外部适配器
   "crates/adapters/erp-connector-dangaoshushu",
   "crates/adapters/erp-connector-jd-vop",
@@ -118,6 +122,7 @@ erp-supplier-orders = { path = "crates/orchestration/erp-supplier-orders" }
 erp-supply-settlement = { path = "crates/orchestration/erp-supply-settlement" }
 # 读模型
 erp-read-models = { path = "crates/read-models/erp-read-models" }
+erp-read-returns = { path = "crates/read-models/erp-read-returns" }
 # 外部适配器
 erp-connector-dangaoshushu = { path = "crates/adapters/erp-connector-dangaoshushu" }
 erp-connector-jd-vop = { path = "crates/adapters/erp-connector-jd-vop" }
@@ -146,6 +151,9 @@ erp-http-commerce = { path = "apps/erp-http-commerce" }
 erp-http-platform = { path = "apps/erp-http-platform" }
 erp-http-supply = { path = "apps/erp-http-supply" }
 erp-http-trade = { path = "apps/erp-http-trade" }
+erp-approval-dispatch = { path = "apps/erp-approval-dispatch" }
+erp-flow-wiring = { path = "apps/erp-flow-wiring" }
+erp-timeline-access = { path = "apps/erp-timeline-access" }
 reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls"] }
 rig-core = { version = "=0.43.0", default-features = false }
 rig-agent = { version = "=0.43.0", default-features = false }

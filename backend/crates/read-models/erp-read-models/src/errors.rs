@@ -8,7 +8,7 @@ pub(crate) mod fulfillment;
 pub(crate) mod integration;
 mod inventory;
 pub(crate) mod procurement;
-pub(crate) mod returns;
+pub mod returns;
 pub(crate) mod sales;
 mod shared;
 mod suppliers;

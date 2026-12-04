@@ -13,9 +13,9 @@ use erp_reverse_flow::{Error as ReturnError, ReverseFlowPorts};
 use mongodb::Database;
 use persistence_core::Executor;
 
-use super::approval_runtime;
-use super::finance_responsibility::finance_responsibility;
-use super::identity::shared_rbac_service;
+use erp_app::wiring::approval_runtime;
+use erp_app::wiring::finance_responsibility;
+use erp_app::wiring::identity::shared_rbac_service;
 
 /// 从应用已有提供者装配逆向命令的全部外域能力。
 /// 返回未执行I/O的本库能力集合；每个业务步骤沿用调用方执行器。
@@ -78,7 +78,7 @@ impl ReshipReturnCompletion for MongoReshipReturnCompletion {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wiring::authorization::build;
+    use erp_app::wiring::authorization::build;
 
     #[tokio::test]
     async fn reverse_commands_reuse_the_injected_shared_authorization() {

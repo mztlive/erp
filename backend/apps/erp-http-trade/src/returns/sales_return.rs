@@ -4,8 +4,8 @@ use application_core::{AuditActor, PageView};
 use axum::Extension;
 use axum::extract::{Path, State};
 use erp_procurement::PurchaseDataScope;
-use erp_read_models::returns_center::ReturnsReadService;
-use erp_read_models::returns_center::dto::{BatchCreateSalesReturnCasesView, SalesReturnCaseApprovalView};
+use erp_read_returns::returns_center::ReturnsReadService;
+use erp_read_returns::returns_center::dto::{BatchCreateSalesReturnCasesView, SalesReturnCaseApprovalView};
 use erp_returns::dto::{
     BatchCreateSalesReturnCasesRequest, CancelSalesReturnCaseApprovalRequest, CompleteSalesReturnCaseRequest,
     ConfirmSalesReturnCreditRequest, CreateSalesReturnCaseRequest, KeepSalesReturnInWarehouseRequest,
@@ -15,11 +15,11 @@ use erp_returns::dto::{
 };
 use erp_reverse_flow::reverse_flow::ReturnsProcess;
 
-use erp_app::http::errors::Result;
+use super::http_error::Result;
 use erp_app::http::extractor::{Json, Query};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
-use erp_app::wiring::local_reverse_flow_ports;
+use erp_flow_wiring::local_reverse_flow_ports;
 
 /// 按请求条件查询销售退货/拒收处理单列表（带销售单范围隔离及展示字段补齐）。
 pub async fn sales_return_case_list(

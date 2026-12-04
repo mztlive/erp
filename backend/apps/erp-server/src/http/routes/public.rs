@@ -10,10 +10,7 @@ pub fn routes(app_state: HttpState) -> Router<HttpState> {
         .route("/login", post(auth::login::login))
         .layer(Extension(login_limiter()))
         .layer(login_body_limit());
-    Router::new()
-        .merge(login)
-        .merge(erp_http_commerce::sales_selection_public_routes())
-        .with_state(app_state)
+    Router::new().merge(login).merge(erp_http_commerce::sales_selection_public_routes()).with_state(app_state)
 }
 
 /// 创建公开登录入口使用的进程内限流器。
@@ -35,8 +32,10 @@ mod tests {
     use tower::Service;
 
     use super::{login_body_limit, login_limiter};
-    use erp_app::http::{EMERGENCY_GLOBAL_LOGIN_ATTEMPTS, LOGIN_ATTEMPTS_PER_SOURCE, MAX_LOGIN_REQUEST_BYTES};
     use crate::http::rate_limit::Error as RateLimitError;
+    use erp_app::http::{
+        EMERGENCY_GLOBAL_LOGIN_ATTEMPTS, LOGIN_ATTEMPTS_PER_SOURCE, MAX_LOGIN_REQUEST_BYTES,
+    };
 
     #[test]
     fn login_policy_allows_repeated_account_until_source_cap() {

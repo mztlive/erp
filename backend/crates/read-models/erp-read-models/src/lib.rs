@@ -1,11 +1,12 @@
 //! 跨域读模型。
 
-mod approval_runtime;
+pub mod approval_runtime;
 mod errors;
 mod support;
 
+pub use errors::returns::purchase_return_total_overflow;
 pub use errors::{Error, Result};
-pub use support::OrderLineReturnQuantityView;
+pub use support::{OrderLineReturnQuantityView, dedup_ordered, ensure_deep_page};
 
 pub mod contract_attachment;
 pub mod customer_center;

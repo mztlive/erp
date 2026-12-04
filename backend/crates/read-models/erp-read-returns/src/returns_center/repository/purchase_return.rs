@@ -36,7 +36,7 @@ pub(in crate::returns_center) async fn search(
     let total = aggregate::count(&collection, filter.to_doc(), stages, executor).await?;
 
     scope.ensure_current(executor)?;
-    let total = i64::try_from(total).map_err(|_| crate::errors::returns::purchase_return_total_overflow())?;
+    let total = i64::try_from(total).map_err(|_| erp_read_models::purchase_return_total_overflow())?;
     Ok(PageResult { items, total })
 }
 
@@ -151,7 +151,7 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
-    use crate::purchase_center::access::PurchaseAccess;
+    use erp_read_models::purchase_center::access::PurchaseAccess;
 
     // 验证采购退货：成功编译的详情凭证必须绑定实际来源，授权完成后只交付身份投影。
     #[tokio::test]

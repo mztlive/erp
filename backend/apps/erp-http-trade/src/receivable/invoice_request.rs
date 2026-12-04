@@ -65,7 +65,11 @@ pub async fn invoice_request_submit(
     Ok(ApiResponse::ok_with_data(
         ReceivableProcess::new(
             state.application().db(),
-            receivable_posting_ports(state.application().db(), state.application().authorization()),
+            receivable_posting_ports(
+                state.application().db(),
+                state.application().authorization(),
+                state.application().return_finance(),
+            ),
         )
         .submit_invoice_request(req, &actor)
         .await?,
@@ -84,7 +88,11 @@ pub async fn invoice_request_update(
     Ok(ApiResponse::ok_with_data(
         ReceivableProcess::new(
             state.application().db(),
-            receivable_posting_ports(state.application().db(), state.application().authorization()),
+            receivable_posting_ports(
+                state.application().db(),
+                state.application().authorization(),
+                state.application().return_finance(),
+            ),
         )
         .update_invoice_request(&id, req, &actor)
         .await?,
@@ -102,7 +110,11 @@ pub async fn invoice_request_cancel(
     Ok(ApiResponse::ok_with_data(
         ReceivableProcess::new(
             state.application().db(),
-            receivable_posting_ports(state.application().db(), state.application().authorization()),
+            receivable_posting_ports(
+                state.application().db(),
+                state.application().authorization(),
+                state.application().return_finance(),
+            ),
         )
         .cancel_invoice_request(&id, req, &actor)
         .await?,
@@ -120,7 +132,11 @@ pub async fn invoice_request_close(
     Ok(ApiResponse::ok_with_data(
         ReceivableProcess::new(
             state.application().db(),
-            receivable_posting_ports(state.application().db(), state.application().authorization()),
+            receivable_posting_ports(
+                state.application().db(),
+                state.application().authorization(),
+                state.application().return_finance(),
+            ),
         )
         .close_invoice_request(&id, req, &actor)
         .await?,

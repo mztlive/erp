@@ -10,7 +10,7 @@ use erp_app::http::errors::Result;
 use erp_app::http::extractor::Query;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
-use erp_app::wiring::sales_timeline_service;
+use erp_timeline_access::sales_timeline_service;
 
 /// 读取当前任务的办理动态及可查看的销售单入口。
 /// `state`、`actor` 为应用与身份；`id`、`query` 为任务及分页。

@@ -22,7 +22,11 @@ async fn files(
     if draft {
         Ok(ReceivableProcess::new(
             state.application().db(),
-            receivable_posting_ports(state.application().db(), state.application().authorization()),
+            receivable_posting_ports(
+                state.application().db(),
+                state.application().authorization(),
+                state.application().return_finance(),
+            ),
         )
         .customer_receipt_draft_files(id, actor)
         .await?)

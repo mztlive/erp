@@ -285,8 +285,6 @@ from_domain!(erp_fulfillment_execution, Rbac, Coded);
 
 from_domain!(erp_finance_posting, Rbac, Coded, CommittedResultUnavailable);
 
-from_domain!(erp_reverse_flow, Rbac, Coded);
-
 from_domain!(erp_supply_settlement, Rbac, Coded);
 
 from_domain!(erp_demo_data, Rbac, Coded);
@@ -620,7 +618,6 @@ mod orchestration_error_tests {
         check!(erp_procure_to_pay);
         check!(erp_fulfillment_execution);
         check!(erp_finance_posting);
-        check!(erp_reverse_flow);
         check!(erp_supply_settlement);
         check!(erp_demo_data);
     }

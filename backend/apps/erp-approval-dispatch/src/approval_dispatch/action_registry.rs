@@ -22,11 +22,13 @@ mod rejection;
 
 use super::PaymentRequestRestoration;
 use super::error::{DispatchError as ServiceError, Result as ServiceResult, map_service_error};
-use crate::wiring::sales::sales_services;
-use crate::wiring::{
+use erp_app::wiring::sales::sales_services;
+use erp_app::wiring::{
     finance_posting_ports, inventory_adjustment_process, purchase_formalization_process, purchase_ports,
-    reverse_flow_ports,
 };
+
+use erp_flow_wiring::return_finance;
+use erp_flow_wiring::reverse_flow_ports;
 
 /// 审批强类型领域动作注册表。
 pub struct ApprovalActionRegistry {
@@ -337,7 +339,12 @@ async fn approve_invoice_request(
 ) -> ServiceResult<()> {
     finance_posting::receivable::invoice_request::approve(
         &registry.db,
-        &finance_posting_ports(registry.db.clone(), registry.rbac.clone(), registry.authorization.clone()),
+        &finance_posting_ports(
+            registry.db.clone(),
+            registry.rbac.clone(),
+            registry.authorization.clone(),
+            return_finance(registry.db.clone()),
+        ),
         context.business_object_id(),
         context.approval_process_instance_id(),
         actor,
@@ -459,6 +466,7 @@ async fn dispatch_payment_request(
                 registry.db.clone(),
                 registry.rbac.clone(),
                 registry.authorization.clone(),
+                return_finance(registry.db.clone()),
             ),
             id,
             actor,

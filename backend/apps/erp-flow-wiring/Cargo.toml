@@ -1,0 +1,20 @@
+[package]
+name = "erp-flow-wiring"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+application-core = { workspace = true }
+async-trait = { workspace = true }
+erp-app = { workspace = true }
+erp-core = { workspace = true }
+erp-finance-posting = { workspace = true }
+erp-fulfillment-execution = { workspace = true }
+erp-identity = { workspace = true }
+erp-reverse-flow = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

@@ -42,7 +42,11 @@ pub async fn invoice_create_with_files(
     };
     let outcome = ReceivableProcess::new(
         state.application().db(),
-        receivable_posting_ports(state.application().db(), state.application().authorization()),
+        receivable_posting_ports(
+            state.application().db(),
+            state.application().authorization(),
+            state.application().return_finance(),
+        ),
     )
     .create_invoice_with_assets(req, pending, &actor)
     .await;
@@ -73,7 +77,11 @@ pub async fn invoice_commit_with_files(
     };
     let outcome = ReceivableProcess::new(
         state.application().db(),
-        receivable_posting_ports(state.application().db(), state.application().authorization()),
+        receivable_posting_ports(
+            state.application().db(),
+            state.application().authorization(),
+            state.application().return_finance(),
+        ),
     )
     .commit_invoice_with_assets(req, pending, &actor)
     .await;
@@ -104,7 +112,11 @@ pub async fn invoice_complete_with_files(
     };
     let outcome = ReceivableProcess::new(
         state.application().db(),
-        receivable_posting_ports(state.application().db(), state.application().authorization()),
+        receivable_posting_ports(
+            state.application().db(),
+            state.application().authorization(),
+            state.application().return_finance(),
+        ),
     )
     .complete_invoice_with_assets(req, pending, &actor)
     .await;
@@ -133,7 +145,11 @@ pub async fn invoice_red_issue_with_files(
     };
     let outcome = ReceivableProcess::new(
         state.application().db(),
-        receivable_posting_ports(state.application().db(), state.application().authorization()),
+        receivable_posting_ports(
+            state.application().db(),
+            state.application().authorization(),
+            state.application().return_finance(),
+        ),
     )
     .issue_red_invoice_with_assets(&id, req, pending, &actor)
     .await;

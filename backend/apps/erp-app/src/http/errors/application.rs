@@ -101,16 +101,6 @@ impl From<erp_finance_posting::Error> for Error {
     }
 }
 
-impl From<erp_reverse_flow::Error> for Error {
-    // 接收 `erp_reverse_flow::Error` 的编排失败，将其原有错误载荷与分类投影到统一 HTTP 响应。
-    fn from(err: erp_reverse_flow::Error) -> Self {
-        boundary_error!(err, erp_reverse_flow;
-            error @ erp_reverse_flow::Error::Rbac(_) => Self::Internal(error.to_string()),
-            erp_reverse_flow::Error::Coded(code) => Self::Coded(code),
-        )
-    }
-}
-
 impl From<erp_data_import::Error> for Error {
     // 接收 `erp_data_import::Error` 的编排失败，将其原有错误载荷与分类投影到统一 HTTP 响应。
     fn from(err: erp_data_import::Error) -> Self {

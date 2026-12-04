@@ -19,8 +19,9 @@ use erp_app::http::errors::Result;
 use erp_app::http::extractor::{Json, Query};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_app::wiring::approval_runtime;
 use erp_app::wiring::workflow::work_item_service;
-use erp_app::wiring::{approval_runtime, reship_return_completion};
+use erp_flow_wiring::reship_return_completion;
 
 // 为验收草稿和过账命令装配跨域入口，复用真实对象读取授权及 RBAC。
 fn acceptance_process(state: &HttpState) -> CustomerAcceptanceProcess {

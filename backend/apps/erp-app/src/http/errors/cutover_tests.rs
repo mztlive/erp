@@ -234,7 +234,6 @@ async fn orchestration_and_read_model_common_variants_keep_http_contract() {
         ("erp_master_data", common_cases!(erp_master_data)),
         ("erp_order_to_cash", common_cases!(erp_order_to_cash)),
         ("erp_procure_to_pay", common_cases!(erp_procure_to_pay)),
-        ("erp_reverse_flow", common_cases!(erp_reverse_flow)),
         ("erp_supplier_catalog", common_cases!(erp_supplier_catalog)),
         ("erp_supplier_orders", common_cases!(erp_supplier_orders)),
         ("erp_supply_settlement", common_cases!(erp_supply_settlement)),
@@ -268,7 +267,6 @@ async fn rbac_errors_remain_internal_at_every_real_provider() {
         ("erp_master_data", Error::from(erp_master_data::Error::Rbac("secret policy details".into()))),
         ("erp_order_to_cash", Error::from(erp_order_to_cash::Error::Rbac("secret policy details".into()))),
         ("erp_procure_to_pay", Error::from(erp_procure_to_pay::Error::Rbac("secret policy details".into()))),
-        ("erp_reverse_flow", Error::from(erp_reverse_flow::Error::Rbac("secret policy details".into()))),
         (
             "erp_supplier_catalog",
             Error::from(erp_supplier_catalog::Error::Rbac("secret policy details".into())),
@@ -320,12 +318,9 @@ const APPROVAL_CODES: [(ErrorCode, &str, u16, bool); 21] = [
 #[tokio::test]
 async fn all_workflow_codes_keep_http_contract_across_three_boundaries() {
     for (code, text, status, retryable) in APPROVAL_CODES {
-        let dedicated = erp_http_approvals::approval_instance::error::ApprovalHttpError::coded(
-            code,
-            "test".into(),
-            None,
-        )
-        .into_response();
+        let dedicated =
+            erp_http_approvals::approval_instance::error::ApprovalHttpError::coded(code, "test".into(), None)
+                .into_response();
         let bytes = to_bytes(dedicated.into_body(), usize::MAX).await.unwrap();
         let body: Value = serde_json::from_slice(&bytes).unwrap();
         let message = body["errorMessage"].as_str().unwrap();
@@ -339,7 +334,6 @@ async fn all_workflow_codes_keep_http_contract_across_three_boundaries() {
             ("erp_fulfillment_execution", Error::from(erp_fulfillment_execution::Error::Coded(code))),
             ("erp_order_to_cash", Error::from(erp_order_to_cash::Error::Coded(code))),
             ("erp_procure_to_pay", Error::from(erp_procure_to_pay::Error::Coded(code))),
-            ("erp_reverse_flow", Error::from(erp_reverse_flow::Error::Coded(code))),
             ("erp_supplier_catalog", Error::from(erp_supplier_catalog::Error::Coded(code))),
             ("erp_supplier_orders", Error::from(erp_supplier_orders::Error::Coded(code))),
             ("erp_supply_settlement", Error::from(erp_supply_settlement::Error::Coded(code))),

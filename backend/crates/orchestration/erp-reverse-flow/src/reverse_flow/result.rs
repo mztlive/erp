@@ -2,8 +2,8 @@
 use application_core::AuditActor;
 use erp_identity::AccessTarget;
 use erp_permissions::Permission;
-use erp_read_models::returns_center::ReturnsReadService;
-use erp_read_models::returns_center::dto::{
+use erp_read_returns::returns_center::ReturnsReadService;
+use erp_read_returns::returns_center::dto::{
     CustomerRefundView, PaymentReversalView, ReceiptReversalView, SupplierRefundView,
 };
 use persistence_core::{Executor, Transactional};

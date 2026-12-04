@@ -97,7 +97,6 @@ mod wire_tests {
     use super::*;
     use crate::finance::dto as finance;
     use crate::purchase_center::dto as purchase;
-    use crate::returns_center::dto as returns;
     use crate::sales_center::order::dto as sales;
     use crate::sales_center::review;
 
@@ -147,7 +146,7 @@ mod wire_tests {
     }
 
     #[test]
-    fn all_five_detail_contracts_keep_unbound_approval_fields() {
+    fn detail_contracts_keep_unbound_approval_fields() {
         macro_rules! unbound {
             ($view:ty) => {{
                 let view: $view = DocumentApprovalView {
@@ -172,7 +171,6 @@ mod wire_tests {
             unbound!(review::DocumentApprovalView),
             unbound!(sales::DocumentApprovalView),
             unbound!(purchase::DocumentApprovalView),
-            unbound!(returns::DocumentApprovalView),
         ] {
             assert_eq!(actual, expected);
         }
@@ -287,38 +285,5 @@ mod wire_tests {
 
         assert_eq!(to_value(sales).unwrap(), expected);
         assert_eq!(to_value(purchase).unwrap(), expected);
-    }
-
-    #[test]
-    fn returns_keep_reduced_instance_and_history_fields() {
-        let instance = returns::DocumentApprovalInstanceView::new("inst-1".into(), "RUNNING".into())
-            .with_current_round_no(2)
-            .with_current_node(Some("node-1".into()))
-            .with_current_node_name(Some("财务审核".into()))
-            .with_current_assignee(Some("user-1".into()))
-            .with_current_assignee_name(Some("王慧敏".into()))
-            .with_latest_rejection(Some("补充资料".into()));
-        let item = returns::DocumentApprovalHistoryItemView::new(
-            "exec-0".into(),
-            "node-0".into(),
-            "REJECTED".into(),
-        )
-        .with_round_no(1);
-        let returns: returns::DocumentApprovalView = approval(instance, item);
-
-        assert_eq!(
-            to_value(returns).unwrap(),
-            expected_approval(
-                json!({
-                    "id": "inst-1", "status": "RUNNING", "current_round_no": 2,
-                    "current_node": "node-1", "current_node_name": "财务审核",
-                    "current_assignee_name": "王慧敏", "current_assignee": "user-1",
-                    "latest_rejection": "补充资料"
-                }),
-                json!({
-                    "execution_id": "exec-0", "round_no": 1, "node_key": "node-0", "result": "REJECTED"
-                })
-            )
-        );
     }
 }

@@ -42,7 +42,11 @@ pub async fn customer_receipt_save_with_files(
     };
     let outcome = ReceivableProcess::new(
         state.application().db(),
-        receivable_posting_ports(state.application().db(), state.application().authorization()),
+        receivable_posting_ports(
+            state.application().db(),
+            state.application().authorization(),
+            state.application().return_finance(),
+        ),
     )
     .save_customer_receipt_draft_with_assets(req, pending, &actor)
     .await;

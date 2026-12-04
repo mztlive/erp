@@ -13,7 +13,7 @@ impl Error {
         Self::NotFound("客户回款单不存在".into())
     }
 
-    pub(crate) fn customer_refund_not_found() -> Self {
+    pub fn customer_refund_not_found() -> Self {
         Self::NotFound("客户退款单不存在".into())
     }
 
@@ -57,7 +57,7 @@ impl Error {
         Self::ValidationError("包含下级时必须提供组织筛选".into())
     }
 
-    pub(crate) fn payment_reversal_not_found() -> Self {
+    pub fn payment_reversal_not_found() -> Self {
         Self::NotFound("付款冲正单不存在".into())
     }
 
@@ -77,11 +77,11 @@ impl Error {
         Self::ValidationError("本采购单付款申请过多，请联系管理员核对".into())
     }
 
-    pub(crate) fn purchase_return_not_found() -> Self {
+    pub fn purchase_return_not_found() -> Self {
         Self::NotFound("采购退货单不存在".into())
     }
 
-    pub(crate) fn receipt_reversal_not_found() -> Self {
+    pub fn receipt_reversal_not_found() -> Self {
         Self::NotFound("回款冲正单不存在".into())
     }
 
@@ -109,7 +109,7 @@ impl Error {
         Self::ConflictError("来源销售版本不存在".into())
     }
 
-    pub(crate) fn supplier_refund_not_found() -> Self {
+    pub fn supplier_refund_not_found() -> Self {
         Self::NotFound("供应商退款单不存在".into())
     }
 
@@ -121,11 +121,11 @@ impl Error {
         Self::ValidationError("结束日期不得早于开始日期，且查询期间最多 367 天，请重新选择日期".into())
     }
 
-    pub(crate) fn data_scope_requires_refresh() -> Self {
+    pub fn data_scope_requires_refresh() -> Self {
         Self::data_scope_changed("数据范围已变化，请从第一页刷新")
     }
 
-    pub(crate) fn data_scope_or_document_changed() -> Self {
+    pub fn data_scope_or_document_changed() -> Self {
         Self::data_scope_changed("数据范围或业务单据已变化，请刷新")
     }
 }

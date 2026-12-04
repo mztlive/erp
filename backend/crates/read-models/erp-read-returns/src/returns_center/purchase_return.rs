@@ -29,8 +29,8 @@ use super::dto::{
     PurchaseReturnOrderView, SortDir,
 };
 use super::repository::purchase_return as authorized_returns;
-use crate::purchase_center::access::PurchaseAccess;
 use crate::{Error, Result};
+use erp_read_models::purchase_center::access::PurchaseAccess;
 
 /// 采购退货单列表筛选条件类型。
 type PurchaseReturnOrderFilter = <mongodb::Database as ReturnsExt>::PurchaseReturnOrderFilter;
@@ -118,7 +118,7 @@ impl ReturnsReadService {
         actor: &AuditActor,
     ) -> Result<PurchaseReturnListView> {
         let expected = params.scope_version.as_deref();
-        crate::support::ensure_deep_page(params.page.unwrap_or(1), expected)?;
+        erp_read_models::ensure_deep_page(params.page.unwrap_or(1), expected)?;
         params.validate()?;
 
         let snapshot = self.purchase_return_list_snapshot(params, actor).await?;
@@ -522,7 +522,7 @@ pub async fn enrich_purchase_return_order_views(
     supplier_ids.sort_by(|a, b| a.as_ref().cmp(b.as_ref()));
     supplier_ids.dedup();
     let supplier_names =
-        crate::purchase_center::repository::supplier_names::current_legal_names_by_account_ids(
+        erp_read_models::purchase_center::repository::supplier_names::current_legal_names_by_account_ids(
             db,
             &supplier_ids,
             executor,

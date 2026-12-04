@@ -496,6 +496,12 @@
         "crates/read-models/erp-read-models"
       ]
     },
+    "erp-read-returns": {
+      "layer": "read-models",
+      "paths": [
+        "crates/read-models/erp-read-returns"
+      ]
+    },
     "erp-returns": {
       "layer": "domains",
       "paths": [
@@ -524,6 +530,7 @@
         "erp-procure-to-pay",
         "erp-procurement",
         "erp-read-models",
+        "erp-read-returns",
         "erp-returns",
         "erp-sales",
         "erp-supplier",
@@ -753,6 +760,24 @@
       "layer": "apps",
       "paths": [
         "apps/erp-http-trade"
+      ]
+    },
+    "erp-approval-dispatch": {
+      "layer": "apps",
+      "paths": [
+        "apps/erp-approval-dispatch"
+      ]
+    },
+    "erp-flow-wiring": {
+      "layer": "apps",
+      "paths": [
+        "apps/erp-flow-wiring"
+      ]
+    },
+    "erp-timeline-access": {
+      "layer": "apps",
+      "paths": [
+        "apps/erp-timeline-access"
       ]
     },
     "erp-server": {

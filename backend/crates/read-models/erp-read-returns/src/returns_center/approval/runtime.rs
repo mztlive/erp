@@ -11,7 +11,7 @@ use super::super::dto::{
 };
 use super::{RECENT_HISTORY_LIMIT, optional_approval_binding};
 use crate::Result;
-use crate::approval_runtime::{binding_route, read_subject_ref};
+use erp_read_models::approval_runtime::{binding_route, read_subject_ref};
 
 /// 读取退货退款审批时，为已授权单据详情补齐真实实例、当前执行和有界历史。
 ///

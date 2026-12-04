@@ -36,6 +36,7 @@ fn process(state: &HttpState) -> PurchasePaymentRequestProcess {
             state.application().db(),
             state.application().rbac(),
             state.application().authorization(),
+            state.application().return_finance(),
         ),
     )
 }

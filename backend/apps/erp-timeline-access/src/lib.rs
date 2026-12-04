@@ -15,8 +15,8 @@ use erp_workflow::{DocumentType, WorkflowAuthorizationPort};
 use mongodb::Database;
 use persistence_core::Executor;
 
-use super::workflow::workflow_auth;
-use super::{funds_access, purchase_access};
+use erp_app::wiring::workflow::workflow_auth;
+use erp_app::wiring::{funds_access, purchase_access};
 
 mod policy;
 use policy::ReadPolicy;
@@ -90,7 +90,7 @@ impl TimelineAccess {
     async fn sales_return(&self, actor: &AuditActor, id: &str, executor: &mut dyn Executor) -> Result<bool> {
         let purchase_scope =
             erp_procurement::PurchaseDataScope::shared(self.db.clone(), self.authorization.clone());
-        erp_read_models::returns_center::ReturnsReadService::new(self.db.clone(), self.authorization.clone())
+        erp_read_returns::returns_center::ReturnsReadService::new(self.db.clone(), self.authorization.clone())
             .with_purchase_scope(purchase_scope)
             .can_view_sales_return_case(id, actor, executor)
             .await

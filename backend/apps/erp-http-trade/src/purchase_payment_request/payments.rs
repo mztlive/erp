@@ -54,6 +54,7 @@ pub async fn pay(
                 state.application().db(),
                 state.application().rbac(),
                 state.application().authorization(),
+                state.application().return_finance(),
             ),
         )
         .commit_purchase_payment_request_with_assets(&id, req, batch, &actor)

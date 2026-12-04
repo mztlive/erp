@@ -45,6 +45,7 @@ pub async fn purchase_invoice_allocation_post_with_files(
             state.application().db(),
             state.application().rbac(),
             state.application().authorization(),
+            state.application().return_finance(),
         ),
     )
     .register_purchase_invoice_with_assets(req, pending, &actor)

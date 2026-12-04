@@ -45,10 +45,7 @@ pub mod state;
 pub mod tasks;
 
 /// 为构建生成器把真实路由与公共权限常量关联起来。运行时原样返回方法路由。
-pub fn permission_route(
-    route: MethodRouter<HttpState>,
-    _permission: &Permission,
-) -> MethodRouter<HttpState> {
+pub fn permission_route(route: MethodRouter<HttpState>, _permission: &Permission) -> MethodRouter<HttpState> {
     route
 }
 

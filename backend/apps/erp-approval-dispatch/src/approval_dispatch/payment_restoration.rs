@@ -12,7 +12,9 @@ use erp_reverse_flow::Error as ReverseError;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::wiring::finance_posting_ports;
+use erp_app::wiring::finance_posting_ports;
+
+use erp_flow_wiring::return_finance;
 
 /// 原付款申请恢复的应用接线；不拥有业务状态或事务。
 pub struct PaymentRequestRestoration {
@@ -24,7 +26,10 @@ impl PaymentRequestRestoration {
     // `db` 为冲正命令数据库，`rbac` 为共享身份来源，`authorization` 为完整绑定的共享授权服务。
     // 可注入逆向编排的原申请恢复能力。
     pub fn new(db: Database, rbac: SharedRbacService, authorization: Arc<AuthorizationService>) -> Self {
-        Self { ports: finance_posting_ports(db.clone(), rbac, authorization), db }
+        Self {
+            ports: finance_posting_ports(db.clone(), rbac, authorization.clone(), return_finance(db.clone())),
+            db,
+        }
     }
 }
 #[async_trait]
@@ -59,7 +64,7 @@ fn map_error(error: PostingError) -> ReverseError {
         PostingError::OutcomeUnknown(value) => ReverseError::OutcomeUnknown(value),
         // 恢复步骤仅在调用方执行器内更新申请与占用，不调用提交后开票回读。
         PostingError::CommittedResultUnavailable(_) => {
-            crate::wiring::errors::adapters::unexpected_payment_restoration_response()
+            ReverseError::Internal("PAYMENT_RESTORATION_PORT_UNEXPECTED_COMMITTED_RESPONSE".into())
         },
         PostingError::RepositoryError(value) => ReverseError::RepositoryError(value),
         PostingError::Coded(value) => ReverseError::Coded(value),

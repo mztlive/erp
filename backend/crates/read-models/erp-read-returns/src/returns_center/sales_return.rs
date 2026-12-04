@@ -37,41 +37,12 @@ use super::ReturnsReadService;
 use super::approval::{load_runtime, optional_approval_binding, sales_return_case_approval_view};
 use super::dto::{BatchCreateSalesReturnCasesView, SalesReturnCaseApprovalView};
 use super::repository::sales_return as repo;
-use super::sales_return_valuation::evaluate_sales_return_gross_valuation;
-use crate::fulfillment_center::purchase_source::load_purchase_source_summaries;
-use crate::sales_center::access::SalesAccess;
 use crate::{Error, Result};
+use erp_read_models::fulfillment_center::purchase_source::load_purchase_source_summaries;
+use erp_read_models::returns_center::evaluate_sales_return_gross_valuation;
+use erp_read_models::sales_center::access::SalesAccess;
 
 const SALES_RETURN_SORT_FIELDS: &[&str] = &["discovered_at", "created_at"];
-
-/// 审批指派使用的原采购单事实，不授予采购单读取权限。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SalesReturnProcurementSource {
-    pub purchase_order_id: String,
-    pub purchase_order_no: String,
-    pub owner_user_id: Option<String>,
-}
-
-/// 沿用调用方的执行器读取售后单和原采购单。仅已确认无采购来源（BSON null）返回 `None`；旧单须先确认来源。
-pub async fn resolve_sales_return_procurement_source(
-    db: &Database,
-    case_id: &str,
-    executor: &mut dyn Executor,
-) -> Result<Option<SalesReturnProcurementSource>> {
-    let Some(purchase_id) = repo::source_purchase_order_id(db, case_id, executor).await? else {
-        return Ok(None);
-    };
-    let order = db
-        .purchase_orders()
-        .find_by_id(&purchase_id, executor)
-        .await?
-        .ok_or_else(Error::return_source_purchase_order_not_found)?;
-    Ok(Some(SalesReturnProcurementSource {
-        purchase_order_id: order.base.id,
-        purchase_order_no: order.purchase_no,
-        owner_user_id: order.owner_user_id,
-    }))
-}
 
 impl ReturnsReadService {
     /// 按当前账号的销售单范围（或仓储退换货职责范围）分页查询销售退货/履约异常处理单，
@@ -206,7 +177,7 @@ impl ReturnsReadService {
     ) -> Result<(
         Vec<SalesReturnCaseRow>,
         i64,
-        Option<crate::sales_center::access::SalesReadContext>,
+        Option<erp_read_models::sales_center::access::SalesReadContext>,
         Option<PurchaseReadScope>,
     )> {
         let sales_resolved = if has_sales {
@@ -671,7 +642,7 @@ pub async fn enrich_sales_return_case_views(
     apply_enriched_fields(views, &order_by_id, &customer_names, &line_meta);
 
     let purchase_ids =
-        crate::support::dedup_ordered(views.iter().filter_map(|view| view.source_purchase_order_id.clone()));
+        erp_read_models::dedup_ordered(views.iter().filter_map(|view| view.source_purchase_order_id.clone()));
     let purchase_orders = db
         .purchase_orders()
         .list_active_by_ids(&purchase_ids, executor)
@@ -781,7 +752,7 @@ async fn load_customer_names_direct(
 }
 
 async fn validate_return_read_scopes(
-    sales_ctx: Option<&crate::sales_center::access::SalesReadContext>,
+    sales_ctx: Option<&erp_read_models::sales_center::access::SalesReadContext>,
     purchase_scope: Option<&PurchaseReadScope>,
     executor: &mut dyn Executor,
 ) -> Result<()> {

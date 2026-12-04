@@ -81,6 +81,7 @@ pub async fn payment_recipient_reveal(
             state.application().db(),
             state.application().rbac(),
             state.application().authorization(),
+            state.application().return_finance(),
         ),
     )
     .reveal_payment_recipient(&id, req, &actor, sensitive_data.as_ref())
@@ -102,6 +103,7 @@ pub async fn payable_account_create(
             state.application().db(),
             state.application().rbac(),
             state.application().authorization(),
+            state.application().return_finance(),
         ),
     )
     .create_payable_account(req, &actor)
@@ -164,6 +166,7 @@ pub async fn supplier_payment_bank_receipt(
             state.application().db(),
             state.application().rbac(),
             state.application().authorization(),
+            state.application().return_finance(),
         ),
     );
     let snapshot = payable.supplier_payment_bank_receipt(&id, &actor).await?;
@@ -235,6 +238,7 @@ pub async fn purchase_invoice_allocation_post(
             state.application().db(),
             state.application().rbac(),
             state.application().authorization(),
+            state.application().return_finance(),
         ),
     )
     .register_purchase_invoice(req, &actor)

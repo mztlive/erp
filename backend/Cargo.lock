@@ -1692,7 +1692,6 @@ dependencies = [
  "erp-procurement",
  "erp-read-models",
  "erp-returns",
- "erp-reverse-flow",
  "erp-sales",
  "erp-supplier",
  "erp-supplier-catalog",
@@ -1723,6 +1722,29 @@ dependencies = [
  "tracing-opentelemetry",
  "uuid",
  "validator",
+]
+
+[[package]]
+name = "erp-approval-dispatch"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "async-trait",
+ "erp-app",
+ "erp-core",
+ "erp-finance",
+ "erp-finance-posting",
+ "erp-flow-wiring",
+ "erp-fulfillment-execution",
+ "erp-identity",
+ "erp-order-to-cash",
+ "erp-procure-to-pay",
+ "erp-reverse-flow",
+ "erp-sales",
+ "erp-workflow",
+ "mongodb",
+ "persistence-core",
+ "thiserror",
 ]
 
 [[package]]
@@ -2103,6 +2125,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "erp-flow-wiring"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "async-trait",
+ "erp-app",
+ "erp-core",
+ "erp-finance-posting",
+ "erp-fulfillment-execution",
+ "erp-identity",
+ "erp-reverse-flow",
+ "mongodb",
+ "persistence-core",
+ "tokio",
+]
+
+[[package]]
 name = "erp-fulfillment"
 version = "0.1.0"
 dependencies = [
@@ -2181,6 +2220,7 @@ dependencies = [
  "erp-inventory",
  "erp-permissions",
  "erp-read-models",
+ "erp-timeline-access",
  "erp-workflow",
  "persistence-core",
  "serde",
@@ -2205,6 +2245,7 @@ dependencies = [
  "erp-core",
  "erp-customer",
  "erp-data-import",
+ "erp-flow-wiring",
  "erp-fulfillment",
  "erp-fulfillment-execution",
  "erp-master-data",
@@ -2215,6 +2256,7 @@ dependencies = [
  "erp-sales",
  "erp-supply",
  "erp-support",
+ "erp-timeline-access",
  "id-generator",
  "serde",
  "serde_json",
@@ -2314,10 +2356,12 @@ dependencies = [
  "erp-file-assets",
  "erp-finance",
  "erp-finance-posting",
+ "erp-flow-wiring",
  "erp-permissions",
  "erp-procure-to-pay",
  "erp-procurement",
  "erp-read-models",
+ "erp-read-returns",
  "erp-returns",
  "erp-reverse-flow",
  "erp-supplier-orders",
@@ -2673,6 +2717,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "erp-read-returns"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "async-trait",
+ "bpm",
+ "chrono",
+ "entity-core",
+ "erp-audit",
+ "erp-catalog",
+ "erp-contract",
+ "erp-core",
+ "erp-customer",
+ "erp-finance",
+ "erp-fulfillment",
+ "erp-identity",
+ "erp-inventory",
+ "erp-party",
+ "erp-permissions",
+ "erp-procurement",
+ "erp-read-models",
+ "erp-returns",
+ "erp-sales",
+ "erp-supplier",
+ "erp-warehouse",
+ "erp-workflow",
+ "futures-util",
+ "mongodb",
+ "persistence-core",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "test-support",
+ "thiserror",
+ "tokio",
+ "validator",
+]
+
+[[package]]
 name = "erp-returns"
 version = "0.1.0"
 dependencies = [
@@ -2719,6 +2802,7 @@ dependencies = [
  "erp-procure-to-pay",
  "erp-procurement",
  "erp-read-models",
+ "erp-read-returns",
  "erp-returns",
  "erp-sales",
  "erp-supplier",
@@ -2777,6 +2861,7 @@ dependencies = [
  "chrono",
  "config",
  "erp-app",
+ "erp-approval-dispatch",
  "erp-audit",
  "erp-catalog",
  "erp-contract",
@@ -2784,6 +2869,7 @@ dependencies = [
  "erp-customer",
  "erp-demo-data",
  "erp-finance",
+ "erp-flow-wiring",
  "erp-fulfillment",
  "erp-http-approvals",
  "erp-http-commerce",
@@ -3026,6 +3112,25 @@ dependencies = [
  "tokio",
  "tracing",
  "validator",
+]
+
+[[package]]
+name = "erp-timeline-access"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "async-trait",
+ "erp-app",
+ "erp-finance",
+ "erp-identity",
+ "erp-permissions",
+ "erp-procurement",
+ "erp-read-models",
+ "erp-read-returns",
+ "erp-returns",
+ "erp-workflow",
+ "mongodb",
+ "persistence-core",
 ]
 
 [[package]]

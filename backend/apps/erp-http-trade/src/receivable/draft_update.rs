@@ -24,7 +24,11 @@ pub async fn customer_receipt_update(
 ) -> Result<CustomerReceiptView> {
     let view = ReceivableProcess::new(
         state.application().db(),
-        receivable_posting_ports(state.application().db(), state.application().authorization()),
+        receivable_posting_ports(
+            state.application().db(),
+            state.application().authorization(),
+            state.application().return_finance(),
+        ),
     )
     .update_customer_receipt(&id, req, &actor)
     .await?;
@@ -42,7 +46,11 @@ pub async fn customer_receipt_save_draft(
 ) -> Result<CustomerReceiptView> {
     let view = ReceivableProcess::new(
         state.application().db(),
-        receivable_posting_ports(state.application().db(), state.application().authorization()),
+        receivable_posting_ports(
+            state.application().db(),
+            state.application().authorization(),
+            state.application().return_finance(),
+        ),
     )
     .save_customer_receipt_draft(req, &actor)
     .await?;

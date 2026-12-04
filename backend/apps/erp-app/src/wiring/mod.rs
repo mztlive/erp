@@ -219,9 +219,6 @@ pub fn scoped_settlement_process(
 mod warehouse_directory;
 pub use warehouse_directory::warehouse_directory;
 
-mod sales_timeline;
-pub use sales_timeline::sales_timeline_service;
-
 mod supplier_catalog;
 pub use supplier_catalog::{
     catalog_services, offering_access, scoped_offering_process, scoped_offering_service,
@@ -238,8 +235,8 @@ pub use purchase::{purchase_formalization_process, purchase_ports};
 mod finance_posting;
 pub use finance_posting::{finance_posting_ports, receivable_posting_ports};
 
-mod reverse_flow;
-pub use reverse_flow::{local_reverse_flow_ports, reship_return_completion, reverse_flow_ports};
+mod approval_actions;
+pub use approval_actions::{ApprovalActionSource, FailClosedApprovalActions};
 
 mod finance_responsibility;
 pub use finance_responsibility::{finance_responsibility, finance_tasks};
@@ -247,7 +244,6 @@ pub use finance_responsibility::{finance_responsibility, finance_tasks};
 pub mod application;
 pub use application::JdVopCredentialMaintenance;
 pub use application::{Application, ExternalConnectorPorts, ExternalConnectorReadiness};
-pub mod approval_dispatch;
 pub mod data_transfer;
 
 pub mod notification;

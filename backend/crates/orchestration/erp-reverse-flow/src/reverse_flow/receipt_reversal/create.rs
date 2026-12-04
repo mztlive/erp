@@ -5,7 +5,7 @@ use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_identity::AccessTarget;
 use erp_permissions::returns;
-use erp_read_models::returns_center::dto::ReceiptReversalView;
+use erp_read_returns::returns_center::dto::ReceiptReversalView;
 use erp_returns::dto::CreateReceiptReversalRequest;
 use erp_returns::entity::returns::ReceiptReversal;
 use erp_returns::service::ReturnsService;

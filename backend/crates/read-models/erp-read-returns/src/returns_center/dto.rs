@@ -273,8 +273,8 @@ pub struct CustomerRefundView {
     pub approval: DocumentApprovalView,
 }
 
-use crate::approval_runtime::DocumentApprovalView as ApprovalView;
-pub use crate::approval_runtime::{
+use erp_read_models::approval_runtime::DocumentApprovalView as ApprovalView;
+pub use erp_read_models::approval_runtime::{
     DocumentApprovalDefinitionView, DocumentApprovalHistoryPageView, DocumentApprovalNodeView,
 };
 
@@ -660,5 +660,86 @@ mod wire_tests {
         .with_round_no(2);
         assert_eq!(item.execution_id, "exec-1");
         assert_eq!(item.round_no, 2);
+    }
+
+    #[test]
+    fn returns_keep_reduced_instance_and_history_fields() {
+        use serde_json::{json, to_value};
+
+        let instance = DocumentApprovalInstanceView::new("inst-1".into(), "RUNNING".into())
+            .with_current_round_no(2)
+            .with_current_node(Some("node-1".into()))
+            .with_current_node_name(Some("财务审核".into()))
+            .with_current_assignee(Some("user-1".into()))
+            .with_current_assignee_name(Some("王慧敏".into()))
+            .with_latest_rejection(Some("补充资料".into()));
+        let item = DocumentApprovalHistoryItemView::new("exec-0".into(), "node-0".into(), "REJECTED".into())
+            .with_round_no(1);
+        let returns = DocumentApprovalView {
+            requirement: "PROCESS_REQUIRED".into(),
+            definition: Some(
+                DocumentApprovalDefinitionView::new("def-1".into(), "单据审批".into())
+                    .with_version(3)
+                    .with_nodes(vec![DocumentApprovalNodeView {
+                        key: "node-1".into(),
+                        name: "财务审核".into(),
+                        assignee_source: Some("finance".into()),
+                        assignee_name: Some("王慧敏".into()),
+                    }]),
+            ),
+            instance: Some(instance),
+            recent_history: vec![item],
+            history_page: DocumentApprovalHistoryPageView {
+                next_cursor: Some("cursor-2".into()),
+                has_more: true,
+            },
+            allowed_actions: vec!["cancel".into()],
+        };
+        assert_eq!(
+            to_value(returns).unwrap(),
+            json!({
+                "requirement": "PROCESS_REQUIRED",
+                "definition": {
+                    "id": "def-1", "name": "单据审批", "version": 3,
+                    "nodes": [{
+                        "key": "node-1", "name": "财务审核",
+                        "assignee_source": "finance", "assignee_name": "王慧敏"
+                    }]
+                },
+                "instance": {
+                    "id": "inst-1", "status": "RUNNING", "current_round_no": 2,
+                    "current_node": "node-1", "current_node_name": "财务审核",
+                    "current_assignee_name": "王慧敏", "current_assignee": "user-1",
+                    "latest_rejection": "补充资料"
+                },
+                "recent_history": [{
+                    "execution_id": "exec-0", "round_no": 1, "node_key": "node-0", "result": "REJECTED"
+                }],
+                "history_page": { "next_cursor": "cursor-2", "has_more": true },
+                "allowed_actions": ["cancel"]
+            })
+        );
+    }
+
+    #[test]
+    fn unbound_returns_approval_keeps_empty_fields() {
+        use serde_json::{json, to_value};
+
+        let view = DocumentApprovalView {
+            requirement: "NO_APPROVAL".into(),
+            definition: None,
+            instance: None,
+            recent_history: Vec::new(),
+            history_page: DocumentApprovalHistoryPageView::default(),
+            allowed_actions: Vec::new(),
+        };
+        assert_eq!(
+            to_value(view).unwrap(),
+            json!({
+                "requirement": "NO_APPROVAL", "definition": null, "instance": null,
+                "recent_history": [], "history_page": { "next_cursor": null, "has_more": false },
+                "allowed_actions": []
+            })
+        );
     }
 }

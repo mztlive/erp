@@ -97,7 +97,7 @@ pub(super) async fn task_detail(
 
     let process = PurchasePaymentRequestProcess::new(
         state.db(),
-        finance_posting_ports(state.db(), state.rbac(), state.authorization()),
+        finance_posting_ports(state.db(), state.rbac(), state.authorization(), state.return_finance()),
     );
 
     let (recipient, recipient_fp) = match &view.request.data.execution_method {
