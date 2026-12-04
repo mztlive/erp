@@ -122,6 +122,14 @@ impl UploadedPart {
     }
 }
 
+fn ring_https_client() -> impl aws_sdk_s3::config::HttpClient {
+    aws_smithy_http_client::Builder::new()
+        .tls_provider(aws_smithy_http_client::tls::Provider::Rustls(
+            aws_smithy_http_client::tls::rustls_provider::CryptoMode::Ring,
+        ))
+        .build_https()
+}
+
 impl S3Storage {
     /// 应用启动时用部署配置创建 S3 客户端并复用，避免为每次请求重复建立客户端和连接池。
     ///
@@ -144,7 +152,8 @@ impl S3Storage {
             .behavior_version_latest()
             .region(Region::new(config.region))
             .credentials_provider(credentials)
-            .force_path_style(config.force_path_style);
+            .force_path_style(config.force_path_style)
+            .http_client(ring_https_client());
         if let Some(endpoint) = config.endpoint {
             sdk_config = sdk_config.endpoint_url(endpoint);
         }

@@ -1,5 +1,4 @@
 use erp_contract::entity::recognition::{ContractField, ImportFailure};
-use rig_core::completion::FinishReason;
 use serde_json::Value;
 
 pub(crate) fn ai_invalid_output() -> ImportFailure {
@@ -29,6 +28,10 @@ pub(crate) fn ai_rejected() -> ImportFailure {
     ImportFailure::new("AI_REJECTED", "合同要素识别服务未接受本次处理，请联系管理员核对识别服务")
 }
 
+pub(crate) fn response_envelope() -> DecodeError {
+    DecodeError::Shape("invalid Responses API envelope")
+}
+
 pub(crate) fn output_array() -> DecodeError {
     DecodeError::Shape("output must be an array")
 }
@@ -48,13 +51,15 @@ pub(crate) const PAGE_WITHIN: &str = "page must be within 1..=200";
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum DecodeError {
     #[error("finish_reason: expected ToolCalls, received {0:?}")]
-    FinishReason(Option<FinishReason>),
+    FinishReason(Option<String>),
     #[error("response_state: status={status}, error={error}, incomplete_details={incomplete}")]
     ResponseState { status: Box<Value>, error: Box<Value>, incomplete: Box<Value> },
     #[error("response_shape: {0}")]
     Shape(&'static str),
     #[error("output_item: index={index}, type={kind}, status={status}")]
     OutputItem { index: usize, kind: Box<Value>, status: Box<Value> },
+    #[error("DeserializationError: {0}")]
+    Deserialize(serde_json::Error),
     #[error("json_encode: {0}")]
     Json(#[from] serde_json::Error),
     #[error("reported_model: invalid model {0:?}")]
@@ -75,8 +80,6 @@ pub(crate) enum Failure {
     Unavailable,
     #[error("AI response too large")]
     ResponseSize,
-    #[error("AI transport operation unsupported")]
-    Unsupported,
 }
 
 #[derive(Debug, Clone, Copy)]

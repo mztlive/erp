@@ -11,6 +11,9 @@ use tracing::{info, warn};
 
 use crate::runtime::telemetry::{TracingConfig, init_tracing};
 use crate::runtime::{ProcessRole, Result, server};
+use erp_approval_dispatch::LiveApprovalActions;
+use erp_flow_wiring::return_finance;
+
 use crate::wiring::{Application, ExternalConnectorPorts};
 
 const INITIAL_ADMIN_ACCOUNT: &str = "admin";
@@ -82,7 +85,14 @@ async fn start(cfg: SafeConfig, role: ProcessRole) -> Result<()> {
     let storage = build_storage(&config.s3)?;
     let (_, db) = persistence_core::connect(&config.database.uri, &config.database.db_name).await?;
     let connectors = ExternalConnectorPorts::from_database(&config, db.clone())?;
-    let state = Application::new_with_connectors(db, cfg.clone(), storage, connectors);
+    let state = Application::new_with_connectors(
+        db.clone(),
+        cfg.clone(),
+        storage,
+        connectors,
+        &LiveApprovalActions,
+        return_finance(db),
+    );
     persistence_core::ensure_transaction_support(&state.db()).await?;
     crate::indexes::ensure_indexes(&state.db()).await?;
     ensure_registered_approval_policies()?;

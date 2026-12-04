@@ -4,5 +4,5 @@ pub use attachment_upload::{FinanceAttachmentService, FinanceAttachmentUpload};
 mod errors;
 mod ports;
 pub use errors::{Error, Result};
-pub use ports::{FinancePostingPorts, FinanceTaskPort, ReturnFinancePort};
+pub use ports::{FailClosedReturnFinance, FinancePostingPorts, FinanceTaskPort, ReturnFinancePort};
 pub mod finance_posting;

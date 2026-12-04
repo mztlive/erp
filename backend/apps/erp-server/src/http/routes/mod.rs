@@ -3,9 +3,8 @@ use std::time::Duration;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::http::header::HeaderName;
-use axum::routing::{MethodRouter, get};
+use axum::routing::get;
 use axum::{Router, middleware};
-use erp_permissions::Permission;
 use tower::ServiceBuilder;
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::timeout::TimeoutLayer;
@@ -18,50 +17,12 @@ use crate::wiring::ExternalConnectorReadiness;
 
 mod account;
 mod admin;
-mod public;
-
-mod access_control;
-mod approval_instance;
-mod bulk_job;
-mod catalog;
-mod contract;
-mod cost;
-mod customer;
-mod customer_quality;
-mod demo_master_data;
-mod document_registry;
-mod file_asset;
-mod financial_files;
-mod fulfillment;
-mod integration_ops;
-mod inventory;
-mod legacy_import;
 mod party;
-mod payable;
-mod purchase_order;
-mod purchase_payment_request;
-mod receivable;
-mod returns;
-mod sales_inquiry;
-mod sales_order;
-mod sales_review;
-mod sales_selection;
-mod source_registry;
-mod supplier;
-mod supplier_api;
-mod supplier_callbacks;
-mod supplier_deposit;
-mod supplier_fulfillment;
-mod supplier_offering;
-mod supplier_portal;
-mod supplier_settlement;
-mod warehouse;
-mod work_item;
+mod public;
+#[cfg(test)]
+mod supplier_auth_tests;
 
-// 为构建生成器把真实路由与公共权限常量关联起来。运行时原样返回方法路由；不安装中间件，也不替业务用例授权。
-fn permission_route(route: MethodRouter<HttpState>, _permission: &Permission) -> MethodRouter<HttpState> {
-    route
-}
+pub use erp_app::http::permission_route;
 
 /// 覆盖 MongoDB 最长 120 秒提交确认窗口，避免服务端先返回 408 而事务随后提交。
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
@@ -72,9 +33,9 @@ pub fn create(app_state: HttpState) -> Router {
         .route("/health", get(health))
         .route("/ready", get(readiness))
         .merge(public::routes(app_state.clone()))
-        .merge(supplier_callbacks::routes())
+        .merge(erp_http_supply::supplier_callbacks_routes())
         .nest("/account", account::routes(app_state.clone()))
-        .nest("/supplier-portal", supplier_portal::routes(app_state.clone()))
+        .nest("/supplier-portal", erp_http_supply::supplier_portal_routes(app_state.clone()))
         .nest("/admin", admin::routes(app_state.clone()));
 
     Router::new().merge(api_routes).with_state(app_state).layer(

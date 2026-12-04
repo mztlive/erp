@@ -4,6 +4,7 @@ mod center_facts;
 mod coverage;
 mod coverage_history;
 mod coverage_service;
+#[cfg(test)]
 mod creation_basis;
 pub(in crate::purchase_center) mod creation_tasks;
 mod inquiry_basis;
@@ -12,7 +13,7 @@ pub(super) use inquiry_basis::InquiryBasis;
 pub use inquiry_quotes::inquiry_quote_source;
 pub(super) mod list_facts;
 pub(crate) mod mapping;
-pub mod supplier_names;
+pub use erp_read_catalog::supplier_names;
 mod warehouse_regions;
 
 pub use basis_sources::{
@@ -23,9 +24,9 @@ pub use center_facts::{PurchaseOrderCenterFacts, PurchasePayableFact, load_purch
 pub use coverage::load_procurement_coverage_facts;
 pub use coverage_history::{load_historical_sales_lines, load_source_baselines};
 pub use coverage_service::load_sales_procurement_coverage;
-pub use creation_basis::load_creation_basis_facts;
-pub use list_facts::{PurchaseOrderListFacts, load_purchase_order_list_page};
-pub use mapping::{
-    availability_fact, offering_fact, offering_revision_fact, sales_order_basis_fact, stock_balance_fact,
+pub use erp_read_catalog::{
+    availability_fact, load_creation_basis_facts, offering_fact, offering_revision_fact,
 };
+pub use list_facts::{PurchaseOrderListFacts, load_purchase_order_list_page};
+pub use mapping::{sales_order_basis_fact, stock_balance_fact};
 pub use warehouse_regions::{WarehouseRegionFact, active_warehouse_regions};

@@ -17,7 +17,7 @@ erp-identity = { workspace = true }
 erp-permissions = { workspace = true }
 erp-integration = { workspace = true }
 erp-party = { workspace = true }
-erp-read-models = { workspace = true }
+erp-read-catalog = { workspace = true }
 erp-returns = { workspace = true }
 erp-supplier = { workspace = true }
 erp-supply = { workspace = true }

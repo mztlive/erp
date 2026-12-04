@@ -2,6 +2,16 @@
 members = [
   # 应用
   "apps/cli",
+  "apps/erp-app",
+  "apps/erp-http-approvals",
+  "apps/erp-http-commerce",
+  "apps/erp-http-platform",
+  "apps/erp-http-supply",
+  "apps/erp-http-trade",
+  "apps/erp-approval-dispatch",
+  "apps/erp-flow-wiring",
+  "apps/erp-import-wiring",
+  "apps/erp-timeline-access",
   "apps/erp-server",
   # 领域
   "crates/domains/erp-audit",
@@ -30,6 +40,7 @@ members = [
   "crates/orchestration/erp-demo-data",
   "crates/orchestration/erp-file-assets",
   "crates/orchestration/erp-finance-posting",
+  "crates/orchestration/erp-invoice-task-sync",
   "crates/orchestration/erp-fulfillment-execution",
   "crates/orchestration/erp-master-data",
   "crates/orchestration/erp-order-to-cash",
@@ -39,7 +50,9 @@ members = [
   "crates/orchestration/erp-supplier-orders",
   "crates/orchestration/erp-supply-settlement",
   # 读模型
+  "crates/read-models/erp-read-catalog",
   "crates/read-models/erp-read-models",
+  "crates/read-models/erp-read-returns",
   # 外部适配器
   "crates/adapters/erp-connector-dangaoshushu",
   "crates/adapters/erp-connector-jd-vop",
@@ -102,6 +115,7 @@ erp-data-import = { path = "crates/orchestration/erp-data-import" }
 erp-demo-data = { path = "crates/orchestration/erp-demo-data" }
 erp-file-assets = { path = "crates/orchestration/erp-file-assets" }
 erp-finance-posting = { path = "crates/orchestration/erp-finance-posting" }
+erp-invoice-task-sync = { path = "crates/orchestration/erp-invoice-task-sync" }
 erp-fulfillment-execution = { path = "crates/orchestration/erp-fulfillment-execution" }
 erp-master-data = { path = "crates/orchestration/erp-master-data" }
 erp-order-to-cash = { path = "crates/orchestration/erp-order-to-cash" }
@@ -111,7 +125,9 @@ erp-supplier-catalog = { path = "crates/orchestration/erp-supplier-catalog" }
 erp-supplier-orders = { path = "crates/orchestration/erp-supplier-orders" }
 erp-supply-settlement = { path = "crates/orchestration/erp-supply-settlement" }
 # 读模型
+erp-read-catalog = { path = "crates/read-models/erp-read-catalog" }
 erp-read-models = { path = "crates/read-models/erp-read-models" }
+erp-read-returns = { path = "crates/read-models/erp-read-returns" }
 # 外部适配器
 erp-connector-dangaoshushu = { path = "crates/adapters/erp-connector-dangaoshushu" }
 erp-connector-jd-vop = { path = "crates/adapters/erp-connector-jd-vop" }
@@ -133,9 +149,19 @@ storage = { path = "crates/platform/storage" }
 test-support = { path = "crates/testing/test-support" }
 # 配置
 config = { path = "config" }
+# 应用拆分：装配内核与按域并行编译的 HTTP handler
+erp-app = { path = "apps/erp-app" }
+erp-http-approvals = { path = "apps/erp-http-approvals" }
+erp-http-commerce = { path = "apps/erp-http-commerce" }
+erp-http-platform = { path = "apps/erp-http-platform" }
+erp-http-supply = { path = "apps/erp-http-supply" }
+erp-http-trade = { path = "apps/erp-http-trade" }
+erp-approval-dispatch = { path = "apps/erp-approval-dispatch" }
+erp-flow-wiring = { path = "apps/erp-flow-wiring" }
+erp-import-wiring = { path = "apps/erp-import-wiring" }
+erp-timeline-access = { path = "apps/erp-timeline-access" }
 reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls"] }
-rig-core = { version = "=0.43.0", default-features = false }
-rig-agent = { version = "=0.43.0", default-features = false }
+schemars = "1.2.2"
 bytes = "1"
 
 # 异步运行时
@@ -217,8 +243,15 @@ quote = "1.0.47"
 syn = "3.0.4"
 
 # 对象存储与测试工具
-aws-sdk-s3 = "1.143.0"
-aws-smithy-http-client = "1.4.0"
+# 不用 default-https-client：它会把 aws-lc 编进 dev 关键路径（约一分钟的 C 构建）。
+# S3 客户端在 storage 里显式使用 rustls-ring，TLS 行为与原先的 HTTPS 客户端一致。
+aws-sdk-s3 = { version = "1.143.0", default-features = false, features = [
+  "sigv4a",
+  "http-1x",
+  "rt-tokio",
+  "behavior-version-latest",
+] }
+aws-smithy-http-client = { version = "1.4.0", default-features = false, features = ["rustls-ring"] }
 tempfile = "3.27.0"
 
 rust_xlsxwriter = "=0.100.0"
@@ -226,24 +259,57 @@ rust_xlsxwriter = "=0.100.0"
 # Excel 导入（xlsx 为 zip 包）
 zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
 
-# 日常 debug：压缩调试信息以加快 codegen 和链接。
-# 完整调试器用 `cargo build --profile debugging`。
+# 日常开发构建省去调试信息，降低代码生成与链接开销。
+# 需要源代码行号或变量信息时使用 `cargo build --profile debugging`。
 [profile.dev]
-debug = "line-tables-only"
-incremental = true
-
-# 第三方依赖在 dev 也开优化：argon2、bson/serde、mongodb 驱动在 opt-level 0 下
-# 会把登录与每个请求拖慢数倍（本地联调与 E2E 都跑 dev 二进制）。依赖只在版本变化时重编，
-# 工作区 crate 仍不优化，增量编译速度不受影响。
-[profile.dev.package."*"]
 debug = false
+incremental = true
+codegen-units = 32
+
+# 保留登录和每个请求的鉴权、文档编解码优化。
+[profile.dev.package.argon2]
 opt-level = 2
 
-# release 小改动复用工作区 crate 的编译结果，保持默认 opt-level = 3。
-# 显式保留 16 个代码生成单元，避免开启增量时切换到默认的 256。
+[profile.dev.package.bson]
+opt-level = 2
+
+[profile.dev.package.serde]
+opt-level = 2
+
+[profile.dev.package.serde_core]
+opt-level = 2
+
+[profile.dev.package.serde_json]
+opt-level = 2
+
+# 保留 release 语义和增量编译，减少 LLVM 优化与跨代码生成单元的链接工作。
 [profile.release]
+opt-level = 1
+lto = "off"
 incremental = true
 codegen-units = 16
+
+# 保留鉴权、文档编解码和异步调度的优化级别。
+[profile.release.package.argon2]
+opt-level = 3
+
+[profile.release.package.blake2]
+opt-level = 3
+
+[profile.release.package.bson]
+opt-level = 3
+
+[profile.release.package.serde]
+opt-level = 3
+
+[profile.release.package.serde_core]
+opt-level = 3
+
+[profile.release.package.serde_json]
+opt-level = 3
+
+[profile.release.package.tokio]
+opt-level = 3
 
 [profile.debugging]
 inherits = "dev"

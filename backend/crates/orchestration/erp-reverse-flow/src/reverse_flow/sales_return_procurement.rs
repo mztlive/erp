@@ -8,7 +8,7 @@ use erp_core::ids::SalesReturnCaseId;
 use erp_core::validation::{normalize_optional_text, normalize_required_text};
 use erp_identity::AccessTarget;
 use erp_permissions::{purchase_order, returns};
-use erp_read_models::returns_center::sales_return_disposition::has_active_linked_purchase_return;
+use erp_read_returns::returns_center::sales_return_disposition::has_active_linked_purchase_return;
 use erp_returns::dto::{
     ProcurementReturnSalesReturnCaseRequest, SalesReturnCaseView, WaiveSupplierRecoveryRequest,
 };

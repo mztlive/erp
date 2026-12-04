@@ -1,0 +1,38 @@
+[package]
+name = "erp-http-commerce"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+application-core = { workspace = true }
+axum = { workspace = true, features = ["macros"] }
+erp-app = { workspace = true }
+erp-flow-wiring = { workspace = true }
+erp-timeline-access = { workspace = true }
+erp-catalog = { workspace = true }
+erp-contract = { workspace = true }
+erp-core = { workspace = true }
+erp-customer = { workspace = true }
+erp-data-import = { workspace = true }
+erp-import-wiring = { workspace = true }
+erp-fulfillment = { workspace = true }
+erp-fulfillment-execution = { workspace = true }
+erp-master-data = { workspace = true }
+erp-order-to-cash = { workspace = true }
+erp-permissions = { workspace = true }
+erp-procurement = { workspace = true }
+erp-read-models = { workspace = true }
+erp-sales = { workspace = true }
+erp-supply = { workspace = true }
+erp-support = { workspace = true }
+id-generator = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+storage = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "sync", "time", "rt-multi-thread", "net"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tracing-subscriber = { workspace = true }

@@ -95,7 +95,7 @@ impl SubmitWrite<'_> {
 
         let account = lock_account(db, &req.receivable_account_id, executor).await?;
         let available =
-            account.open_invoiceable_total.checked_sub(reserved(db, &account.base.id, executor).await?);
+            account.open_invoiceable_total.checked_sub(reserved_total(db, &account.base.id, executor).await?);
         let data = invoice_request_source::load(db, &account, executor)
             .await?
             .prepare_data(req.data.clone(), Some(available))?;

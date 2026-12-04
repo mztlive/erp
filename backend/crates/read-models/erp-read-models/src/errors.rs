@@ -8,7 +8,7 @@ pub(crate) mod fulfillment;
 pub(crate) mod integration;
 mod inventory;
 pub(crate) mod procurement;
-pub(crate) mod returns;
+pub mod returns;
 pub(crate) mod sales;
 mod shared;
 mod suppliers;
@@ -169,6 +169,17 @@ impl From<erp_fulfillment::Error> for Error {
 }
 from_domain!(erp_procurement);
 from_domain!(erp_import);
+
+impl From<erp_read_catalog::portal_catalog::CatalogReadError> for Error {
+    fn from(error: erp_read_catalog::portal_catalog::CatalogReadError) -> Self {
+        use erp_read_catalog::portal_catalog::CatalogReadError;
+
+        match error {
+            CatalogReadError::Persistence(error) => Self::from(error),
+            CatalogReadError::Decode(message) => Self::Internal(message),
+        }
+    }
+}
 
 impl From<persistence_core::Error> for Error {
     // 生成读模型错误视图时，保留持久化分类和原错误，重复键冲突按索引所属领域生成提示。

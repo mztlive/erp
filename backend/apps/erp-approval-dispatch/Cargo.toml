@@ -1,0 +1,27 @@
+[package]
+name = "erp-approval-dispatch"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+application-core = { workspace = true }
+async-trait = { workspace = true }
+erp-app = { workspace = true }
+erp-finance = { workspace = true }
+erp-finance-posting = { workspace = true }
+erp-flow-wiring = { workspace = true }
+erp-fulfillment-execution = { workspace = true }
+erp-identity = { workspace = true }
+erp-order-to-cash = { workspace = true }
+erp-procure-to-pay = { workspace = true }
+erp-reverse-flow = { workspace = true }
+erp-sales = { workspace = true }
+erp-workflow = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+erp-core = { workspace = true }
+persistence-core = { workspace = true, features = ["test-support"] }

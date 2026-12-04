@@ -10,7 +10,7 @@
 | --- | --- |
 | `domains/` | 20 个业务领域；保留原包名、实体、服务、仓储和集合归属 |
 | `orchestration/` | 13 个编排库按业务链路执行跨域命令与事务；依赖必须逐项登记 |
-| `read-models/` | `erp-read-models`；组合只读事实，不依赖编排库 |
+| `read-models/` | `erp-read-catalog`、`erp-read-models`、`erp-read-returns` 组合只读事实 |
 | `adapters/` | 具体外部协议和 `erp-contract-recognition` 等技术实现 |
 | `foundation/` | `erp-core`、`erp-permissions`、`application-core`、`persistence-core` |
 | `platform/` | `bpm`、`storage`、`aliyun-ocr`、`entity-core`、`entity-macros`、`id-generator`、`background-runtime` |
@@ -24,12 +24,14 @@
 | --- | --- | --- |
 | 管理一种业务对象，维护它的规则、查询和数据 | 对应业务领域 crate | 客户分配放 erp-customer，库存预占放 erp-inventory |
 | 一个操作需要多个领域共同完成 | 下表所属业务编排库 | 提交销售单并启动审批；收货过账并更新库存 |
-| 一个查询需要组合多个领域的信息 | [erp-read-models](read-models/erp-read-models/README.md) | 客户资料组合主体和账号；询价、选品及供应商列表组合外域事实 |
+| 一个查询需要组合多个领域的信息 | [erp-read-catalog](read-models/erp-read-catalog/README.md) | 商品供给、配送覆盖、采购选源及供应商门户目录的跨域读模型。 |
+| [erp-read-models](read-models/erp-read-models/README.md) | 客户资料组合主体和账号；询价、选品及供应商列表组合外域事实 |
 | 定义公共权限编码、资源标识或目录 | [erp-permissions](foundation/erp-permissions/README.md) | 定义内置权限常量，供 identity 和 server 生成器共同使用 |
 | 多个领域需要相同的金额、数量、时间类型 | [erp-core](foundation/erp-core/README.md) | 使用 Amount 计算金额，使用 BusinessDate 表达到期日 |
 | 多个用例需要相同的请求处理约定 | [application-core](foundation/application-core/README.md) | 分页结构、调用人上下文、命令重试匹配 |
 | 多个仓储需要相同的数据库操作机制 | [persistence-core](foundation/persistence-core/README.md) | 通用 CRUD、分页、共享事务执行器 |
 | 接收 HTTP 请求、返回响应、装配后台 worker | [web-api](../apps/erp-server/README.md) | 路由、JWT 中间件、请求参数提取、任务启停 |
+| 装配导入及持久化文件任务 | [erp-import-wiring](../apps/erp-import-wiring/README.md) | HTTP 和 worker 复用业务服务、授权与存储 |
 
 普通的单领域查询仍放在该领域的 Service/Repository。新增列表接口时，先判断它是否真的需要跨领域组合，再决定是否使用 ReadModel。
 
@@ -84,11 +86,13 @@
 | [erp-procure-to-pay](orchestration/erp-procure-to-pay/README.md) | 采购、责任分配、变更与往来函件的跨域业务链路。 |
 | [erp-fulfillment-execution](orchestration/erp-fulfillment-execution/README.md) | 收货、交付、验收、库存调整及供给执行。 |
 | [erp-finance-posting](orchestration/erp-finance-posting/README.md) | 应收、应付、收付款、发票及成本过账。 |
+| [erp-invoice-task-sync](orchestration/erp-invoice-task-sync/README.md) | 在销售变更与财务过账事务内检查开票额度及同步执行任务。 |
 | [erp-reverse-flow](orchestration/erp-reverse-flow/README.md) | 退货、退款与收付款冲正。 |
 | [erp-supply-settlement](orchestration/erp-supply-settlement/README.md) | 供应结算编制、核对、审批与过账。 |
 | [erp-approval-runtime](orchestration/erp-approval-runtime/README.md) | 审批启动、材料冻结、精确实例回放及已注入授权的共有运行步骤。 |
 | [erp-file-assets](orchestration/erp-file-assets/README.md) | 文件资产批次、跨域附件形态转换及同事务审计协调。 |
 | [erp-demo-data](orchestration/erp-demo-data/README.md) | 仅由演示入口和 CLI 按配置调用的演示数据。 |
+| [erp-read-catalog](read-models/erp-read-catalog/README.md) | 商品供给、配送覆盖、采购选源及供应商门户目录的跨域读模型。 |
 | [erp-read-models](read-models/erp-read-models/README.md) | 组合多个业务领域的数据，返回客户中心、采购列表、工作台和财务报表等场景需要的查询结果。 |
 
 ## 共享基础：按复用能力查找
@@ -106,7 +110,7 @@
 | --- | --- |
 | [erp-connector-jd-vop](adapters/erp-connector-jd-vop/README.md) | 实现京东 VOP 协议、签名、传输与标准事实转换，不持有业务落库。 |
 | [erp-connector-dangaoshushu](adapters/erp-connector-dangaoshushu/README.md) | 实现蛋糕叔叔协议与标准事实转换，不持有业务落库。 |
-| [erp-contract-recognition](adapters/erp-contract-recognition/README.md) | 实现合同领域 OCR 与全文提取 Port，由应用装配阿里云 OCR、Poppler 与 Rig OpenAI 适配器。 |
+| [erp-contract-recognition](adapters/erp-contract-recognition/README.md) | 实现合同领域 OCR 与全文提取 Port，由应用装配阿里云 OCR、Poppler 与 OpenAI Responses 适配器。 |
 | [background-runtime](platform/background-runtime/README.md) | 提供无业务依赖的任务执行接口、顺序轮询、periodic、退出排空和执行预算。 |
 | [bpm](platform/bpm/README.md) | 根据流程定义和当前状态，计算审批下一步应该进入哪个节点、产生哪些事件和任务意图。 |
 | [entity-core](platform/entity-core/README.md) | 提供持久化实体共用的基础字段：ID、版本号、创建时间、更新时间和软删除时间。 |

@@ -2,7 +2,6 @@
 use application_core::AuditActor;
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
-use erp_core::common::time::Instant;
 use erp_core::ids::{PartyId, WorkItemId};
 use erp_finance::entity::receivable::SalesInvoiceRequest;
 use erp_finance::repository::prelude::*;
@@ -11,10 +10,9 @@ use erp_identity::service::resource_access::append_event;
 use erp_read_models::work_item_links;
 use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::{
-    FinanceResponsibilityOperation, SalesInvoiceTaskReason, SalesInvoiceTaskSpec, WorkItem, WorkItemStatus,
+    FinanceResponsibilityOperation, SalesInvoiceTaskReason, SalesInvoiceTaskSpec, WorkItem,
     new_approved_sales_invoice_task,
 };
-use erp_workflow::repository::prelude::*;
 use id_generator::next_id;
 
 use super::*;
@@ -102,43 +100,6 @@ pub(crate) async fn consume_authorization(
     db.sales_invoice_requests().update(&mut request, executor).await?;
     Ok(request.base.id)
 }
-// 开票登记后按每张申请剩余授权更新任务，不按销售单全部余额关闭任务。
-//
-// `account` 为当前应收子账；沿用原事务的执行器。开放任务已按剩余授权完成或更新摘要时无返回值。没有对应申请的开放任务跳过。
-//
-// 任务查询、完成、摘要更新或任务写回失败时返回错误。
-pub(crate) async fn sync_authorized_tasks(
-    db: &Database,
-    account: &ReceivableAccount,
-    executor: &mut dyn Executor,
-) -> Result<()> {
-    let tasks = db
-        .work_items()
-        .list_sales_invoice_execution_by_receivable_newest_first(&account.base.id, executor)
-        .await?;
-
-    for mut task in tasks.into_iter().filter(|task| task.status == WorkItemStatus::Open) {
-        let Some(request) =
-            db.sales_invoice_requests().find_for_task(task.base.id.as_str(), executor).await?
-        else {
-            continue;
-        };
-
-        if request.remaining() == Amount::zero() {
-            task.complete_when_fully_invoiced(Instant::now())?;
-        } else {
-            task.update_impact_summary(Some(format!(
-                "申请 {} · 待开票 {} 元",
-                request.request_no,
-                request.remaining()
-            )))?;
-        }
-        task.subject_version = account.base.version.to_string();
-        db.work_items().update(&mut task, executor).await?;
-    }
-    Ok(())
-}
-
 // 使用已保存的申请版本和实际任务责任人记录授权来源。
 async fn append_invoice_grant(
     db: &Database,

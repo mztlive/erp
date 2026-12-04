@@ -1,13 +1,10 @@
-//! 有界、无重试 HTTP 传输。Rig 负责 OpenAI 协议编解码。
-use std::future::{Future, ready};
+//! 有界、无重试 HTTP 传输。
+use std::future::Future;
 use std::time::Duration;
 
 use bytes::Bytes;
 use reqwest::redirect::Policy;
-use reqwest::{Client, Response as HttpResponse, retry};
-use rig_core::http_client::{
-    self, HeaderMap, HttpClientExt, LazyBody, MultipartForm, Request, Response, StreamingResponse,
-};
+use reqwest::{Client, Request, Response, retry};
 
 use super::diagnostics::Diagnostics;
 use super::rejection::Rejection;
@@ -16,78 +13,47 @@ pub(super) const MAX_RESPONSE: usize = 1_048_576;
 
 pub(super) use crate::errors::openai::{Failure, TimeoutSource};
 
-pub(super) struct BoundedHttp {
-    client: Client,
-    diagnostics: Diagnostics,
+#[derive(Debug)]
+pub(super) enum RequestError {
+    Rejected(u16),
+    Transport(Failure),
 }
 
+pub(super) trait ResponsesTransport {
+    fn send(
+        &self,
+        request: Request,
+        diagnostics: &Diagnostics,
+    ) -> impl Future<Output = Result<Bytes, RequestError>> + Send;
+}
+
+pub(super) struct BoundedHttp(Client);
+
 impl BoundedHttp {
-    // 每次合同提取前为 Rig 构造共享任务诊断的 HTTP 客户端。
-    // 连接限时 5 秒、整次请求使用传入的时限，禁用重定向和自动重试；构建失败归为 Failure::Unavailable。
-    pub(super) fn new(timeout: Duration, diagnostics: Diagnostics) -> Result<Self, Failure> {
+    // 连接限时 5 秒、整次请求使用传入的时限，禁用重定向和自动重试。
+    pub(super) fn new(timeout: Duration) -> Result<Self, Failure> {
         Client::builder()
             .connect_timeout(Duration::from_secs(5))
             .timeout(timeout)
             .redirect(Policy::none())
             .retry(retry::never())
             .build()
-            .map(|client| Self { client, diagnostics })
+            .map(Self)
             .map_err(|_| Failure::Unavailable)
     }
 }
 
-impl HttpClientExt for BoundedHttp {
-    fn send<T, U>(
-        &self,
-        req: Request<T>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<U>>>> + Send + 'static
-    where
-        T: Into<Bytes> + Send,
-        U: From<Bytes> + Send + 'static,
-    {
-        let (mut parts, body) = req.into_parts();
-        if let Some(header) = parts.headers.get_mut("authorization") {
-            header.set_sensitive(true);
-        }
-        let request =
-            self.client.request(parts.method, parts.uri.to_string()).headers(parts.headers).body(body.into());
-        let diagnostics = self.diagnostics.clone();
-
-        async move {
-            let response = request.send().await.map_err(|error| {
-                let failure = transport_error(error, TimeoutSource::ResponseHeaders);
-                diagnostics.transport_failure(failure);
-                http_client::Error::instance(failure)
-            })?;
-            receive(response, diagnostics).await.map_err(|error| *error)
-        }
-    }
-
-    fn send_multipart<U>(
-        &self,
-        _: Request<MultipartForm>,
-    ) -> impl Future<Output = http_client::Result<Response<LazyBody<U>>>> + Send + 'static
-    where
-        U: From<Bytes> + Send + 'static,
-    {
-        ready(Err(http_client::Error::instance(Failure::Unsupported)))
-    }
-
-    fn send_streaming<T>(
-        &self,
-        _: Request<T>,
-    ) -> impl Future<Output = http_client::Result<StreamingResponse>> + Send
-    where
-        T: Into<Bytes> + Send,
-    {
-        ready(Err(http_client::Error::instance(Failure::Unsupported)))
+impl ResponsesTransport for BoundedHttp {
+    async fn send(&self, request: Request, diagnostics: &Diagnostics) -> Result<Bytes, RequestError> {
+        let response = self.0.execute(request).await.map_err(|error| {
+            diagnostics.error(&error);
+            RequestError::Transport(transport_error(&error, TimeoutSource::ResponseHeaders))
+        })?;
+        receive(response, diagnostics).await
     }
 }
 
-async fn receive<U: From<Bytes> + Send + 'static>(
-    response: HttpResponse,
-    diagnostics: Diagnostics,
-) -> Result<Response<LazyBody<U>>, Box<http_client::Error>> {
+pub(super) async fn receive(response: Response, diagnostics: &Diagnostics) -> Result<Bytes, RequestError> {
     let status = response.status();
     diagnostics.response(status.as_u16(), response.headers());
     if !status.is_success() {
@@ -97,38 +63,24 @@ async fn receive<U: From<Bytes> + Send + 'static>(
             Err(error) => Rejection::read_failed(format!("{error:?}")),
         };
         diagnostics.rejection(rejection);
-        return Err(Box::new(http_client::Error::non_success_with_details(
-            status,
-            HeaderMap::new(),
-            String::new(),
-        )));
+        return Err(RequestError::Rejected(status.as_u16()));
     }
 
-    let body: LazyBody<U> = Box::pin(async move {
-        let body = read_body(response).await.map_err(|failure| {
-            diagnostics.transport_failure(failure);
-            http_client::Error::instance(failure)
-        })?;
-        diagnostics.body(&body);
-        Ok(U::from(body))
-    });
-    Response::builder()
-        .status(status)
-        .header("content-type", "application/json")
-        .body(body)
-        .map_err(http_client::Error::from)
-        .map_err(Box::new)
+    let body = read_body(response, diagnostics).await.map_err(RequestError::Transport)?;
+    diagnostics.body(&body);
+    Ok(body)
 }
 
-async fn read_body(mut response: HttpResponse) -> Result<Bytes, Failure> {
+async fn read_body(mut response: Response, diagnostics: &Diagnostics) -> Result<Bytes, Failure> {
     if response.content_length().is_some_and(|length| length > MAX_RESPONSE as u64) {
         return Err(Failure::ResponseSize);
     }
 
     let mut bytes = Vec::new();
-    while let Some(chunk) =
-        response.chunk().await.map_err(|error| transport_error(error, TimeoutSource::ResponseBody))?
-    {
+    while let Some(chunk) = response.chunk().await.map_err(|error| {
+        diagnostics.error(&error);
+        transport_error(&error, TimeoutSource::ResponseBody)
+    })? {
         append(&mut bytes, &chunk)?;
     }
     Ok(Bytes::from(bytes))
@@ -142,7 +94,7 @@ fn append(bytes: &mut Vec<u8>, chunk: &[u8]) -> Result<(), Failure> {
     Ok(())
 }
 
-fn transport_error(error: reqwest::Error, stage: TimeoutSource) -> Failure {
+fn transport_error(error: &reqwest::Error, stage: TimeoutSource) -> Failure {
     if error.is_timeout() {
         Failure::Timeout(if error.is_connect() { TimeoutSource::Connect } else { stage })
     } else {
@@ -154,11 +106,10 @@ fn transport_error(error: reqwest::Error, stage: TimeoutSource) -> Failure {
 mod tests {
     use std::time::Instant;
 
-    use rig_core::ProviderError;
     use serde_json::json;
 
     use super::super::tests::{capture, event};
-    use super::super::{Result as ExtractResult, invalid_output, provider_failure};
+    use super::super::{Result as ExtractResult, invalid_output, status_failure};
     use super::*;
     #[test]
     fn rejects_chunked_overflow_before_appending() {
@@ -176,17 +127,16 @@ mod tests {
             "param": "response_format.type", "message": message}})
         .to_string();
         assert!(body.len() > MAX_RESPONSE);
-        let response = Response::builder()
+        let response = http::Response::builder()
             .status(400)
             .header("x-vendor-detail", "original-detail")
             .body(body.clone())
             .unwrap();
         let diagnostics = Diagnostics::default();
         let (result, logs) = capture(async {
-            let error = receive::<Bytes>(response.into(), diagnostics.clone()).await.err().unwrap();
-            let error = ProviderError::from(*error);
-            diagnostics.error(&error);
-            let (error, source) = provider_failure(&error);
+            let error = receive(response.into(), &diagnostics).await.unwrap_err();
+            let RequestError::Rejected(status) = error else { panic!("{error:?}") };
+            let (error, source) = status_failure(status);
             let result: Result<(), _> = Err(error);
             diagnostics.finish(Instant::now(), &result, source);
             result
@@ -209,15 +159,15 @@ mod tests {
     async fn http_200_retains_original_body_when_output_is_rejected() {
         let body =
             json!({"status": "completed", "output": [], "vendor_extra": "完整正文".repeat(4096)}).to_string();
-        let response = Response::builder()
+        let response = http::Response::builder()
             .status(200)
             .header("x-ds-trace-id", "deepseek-trace-123")
             .body(body.clone())
             .unwrap();
         let diagnostics = Diagnostics::default();
         let (_, logs) = capture(async {
-            let response = receive::<Bytes>(response.into(), diagnostics.clone()).await.unwrap();
-            assert_eq!(response.into_body().await.unwrap().as_ref(), body.as_bytes());
+            let response = receive(response.into(), &diagnostics).await.unwrap();
+            assert_eq!(response.as_ref(), body.as_bytes());
             let result: ExtractResult<()> = Err(invalid_output());
             diagnostics.finish(Instant::now(), &result, None);
         })
@@ -231,12 +181,12 @@ mod tests {
 
     #[tokio::test]
     async fn success_response_still_uses_existing_body_limit() {
-        let response = Response::builder().status(200).body("ok").unwrap();
-        let response = receive::<Bytes>(response.into(), Diagnostics::default()).await.unwrap();
-        assert_eq!(response.into_body().await.unwrap(), Bytes::from_static(b"ok"));
+        let response = http::Response::builder().status(200).body("ok").unwrap();
+        let response = receive(response.into(), &Diagnostics::default()).await.unwrap();
+        assert_eq!(response, Bytes::from_static(b"ok"));
 
-        let response = Response::builder().status(200).body(vec![b'x'; MAX_RESPONSE + 1]).unwrap();
-        let response = receive::<Bytes>(response.into(), Diagnostics::default()).await.unwrap();
-        assert!(response.into_body().await.is_err());
+        let response = http::Response::builder().status(200).body(vec![b'x'; MAX_RESPONSE + 1]).unwrap();
+        let result = receive(response.into(), &Diagnostics::default()).await;
+        assert!(matches!(result, Err(RequestError::Transport(Failure::ResponseSize))));
     }
 }

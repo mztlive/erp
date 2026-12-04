@@ -15,6 +15,7 @@ erp-core = { workspace = true }
 erp-file-assets = { workspace = true }
 erp-finance = { workspace = true }
 erp-identity = { workspace = true }
+erp-invoice-task-sync = { workspace = true }
 erp-permissions = { workspace = true }
 erp-party = { workspace = true }
 erp-procure-to-pay = { workspace = true }

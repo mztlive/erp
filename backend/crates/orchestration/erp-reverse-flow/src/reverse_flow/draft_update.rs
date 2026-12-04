@@ -5,7 +5,7 @@ use erp_audit::AuditActorLogs;
 use erp_audit::execution::run_audited;
 use erp_identity::AccessTarget;
 use erp_permissions::returns;
-use erp_read_models::returns_center::dto::{
+use erp_read_returns::returns_center::dto::{
     CustomerRefundView, PaymentReversalView, ReceiptReversalView, SupplierRefundView,
 };
 use erp_returns::dto::UpdateFinancialReturnRequest;

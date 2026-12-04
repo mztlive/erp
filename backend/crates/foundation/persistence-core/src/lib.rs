@@ -9,6 +9,7 @@ mod errors;
 mod executor;
 pub mod indexes;
 pub mod mongo_ops;
+mod raw_cursor;
 pub mod repository;
 mod reset;
 #[cfg(feature = "test-support")]

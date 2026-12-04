@@ -252,7 +252,7 @@ async fn load_receipt_orders(
         .collect())
 }
 
-pub(crate) struct PurchaseSourceSummary {
+pub struct PurchaseSourceSummary {
     pub purchase_order_no: String,
     pub supplier_name: Option<String>,
     pub owner_user_id: Option<String>,
@@ -260,7 +260,7 @@ pub(crate) struct PurchaseSourceSummary {
 }
 
 // 仅补齐已授权业务视图中引用的采购单摘要。
-pub(crate) async fn load_purchase_source_summaries(
+pub async fn load_purchase_source_summaries(
     db: &Database,
     orders: HashMap<String, PurchaseOrder>,
     executor: &mut dyn Executor,

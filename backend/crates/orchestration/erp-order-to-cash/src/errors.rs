@@ -105,7 +105,6 @@ macro_rules! from_domain {
 
 from_domain!(erp_identity, Rbac);
 from_domain!(erp_procure_to_pay, Rbac, Coded);
-from_domain!(erp_finance_posting, Rbac, Coded, CommittedResultUnavailable);
 from_domain!(erp_supplier_catalog, Rbac, Coded);
 from_domain!(erp_approval_runtime, Rbac, Coded);
 from_domain!(erp_workflow, Rbac, Coded);
@@ -142,6 +141,18 @@ impl From<erp_sales::Error> for Error {
             erp_sales::Error::Logic(payload) => Self::Logic(payload),
             erp_sales::Error::OutcomeUnknown(payload) => Self::OutcomeUnknown(payload),
             erp_sales::Error::RepositoryError(payload) => Self::RepositoryError(payload),
+        }
+    }
+}
+
+impl From<erp_invoice_task_sync::Error> for Error {
+    fn from(error: erp_invoice_task_sync::Error) -> Self {
+        use erp_invoice_task_sync::Error as SyncError;
+        match error {
+            SyncError::ReceivableNotFound => Self::NotFound(error.to_string()),
+            SyncError::CapacityInsufficient => Self::ConflictError(error.to_string()),
+            SyncError::Logic(error) => Self::Logic(error),
+            SyncError::Persistence(error) => Self::from(error),
         }
     }
 }
@@ -431,7 +442,6 @@ mod tests {
         check_domain!(erp_party);
         check_domain!(erp_customer);
         check_domain!(erp_supplier);
-        check_domain!(erp_finance_posting);
         check_domain!(erp_procure_to_pay);
         check_domain!(erp_support);
         check_domain!(erp_audit);
@@ -506,9 +516,9 @@ mod tests {
         );
     }
     #[test]
-    fn procurement_and_finance_bridges_preserve_unknown_sources_and_approval_codes() {
+    fn procurement_and_invoice_task_bridges_preserve_unknown_sources_and_approval_codes() {
         let source = persistence_core::Error::CommitOutcomeUnknown(MongoError::custom("original finance"));
-        let error = Error::from(erp_finance_posting::Error::OutcomeUnknown(source));
+        let error = Error::from(erp_invoice_task_sync::Error::Persistence(source));
         let Error::OutcomeUnknown(persistence_core::Error::CommitOutcomeUnknown(source)) = error else {
             panic!("原财务未知提交分类必须保留");
         };
@@ -523,12 +533,10 @@ mod tests {
         );
     }
     #[test]
-    fn committed_result_bridge_preserves_recovery_and_does_not_claim_unknown_commit() {
+    fn committed_result_preserves_recovery_and_does_not_claim_unknown_commit() {
         use erp_audit::execution::AuditFailure;
 
-        let error = Error::from(erp_finance_posting::Error::CommittedResultUnavailable(
-            "private read failure".into(),
-        ));
+        let error = Error::CommittedResultUnavailable("private read failure".into());
         assert!(error.command_may_have_committed());
         assert!(!error.outcome_unknown());
         assert!(!error.to_string().contains("private read failure"));

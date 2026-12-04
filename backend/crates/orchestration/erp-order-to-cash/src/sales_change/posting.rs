@@ -8,7 +8,7 @@ use erp_core::ids::{ReceivableAccountId, SalesOrderId};
 use erp_finance::service::receivable::sales_change::{
     SalesChangeReceivableInput, SalesChangeReceivableWrite, prepare_sales_change_receivable,
 };
-use erp_finance_posting::finance_posting::receivable::{SalesInvoiceTaskChange, sync_sales_invoice_task};
+use erp_invoice_task_sync::{SalesInvoiceTaskChange, sync_sales_invoice_task};
 use erp_read_models::fulfillment_center::repository::{
     AcceptanceFulfillmentProgress, load_customer_acceptance_progress,
 };

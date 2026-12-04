@@ -223,10 +223,6 @@ pub(crate) mod finance_posting {
         Error::Internal("发票为 NO_APPROVAL，不得写入审批绑定".into())
     }
 
-    pub(crate) fn invoicing_amount_changed() -> Error {
-        Error::ConflictError("销售变更后的可开票金额不足以覆盖已有申请，请先处理占用额度的开票申请".into())
-    }
-
     pub(crate) fn invoicing_changed() -> Error {
         Error::ConflictError("开票申请额度已变化，请刷新后重新核对".into())
     }
@@ -545,10 +541,6 @@ pub(crate) mod finance_posting {
     pub(crate) const SUPPLIER_NOT_FOUND: &str = "供应商不存在";
     pub(crate) const SUPPLIER_PAYMENT_DISALLOWED: &str = "供应商付款为 NO_APPROVAL，不得写入审批绑定";
     pub(crate) const SUPPLIER_PAYMENT_ORDER_NOT_FOUND: &str = "供应商付款单不存在";
-    pub(crate) fn sync_sales_invoice_task_receivable_not_found() -> Error {
-        Error::NotFound("应收往来子账不存在".into())
-    }
-
     pub(crate) const SYNC_TASK_PAYMENT_TASK_NOT_FOUND: &str = "申请付款任务不存在";
     pub(crate) fn target_requires_eligible_state() -> Error {
         Error::Forbidden("只有当前任务责任人可以揭示收款账号".into())

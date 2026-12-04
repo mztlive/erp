@@ -17,7 +17,7 @@ use erp_core::common::time::Instant;
 use erp_core::ids::{CustomerAccountId, CustomerReceiptId, SalesOrderId};
 use erp_customer::CustomerExt;
 use erp_finance::entity::receivable::CustomerReceiptStatus;
-use erp_read_models::returns_center::dto::CustomerRefundView;
+use erp_read_returns::returns_center::dto::CustomerRefundView;
 use erp_returns::dto::{
     CancelCustomerRefundApprovalRequest, CreateCustomerRefundRequest, SubmitCustomerRefundRequest,
 };

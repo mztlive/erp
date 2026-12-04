@@ -50,7 +50,7 @@
 ### 合同识别导入执行合同
 
 1. [HTTP 上传与任务入口](../../../apps/erp-server/src/http/handler/contract/imports.rs)只接受 PDF 和控制命令（请求键、可选预期客户及追加目标），不接收手填业务字段。服务端独立解析 1 至 200 页并计算 SHA-256；对象存储写入在事务外。[`erp-data-import::contract_import`](../../orchestration/erp-data-import/src/contract_import/mod.rs) 的[登记步骤](../../orchestration/erp-data-import/src/contract_import/source.rs)在同一事务登记 `erp-support` 文件资产和本域任务。同一创建人、同一请求键仅在文件摘要及控制上下文一致时重放；异载荷拒绝，提交结果未知不得删除对象。
-2. HTTP `run` 只等待任务领取，[应用后台任务](../../../apps/erp-server/src/http/handler/contract/import_execution.rs)继续执行。任务从 `ready` 进入 `processing`，依次记录读文件、OCR、字段提取、准备核对；过期处理可在原任务恢复，版本比较防止并发覆盖。供应商调用在事务外；[应用装配](../../../apps/erp-server/src/wiring/application/imports.rs)按配置注入 [erp-contract-recognition](../../adapters/erp-contract-recognition/src/lib.rs) 的 Poppler／阿里云逐页 OCR 和 Rig／OpenAI 兼容字段提取。Process 只持有领域 Port；未配置或供应商失败记为 `failed`，保留原任务和文件，不伪造结果。识别成功进入 `review`，缺失、冲突或无可靠证据的字段留空，用户可核对修正。
+2. HTTP `run` 只等待任务领取，[应用后台任务](../../../apps/erp-http-commerce/src/contract/import_execution.rs)继续执行。任务从 `ready` 进入 `processing`，依次记录读文件、OCR、字段提取、准备核对；过期处理可在原任务恢复，版本比较防止并发覆盖。供应商调用在事务外；[应用装配](../../../apps/erp-import-wiring/src/lib.rs)按配置注入 [erp-contract-recognition](../../adapters/erp-contract-recognition/src/lib.rs) 的 Poppler／阿里云逐页 OCR 和 OpenAI Responses 兼容字段提取。Process 只持有领域 Port；未配置或供应商失败记为 `failed`，保留原任务和文件，不伪造结果。识别成功进入 `review`，缺失、冲突或无可靠证据的字段留空，用户可核对修正。
 3. 只有人工确认才能进入[归档事务](../../orchestration/erp-data-import/src/contract_import/archive.rs)。事务内重验本人任务与版本、源文件、我方签约主体、实际客户及相关权限。复用已有启用客户；没有客户身份时，仅在用户明确提交 `create_customer` 且具备建档权限时补建，不覆盖已有资料。指定预期客户或追加目标时不得借建档换客户；新建企业须有有效统一社会信用代码。
 4. 新合同以我方签约主体为默认结算主体；追加须核对原合同版本、有效状态、编号、客户、结算主体，以及原修订有证据时的我方签约主体。合同、修订中的 PDF 关联、识别及确认依据、任务 `succeeded` 结果与成功审计原子提交；需要补建的客户也在同一事务。相同成功确认返回原结果，异内容或过期版本拒绝。
 

@@ -20,7 +20,7 @@ use persistence_core::Executor;
 use super::{DocumentApprovalInstanceView, DocumentRuntime};
 use crate::{Error, Result};
 
-pub(crate) fn read_subject_ref(kind: DocumentType, id: &str) -> Result<SubjectRef> {
+pub fn read_subject_ref(kind: DocumentType, id: &str) -> Result<SubjectRef> {
     workflow_subject_ref_for(kind, id).map_err(|error| {
         tracing::debug!(document_type = kind.as_str(), %error, "无法识别审批单据");
         Error::approval_subject_id_invalid(kind.label())

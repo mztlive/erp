@@ -8,8 +8,8 @@ use erp_core::ids::SalesReturnCaseId;
 use erp_core::validation::normalize_optional_text;
 use erp_identity::AccessTarget;
 use erp_permissions::{purchase_order, returns, sales_order};
-use erp_read_models::returns_center::enrich_sales_return_case_views;
-use erp_read_models::returns_center::sales_return_disposition::{
+use erp_read_returns::returns_center::enrich_sales_return_case_views;
+use erp_read_returns::returns_center::sales_return_disposition::{
     has_active_linked_purchase_return, purchase_return_arrange_targets,
     purchase_return_disposition_purchase_ids, warehouse_inspection_complete,
 };

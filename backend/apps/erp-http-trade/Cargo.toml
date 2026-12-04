@@ -1,0 +1,31 @@
+[package]
+name = "erp-http-trade"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+application-core = { workspace = true }
+axum = { workspace = true, features = ["macros"] }
+erp-app = { workspace = true }
+erp-core = { workspace = true }
+erp-file-assets = { workspace = true }
+erp-finance = { workspace = true }
+erp-finance-posting = { workspace = true }
+erp-flow-wiring = { workspace = true }
+erp-permissions = { workspace = true }
+erp-procure-to-pay = { workspace = true }
+erp-procurement = { workspace = true }
+erp-read-models = { workspace = true }
+erp-read-returns = { workspace = true }
+erp-returns = { workspace = true }
+erp-reverse-flow = { workspace = true }
+erp-supplier-orders = { workspace = true }
+erp-support = { workspace = true }
+erp-workflow = { workspace = true }
+persistence-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "sync", "time", "rt-multi-thread", "net"] }
+tracing = { workspace = true }

@@ -1,0 +1,47 @@
+[package]
+name = "erp-http-supply"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+
+[dependencies]
+application-core = { workspace = true }
+async-trait = { workspace = true }
+axum = { workspace = true, features = ["macros"] }
+config = { workspace = true }
+erp-app = { workspace = true }
+erp-import-wiring = { workspace = true }
+erp-audit = { workspace = true }
+erp-catalog = { workspace = true }
+erp-connector-dangaoshushu = { workspace = true }
+erp-core = { workspace = true }
+erp-finance = { workspace = true }
+erp-fulfillment-execution = { workspace = true }
+erp-identity = { workspace = true }
+erp-master-data = { workspace = true }
+erp-permissions = { workspace = true }
+erp-read-models = { workspace = true }
+erp-supplier = { workspace = true }
+erp-supplier-catalog = { workspace = true }
+erp-supplier-orders = { workspace = true }
+erp-supply = { workspace = true }
+erp-supply-settlement = { workspace = true }
+erp-support = { workspace = true }
+erp-warehouse = { workspace = true }
+erp-workflow = { workspace = true }
+image = { workspace = true }
+jwt = { workspace = true }
+jwt-sha2 = { workspace = true }
+lopdf = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+storage = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "sync", "time", "rt-multi-thread", "net"] }
+tower = { workspace = true }
+tracing = { workspace = true }
+zune-core = { workspace = true }
+zune-jpeg = { workspace = true }

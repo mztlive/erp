@@ -5,7 +5,6 @@
 //! 事实权限仍由拥有领域执行，本模块不接触数据库。
 
 use std::collections::HashSet;
-use std::hash::Hash;
 
 use application_core::{EmptyScopeVersion, ScopeVersion};
 use erp_core::money::Quantity;
@@ -50,31 +49,13 @@ impl OrderLineReturnQuantityView {
 //
 // 失败边界：
 // * `ConflictError` - 后续页缺失范围版本时拒绝，要求从第一页刷新
-pub(crate) fn ensure_deep_page(page: u64, scope_version: Option<&str>) -> Result<()> {
+pub fn ensure_deep_page(page: u64, scope_version: Option<&str>) -> Result<()> {
     ScopeVersion::new(scope_version, EmptyScopeVersion::Missing)
         .require_for_page(page)
         .map_err(|error| Error::data_scope_changed(error.detail()))
 }
 
-// 整理读模型关联键时去除重复项，保留每项首次出现的位置。
-//
-// 调用参数：
-// * `values` - 待去重的迭代器
-//
-// 返回按首次出现顺序去重后的集合。
-pub(crate) fn dedup_ordered<T>(values: impl IntoIterator<Item = T>) -> Vec<T>
-where
-    T: Hash + Eq + Clone,
-{
-    let mut seen = HashSet::new();
-    let mut unique = Vec::new();
-    for value in values {
-        if seen.insert(value.clone()) {
-            unique.push(value);
-        }
-    }
-    unique
-}
+pub use application_core::dedup_ordered;
 
 // 为跨域仓储准备批量 `$in` 键时排序并去重，保证候选顺序稳定。
 //

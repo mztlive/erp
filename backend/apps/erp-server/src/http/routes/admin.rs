@@ -4,14 +4,7 @@ use erp_permissions as permissions;
 
 use crate::http::handler::admin;
 use crate::http::middleware::authenticate;
-use crate::http::routes::{
-    access_control, approval_instance, bulk_job, catalog, contract, cost, customer, customer_quality,
-    demo_master_data, document_registry, file_asset, financial_files, fulfillment, integration_ops,
-    inventory, legacy_import, party, payable, permission_route, purchase_order, purchase_payment_request,
-    receivable, returns, sales_inquiry, sales_order, sales_review, sales_selection, source_registry,
-    supplier, supplier_api, supplier_deposit, supplier_fulfillment, supplier_offering, supplier_portal,
-    supplier_settlement, warehouse, work_item,
-};
+use crate::http::routes::{party, permission_route};
 use crate::http::state::HttpState;
 
 /// 把各领域路由合并到 `/admin` 并统一验证后台 JWT。路由权限标记供目录生成，操作与对象访问仍由业务用例授权。
@@ -21,42 +14,42 @@ pub fn routes(state: HttpState) -> Router<HttpState> {
         .merge(role_routes())
         .merge(audit_log_routes())
         .merge(procurement_responsibility_routes())
-        .merge(access_control::routes())
-        .merge(approval_instance::routes())
-        .merge(bulk_job::routes())
-        .merge(catalog::routes())
-        .merge(contract::routes())
-        .merge(cost::routes())
-        .merge(customer::routes())
-        .merge(customer_quality::routes())
-        .merge(document_registry::routes())
-        .merge(file_asset::routes())
-        .merge(financial_files::routes())
-        .merge(fulfillment::routes())
-        .merge(integration_ops::routes())
-        .merge(inventory::routes())
-        .merge(legacy_import::routes())
+        .merge(erp_http_platform::access_control_routes())
+        .merge(erp_http_approvals::approval_instance_routes())
+        .merge(erp_http_platform::bulk_job_routes())
+        .merge(erp_http_commerce::catalog_routes())
+        .merge(erp_http_commerce::contract_routes())
+        .merge(erp_http_trade::cost_routes())
+        .merge(erp_http_commerce::customer_routes())
+        .merge(erp_http_commerce::customer_quality_routes())
+        .merge(erp_http_platform::document_registry_routes())
+        .merge(erp_app::file_asset_routes())
+        .merge(erp_http_trade::financial_files_routes())
+        .merge(erp_http_commerce::fulfillment_routes())
+        .merge(erp_http_platform::integration_ops_routes())
+        .merge(erp_http_approvals::inventory_routes())
+        .merge(erp_http_platform::legacy_import_routes())
         .merge(party::routes())
-        .merge(payable::routes())
-        .merge(purchase_order::routes())
-        .merge(purchase_payment_request::routes())
-        .merge(receivable::routes())
-        .merge(returns::routes())
-        .merge(sales_order::routes())
-        .merge(sales_inquiry::routes())
-        .merge(sales_review::routes())
-        .merge(sales_selection::routes())
-        .merge(source_registry::routes())
-        .merge(supplier::routes())
-        .merge(supplier_deposit::routes())
-        .merge(supplier_api::routes())
-        .merge(supplier_offering::routes())
-        .merge(supplier_portal::admin_routes())
-        .merge(supplier_fulfillment::routes())
-        .merge(supplier_settlement::routes())
-        .merge(warehouse::routes())
-        .merge(work_item::routes())
-        .merge(demo_master_data::routes())
+        .merge(erp_http_trade::payable_routes())
+        .merge(erp_http_trade::purchase_order_routes())
+        .merge(erp_http_trade::purchase_payment_request_routes())
+        .merge(erp_http_trade::receivable_routes())
+        .merge(erp_http_trade::returns_routes())
+        .merge(erp_http_commerce::sales_order_routes())
+        .merge(erp_http_commerce::sales_inquiry_routes())
+        .merge(erp_http_commerce::sales_review_routes())
+        .merge(erp_http_commerce::sales_selection_routes())
+        .merge(erp_http_platform::source_registry_routes())
+        .merge(erp_http_supply::supplier_routes())
+        .merge(erp_http_supply::supplier_deposit_routes())
+        .merge(erp_http_supply::supplier_api_routes())
+        .merge(erp_http_supply::supplier_offering_routes())
+        .merge(erp_http_supply::supplier_portal_admin_routes())
+        .merge(erp_http_supply::supplier_fulfillment_routes())
+        .merge(erp_http_supply::supplier_settlement_routes())
+        .merge(erp_http_supply::warehouse_routes())
+        .merge(erp_http_approvals::work_item_routes())
+        .merge(erp_http_platform::demo_master_data_routes())
         .route_layer(middleware::from_fn_with_state(state.clone(), authenticate))
         .with_state(state)
 }

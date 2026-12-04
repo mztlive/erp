@@ -296,29 +296,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aws-lc-rs"
-version = "1.17.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00bdb5da18dac48ca2cc7cd4a98e533e8635a58e2361d13a1a4ee3888e0d72f1"
-dependencies = [
- "aws-lc-sys",
- "zeroize",
-]
-
-[[package]]
-name = "aws-lc-sys"
-version = "0.43.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43103168cc76fe62678a375e722fc9cb3a0146159ac5828bc4f0dfd755c2224c"
-dependencies = [
- "cc",
- "cmake",
- "dunce",
- "fs_extra",
- "pkg-config",
-]
-
-[[package]]
 name = "aws-runtime"
 version = "1.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -486,27 +463,21 @@ dependencies = [
  "aws-smithy-runtime-api",
  "aws-smithy-types",
  "bytes",
- "h2 0.3.27",
- "h2 0.4.14",
- "http 0.2.12",
+ "h2",
  "http 1.4.0",
- "http-body 0.4.6",
  "http-body 1.0.1",
- "hyper 0.14.32",
- "hyper 1.9.0",
- "hyper-rustls 0.24.2",
- "hyper-rustls 0.27.9",
+ "hyper",
+ "hyper-rustls",
  "hyper-util",
  "indexmap",
  "pin-project-lite",
- "rustls 0.21.12",
- "rustls 0.23.40",
+ "rustls",
  "rustls-native-certs",
  "rustls-pki-types",
  "serde",
  "serde_json",
  "tokio",
- "tokio-rustls 0.26.4",
+ "tokio-rustls",
  "tower",
  "tracing",
 ]
@@ -558,7 +529,6 @@ checksum = "b82e438d30e02a825d363bd639a9efaed68a8089d86101054b0081e7e0d3e606"
 dependencies = [
  "aws-smithy-async",
  "aws-smithy-http",
- "aws-smithy-http-client",
  "aws-smithy-observability",
  "aws-smithy-runtime-api",
  "aws-smithy-schema",
@@ -683,7 +653,7 @@ dependencies = [
  "http 1.4.0",
  "http-body 1.0.1",
  "http-body-util",
- "hyper 1.9.0",
+ "hyper",
  "hyper-util",
  "itoa",
  "matchit",
@@ -1009,8 +979,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a1dce859f0832a7d088c4f1119888ab94ef4b5d6795d1ce05afb7fe159d79f98"
 dependencies = [
  "find-msvc-tools",
- "jobserver",
- "libc",
  "shlex",
 ]
 
@@ -1150,15 +1118,6 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
-]
-
-[[package]]
-name = "cmake"
-version = "0.1.58"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
-dependencies = [
- "cc",
 ]
 
 [[package]]
@@ -1608,12 +1567,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1aaf95b3e5c8f23aa320147307562d361db0ae0d51242340f558153b4eb2439b"
 
 [[package]]
-name = "dunce"
-version = "1.0.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
-
-[[package]]
 name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1698,6 +1651,111 @@ name = "equivalent"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
+
+[[package]]
+name = "erased-serde"
+version = "0.4.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e59b668157f32d3459d4bd634861a06ffa2503a461ca5f0916b9f0252605e66"
+dependencies = [
+ "serde",
+ "serde_core",
+ "typeid",
+]
+
+[[package]]
+name = "erp-app"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "async-trait",
+ "axum",
+ "chrono",
+ "config",
+ "entity-core",
+ "erased-serde",
+ "erp-approval-runtime",
+ "erp-audit",
+ "erp-catalog",
+ "erp-connector-dangaoshushu",
+ "erp-connector-jd-vop",
+ "erp-contract",
+ "erp-core",
+ "erp-customer",
+ "erp-demo-data",
+ "erp-file-assets",
+ "erp-finance",
+ "erp-finance-posting",
+ "erp-fulfillment",
+ "erp-fulfillment-execution",
+ "erp-identity",
+ "erp-import",
+ "erp-integration",
+ "erp-inventory",
+ "erp-master-data",
+ "erp-notification",
+ "erp-order-to-cash",
+ "erp-party",
+ "erp-permissions",
+ "erp-procure-to-pay",
+ "erp-procurement",
+ "erp-read-models",
+ "erp-returns",
+ "erp-sales",
+ "erp-supplier",
+ "erp-supplier-catalog",
+ "erp-supplier-orders",
+ "erp-supply",
+ "erp-supply-settlement",
+ "erp-support",
+ "erp-warehouse",
+ "erp-workflow",
+ "futures-util",
+ "hmac 0.12.1",
+ "id-generator",
+ "jwt",
+ "mime",
+ "mongodb",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "persistence-core",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "sha2 0.10.9",
+ "storage",
+ "syn 3.0.4",
+ "thiserror",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-opentelemetry",
+ "uuid",
+ "validator",
+]
+
+[[package]]
+name = "erp-approval-dispatch"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "async-trait",
+ "erp-app",
+ "erp-core",
+ "erp-finance",
+ "erp-finance-posting",
+ "erp-flow-wiring",
+ "erp-fulfillment-execution",
+ "erp-identity",
+ "erp-order-to-cash",
+ "erp-procure-to-pay",
+ "erp-reverse-flow",
+ "erp-sales",
+ "erp-workflow",
+ "mongodb",
+ "persistence-core",
+ "thiserror",
+]
 
 [[package]]
 name = "erp-approval-runtime"
@@ -1846,10 +1904,10 @@ dependencies = [
  "async-trait",
  "bytes",
  "erp-contract",
+ "http 1.4.0",
  "image",
  "reqwest",
- "rig-agent",
- "rig-core",
+ "schemars",
  "serde",
  "serde_json",
  "tempfile",
@@ -2052,6 +2110,7 @@ dependencies = [
  "erp-file-assets",
  "erp-finance",
  "erp-identity",
+ "erp-invoice-task-sync",
  "erp-party",
  "erp-permissions",
  "erp-procure-to-pay",
@@ -2074,6 +2133,23 @@ dependencies = [
  "thiserror",
  "tokio",
  "validator",
+]
+
+[[package]]
+name = "erp-flow-wiring"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "async-trait",
+ "erp-app",
+ "erp-core",
+ "erp-finance-posting",
+ "erp-fulfillment-execution",
+ "erp-identity",
+ "erp-reverse-flow",
+ "mongodb",
+ "persistence-core",
+ "tokio",
 ]
 
 [[package]]
@@ -2144,6 +2220,175 @@ dependencies = [
 ]
 
 [[package]]
+name = "erp-http-approvals"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "axum",
+ "erp-app",
+ "erp-approval-runtime",
+ "erp-core",
+ "erp-inventory",
+ "erp-permissions",
+ "erp-read-models",
+ "erp-timeline-access",
+ "erp-workflow",
+ "persistence-core",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tower",
+ "tracing",
+ "uuid",
+ "validator",
+]
+
+[[package]]
+name = "erp-http-commerce"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "axum",
+ "erp-app",
+ "erp-catalog",
+ "erp-contract",
+ "erp-core",
+ "erp-customer",
+ "erp-data-import",
+ "erp-flow-wiring",
+ "erp-fulfillment",
+ "erp-fulfillment-execution",
+ "erp-import-wiring",
+ "erp-master-data",
+ "erp-order-to-cash",
+ "erp-permissions",
+ "erp-procurement",
+ "erp-read-models",
+ "erp-sales",
+ "erp-supply",
+ "erp-support",
+ "erp-timeline-access",
+ "id-generator",
+ "serde",
+ "serde_json",
+ "storage",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "erp-http-platform"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "axum",
+ "erp-app",
+ "erp-audit",
+ "erp-core",
+ "erp-data-import",
+ "erp-demo-data",
+ "erp-identity",
+ "erp-import",
+ "erp-import-wiring",
+ "erp-integration",
+ "erp-master-data",
+ "erp-notification",
+ "erp-party",
+ "erp-permissions",
+ "erp-procure-to-pay",
+ "erp-procurement",
+ "erp-read-models",
+ "erp-supplier-catalog",
+ "erp-support",
+ "erp-workflow",
+ "futures-util",
+ "jwt",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "erp-http-supply"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "async-trait",
+ "axum",
+ "config",
+ "erp-app",
+ "erp-audit",
+ "erp-catalog",
+ "erp-connector-dangaoshushu",
+ "erp-core",
+ "erp-finance",
+ "erp-fulfillment-execution",
+ "erp-identity",
+ "erp-import-wiring",
+ "erp-master-data",
+ "erp-permissions",
+ "erp-read-models",
+ "erp-supplier",
+ "erp-supplier-catalog",
+ "erp-supplier-orders",
+ "erp-supply",
+ "erp-supply-settlement",
+ "erp-support",
+ "erp-warehouse",
+ "erp-workflow",
+ "image",
+ "jwt",
+ "lopdf",
+ "mongodb",
+ "persistence-core",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "storage",
+ "thiserror",
+ "tokio",
+ "tower",
+ "tracing",
+ "zune-core",
+ "zune-jpeg",
+]
+
+[[package]]
+name = "erp-http-trade"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "axum",
+ "erp-app",
+ "erp-core",
+ "erp-file-assets",
+ "erp-finance",
+ "erp-finance-posting",
+ "erp-flow-wiring",
+ "erp-permissions",
+ "erp-procure-to-pay",
+ "erp-procurement",
+ "erp-read-models",
+ "erp-read-returns",
+ "erp-returns",
+ "erp-reverse-flow",
+ "erp-supplier-orders",
+ "erp-support",
+ "erp-workflow",
+ "persistence-core",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "erp-identity"
 version = "0.1.0"
 dependencies = [
@@ -2188,6 +2433,43 @@ dependencies = [
  "sha2 0.11.0",
  "thiserror",
  "tokio",
+ "validator",
+]
+
+[[package]]
+name = "erp-import-wiring"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "async-trait",
+ "axum",
+ "erp-app",
+ "erp-audit",
+ "erp-contract",
+ "erp-contract-recognition",
+ "erp-core",
+ "erp-customer",
+ "erp-data-import",
+ "erp-finance",
+ "erp-finance-posting",
+ "erp-fulfillment",
+ "erp-identity",
+ "erp-inventory",
+ "erp-party",
+ "erp-permissions",
+ "erp-procurement",
+ "erp-read-models",
+ "erp-sales",
+ "erp-supplier",
+ "erp-supplier-catalog",
+ "erp-supply",
+ "erp-support",
+ "erp-workflow",
+ "mongodb",
+ "persistence-core",
+ "serde",
+ "serde_json",
+ "thiserror",
  "validator",
 ]
 
@@ -2241,6 +2523,18 @@ dependencies = [
  "tokio",
  "tracing",
  "validator",
+]
+
+[[package]]
+name = "erp-invoice-task-sync"
+version = "0.1.0"
+dependencies = [
+ "erp-core",
+ "erp-finance",
+ "erp-workflow",
+ "mongodb",
+ "persistence-core",
+ "thiserror",
 ]
 
 [[package]]
@@ -2303,8 +2597,8 @@ dependencies = [
  "erp-core",
  "erp-customer",
  "erp-finance",
- "erp-finance-posting",
  "erp-identity",
+ "erp-invoice-task-sync",
  "erp-party",
  "erp-permissions",
  "erp-procure-to-pay",
@@ -2441,6 +2735,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "erp-read-catalog"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "entity-core",
+ "erp-catalog",
+ "erp-core",
+ "erp-party",
+ "erp-procurement",
+ "erp-supplier",
+ "erp-supply",
+ "mongodb",
+ "persistence-core",
+ "regex",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "test-support",
+ "thiserror",
+]
+
+[[package]]
 name = "erp-read-models"
 version = "0.1.0"
 dependencies = [
@@ -2463,6 +2779,7 @@ dependencies = [
  "erp-party",
  "erp-permissions",
  "erp-procurement",
+ "erp-read-catalog",
  "erp-returns",
  "erp-sales",
  "erp-supplier",
@@ -2481,6 +2798,45 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "validator",
+]
+
+[[package]]
+name = "erp-read-returns"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "async-trait",
+ "bpm",
+ "chrono",
+ "entity-core",
+ "erp-audit",
+ "erp-catalog",
+ "erp-contract",
+ "erp-core",
+ "erp-customer",
+ "erp-finance",
+ "erp-fulfillment",
+ "erp-identity",
+ "erp-inventory",
+ "erp-party",
+ "erp-permissions",
+ "erp-procurement",
+ "erp-read-models",
+ "erp-returns",
+ "erp-sales",
+ "erp-supplier",
+ "erp-warehouse",
+ "erp-workflow",
+ "futures-util",
+ "mongodb",
+ "persistence-core",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "test-support",
+ "thiserror",
+ "tokio",
  "validator",
 ]
 
@@ -2531,6 +2887,7 @@ dependencies = [
  "erp-procure-to-pay",
  "erp-procurement",
  "erp-read-models",
+ "erp-read-returns",
  "erp-returns",
  "erp-sales",
  "erp-supplier",
@@ -2588,52 +2945,42 @@ dependencies = [
  "background-runtime",
  "chrono",
  "config",
- "entity-core",
- "erp-approval-runtime",
+ "erp-app",
+ "erp-approval-dispatch",
  "erp-audit",
  "erp-catalog",
- "erp-connector-dangaoshushu",
- "erp-connector-jd-vop",
  "erp-contract",
- "erp-contract-recognition",
  "erp-core",
  "erp-customer",
- "erp-data-import",
  "erp-demo-data",
- "erp-file-assets",
  "erp-finance",
- "erp-finance-posting",
+ "erp-flow-wiring",
  "erp-fulfillment",
- "erp-fulfillment-execution",
+ "erp-http-approvals",
+ "erp-http-commerce",
+ "erp-http-platform",
+ "erp-http-supply",
+ "erp-http-trade",
  "erp-identity",
  "erp-import",
+ "erp-import-wiring",
  "erp-integration",
  "erp-inventory",
- "erp-master-data",
  "erp-notification",
  "erp-order-to-cash",
  "erp-party",
  "erp-permissions",
- "erp-procure-to-pay",
  "erp-procurement",
- "erp-read-models",
  "erp-returns",
- "erp-reverse-flow",
  "erp-sales",
  "erp-supplier",
  "erp-supplier-catalog",
  "erp-supplier-orders",
  "erp-supply",
- "erp-supply-settlement",
  "erp-support",
  "erp-warehouse",
  "erp-workflow",
- "futures-util",
- "hmac 0.12.1",
  "id-generator",
- "image",
- "jwt",
- "lopdf",
  "mongodb",
  "opentelemetry",
  "opentelemetry-otlp",
@@ -2642,13 +2989,10 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "serde_path_to_error",
- "sha2 0.10.9",
  "storage",
  "subtle",
  "syn 3.0.4",
  "test-support",
- "thiserror",
  "tokio",
  "tower",
  "tower-http 0.7.0",
@@ -2656,10 +3000,6 @@ dependencies = [
  "tracing-appender",
  "tracing-opentelemetry",
  "tracing-subscriber",
- "uuid",
- "validator",
- "zune-core",
- "zune-jpeg",
 ]
 
 [[package]]
@@ -2704,7 +3044,7 @@ dependencies = [
  "erp-integration",
  "erp-party",
  "erp-permissions",
- "erp-read-models",
+ "erp-read-catalog",
  "erp-returns",
  "erp-supplier",
  "erp-supply",
@@ -2861,6 +3201,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "erp-timeline-access"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "async-trait",
+ "erp-app",
+ "erp-finance",
+ "erp-identity",
+ "erp-permissions",
+ "erp-procurement",
+ "erp-read-models",
+ "erp-read-returns",
+ "erp-returns",
+ "erp-workflow",
+ "mongodb",
+ "persistence-core",
+]
+
+[[package]]
 name = "erp-warehouse"
 version = "0.1.0"
 dependencies = [
@@ -2991,12 +3350,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fs_extra"
-version = "1.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42703706b716c37f96a77aea830392ad231f44c9e9a67872fa5548707e11b11c"
-
-[[package]]
 name = "funty"
 version = "2.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3074,16 +3427,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cd417de3d1d015fc3bfd2b1ea46dfc7bab72ef86f1cc7cc9c78e728b34a6d1fd"
 
 [[package]]
-name = "futures-timer"
-version = "3.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af43fadb8a98512d547e37b4e92e0ced13e205c061b87b4623eff01d918d6968"
-dependencies = [
- "gloo-timers",
- "send_wrapper",
-]
-
-[[package]]
 name = "futures-util"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3098,21 +3441,6 @@ dependencies = [
  "memchr",
  "pin-project-lite",
  "slab",
-]
-
-[[package]]
-name = "generator"
-version = "0.8.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "54ade96dc9003043bce7c035c85a9df5a858bfb2039c5a2e6fdf00f324f6c551"
-dependencies = [
- "cc",
- "cfg-if",
- "libc",
- "log",
- "rustversion",
- "windows-link",
- "windows-result",
 ]
 
 [[package]]
@@ -3179,24 +3507,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "glob"
-version = "0.3.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
-
-[[package]]
-name = "gloo-timers"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "482ce8a491a501da4cd806bd190275363d674f2845005c6ddbd5d3e1dd54495d"
-dependencies = [
- "futures-channel",
- "futures-core",
- "js-sys",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "group"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3205,25 +3515,6 @@ dependencies = [
  "ff",
  "rand_core 0.6.4",
  "subtle",
-]
-
-[[package]]
-name = "h2"
-version = "0.3.27"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0beca50380b1fc32983fc1cb4587bfa4bb9e78fc259aad4a0032d2080309222d"
-dependencies = [
- "bytes",
- "fnv",
- "futures-core",
- "futures-sink",
- "futures-util",
- "http 0.2.12",
- "indexmap",
- "slab",
- "tokio",
- "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -3475,30 +3766,6 @@ dependencies = [
 
 [[package]]
 name = "hyper"
-version = "0.14.32"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41dfc780fdec9373c01bae43289ea34c972e40ee3c9f6b3c8801a35f35586ce7"
-dependencies = [
- "bytes",
- "futures-channel",
- "futures-core",
- "futures-util",
- "h2 0.3.27",
- "http 0.2.12",
- "http-body 0.4.6",
- "httparse",
- "httpdate",
- "itoa",
- "pin-project-lite",
- "socket2 0.5.10",
- "tokio",
- "tower-service",
- "tracing",
- "want",
-]
-
-[[package]]
-name = "hyper"
 version = "1.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6299f016b246a94207e63da54dbe807655bf9e00044f73ded42c3ac5305fbcca"
@@ -3507,7 +3774,7 @@ dependencies = [
  "bytes",
  "futures-channel",
  "futures-core",
- "h2 0.4.14",
+ "h2",
  "http 1.4.0",
  "http-body 1.0.1",
  "httparse",
@@ -3521,32 +3788,17 @@ dependencies = [
 
 [[package]]
 name = "hyper-rustls"
-version = "0.24.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec3efd23720e2049821a693cbc7e65ea87c72f1c58ff2f9522ff332b1491e590"
-dependencies = [
- "futures-util",
- "http 0.2.12",
- "hyper 0.14.32",
- "log",
- "rustls 0.21.12",
- "tokio",
- "tokio-rustls 0.24.1",
-]
-
-[[package]]
-name = "hyper-rustls"
 version = "0.27.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33ca68d021ef39cf6463ab54c1d0f5daf03377b70561305bb89a8f83aab66e0f"
 dependencies = [
  "http 1.4.0",
- "hyper 1.9.0",
+ "hyper",
  "hyper-util",
- "rustls 0.23.40",
+ "rustls",
  "rustls-native-certs",
  "tokio",
- "tokio-rustls 0.26.4",
+ "tokio-rustls",
  "tower-service",
  "webpki-roots",
 ]
@@ -3557,7 +3809,7 @@ version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b90d566bffbce6a75bd8b09a05aa8c2cb1fabb6cb348f8840c9e4c90a0d83b0"
 dependencies = [
- "hyper 1.9.0",
+ "hyper",
  "hyper-util",
  "pin-project-lite",
  "tokio",
@@ -3576,12 +3828,12 @@ dependencies = [
  "futures-util",
  "http 1.4.0",
  "http-body 1.0.1",
- "hyper 1.9.0",
+ "hyper",
  "ipnet",
  "libc",
  "percent-encoding",
  "pin-project-lite",
- "socket2 0.6.3",
+ "socket2",
  "tokio",
  "tower-service",
  "tracing",
@@ -3792,7 +4044,7 @@ version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4d40460c0ce33d6ce4b0630ad68ff63d6661961c48b6dba35e5a4d81cfb48222"
 dependencies = [
- "socket2 0.6.3",
+ "socket2",
  "widestring",
  "windows-registry",
  "windows-result",
@@ -3876,16 +4128,6 @@ checksum = "38c0b942f458fe50cdac086d2f946512305e5631e720728f2a61aabcd47a6264"
 dependencies = [
  "quote",
  "syn 2.0.117",
-]
-
-[[package]]
-name = "jobserver"
-version = "0.1.35"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3"
-dependencies = [
- "getrandom 0.4.2",
- "libc",
 ]
 
 [[package]]
@@ -3974,19 +4216,6 @@ name = "log"
 version = "0.4.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5e5032e24019045c762d3c0f28f5b6b8bbf38563a65908389bf7978758920897"
-
-[[package]]
-name = "loom"
-version = "0.7.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "419e0dc8046cb947daa77eb95ae174acfbddb7673b4151f56d1eed8e93fbfaca"
-dependencies = [
- "cfg-if",
- "generator",
- "scoped-tls",
- "tracing",
- "tracing-subscriber",
-]
 
 [[package]]
 name = "lopdf"
@@ -4230,19 +4459,19 @@ dependencies = [
  "percent-encoding",
  "rand 0.9.4",
  "rustc_version_runtime",
- "rustls 0.23.40",
+ "rustls",
  "serde",
  "serde_bytes",
  "serde_with",
  "sha1",
  "sha2 0.11.0",
- "socket2 0.6.3",
+ "socket2",
  "stringprep",
  "strsim",
  "take_mut",
  "thiserror",
  "tokio",
- "tokio-rustls 0.26.4",
+ "tokio-rustls",
  "tokio-util",
  "typed-builder",
  "uuid",
@@ -4531,15 +4760,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ordered-float"
-version = "5.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c7c9e0d9b23589f26070720bac724174bfec1083e82f7854cdd0267518343c0"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
 name = "outref"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4683,12 +4903,6 @@ dependencies = [
  "der",
  "spki",
 ]
-
-[[package]]
-name = "pkg-config"
-version = "0.3.33"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "19f132c84eca552bf34cab8ec81f1c1dcc229b811638f9d283dceabe58c5569e"
 
 [[package]]
 name = "png"
@@ -4900,8 +5114,8 @@ dependencies = [
  "quinn-proto",
  "quinn-udp",
  "rustc-hash",
- "rustls 0.23.40",
- "socket2 0.6.3",
+ "rustls",
+ "socket2",
  "thiserror",
  "tokio",
  "tracing",
@@ -4921,7 +5135,7 @@ dependencies = [
  "rand_pcg",
  "ring",
  "rustc-hash",
- "rustls 0.23.40",
+ "rustls",
  "rustls-pki-types",
  "slab",
  "thiserror",
@@ -4939,7 +5153,7 @@ dependencies = [
  "cfg_aliases",
  "libc",
  "once_cell",
- "socket2 0.6.3",
+ "socket2",
  "tracing",
  "windows-sys 0.61.2",
 ]
@@ -5148,8 +5362,8 @@ dependencies = [
  "http 1.4.0",
  "http-body 1.0.1",
  "http-body-util",
- "hyper 1.9.0",
- "hyper-rustls 0.27.9",
+ "hyper",
+ "hyper-rustls",
  "hyper-util",
  "js-sys",
  "log",
@@ -5157,14 +5371,14 @@ dependencies = [
  "percent-encoding",
  "pin-project-lite",
  "quinn",
- "rustls 0.23.40",
+ "rustls",
  "rustls-pki-types",
  "serde",
  "serde_json",
  "serde_urlencoded",
  "sync_wrapper",
  "tokio",
- "tokio-rustls 0.26.4",
+ "tokio-rustls",
  "tower",
  "tower-http 0.6.10",
  "tower-service",
@@ -5189,68 +5403,6 @@ checksum = "f8dd2a808d456c4a54e300a23e9f5a67e122c3024119acbfd73e3bf664491cb2"
 dependencies = [
  "hmac 0.12.1",
  "subtle",
-]
-
-[[package]]
-name = "rig-agent"
-version = "0.43.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb11364e7ec4cb4cc20b7dda77a1963652baab01070f0ef2ac275aea3a6081f8"
-dependencies = [
- "async-stream",
- "futures",
- "http 1.4.0",
- "indexmap",
- "loom",
- "rig-core",
- "schemars",
- "serde",
- "serde_json",
- "thiserror",
- "tracing",
- "tracing-futures",
-]
-
-[[package]]
-name = "rig-core"
-version = "0.43.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82919b6bebd878efc3dae97093e313584ebc7c46518514b0e26bde2e838271fd"
-dependencies = [
- "async-stream",
- "base64 0.22.1",
- "bytes",
- "fastrand",
- "futures",
- "glob",
- "http 1.4.0",
- "mime",
- "mime_guess",
- "ordered-float",
- "rig-http",
- "schemars",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror",
- "tracing",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "rig-http"
-version = "0.43.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8359e3dbb4ba32c5d9ea08d59fa74819deb71915c86ebfc93ad9b30abebeaa27"
-dependencies = [
- "bytes",
- "futures",
- "futures-timer",
- "http 1.4.0",
- "mime",
- "thiserror",
- "url",
 ]
 
 [[package]]
@@ -5421,28 +5573,15 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.21.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f56a14d1f48b391359b22f731fd4bd7e43c97f3c50eee276f3aa09c94784d3e"
-dependencies = [
- "log",
- "ring",
- "rustls-webpki 0.101.7",
- "sct",
-]
-
-[[package]]
-name = "rustls"
 version = "0.23.40"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ef86cd5876211988985292b91c96a8f2d298df24e75989a43a3c73f2d4d8168b"
 dependencies = [
- "aws-lc-rs",
  "log",
  "once_cell",
  "ring",
  "rustls-pki-types",
- "rustls-webpki 0.103.13",
+ "rustls-webpki",
  "subtle",
  "zeroize",
 ]
@@ -5471,21 +5610,10 @@ dependencies = [
 
 [[package]]
 name = "rustls-webpki"
-version = "0.101.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b6275d1ee7a1cd780b64aca7726599a1dbc893b1e64144529e55c3c2f745765"
-dependencies = [
- "ring",
- "untrusted",
-]
-
-[[package]]
-name = "rustls-webpki"
 version = "0.103.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61c429a8649f110dddef65e2a5ad240f747e85f7758a6bccc7e5777bd33f756e"
 dependencies = [
- "aws-lc-rs",
  "ring",
  "rustls-pki-types",
  "untrusted",
@@ -5547,26 +5675,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "scoped-tls"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e1cf6437eb19a8f4a6cc0f7dca544973b0b78843adbfeb3683d1a94a0024a294"
-
-[[package]]
 name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
-
-[[package]]
-name = "sct"
-version = "0.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da046153aa2352493d6cb7da4b6e5c0c057d8a1d0a9aa8560baffdd945acd414"
-dependencies = [
- "ring",
- "untrusted",
-]
 
 [[package]]
 name = "seahash"
@@ -5616,12 +5728,6 @@ name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
-
-[[package]]
-name = "send_wrapper"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd0b0ec5f1c1ca621c432a25813d8d60c88abe6d3e08a3eb9cf37d97a0fe3d73"
 
 [[package]]
 name = "separator"
@@ -5849,16 +5955,6 @@ name = "smallvec"
 version = "1.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "67b1b7a3b5fe4f1376887184045fcf45c69e92af734b7aaddc05fb777b6fbd03"
-
-[[package]]
-name = "socket2"
-version = "0.5.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e22376abed350d73dd1cd119b57ffccad95b4e585a7cda43e286245ce23c0678"
-dependencies = [
- "libc",
- "windows-sys 0.52.0",
-]
 
 [[package]]
 name = "socket2"
@@ -6168,7 +6264,7 @@ dependencies = [
  "mio",
  "pin-project-lite",
  "signal-hook-registry",
- "socket2 0.6.3",
+ "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",
 ]
@@ -6186,21 +6282,11 @@ dependencies = [
 
 [[package]]
 name = "tokio-rustls"
-version = "0.24.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c28327cf380ac148141087fbfb9de9d7bd4e84ab5d2c28fbc911d753de8a7081"
-dependencies = [
- "rustls 0.21.12",
- "tokio",
-]
-
-[[package]]
-name = "tokio-rustls"
 version = "0.26.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1729aa945f29d91ba541258c8df89027d5792d85a8841fb65e8bf0f4ede4ef61"
 dependencies = [
- "rustls 0.23.40",
+ "rustls",
  "tokio",
 ]
 
@@ -6291,20 +6377,20 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
- "h2 0.4.14",
+ "h2",
  "http 1.4.0",
  "http-body 1.0.1",
  "http-body-util",
- "hyper 1.9.0",
+ "hyper",
  "hyper-timeout",
  "hyper-util",
  "percent-encoding",
  "pin-project",
  "rustls-native-certs",
- "socket2 0.6.3",
+ "socket2",
  "sync_wrapper",
  "tokio",
- "tokio-rustls 0.26.4",
+ "tokio-rustls",
  "tokio-stream",
  "tower",
  "tower-layer",
@@ -6447,18 +6533,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tracing-futures"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97d095ae15e245a057c8e8451bab9b3ee1e1f68e9ba2b4fbc18d0ac5237835f2"
-dependencies = [
- "futures",
- "futures-task",
- "pin-project",
- "tracing",
-]
-
-[[package]]
 name = "tracing-log"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6545,6 +6619,12 @@ name = "typed-path"
 version = "0.12.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54ec2755506471f54baf5e4bb5499d8e510cc1caf271270e778a736bd2d7336c"
+
+[[package]]
+name = "typeid"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc7d623258602320d5c55d1bc22793b57daff0ec7efc270ea7d55ce1d5f5471c"
 
 [[package]]
 name = "typenum"

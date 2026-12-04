@@ -1,0 +1,20 @@
+[package]
+name = "erp-timeline-access"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+application-core = { workspace = true }
+async-trait = { workspace = true }
+erp-app = { workspace = true }
+erp-finance = { workspace = true }
+erp-identity = { workspace = true }
+erp-permissions = { workspace = true }
+erp-procurement = { workspace = true }
+erp-read-models = { workspace = true }
+erp-read-returns = { workspace = true }
+erp-returns = { workspace = true }
+erp-workflow = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }

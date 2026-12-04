@@ -8,7 +8,7 @@ use erp_core::common::time::Instant;
 use erp_core::ids::SupplierPaymentId;
 use erp_identity::AccessTarget;
 use erp_permissions::returns;
-use erp_read_models::returns_center::dto::PaymentReversalView;
+use erp_read_returns::returns_center::dto::PaymentReversalView;
 use erp_returns::dto::CommitPaymentReversalRequest;
 use erp_returns::entity::returns::PaymentReversal;
 use erp_returns::service::ReturnsService;

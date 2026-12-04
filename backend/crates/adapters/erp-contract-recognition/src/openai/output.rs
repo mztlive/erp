@@ -1,17 +1,16 @@
-//! Rig 提取 DTO 与本地准入校验；Schema 和参数反序列化由 SDK 生成及执行。
+//! 严格 submit 工具的 Schema、Responses 准入校验与领域结果转换。
 use std::collections::BTreeMap;
 
 use erp_contract::entity::recognition::{ContractExtraction, ContractField, ExtractedField};
-use rig_core::completion::{CompletionResponse, FinishReason};
-use rig_core::schemars::JsonSchema;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::PROMPT_VERSION;
 
 // 列表保留模型返回的重复字段，转换到领域 BTreeMap 前必须拒绝重复。
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(crate = "rig_core::schemars")]
 pub(super) struct Output {
     fields: Vec<Field>,
     conflicts: Vec<String>,
@@ -19,7 +18,6 @@ pub(super) struct Output {
 
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(crate = "rig_core::schemars")]
 struct Field {
     field: FieldName,
     value: String,
@@ -30,7 +28,6 @@ struct Field {
 // 协议枚举仅用于派生 Schema，领域无需依赖 AI SDK 或 schemars。
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-#[schemars(crate = "rig_core::schemars")]
 enum FieldName {
     ContractNo,
     CustomerName,
@@ -73,13 +70,52 @@ pub(super) use crate::errors::openai::DecodeError;
 
 type DecodeResult<T> = std::result::Result<T, DecodeError>;
 
-// Rig hook 在 SDK 读取 submit 参数之前检查完成结果，不改写响应：只接受 ToolCalls 结束、无错误的完整响应和一次 submit。
-// 允许状态缺省或已完成的推理项；截断、额外输出、参数非字符串或超过 256000 字节均返回对应 DecodeError。
-pub(super) fn validate_response(response: &CompletionResponse) -> DecodeResult<()> {
-    if response.finish_reason() != Some(FinishReason::ToolCalls) {
-        return Err(DecodeError::FinishReason(response.finish_reason()));
+// 保留任务诊断中的结束原因；已完成但只给出普通文本的响应不视为工具调用。
+pub(super) fn finish_reason(response: &Value) -> Option<String> {
+    match response["status"].as_str()? {
+        "completed" => {
+            let has_tool_call = response["output"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|item| item["type"] == "function_call"));
+            Some(if has_tool_call { "ToolCalls" } else { "Stop" }.into())
+        },
+        "incomplete" => {
+            let reason = response["incomplete_details"]["reason"].as_str().unwrap_or("incomplete");
+            Some(
+                match reason {
+                    "max_output_tokens" => "Length",
+                    "content_filter" => "ContentFilter",
+                    "" => "incomplete",
+                    other => other,
+                }
+                .into(),
+            )
+        },
+        "queued" | "in_progress" | "" => None,
+        status => Some(status.into()),
     }
-    let raw = &response.raw;
+}
+
+pub(super) fn decode(
+    raw: &Value,
+    finish_reason: Option<&str>,
+    requested: &str,
+    provider_id: &str,
+) -> DecodeResult<ContractExtraction> {
+    let arguments = submit_arguments(raw, finish_reason)?;
+    // 直接从实参字符串解析，能够拒绝 JSON 中重复的结构字段。
+    let output = serde_json::from_str(arguments).map_err(DecodeError::Deserialize)?;
+    let reported = raw["model"].as_str().ok_or(crate::errors::openai::response_envelope())?;
+    convert(output, requested, reported, provider_id)
+}
+
+fn submit_arguments<'a>(raw: &'a Value, finish_reason: Option<&str>) -> DecodeResult<&'a str> {
+    if finish_reason != Some("ToolCalls") {
+        return Err(DecodeError::FinishReason(finish_reason.map(str::to_owned)));
+    }
+    if raw["object"] != "response" || !raw["id"].is_string() || !raw["created_at"].is_u64() {
+        return Err(crate::errors::openai::response_envelope());
+    }
     if raw["status"] != "completed" || !raw["error"].is_null() || !raw["incomplete_details"].is_null() {
         return Err(DecodeError::ResponseState {
             status: Box::new(raw["status"].clone()),
@@ -89,19 +125,21 @@ pub(super) fn validate_response(response: &CompletionResponse) -> DecodeResult<(
     }
 
     let output = raw["output"].as_array().ok_or(crate::errors::openai::output_array())?;
-    let mut submitted = false;
+    let mut submitted = None;
     for (index, item) in output.iter().enumerate() {
         match item["type"].as_str() {
-            Some("reasoning") if item["status"].is_null() || item["status"] == "completed" => {},
+            Some("reasoning") if valid_reasoning(item) => {},
             Some("function_call")
-                if !submitted
+                if submitted.is_none()
                     && item["name"] == "submit"
-                    && (item["status"].is_null() || item["status"] == "completed") =>
+                    && item["status"] == "completed"
+                    && item["call_id"].is_string()
+                    && item.get("id").is_none_or(Value::is_string) =>
             {
                 let arguments =
                     item["arguments"].as_str().ok_or(crate::errors::openai::submit_arguments_string())?;
                 limit("submit_argument_bytes", arguments.len(), 256_000)?;
-                submitted = true;
+                submitted = Some(arguments);
             },
             _ => {
                 return Err(DecodeError::OutputItem {
@@ -112,10 +150,20 @@ pub(super) fn validate_response(response: &CompletionResponse) -> DecodeResult<(
             },
         }
     }
-    if !submitted {
-        return Err(crate::errors::openai::output_missing_submit_call());
-    }
-    Ok(())
+    submitted.ok_or_else(crate::errors::openai::output_missing_submit_call)
+}
+
+fn valid_reasoning(item: &Value) -> bool {
+    item["id"].is_string()
+        && (item["status"].is_null() || item["status"] == "completed")
+        && item.get("summary").is_none_or(|summary| {
+            summary.as_array().is_some_and(|entries| {
+                entries.iter().all(|entry| entry["type"] == "summary_text" && entry["text"].is_string())
+            })
+        })
+        && ["encrypted_content", "signature"]
+            .into_iter()
+            .all(|key| item[key].is_null() || item[key].is_string())
 }
 
 // 通过协议校验后，将已反序列化的字段值、页码、引用和冲突转成领域结果，并记录供应商标识、请求与报告模型及协议版本。

@@ -83,6 +83,8 @@ Build ERP HTTP and CLI entrypoints from domain crates, named processes, and read
 
 ## Development Checklist
 
+- Build with `cargo build --locked`. Use `cargo build --locked --profile debugging` for source-level debugging.
+- Build release artifacts with `cargo build --locked --release`. The release profile uses LLVM optimization level 1 by default and retains level 3 for the listed authentication, BSON, Serde, and Tokio packages.
 - Format and lint: `cargo fmt --all` and `cargo clippy --workspace --all-targets --all-features`.
 - Tests: `env -u ERP_TEST_MONGO_URI cargo test --workspace --lib --locked`. Preserve existing ignored tests; do not run historical `tests/`, `--test`, `--include-ignored`, MongoDB or external-service tests.
 - Boundaries: run `./scripts/check-bpm-boundaries.sh`, `./scripts/check-domain-boundaries.sh` and `./scripts/check-permissions-drift.sh`. Legacy crate sources, manifests, and dependency edges must remain absent.

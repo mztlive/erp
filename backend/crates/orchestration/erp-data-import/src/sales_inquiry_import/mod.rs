@@ -45,5 +45,3 @@ impl SalesInquiryImportProcess {
         Self { db, authorization, supply, inquiry }
     }
 }
-
-pub use access::preview_facts_reader;

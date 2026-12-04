@@ -25,8 +25,8 @@ use erp_procurement::entity::purchase_order::PurchaseOrder;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
 use erp_procurement::repository::purchase_source_update::find_open_for_purchase;
-use erp_read_models::returns_center::ReturnsReadService;
-use erp_read_models::returns_center::dto::PurchaseReturnOrderView;
+use erp_read_returns::returns_center::ReturnsReadService;
+use erp_read_returns::returns_center::dto::PurchaseReturnOrderView;
 use erp_returns::dto::{
     CancelPurchaseReturnOrderApprovalRequest, CompletePurchaseReturnOrderRequest,
     CreatePurchaseReturnOrderRequest, OutboundPurchaseReturnOrderRequest, SubmitPurchaseReturnOrderRequest,

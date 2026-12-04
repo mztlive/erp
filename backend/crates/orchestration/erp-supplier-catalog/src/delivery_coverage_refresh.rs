@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use erp_core::common::time::{BusinessDate, Instant};
-use erp_read_models::catalog_center::delivery_coverage::delivery_coverage_refresh_records;
+use erp_read_catalog::delivery_coverage::delivery_coverage_refresh_records;
 use erp_supply::entity::supplier_offering::{SkuDeliveryCoverageMemo, SkuDeliveryCoverageState};
 use erp_supply::repository::SupplierOfferingExt;
 use mongodb::Database;

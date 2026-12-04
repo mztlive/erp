@@ -6,6 +6,7 @@ autotests = false
 
 [dependencies]
 aws-sdk-s3 = { workspace = true }
+aws-smithy-http-client = { workspace = true }
 thiserror = { workspace = true }
 url = { workspace = true }
 tracing = { workspace = true }
