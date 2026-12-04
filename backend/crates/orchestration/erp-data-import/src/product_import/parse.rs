@@ -596,7 +596,7 @@ mod tests {
                 let mut entry = archive.by_index(index).unwrap();
                 let mut bytes = Vec::new();
                 entry.read_to_end(&mut bytes).unwrap();
-                writer.start_file(entry.name(), SimpleFileOptions::default()).unwrap();
+                writer.start_file(entry.name().unwrap(), SimpleFileOptions::default()).unwrap();
                 writer.write_all(&bytes).unwrap();
             }
 

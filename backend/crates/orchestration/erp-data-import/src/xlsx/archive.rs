@@ -131,7 +131,9 @@ fn check_archive(archive: &mut ZipArchive<impl Read + Seek>, limits: ArchiveLimi
         expanded = expanded
             .checked_add(file.size())
             .ok_or_else(|| invalid(crate::errors::messages::xlsx::CHECK_ARCHIVE_INVALID))?;
-        let name = file.name();
+        let name = file
+            .name()
+            .map_err(|_| invalid(crate::errors::messages::xlsx::FILE_ENCLOSED_NAME_NAME_INVALID))?;
         if file.size() > limits.entry_bytes || expanded > limits.expanded_bytes {
             return Err(invalid(crate::errors::messages::xlsx::FILE_SIZE_LIMITS_INVALID));
         }

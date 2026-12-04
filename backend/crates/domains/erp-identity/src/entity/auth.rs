@@ -1,9 +1,7 @@
 //! 登录账号名、Argon2id 密码凭证及管理员密码长度校验。
 use std::fmt;
 
-use argon2::Argon2;
-use argon2::password_hash::rand_core::OsRng;
-use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 use validator::ValidationError;
@@ -117,9 +115,8 @@ fn hash_password(password: &str) -> Result<String> {
     if password.is_empty() {
         return Err(Error::LogicError(crate::error::messages::auth::PASSWORD_LOGIC_ERROR.to_string()));
     }
-    let salt = SaltString::generate(&mut OsRng);
     Argon2::default()
-        .hash_password(password.as_bytes(), &salt)
+        .hash_password(password.as_bytes())
         .map(|hash| hash.to_string())
         .map_err(|_| Error::LogicError(crate::error::messages::auth::HASH_PASSWORD_HANDLE_FAILED.to_string()))
 }
@@ -131,14 +128,13 @@ fn verify_argon2(password: &str, encoded_hash: &str) -> Option<bool> {
     }
     match Argon2::default().verify_password(password.as_bytes(), &hash) {
         Ok(()) => Some(true),
-        Err(argon2::password_hash::Error::Password) => Some(false),
+        Err(argon2::password_hash::Error::PasswordInvalid) => Some(false),
         Err(_) => None,
     }
 }
 
 fn perform_dummy_argon2(password: &str) {
-    let salt = SaltString::encode_b64(DUMMY_ARGON2_SALT).expect("dummy Argon2 salt constant must be valid");
-    let _ = Argon2::default().hash_password(password.as_bytes(), &salt);
+    let _ = Argon2::default().hash_password_with_salt(password.as_bytes(), DUMMY_ARGON2_SALT);
 }
 
 #[cfg(test)]
@@ -184,5 +180,13 @@ mod tests {
         let output = format!("{secret:?}");
         assert!(output.contains("[REDACTED]"));
         assert!(!output.contains("$argon2"));
+    }
+
+    #[test]
+    fn secret_verifies_hash_from_argon2_0_5() {
+        let hash = "$argon2id$v=19$m=256,t=2,p=1$c29tZXNhbHQ$nf65EOgLrQMR/uIPnA4rEsF5h7TKyQwu9U1bMCHGi/4";
+        let secret = Secret { account: "admin01".into(), password_hash: hash.into() };
+        assert!(Secret::verify_password_or_dummy(Some(&secret), "password"));
+        assert!(!Secret::verify_password_or_dummy(Some(&secret), "wrong-password"));
     }
 }

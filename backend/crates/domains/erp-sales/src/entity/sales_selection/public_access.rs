@@ -1,8 +1,6 @@
 //! 密码验证与绑定会话的公开访问凭证。
 
-use argon2::Argon2;
-use argon2::password_hash::rand_core::OsRng;
-use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use erp_core::common::time::Instant;
 use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -124,7 +122,7 @@ pub fn hash_selection_password(password: &str) -> Result<String> {
         return Err(Error::from(crate::error::messages::sales_selection::PUBLIC_ACCESS_INVALID));
     }
     Argon2::default()
-        .hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng))
+        .hash_password(password.as_bytes())
         .map(|value| value.to_string())
         .map_err(|_| Error::from(crate::error::messages::sales_selection::HASH_SELECTION_PASSWORD_INVALID))
 }

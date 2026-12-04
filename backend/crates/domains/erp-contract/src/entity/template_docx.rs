@@ -83,7 +83,7 @@ fn unpack(bytes: &[u8]) -> Result<Package> {
     let mut total = 0_u64;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(|_| invalid())?;
-        let name = entry.name().to_string();
+        let name = entry.name().map_err(|_| invalid())?.into_owned();
         if name.starts_with('/')
             || name.contains('\\')
             || name.split('/').any(|p| p == "..")

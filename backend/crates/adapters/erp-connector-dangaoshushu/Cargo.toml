@@ -17,7 +17,7 @@ rust_decimal = { workspace = true }
 serde = { workspace = true }
 sha2 = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros", "time", "sync"] }
-reqwest = { workspace = true, features = ["json", "multipart"] }
+reqwest = { workspace = true, features = ["form", "json", "multipart", "query"] }
 sha1 = { workspace = true }
 subtle = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }

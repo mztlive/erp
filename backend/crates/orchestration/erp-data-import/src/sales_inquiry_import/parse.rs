@@ -383,7 +383,7 @@ mod tests {
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index).unwrap();
-            let name = entry.name().to_string();
+            let name = entry.name().unwrap().into_owned();
             let mut xml = String::new();
             entry.read_to_string(&mut xml).unwrap();
             if name == "xl/workbook.xml" {
@@ -609,7 +609,7 @@ mod tests {
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index).unwrap();
-            let name = entry.name().to_string();
+            let name = entry.name().unwrap().into_owned();
             let mut content = Vec::new();
             entry.read_to_end(&mut content).unwrap();
             if name == "xl/worksheets/sheet2.xml" {

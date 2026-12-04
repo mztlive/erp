@@ -162,8 +162,7 @@ impl S3Client {
 
 fn http_client() -> reqwest::ClientBuilder {
     Client::builder()
-        .use_rustls_tls()
-        .tls_built_in_webpki_certs(false)
+        .tls_backend_rustls()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
         .no_gzip()

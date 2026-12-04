@@ -83,10 +83,10 @@ native-proc-macros = ["const-random-macro"]
 
 
 [workspace.dependencies]
-image = { version = "=0.25.10", default-features = false, features = ["png", "webp"] }
-lopdf = { version = "=0.45.0", default-features = false }
-zune-core = { version = "=0.5.3", default-features = false, features = ["std"] }
-zune-jpeg = { version = "=0.5.15", default-features = false, features = ["std"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "webp"] }
+lopdf = { version = "0.48.0", default-features = false }
+zune-core = { version = "0.5.4", default-features = false, features = ["std"] }
+zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
 # Workspace crates
 # 领域
 erp-audit = { path = "crates/domains/erp-audit" }
@@ -160,24 +160,24 @@ erp-approval-dispatch = { path = "apps/erp-approval-dispatch" }
 erp-flow-wiring = { path = "apps/erp-flow-wiring" }
 erp-import-wiring = { path = "apps/erp-import-wiring" }
 erp-timeline-access = { path = "apps/erp-timeline-access" }
-reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls"] }
-schemars = "1.2.2"
-bytes = "1"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+schemars = "1.2.3"
+bytes = "1.12.2"
 
 # 异步运行时
-tokio = { version = "1.53.1" }
+tokio = { version = "1.54.1" }
 futures-util = "0.3.34"
 
 # 序列化
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
-toml = "1.1.4"
+serde_json = "1.0.154"
+toml = "1.2.3"
 
 # 错误处理
-thiserror = "2.0.20"
+thiserror = "2.0.21"
 
 # 数据库
-mongodb = { version = "3.8.1", default-features = false, features = [
+mongodb = { version = "3.10.2", default-features = false, features = [
   "bson-3",
   "compat-3-3-0",
   "dns-resolver",
@@ -186,73 +186,73 @@ mongodb = { version = "3.8.1", default-features = false, features = [
 bson = { version = "3.1.0", features = ["serde"] }
 
 # 定点小数（P0-1.3 固化：金额/单价/数量/税率一律使用 erp_core::money，禁止浮点）
-rust_decimal = "1.42.1"
+rust_decimal = "1.43.0"
 
 # 工具库
 async-trait = "0.1.92"
 chrono = "0.4.45"
-regex = "1.13.1"
-roxmltree = "0.21.1"
+regex = "1.13.2"
+roxmltree = "0.21.2"
 validator = { version = "0.21.0", features = ["derive"] }
 
 # 日志和追踪
-opentelemetry = { version = "0.32.0", default-features = false, features = ["trace"] }
-opentelemetry-otlp = { version = "0.32.0", default-features = false, features = [
+opentelemetry = { version = "0.33.1", default-features = false, features = ["trace"] }
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = [
   "grpc-tonic",
   "tls-ring",
   "tls-roots",
   "trace",
 ] }
-opentelemetry_sdk = { version = "0.32.1", default-features = false, features = ["trace"] }
+opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["trace"] }
 tracing = "0.1.44"
-tracing-opentelemetry = { version = "0.33.0", default-features = false }
+tracing-opentelemetry = { version = "0.34.0", default-features = false }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 tracing-appender = "0.2.5"
-uuid = { version = "1.25.0", features = ["v4"] }
-url = "2.5.8"
+uuid = { version = "1.29.3", features = ["v4"] }
+url = "2.5.9"
 
 # HTTP相关
 axum = { version = "0.8.9", features = ["multipart"] }
 tower = "0.5.3"
-tower-http = { version = "0.7.0", features = ["cors", "timeout"] }
+tower-http = { version = "0.7.1", features = ["cors", "timeout"] }
 jwt = "0.16.0"
 
 # 配置中心
-nacos-sdk = { version = "0.8.0", default-features = false }
+nacos-sdk = { version = "0.8.4", default-features = false }
 
 # 加密和编码
-argon2 = { version = "0.5.3", features = ["std"] }
+argon2 = "0.6.0"
 md5 = "0.8.1"
 sha1 = "0.11.0"
 subtle = "2.6.1"
-zeroize = "1.8.2"
+zeroize = "1.9.2"
 aes-gcm = "0.11.1"
 base64 = "0.23.1"
 hex = "0.4.3"
 hmac = "0.13.0"
-sha2 = "0.11.0"
+sha2 = "0.11.3"
 # jwt 0.16 的签名合同仍基于 RustCrypto hmac 0.12 / sha2 0.10。
 jwt-hmac = { package = "hmac", version = "0.12.1" }
 jwt-sha2 = { package = "sha2", version = "0.10.9" }
 
 # 其他工具
-clap = { version = "4.6.6", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
 
 # 过程宏
 quote = "1.0.47"
-syn = "3.0.4"
+syn = "3.0.10"
 
 # 对象存储与测试工具
-aws-credential-types = "1.3.0"
-aws-sigv4 = "1.5.1"
-aws-smithy-runtime-api = "1.15.0"
-quick-xml = { version = "0.39.4", features = ["serialize"] }
+aws-credential-types = "1.3.1"
+aws-sigv4 = "1.6.6"
+aws-smithy-runtime-api = "1.22.1"
+quick-xml = { version = "0.42.0", features = ["serialize"] }
 tempfile = "3.27.0"
 
-rust_xlsxwriter = "=0.100.0"
+rust_xlsxwriter = "0.105.0"
 
 # Excel 导入（xlsx 为 zip 包）
-zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 # 日常开发构建省去调试信息，降低代码生成与链接开销。
 # 需要源代码行号或变量信息时使用 `cargo build --profile debugging`。

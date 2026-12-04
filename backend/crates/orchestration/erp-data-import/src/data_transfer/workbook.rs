@@ -1240,7 +1240,7 @@ mod tests {
         let mut all_xml = String::new();
         for i in 0..archive.len() {
             let mut file = archive.by_index(i).unwrap();
-            if file.name().ends_with(".xml") {
+            if file.name().unwrap().ends_with(".xml") {
                 let mut text = String::new();
                 file.read_to_string(&mut text).unwrap();
                 all_xml.push_str(&text);
@@ -1306,7 +1306,7 @@ mod tests {
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
         for index in 0..archive.len() {
             let mut file = archive.by_index(index).unwrap();
-            let name = file.name().to_string();
+            let name = file.name().unwrap().into_owned();
             let mut content = Vec::new();
             file.read_to_end(&mut content).unwrap();
             if name == "xl/sharedStrings.xml" {

@@ -829,7 +829,7 @@ mod tests {
         for i in 0..workbook.len() {
             let mut text = String::new();
             let mut file = workbook.by_index(i).unwrap();
-            if file.name().ends_with(".xml") {
+            if file.name().unwrap().ends_with(".xml") {
                 file.read_to_string(&mut text).unwrap();
                 assert!(!text.contains("SECRET_"));
             }
@@ -848,7 +848,7 @@ mod tests {
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
         for index in 0..archive.len() {
             let mut file = archive.by_index(index).unwrap();
-            let name = file.name().to_string();
+            let name = file.name().unwrap().into_owned();
             let mut content = Vec::new();
             file.read_to_end(&mut content).unwrap();
             if name == "xl/worksheets/sheet1.xml" {
