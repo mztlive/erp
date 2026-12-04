@@ -266,10 +266,6 @@ debug = false
 incremental = true
 codegen-units = 32
 
-# 加快跨工作区反复展开的过程宏。应用与普通依赖仍使用默认 opt-level 0。
-[profile.dev.build-override]
-opt-level = 1
-
 # 保留登录和每个请求的鉴权、文档编解码优化。
 [profile.dev.package.argon2]
 opt-level = 2

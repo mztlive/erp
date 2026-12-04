@@ -10,7 +10,6 @@ pub use cancel::{cancel, reject};
 use erp_core::money::Amount;
 use erp_finance::entity::receivable::{ReceivableAccount, SalesInvoiceRequest};
 use erp_finance::repository::ReceivableExt;
-use erp_finance::repository::prelude::*;
 use erp_invoice_task_sync::{ensure_reserved_capacity, reserved_total};
 pub use execution::approve;
 pub(crate) use execution::consume_authorization;

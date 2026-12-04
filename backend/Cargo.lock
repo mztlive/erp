@@ -2454,6 +2454,7 @@ dependencies = [
  "erp-finance-posting",
  "erp-fulfillment",
  "erp-identity",
+ "erp-inventory",
  "erp-party",
  "erp-permissions",
  "erp-procurement",

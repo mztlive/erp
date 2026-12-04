@@ -13,7 +13,6 @@ use erp_workflow::entity::work_item::{
     FinanceResponsibilityOperation, SalesInvoiceTaskReason, SalesInvoiceTaskSpec, WorkItem,
     new_approved_sales_invoice_task,
 };
-use erp_workflow::repository::prelude::*;
 use id_generator::next_id;
 
 use super::*;

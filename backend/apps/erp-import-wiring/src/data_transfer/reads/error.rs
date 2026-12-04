@@ -99,15 +99,10 @@ from_domain!(erp_customer);
 from_domain!(erp_supplier);
 from_domain!(erp_support);
 from_domain!(erp_audit);
-from_domain!(erp_catalog);
-from_domain!(erp_warehouse);
 from_domain!(erp_contract);
 from_domain!(erp_inventory);
 from_domain!(erp_finance);
-from_domain!(erp_integration);
 from_domain!(erp_supply);
-from_domain!(erp_fulfillment_execution, Rbac, Coded);
-from_domain!(erp_returns);
 impl From<erp_fulfillment::Error> for ReadError {
     // 将履约读取错误转入导入导出边界。履约唯一键冲突已按索引归为 `ConflictError`，保留此冲突分类，不再寻找 `ReceiptDuplicate`。
     fn from(error: erp_fulfillment::Error) -> Self {
@@ -128,7 +123,6 @@ impl From<erp_fulfillment::Error> for ReadError {
     }
 }
 from_domain!(erp_procurement);
-from_domain!(erp_import);
 
 impl From<erp_sales::Error> for ReadError {
     // 传播销售读取失败时，把选品专用变体归入既有冲突、业务或内部错误分类。
