@@ -14,8 +14,13 @@ use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, REFERRER_POLICY, X_CONTENT
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
 pub use copy::booklet_copy;
+use erp_app::http::errors::{Error, Result};
+use erp_app::http::extractor::{Json, Query};
+use erp_app::http::response::ApiResponse;
+use erp_app::http::state::HttpState;
+use erp_app::wiring::sales::sales_services;
 use erp_order_to_cash::sales_selection::SalesSelectionProcess;
-use erp_read_models::sales_center::selection::{
+use erp_read_sales::selection::{
     SalesSelectionReadService, SelectionBookletListView, SelectionProposalListView,
 };
 use erp_sales::dto::sales_selection::{
@@ -27,12 +32,6 @@ use erp_sales::dto::sales_selection::{
 };
 pub use pricing::booklet_update_prices;
 use serde::Deserialize;
-
-use erp_app::http::errors::{Error, Result};
-use erp_app::http::extractor::{Json, Query};
-use erp_app::http::response::ApiResponse;
-use erp_app::http::state::HttpState;
-use erp_app::wiring::sales::sales_services;
 
 fn process(state: &HttpState) -> SalesSelectionProcess {
     SalesSelectionProcess::new(

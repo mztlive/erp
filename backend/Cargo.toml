@@ -56,6 +56,7 @@ members = [
   "crates/read-models/erp-read-models",
   "crates/read-models/erp-read-reporting",
   "crates/read-models/erp-read-returns",
+  "crates/read-models/erp-read-sales",
   "crates/read-models/erp-read-supplier",
   "crates/read-models/erp-read-timeline",
   "crates/read-models/erp-read-workbench",
@@ -137,6 +138,7 @@ erp-read-finance = { path = "crates/read-models/erp-read-finance" }
 erp-read-models = { path = "crates/read-models/erp-read-models" }
 erp-read-reporting = { path = "crates/read-models/erp-read-reporting" }
 erp-read-returns = { path = "crates/read-models/erp-read-returns" }
+erp-read-sales = { path = "crates/read-models/erp-read-sales" }
 erp-read-supplier = { path = "crates/read-models/erp-read-supplier" }
 erp-read-timeline = { path = "crates/read-models/erp-read-timeline" }
 erp-read-workbench = { path = "crates/read-models/erp-read-workbench" }

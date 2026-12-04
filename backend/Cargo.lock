@@ -1564,7 +1564,7 @@ dependencies = [
  "erp-party",
  "erp-permissions",
  "erp-procurement",
- "erp-read-models",
+ "erp-read-sales",
  "erp-sales",
  "erp-supplier",
  "erp-supplier-catalog",
@@ -1852,6 +1852,7 @@ dependencies = [
  "erp-read-customer",
  "erp-read-models",
  "erp-read-reporting",
+ "erp-read-sales",
  "erp-read-timeline",
  "erp-sales",
  "erp-supply",
@@ -2197,6 +2198,7 @@ dependencies = [
  "erp-procure-to-pay",
  "erp-procurement",
  "erp-read-models",
+ "erp-read-sales",
  "erp-sales",
  "erp-supplier",
  "erp-supplier-catalog",
@@ -2491,6 +2493,30 @@ dependencies = [
  "serde_json",
  "test-support",
  "thiserror",
+ "tokio",
+ "validator",
+]
+
+[[package]]
+name = "erp-read-sales"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "async-trait",
+ "erp-catalog",
+ "erp-core",
+ "erp-identity",
+ "erp-permissions",
+ "erp-read-catalog",
+ "erp-read-models",
+ "erp-sales",
+ "erp-supply",
+ "erp-support",
+ "erp-workflow",
+ "mongodb",
+ "persistence-core",
+ "serde",
+ "serde_json",
  "tokio",
  "validator",
 ]

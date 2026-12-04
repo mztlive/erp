@@ -3,17 +3,16 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_read_models::sales_center::inquiry::{
+use erp_app::http::errors::Result;
+use erp_app::http::extractor::{Json, Query};
+use erp_app::http::response::ApiResponse;
+use erp_app::http::state::HttpState;
+use erp_read_sales::inquiry::{
     InquiryListParams, InquiryListView, InquiryReadService, InquiryTaskParams, InquiryTemplateProduct,
     InquiryTemplateProductsRequest, ProcurementInquiryDetail,
 };
 use erp_sales::dto::sales_inquiry::InquirySalesView;
 use erp_supply::inquiry::InquiryQuote;
-
-use erp_app::http::errors::Result;
-use erp_app::http::extractor::{Json, Query};
-use erp_app::http::response::ApiResponse;
-use erp_app::http::state::HttpState;
 
 fn service(state: &HttpState) -> InquiryReadService {
     InquiryReadService::new(state.application().db(), state.application().authorization())
@@ -126,7 +125,7 @@ mod tests {
     }
     #[test]
     fn inquiry_list_params_accepts_page_size_sort_and_deadline_bucket_and_rejects_unknown() {
-        use erp_read_models::sales_center::inquiry::{InquiryDeadlineBucket, InquiryListSort};
+        use erp_read_sales::inquiry::{InquiryDeadlineBucket, InquiryListSort};
 
         let parsed: InquiryListParams = serde_json::from_str(
             r#"{"page":2,"page_size":50,"sort":"deadline_asc","deadline_bucket":"due_soon"}"#,

@@ -24,6 +24,7 @@ erp-party = { workspace = true }
 erp-procure-to-pay = { workspace = true }
 erp-procurement = { workspace = true }
 erp-read-models = { workspace = true }
+erp-read-sales = { workspace = true }
 erp-sales = { workspace = true }
 erp-supplier-catalog = { workspace = true }
 erp-supply = { workspace = true }

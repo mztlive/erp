@@ -2,7 +2,7 @@
 use application_core::AuditActor;
 use erp_core::common::time::Instant;
 use erp_core::ids::BackgroundJobId;
-use erp_read_models::sales_center::inquiry::InquiryReadService;
+use erp_read_sales::inquiry::InquiryReadService;
 use erp_sales::repository::extensions::SalesInquiryImportExt;
 use erp_support::{BackgroundJob, BulkJobExt};
 use mongodb::Database;

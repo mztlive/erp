@@ -147,7 +147,7 @@
         "erp-party",
         "erp-permissions",
         "erp-procurement",
-        "erp-read-models",
+        "erp-read-sales",
         "erp-sales",
         "erp-supplier",
         "erp-supplier-catalog",
@@ -425,6 +425,7 @@
         "erp-procure-to-pay",
         "erp-procurement",
         "erp-read-models",
+        "erp-read-sales",
         "erp-sales",
         "erp-supplier",
         "erp-supplier-catalog",
@@ -539,6 +540,12 @@
       "layer": "read-models",
       "paths": [
         "crates/read-models/erp-read-reporting"
+      ]
+    },
+    "erp-read-sales": {
+      "layer": "read-models",
+      "paths": [
+        "crates/read-models/erp-read-sales"
       ]
     },
     "erp-read-supplier": {

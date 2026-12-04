@@ -6,7 +6,7 @@ use std::io::{Cursor, Write};
 use application_core::AuditActor;
 use chrono::{DateTime, FixedOffset};
 use erp_core::common::time::BUSINESS_TZ_OFFSET_SECS;
-use erp_read_models::sales_center::inquiry::InquiryReadService;
+use erp_read_sales::inquiry::InquiryReadService;
 use rust_decimal::Decimal;
 use rust_xlsxwriter::{DocProperties, IgnoreError, Workbook, Worksheet, XlsxError};
 use serde_json::{Value, json};

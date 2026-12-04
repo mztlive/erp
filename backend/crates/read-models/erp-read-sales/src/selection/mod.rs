@@ -18,8 +18,8 @@ use list::{booklet_list_snapshot, owner_display_names, proposal_list_snapshot};
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
-use crate::sales_center::selection_pricing::enrich_selection_prices;
-use crate::{Error, Result};
+use crate::selection_pricing::enrich_selection_prices;
+use crate::{Result, errors};
 /// 在同一授权快照组合选品、目录来源与账号名称的读模型。
 pub struct SalesSelectionReadService {
     db: Database,
@@ -98,7 +98,7 @@ impl SalesSelectionReadService {
                                 let book = SalesSelectionDomainRepository::new(&db)
                                     .find_authorized_booklet(&id, scope, executor)
                                     .await?
-                                    .ok_or_else(Error::selection_booklet_not_visible)?;
+                                    .ok_or_else(errors::selection_booklet_not_visible)?;
 
                                 let mut view = SalesSelectionService::new(db.clone(), authorization)
                                     .detail_view(&book, None, executor)
@@ -178,7 +178,7 @@ impl SalesSelectionReadService {
                                 let proposal = SalesSelectionDomainRepository::new(&db)
                                     .find_authorized_proposal(&id, scope, executor)
                                     .await?
-                                    .ok_or_else(Error::sales_proposal_not_visible)?;
+                                    .ok_or_else(errors::sales_proposal_not_visible)?;
                                 Ok(SalesSelectionService::new(db, authorization)
                                     .proposal_view_of(&proposal, executor)
                                     .await?)

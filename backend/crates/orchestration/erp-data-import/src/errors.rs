@@ -211,7 +211,7 @@ impl AuditFailure for Error {
 }
 
 // Process 调用读模型时按全部 14 个 variant 穷尽接收；读模型没有反向依赖。
-from_domain!(erp_read_models, Rbac, Coded);
+from_domain!(erp_read_sales, Rbac, Coded);
 
 from_domain!(erp_master_data, Rbac);
 from_domain!(erp_supplier_catalog, Rbac, Coded);
@@ -481,7 +481,7 @@ mod tests {
 
     #[test]
     fn read_model_bridge_preserves_typed_errors_and_workflow_code() {
-        let error = Error::from(erp_read_models::Error::ReceiptDuplicate(named_duplicate("receipt-index")));
+        let error = Error::from(erp_read_sales::Error::ReceiptDuplicate(named_duplicate("receipt-index")));
         assert!(
             matches!(&error, Error::ReceiptDuplicate(source) if source.duplicate_index_name() == Some("receipt-index"))
         );
@@ -489,11 +489,11 @@ mod tests {
 
         let code = WorkflowErrorCode::ApprovalAlreadyStarted;
         assert!(
-            matches!(Error::from(erp_read_models::Error::Coded(code)), Error::Coded(actual) if actual == code)
+            matches!(Error::from(erp_read_sales::Error::Coded(code)), Error::Coded(actual) if actual == code)
         );
 
         assert!(
-            matches!(Error::from(erp_read_models::Error::Rbac("rbac".to_string())), Error::Rbac(message) if message == "rbac")
+            matches!(Error::from(erp_read_sales::Error::Rbac("rbac".to_string())), Error::Rbac(message) if message == "rbac")
         );
     }
     #[test]

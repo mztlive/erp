@@ -8,7 +8,7 @@ use erp_sales::entity::sales_inquiry::SalesInquiry;
 use erp_workflow::entity::work_item::WorkItem;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::{Result, errors};
 
 // 确定销售与采购询价的适用条件时，检查询价的当前对象或创建候选。
 //
@@ -83,7 +83,7 @@ pub(super) async fn require_task_owner(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if permission.resource() != sales_inquiry::QUERY_PROCUREMENT_LIST.resource() {
-        return Err(Error::purchase_inquiry_task_permission_mismatch());
+        return Err(errors::purchase_inquiry_task_permission_mismatch());
     }
     authorization
         .require(
@@ -99,7 +99,7 @@ pub(super) async fn require_task_owner(
 // 核对销售与采购询价边界时，销售读取器只接受销售询价根，禁止用其他资源的同名记录放行。
 fn ensure_sales_permission(permission: &Permission) -> Result<()> {
     if permission.resource() != sales_inquiry::QUERY_SALES_LIST.resource() {
-        return Err(Error::sales_inquiry_access_permission_mismatch());
+        return Err(errors::sales_inquiry_access_permission_mismatch());
     }
     Ok(())
 }
@@ -107,6 +107,7 @@ fn ensure_sales_permission(permission: &Permission) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Error;
 
     #[test]
     fn sales_inquiry_bridge_keeps_procurement_permissions_on_the_task_path() {

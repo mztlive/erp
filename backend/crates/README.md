@@ -102,6 +102,7 @@
 | [erp-read-models](read-models/erp-read-models/README.md) | 查询合同附件、销售、采购、履约及财务单据，提供工作项授权、审批冻结与展示共用的事实。 |
 | [erp-read-returns](read-models/erp-read-returns/README.md) | 查询销售退货、采购退货、退款和冲正的跨域详情。 |
 | [erp-read-reporting](read-models/erp-read-reporting/README.md) | 查询和导出客户经营质量及非卡券实际经营盈亏。 |
+| [erp-read-sales](read-models/erp-read-sales/README.md) | 查询销售询价、采购询价任务、选品册及销售方案，补齐选品参考价。 |
 | [erp-read-supplier](read-models/erp-read-supplier/README.md) | 查询供应商中心和门户的供给、履约、结算、合作与申请。 |
 | [erp-read-timeline](read-models/erp-read-timeline/README.md) | 查询销售单的业务事件、审批历史及关联任务动态。 |
 | [erp-read-workbench](read-models/erp-read-workbench/README.md) | 查询审批跟踪列表、筛选结果、开票核对资料和履约责任队列。 |

@@ -20,7 +20,7 @@
 | 分组 | 源码入口与职责 |
 | --- | --- |
 | 合同附件 | [`contract_attachment`](src/contract_attachment/mod.rs) 读取合同附件元数据与预览。 |
-| 销售与采购 | [`sales_center`](src/sales_center/mod.rs)：[销售单](src/sales_center/order/mod.rs)、[询价](src/sales_center/inquiry/mod.rs)、[选品册与方案](src/sales_center/selection/mod.rs)；[`purchase_center`](src/purchase_center/mod.rs)：采购列表、对象中心、创建依据与责任规则。 |
+| 销售与采购 | [`sales_center`](src/sales_center/mod.rs) 读取销售单及变更。[`purchase_center`](src/purchase_center/mod.rs) 读取采购列表、对象中心、创建依据与责任规则。 |
 | 商品与供给 | [`catalog_center`](src/catalog_center/mod.rs)：商品中心、配送覆盖及采购责任；[`catalog_supply`](../erp-read-catalog/src/catalog_supply/mod.rs)：商品与供给的跨域聚合及可售资格。 |
 | 履约、库存与逆向业务 | [`fulfillment_center`](src/fulfillment_center/mod.rs)：客户验收资格与登记结果；[`inventory_center`](src/inventory_center/mod.rs)：库存调整详情与审批投影；[`returns_center`](src/returns_center/mod.rs)：采购退货、退款及冲正相关跨域视图。 |
 | 财务单据 | [`finance`](src/finance/mod.rs) 组合应收应付、收付款和开票单据。[共享费用事实](src/finance/extra_cost.rs)供过账、采购审批、经营报表及附加费用查询使用。 |
@@ -67,7 +67,7 @@
 | 完整客户资料详情，或客户关联的合同、销售与应收摘要 | [erp-read-customer](../erp-read-customer/README.md) 的资料详情、关联业务及应收查询入口。 |
 | 成本列表、详情、分配列表与销售单附加费用列表 | HTTP 调用 [erp-read-finance](../erp-read-finance/README.md) 的授权查询入口。 |
 | 采购列表补齐供应商名称、销售单号、负责人等外域事实 | 本库的 [`purchase_center`](src/purchase_center/mod.rs)。 |
-| 询价、选品册与方案 | 使用本库的 [`inquiry`](src/sales_center/inquiry/mod.rs) 和 [`selection`](src/sales_center/selection/mod.rs)，复用其原权限常量、授权结果和事务快照。 |
+| 询价、选品册、销售方案与选品定价 | 使用 [erp-read-sales](../erp-read-sales/README.md) 的售前查询入口。 |
 | 供应商履约与结算列表 | 使用 `erp-read-supplier` 的[履约列表](../erp-read-supplier/src/supplier_center/fulfillment_list.rs)和[结算列表](../erp-read-supplier/src/supplier_center/settlement/list.rs)，复用其原权限常量、授权结果和事务快照。 |
 | 通用任务列表、详情、统计与人员显示名 | [erp-workflow 的 `WorkItemReadService`](../../domains/erp-workflow/README.md#任务查询与关联链路)。 |
 | 审批启动时采集单据展示、冻结材料 | 编排库在原提交事务中调用本库的 [`workbench`](src/workbench/mod.rs)，按材料转授资格冻结本次审批的展示与文件版本。 |

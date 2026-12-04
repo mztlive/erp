@@ -7,6 +7,7 @@ use erp_core::common::time::{BusinessDate, Instant};
 use erp_core::ids::BusinessDocumentId;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::{internal, sales_inquiry as sales_inquiry_permissions};
+use erp_read_catalog::catalog_supply::CatalogSupplyRepository;
 use erp_sales::dto::sales_inquiry::{InquiryProcurementView, InquirySalesView};
 use erp_sales::entity::sales_inquiry::{InquiryStatus, SalesInquiry};
 pub use erp_sales::repository::sales_inquiry::{InquiryDeadlineBucket, InquiryListSort};
@@ -20,13 +21,11 @@ use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 use serde::{Deserialize, Serialize};
 
-use crate::catalog_supply::CatalogSupplyRepository;
-
 mod access;
 mod authorization;
 mod template;
 use self::access::SalesInquiryAccess;
-use crate::{Error, Result};
+use crate::{Result, errors};
 
 /// 分页只接受业务筛选，不接受调用方注入授权范围。
 #[derive(Debug, Default, Clone, Deserialize)]
@@ -130,16 +129,16 @@ impl ProcurementInquiryDetail {
                 .requirements
                 .iter()
                 .find(|row| task.subject_version == inquiry_subject_version(row.version))
-                .ok_or_else(Error::inquiry_scope_changed)?;
+                .ok_or_else(errors::inquiry_scope_changed)?;
             InquiryProcurementView::from_completed_task(
                 inquiry,
                 requirement.version,
                 Instant::try_from_unix_secs(
-                    i64::try_from(task.base.created_at).map_err(|_| Error::inquiry_scope_changed())?,
+                    i64::try_from(task.base.created_at).map_err(|_| errors::inquiry_scope_changed())?,
                 )?,
-                task.completed_at.ok_or_else(Error::inquiry_scope_changed)?,
+                task.completed_at.ok_or_else(errors::inquiry_scope_changed)?,
             )
-            .ok_or_else(Error::completed_inquiry_records_missing)?
+            .ok_or_else(errors::completed_inquiry_records_missing)?
         };
         Ok(Self { inquiry: view, work_items: vec![InquiryTaskView::from(task)] })
     }
@@ -154,7 +153,7 @@ fn ensure_task_snapshot(inquiry: &SalesInquiry, task: &WorkItem) -> Result<()> {
             .requirements
             .iter()
             .find(|row| task.subject_version == inquiry_subject_version(row.version))
-            .ok_or_else(Error::inquiry_scope_changed)?
+            .ok_or_else(errors::inquiry_scope_changed)?
     };
     let lines = requirement.data.lines.iter().map(|line| line.line_id.clone()).collect::<Vec<_>>();
     let current = match task.status {
@@ -166,7 +165,7 @@ fn ensure_task_snapshot(inquiry: &SalesInquiry, task: &WorkItem) -> Result<()> {
         },
         _ => false,
     };
-    if current { Ok(()) } else { Err(Error::inquiry_scope_changed()) }
+    if current { Ok(()) } else { Err(errors::inquiry_scope_changed()) }
 }
 
 /// 仅传入公司 SKU 稳定身份，不接受商品快照或价格。
@@ -340,7 +339,7 @@ impl InquiryReadService {
                 .iter()
                 .filter(|task| task.business_object_id == inquiry.base.id)
                 .max_by_key(|task| (task.status == WorkItemStatus::Open, task.base.created_at, &task.base.id))
-                .ok_or_else(Error::inquiry_scope_changed)?;
+                .ok_or_else(errors::inquiry_scope_changed)?;
             items.push(ProcurementInquiryDetail::from_task(&inquiry, task)?);
         }
 
@@ -492,7 +491,7 @@ impl InquiryReadService {
             .await?;
 
         if params.feedback_round == 0 || params.feedback_round > inquiry.feedback_round.saturating_add(1) {
-            return Err(Error::fee_feedback_round_invalid());
+            return Err(errors::fee_feedback_round_invalid());
         }
 
         let view = InquiryProcurementView::from_inquiry_at(&inquiry, Instant::now());
@@ -563,7 +562,7 @@ impl InquiryReadService {
         let basis = bases
             .iter()
             .find(|basis| basis.base.id == basis_id)
-            .ok_or_else(Error::inquiry_fee_attachment_not_readable)?;
+            .ok_or_else(errors::inquiry_fee_attachment_not_readable)?;
 
         let links = self
             .db
@@ -573,7 +572,7 @@ impl InquiryReadService {
         if !basis.data.attachment_ids.iter().any(|id| id == asset_id)
             || !links.iter().any(|link| link.file_asset_id.as_ref() == asset_id)
         {
-            return Err(Error::inquiry_fee_attachment_not_readable());
+            return Err(errors::inquiry_fee_attachment_not_readable());
         }
         Ok(())
     }
@@ -645,7 +644,7 @@ fn validate_template_ids(ids: &[String]) -> Result<()> {
         || ids.iter().any(|id| id.trim().is_empty())
         || ids.iter().collect::<BTreeSet<_>>().len() != ids.len()
     {
-        return Err(Error::inquiry_template_product_selection_invalid());
+        return Err(errors::inquiry_template_product_selection_invalid());
     }
     Ok(())
 }
@@ -653,7 +652,7 @@ fn validate_template_ids(ids: &[String]) -> Result<()> {
 fn parse_page_size(params: &InquiryListParams) -> Result<u32> {
     let page_size = params.page_size.unwrap_or(20);
     if !(1..=100).contains(&page_size) {
-        return Err(Error::inquiry_pagination_invalid());
+        return Err(errors::inquiry_pagination_invalid());
     }
     Ok(page_size)
 }
@@ -662,12 +661,12 @@ fn validate_page(params: &InquiryListParams, version: &str) -> Result<()> {
     let page = params.page.unwrap_or(1);
     parse_page_size(params)?;
     if page == 0 || page > 500 || params.q.as_ref().is_some_and(|q| q.chars().count() > 100) {
-        return Err(Error::inquiry_pagination_invalid());
+        return Err(errors::inquiry_pagination_invalid());
     }
     if (page > 1 && params.scope_version.is_none())
         || params.scope_version.as_ref().is_some_and(|expected| expected != version)
     {
-        return Err(Error::inquiry_scope_changed());
+        return Err(errors::inquiry_scope_changed());
     }
     Ok(())
 }
@@ -706,6 +705,7 @@ fn list_view<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Error;
     fn inquiry_task_fixture() -> (SalesInquiry, WorkItem) {
         use erp_core::ids::WorkItemId;
         use erp_sales::entity::sales_inquiry::{
@@ -863,7 +863,7 @@ mod tests {
             let params = InquiryListParams { page_size: Some(invalid), ..Default::default() };
             assert!(matches!(
                 validate_page(&params, "v"),
-                Err(err) if err.to_string() == Error::inquiry_pagination_invalid().to_string()
+                Err(err) if err.to_string() == errors::inquiry_pagination_invalid().to_string()
             ));
         }
 

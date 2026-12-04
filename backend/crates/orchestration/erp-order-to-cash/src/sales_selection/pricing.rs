@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use erp_audit::execution::{AuditedCommand, AuditedWrite, run_audited_event};
 use erp_audit::{BusinessEventContent, BusinessEventContext, BusinessEventResult, registered_action};
 use erp_permissions::sales_selection;
-use erp_read_models::sales_center::selection_pricing::enrich_selection_prices;
+use erp_read_sales::selection_pricing::enrich_selection_prices;
 use erp_sales::dto::sales_selection::{SalesSelectionBookletView, UpdateSelectionPricesRequest};
 use erp_sales::service::sales_selection::{SalesSelectionService, SelectionAccess};
 use mongodb::Database;

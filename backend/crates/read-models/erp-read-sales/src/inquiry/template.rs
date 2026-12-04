@@ -6,7 +6,7 @@ use erp_catalog::entity::catalog::ProductKind;
 use erp_catalog::repository::SellableSkuRow;
 
 use super::InquiryTemplateProduct;
-use crate::{Error, Result};
+use crate::{Result, errors};
 
 impl InquiryTemplateProduct {
     // 生成客户询价模板视图时，将当前可选商品转换为完整模板，按勾选顺序定位不可用项。
@@ -50,7 +50,7 @@ impl InquiryTemplateProduct {
         if !issues.is_empty() {
             let count = issues.len();
             let details = issues.into_iter().take(5).collect::<Vec<_>>().join("；");
-            return Err(Error::inquiry_template_products_unavailable(count, &details));
+            return Err(errors::inquiry_template_products_unavailable(count, &details));
         }
         Ok(products)
     }
@@ -59,6 +59,7 @@ impl InquiryTemplateProduct {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Error;
 
     fn row(id: &str, kind: ProductKind, unit: Option<&str>) -> SellableSkuRow {
         serde_json::from_value(serde_json::json!({

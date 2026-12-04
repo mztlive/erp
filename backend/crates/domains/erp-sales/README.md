@@ -36,7 +36,7 @@
 
 - `base.version` 防止并发覆盖；`requirement_version` 标识冻结需求，首次提交或需求确有变化时才新增快照；`feedback_round` 在采购发布反馈时才递增。销售提交后直接进入采购处理中；采购可退回待销售补充，也可汇总责任行结果并发布，进入待销售处理。销售接受时绑定确切的需求版本和反馈轮次，进入已确认，但不自动转单。销售重询或采购主动重报回到采购处理中，不覆盖旧记录；关闭仅结束询价，不替代已派生单据的生命周期。见[询价聚合](src/entity/sales_inquiry/mod.rs)与[状态迁移](src/entity/sales_inquiry/lifecycle.rs)。
 - [数量和费用台账](src/entity/sales_inquiry/ledger.rs)按稳定的需求行、配送地址及费用身份跨轮累计，重询不能抹掉已占用或已办理的量额。询价转单时，Process 在建单事务中复验已接受的来源并占用数量；销售草稿变动可调整占用，作废时释放，首次生效时记为已办理。费用可按销售单分配，由采购或财务单据及行引用办理额度；`SalesInquiryService` 支持按来源单据反查，并在调用方的同一 `Executor` 内保存聚合与独立命令回执。见[询价转销售](../../orchestration/erp-order-to-cash/src/order_to_cash/inquiry.rs)和[销售单的询价来源](src/service/sales_order/inquiry.rs)。
-- 销售视图不暴露未发布的采购工作与内部办理单据身份，任务采购使用的独立视图不包含销售参考价。投影不代替授权，调用方仍须校验对象可见性和任务责任范围。见[询价 DTO](src/dto/sales_inquiry/mod.rs)与[询价读取入口](../../read-models/erp-read-models/src/sales_center/inquiry/mod.rs)。
+- 销售视图不暴露未发布的采购工作与内部办理单据身份，任务采购使用的独立视图不包含销售参考价。投影不代替授权，调用方仍须校验对象可见性和任务责任范围。见[询价 DTO](src/dto/sales_inquiry/mod.rs)与[询价读取入口](../../read-models/erp-read-sales/src/inquiry/mod.rs)。
 
 ### 销售选品：准备批次、链接授权和客户会话分别控制
 
@@ -50,7 +50,7 @@
 
 - **领域依赖**：`erp-sales` 使用共享基础库及 [erp-identity](../erp-identity/README.md#业务授权-api) 的公开授权服务；常规、构建和测试依赖不得指向其他业务领域或组合层。订单可售性、参考价及应收余额，以及选品所需的客户、目录和图片能力，通过[消费方 Port](src/ports/mod.rs)或明确传入的事实取得，由组合层或应用接入实际提供方。可派生销售进度，但不在本域维护采购、履约或财务原始事实。
 - **写入与审批**：[erp-order-to-cash](../../orchestration/erp-order-to-cash/README.md) 的 `order_to_cash`、`sales_change`、`sales_inquiry` 和 `sales_selection` 协调跨域命令。例如，销售提交时本域冻结提交，Process 通过 [erp-approval-runtime](../../orchestration/erp-approval-runtime/README.md) 接入 [erp-workflow](../erp-workflow/README.md) 的审批运行；生效时由 Process 协调正式修订、应收或采购任务的联动。询价责任任务、审计与回执由 Process 协调。原子写入由 Service 或 Process 持有事务，Repository、Port 和写入步骤复用其 `Executor`；外部 I/O（如准备选品图片快照）放在写事务外。
-- **读取与交付**：[erp-read-models](../../read-models/erp-read-models/README.md) 组装订单列表中的应收、采购和审批信息，并承接询价、选品册及方案的管理端授权查询；本域提供单域查询、业务事实和按访问场景区分的 DTO。应用负责 HTTP、适配器装配与后台任务运行。术语与统一分工见[总索引](../../README.md#代码中常见名称的含义)。
+- **读取与交付**：[erp-read-models](../../read-models/erp-read-models/README.md) 组装订单列表中的应收、采购和审批信息。[erp-read-sales](../../read-models/erp-read-sales/README.md) 提供询价、选品册及方案的管理端授权查询。本域提供单域查询、业务事实和按访问场景区分的 DTO。应用负责 HTTP、适配器装配与后台任务运行。术语与统一分工见[总索引](../../README.md#代码中常见名称的含义)。
 
 ## 修改执行要求
 

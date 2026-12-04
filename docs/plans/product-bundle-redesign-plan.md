@@ -373,7 +373,8 @@ stateDiagram-v2
 | `erp-permissions` | `foundation` | 新增 `resources::PRODUCT_BUNDLE`、`resources::SELLABLE_BUNDLE` 及权限常量；更新 `catalog.rs` 目录 | 运行 `generate-permissions.py` 同步前端与测试夹具 |
 | `erp-catalog` | `domains` | 新增组合商品实体（`ProductBundle`、`ProductBundleRevision`、`BundleCommandReceipt`）、定价分摊纯规则（`bundle_pricing`）、智能组包搜索纯算法（`bundle_search`）、`BundleCoverCollagePort`、`CatalogService` 组合写入步骤、集合常量与索引 `indexes/bundle.rs`、组合商品对象授权 Facts/Access | 仅依赖 `erp-identity`；不直接依赖 `erp-supply`/`erp-sales`/`storage`/`image` |
 | `erp-sales` | `domains` | 选品册支持 `SelectionForm::Mixed`（新册统一形态）、`PoolSource` 支持 `bundle_ids` 与 `sku_ids` 混选、新增 `SelectionGroup` 展示分组、`DisplayKind::Bundle`、支持待发布追加陈列项与按陈列项改价、`ProposalDisplayLine/SkuLine` 支持成分数量与组合追溯；下线新册的 `combination.rs` / `tier.rs` / `RegeneratedTiers` / `RegeneratedAll` 调用路径（保留历史只读反序列化兼容） | 仅通过窄 Port `SelectionCatalogPort` 消费组合事实，不依赖 `erp-catalog` |
-| `erp-read-models` | `read-models` | 新增 `catalog_center/bundle/` 与 `catalog_supply/repository/sellable_bundle.rs`：组合商品授权列表/详情、实时可售健康度与倒挂预警投影、可售组合查询（含配送交集过滤）、智能组包只读候选试算服务；升级 `sales_center/selection/` 补齐组合参考价对比 | 不依赖编排库 |
+| `erp-read-models` | `read-models` | 新增 `catalog_center/bundle/` 与 `catalog_supply/repository/sellable_bundle.rs`：组合商品授权列表/详情、实时可售健康度与倒挂预警投影、可售组合查询（含配送交集过滤）、智能组包只读候选试算服务 | 不依赖编排库 |
+| `erp-read-sales` | `read-models` | 在 `selection/` 补齐组合参考价对比 | 沿用选品册详情授权和读取快照 |
 | `erp-master-data` | `orchestration` | 新增 `product_bundle/`（`ProductBundleProcess`）：协调组合商品建档、修订编辑、批量保存智能组包结果、上下架、停用、复制、维护人交接、成分可售复验、封面附件登记、命令回执与同事务审计 | 根事务持有者；拼图/S3 副作用置于事务外 |
 | `erp-order-to-cash` | `orchestration` | 扩展 `SalesSelectionProcess` 与 `SelectionCatalogPort` 适配器（对接可售组合查询与精确修订复核）；新增待发布追加单品/组合、展示分组编辑用例；升级 `SelectionOrderBasis` 携带组合来源标注 | 沿用原事务与授权重验规范 |
 | `erp-server` | `apps` | 挂载 `/admin/product-bundles/*`、`/admin/sellable-bundles` 路由；装配 `BundleCoverCollagePort`（使用 `image` + `S3Storage`）、组合商品授权 Mapping（`wiring/authorization/master.rs`）与索引启动入口 | 路由路径保持字面量供权限扫描 |
