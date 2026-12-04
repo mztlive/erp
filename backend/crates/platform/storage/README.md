@@ -11,7 +11,7 @@
 
 ### 协作示例
 
-上传合同 PDF 时，[web-api](../../../apps/erp-server/README.md) 的[上传层](../../../apps/erp-server/src/http/upload.rs)负责解析 Multipart 表单，并按场景校验大小、扩展名、声明 MIME 和真实文件头；本 crate 只保存字节。[erp-support](../../domains/erp-support/README.md) 维护文件资产元数据和通用单据附件关系：`FileAsset` 记录对象键、文件名、MIME、大小、内容指纹和治理状态，`DocumentAttachment` 记录哪个单据以何种用途引用资产。[erp-contract](../../domains/erp-contract/README.md)维护合同归档与修订。
+上传合同 PDF 时，[web-api](../../../bin/http/README.md) 的[上传层](../../../bin/http/core/src/http/upload.rs)负责解析 Multipart 表单，并按场景校验大小、扩展名、声明 MIME 和真实文件头；本 crate 只保存字节。[erp-support](../../domains/erp-support/README.md) 维护文件资产元数据和通用单据附件关系：`FileAsset` 记录对象键、文件名、MIME、大小、内容指纹和治理状态，`DocumentAttachment` 记录哪个单据以何种用途引用资产。[erp-contract](../../domains/erp-contract/README.md)维护合同归档与修订。
 
 跨域批量登记由 [erp-file-assets](../../orchestration/erp-file-assets/README.md)将已写入对象存储的文件整理成待登记资产，沿原业务事务写入资产和登记审计；业务用例建立相应的附件关系。S3 I/O 必须在数据库事务外执行，事务回滚不会删除已经写入的对象。标记资产销毁也不会自动删除对象；何时清理字节由业务流程决定。
 
@@ -33,7 +33,7 @@
 
 ### 配置与对象键
 
-[应用启动入口](../../../apps/erp-server/src/bootstrap.rs)从运行配置构造并复用共享的 `S3Storage`，不得为每次请求重建客户端。`S3Storage::new` 在构造客户端前进行本地校验；配置不合法返回 `Error::InvalidConfig`，通过校验不代表端点可达或凭证有效。应用可限时调用 `warm_connection`，以 `HeadBucket` 预建连接而不读写对象；预热失败不阻止启动。
+[应用启动入口](../../../application/runtime/src/lib.rs)从运行配置构造并复用共享的 `S3Storage`，不得为每次请求重建客户端。`S3Storage::new` 在构造客户端前进行本地校验；配置不合法返回 `Error::InvalidConfig`，通过校验不代表端点可达或凭证有效。应用可限时调用 `warm_connection`，以 `HeadBucket` 预建连接而不读写对象；预热失败不阻止启动。
 
 | `S3StorageConfig` 字段 | 合同 |
 | --- | --- |
@@ -68,7 +68,7 @@ HTTP 表单 Multipart 和 S3 分片直传是两套协议。直传接口不校验
 
 ### 原图读取与不可变字节缓存
 
-所有远端 `GetObject` 共用 COS 原图处理：对腾讯云 COS 标准域名（如 `cos.ap-guangzhou.myqcloud.com` 或 `bucket.cos.ap-guangzhou.myqcloud.com`）上扩展名为 JPG、JPEG、PNG、GIF、WebP 的对象，在签名前追加 `ci-process=originImage`，扩展名匹配不区分大小写。其他服务和非图片仍用标准 GET。原图参数见 [COS 获取原图接口](https://cloud.tencent.com/document/product/436/119346)。[受控附件下载](../../../apps/erp-server/src/http/handler/file_asset/read.rs)仍须核对登记的大小、内容指纹和适用的真实类型；不得以压缩结果覆盖登记指纹或跳过校验。
+所有远端 `GetObject` 共用 COS 原图处理：对腾讯云 COS 标准域名（如 `cos.ap-guangzhou.myqcloud.com` 或 `bucket.cos.ap-guangzhou.myqcloud.com`）上扩展名为 JPG、JPEG、PNG、GIF、WebP 的对象，在签名前追加 `ci-process=originImage`，扩展名匹配不区分大小写。其他服务和非图片仍用标准 GET。原图参数见 [COS 获取原图接口](https://cloud.tencent.com/document/product/436/119346)。[受控附件下载](../../../bin/http/core/src/http/handler/file_asset/read.rs)仍须核对登记的大小、内容指纹和适用的真实类型；不得以压缩结果覆盖登记指纹或跳过校验。
 
 `read_immutable` 只缓存成功 GET 的完整正文，无指纹或超过 512 KiB 的对象不入缓存。条目绝对期限为 30 秒，命中不续期；缓存总量上限 8 MiB、最多 256 项。登记指纹变化、到期或同一共享客户端的 PUT、分片合并及删除都会使旧条目失效；变更推进缓存代次，旧代次的在途 GET 不得回填。缓存不保证同键读写线性化，外部或其他进程的同键覆盖、删除可能在缓存期限内不可见；存在这类变更的对象不得使用此入口。可变对象继续用 `read` 或 `read_stream`。
 

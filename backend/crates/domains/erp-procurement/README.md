@@ -57,7 +57,7 @@
 
 ### 依赖与协作边界
 
-术语与统一分工见[总索引](../../README.md#代码中常见名称的含义)。本域可依赖 `erp-identity` 的公开接口；常规、构建和测试依赖均不得指向其他业务领域或组合层。采购消费的外域数据通过 Port 或显式事实传入，具体提供方由 Process 或应用装配；[采购应用接线](../../../apps/erp-server/src/wiring/purchase.rs)注入共享授权、审批运行时与财务任务责任。本域仓储只写本域集合。
+术语与统一分工见[总索引](../../README.md#代码中常见名称的含义)。本域可依赖 `erp-identity` 的公开接口；常规、构建和测试依赖均不得指向其他业务领域或组合层。采购消费的外域数据通过 Port 或显式事实传入，具体提供方由 Process 或应用装配；[采购应用接线](../../../application/core/src/wiring/purchase.rs)注入共享授权、审批运行时与财务任务责任。本域仓储只写本域集合。
 
 | 边界 | 谁负责什么 |
 | --- | --- |
@@ -69,7 +69,7 @@
 
 ### 事务与并发
 
-跨域采购命令由 `procure_to_pay` 开启事务；最终审批动作复用[审批运行时传入的执行器](../../../apps/erp-server/src/wiring/approval_dispatch/action_registry.rs)。本域 Service、Repository 和参与写入判断的 Port 复用调用方的 `persistence_core::Executor`，不另开写事务。决定写入的授权和事实在写入边界内校验；正式编号之外，提交序号或正式版本号可以预读计算，但不能替代事务内的状态复核、乐观锁（CAS）和唯一索引。外部 HTTP、发信等 I/O 不进入数据库事务。
+跨域采购命令由 `procure_to_pay` 开启事务；最终审批动作复用[审批运行时传入的执行器](../../../application/approval-dispatch/src/approval_dispatch/action_registry.rs)。本域 Service、Repository 和参与写入判断的 Port 复用调用方的 `persistence_core::Executor`，不另开写事务。决定写入的授权和事实在写入边界内校验；正式编号之外，提交序号或正式版本号可以预读计算，但不能替代事务内的状态复核、乐观锁（CAS）和唯一索引。外部 HTTP、发信等 I/O 不进入数据库事务。
 
 对具有幂等合同的命令，[采购强类型回执](src/entity/purchase_order/command_receipt.rs)与业务写入同事务保存。以[保存草稿](../../orchestration/erp-procure-to-pay/src/procure_to_pay/draft_edit.rs)为例，同键异载荷冲突；提交结果未知时用原命令身份及指纹查证或重试，不能仅凭单据当前状态宣称重放成功。
 

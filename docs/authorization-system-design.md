@@ -8,15 +8,15 @@
 | --- | --- | --- |
 | [erp-permissions](../backend/crates/foundation/erp-permissions/README.md) | 公共 `Permission` 值、内置权限常量、资源标识、分组及说明目录 | 不依赖 identity、业务领域或应用，不访问数据库。 |
 | [erp-identity](../backend/crates/domains/erp-identity/README.md) | 身份资格、范围配置与解析、固定授权规则、对象判断、查询编译及授权持久化 | 依赖公共权限和基础设施，不依赖其他业务领域、编排库、ReadModel 或应用。 |
-| [server wiring/authorization](../backend/apps/erp-server/src/wiring/authorization/mod.rs) | 创建并连接身份设施、真实 Facts 和 Mapping，构造共享授权服务 | 位于现有 server 组合根，只装配实现，不声明授权政策或启动后台循环。 |
+| [application wiring/authorization](../backend/application/core/src/wiring/authorization/mod.rs) | 创建并连接身份设施、真实 Facts 和 Mapping，构造共享授权服务 | 位于应用组合层，只装配实现，不声明授权政策或启动后台循环。 |
 | 业务领域、Process、ReadModel | 提供归属、来源、指派和版本，执行业务校验、读写及结果交付 | 调用 identity 的公开接口；跨域事实经窄 Port 接入。 |
-| [server wiring/authorization/resource_grants](../backend/apps/erp-server/src/wiring/authorization/resource_grants/mod.rs) | 根据业务事件与可信事实计算记录读取授权，编排发布、重算、对账与回填 | 依赖 identity 的公开事件和来源服务，通过拥有领域仓储读取事实。 |
+| [application wiring/authorization/resource_grants](../backend/application/core/src/wiring/authorization/resource_grants/mod.rs) | 根据业务事件与可信事实计算记录读取授权，编排发布、重算、对账与回填 | 依赖 identity 的公开事件和来源服务，通过拥有领域仓储读取事实。 |
 | HTTP 与 worker | 启动时构造共享服务并注入业务用例 | HTTP 认证身份；worker 驱动消费和调度，不挂载业务 HTTP。 |
-| CLI | 使用独立运行时执行运维命令，可按需复用 `erp_server::wiring` | 依赖方向为 `cli → erp-server`；CLI 不挂载业务 HTTP、不启动 worker 常驻循环。 |
+| CLI | 使用独立运行时执行运维命令 | 按命令需求装配授权服务，业务 HTTP 和后台消费由各自的进程入口负责。 |
 
 ```mermaid
 flowchart TD
-    Runtime["HTTP / worker"] --> Wiring["server wiring/authorization"]
+    Runtime["HTTP / worker"] --> Wiring["application wiring/authorization"]
     Runtime --> Business["Service / Process / ReadModel"]
     Wiring --> Permissions["erp-permissions"]
     Wiring --> Identity["erp-identity"]
@@ -27,7 +27,7 @@ flowchart TD
     Business --> Permissions
     Identity --> Permissions
     Runtime --> App["Application::resource_grants()"]
-    App --> Grants["server wiring/authorization/resource_grants"]
+    App --> Grants["application wiring/authorization/resource_grants"]
     Wiring --> Grants
     Grants --> Identity
     Grants --> Repositories
@@ -202,7 +202,7 @@ sequenceDiagram
 6. 人工授予、撤销、来源查询和受控重算须通过管理员资格检查；后台对账入口不得直接作为管理端接口。
 7. 记录授权只补充固定规则允许的读取范围，不替代功能资格，不授予原单据的修改或提交资格。
 
-worker 负责消费、恢复、有界对账、队列观测和停止排空。记录授权装配只提供单轮处理及维护能力。实现与扩展方式见 [记录读取授权装配](../backend/apps/erp-server/README.md#记录读取授权装配)。
+worker 负责消费、恢复、有界对账、队列观测和停止排空。记录授权装配只提供单轮处理及维护能力。实现与扩展方式见 [记录读取授权装配](../backend/bin/http/README.md#记录读取授权装配)。
 
 ## 验证与文档维护
 

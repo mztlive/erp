@@ -1,0 +1,13 @@
+{
+  "packages": [
+    {
+      "name": "erp-import-wiring",
+      "deps": [
+        {
+          "name": "erp-http-import",
+          "kind": "normal"
+        }
+      ]
+    }
+  ]
+}

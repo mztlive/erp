@@ -33,7 +33,7 @@
 ### 采购单与变更的事务顺序
 
 - **建单与送审。** 按依据建单和批量选源都先保存草稿及业务单据登记，再在同一事务分配首次正式号、冻结提交并启动审批；失败不留下未送审草稿。已有草稿另走独立提交入口。两条路径共用[审批启动写入](src/procure_to_pay/start_approval/start_persist.rs)：审批回执先于注册行启动守卫和冻结提交写入；旧草稿失效、审批实例、材料快照、入口任务、命令回执及成功审计一起提交。[撤回](src/procure_to_pay/cancel_approval.rs)恢复可编辑草稿，[驳回](src/procure_to_pay/rejection.rs)派生编辑副本并保留原审批快照；[作废草稿](src/procure_to_pay/void_order.rs)则释放采购覆盖，并在原事务同步供给分配任务。
-- **首次生效。** [审批动作分发](../../../apps/erp-server/src/wiring/approval_dispatch/action_registry.rs)在最终通过时调用 `formalize_approved_order_apply`。正式化从冻结提交准备写入计划，在原事务复验销售来源影响、结算主体和交付安排，再写采购修订及明细、销售分配、审核结论和当前版本指针。随后写入原始应付、同步采购经办人的付款安排待办、写入 `CONFIRMED` 成本，按履约责任准备收货、直发、电子交付或服务草稿及适用任务，最后写成功审计。
+- **首次生效。** [审批动作分发](../../../application/approval-dispatch/src/approval_dispatch/action_registry.rs)在最终通过时调用 `formalize_approved_order_apply`。正式化从冻结提交准备写入计划，在原事务复验销售来源影响、结算主体和交付安排，再写采购修订及明细、销售分配、审核结论和当前版本指针。随后写入原始应付、同步采购经办人的付款安排待办、写入 `CONFIRMED` 成本，按履约责任准备收货、直发、电子交付或服务草稿及适用任务，最后写成功审计。
 - **变更生效。** [发起变更](src/procure_to_pay/change/submit.rs)时以当前采购修订为基准，独立绑定已发布审批定义；送审时冻结本轮提交，客户端不能指定定义或审批人。最终通过时，[生效流程](src/procure_to_pay/change/effect.rs)核对基准修订，[过账步骤](src/procure_to_pay/change/posting.rs)沿原事务复核数量、交付与结算主体，推进来源销售守卫，新增修订及分配后切换当前采购版本。即使金额不变，也同步应付来源版本；有金额差才追加应付差额，不在此追加成本分录或改写已发生事实。[旧 API 执行](../erp-supplier-orders/src/supplier_api_orders/change_guard.rs)须未发单或已核实取消且可安全停止，才能由新版本接替。采购待办、提交结论、变更状态和成功审计随该事务完成。
 - **费用采购。** [费用建单](src/procure_to_pay/expense_create.rs)与首次送审同事务，关联询价费用时同时占用来源额度。[确认费用发生](src/procure_to_pay/expense_confirm.rs)以当前生效费用行写入发生事实、凭证关联和实际成本，已有询价占用只转为已办理、不再扣减；符合条件的作废才释放未办理占用，撤回送审或驳回不释放。财务直接登记询价费用时也使用[同一来源额度](src/procure_to_pay/inquiry_expense/mod.rs)，但不另建应付。
 
@@ -41,7 +41,7 @@
 
 普通跨域命令由 Process 开启写事务；审批回调、销售变更联动及其他同事务步骤复用调用方的 `Executor`，不另开写事务。决定写入的授权与业务校验、仓储和 Port 调用及成功审计沿用原执行器。部分正式化准备单独读取冻结事实及历史版本以构造计划，不代替原事务中的复验和乐观锁检查。外部 HTTP、对象存储及供应商调用不放在数据库事务中。
 
-[服务端装配](../../../apps/erp-server/src/wiring/purchase.rs)注入进程共享的 `AuthorizationService`、采购数据范围、[`ApprovalRuntimePort`](../erp-approval-runtime/src/runtime_port.rs)和财务责任能力。HTTP 负责传递认证身份，不代替用例授权；[写命令授权](src/procure_to_pay/authorization.rs)按当前操作和真实对象在原事务核验范围，列表可见或历史审批参与不授予写权限。工作项规则和审批事实由 [`erp-workflow`](../../domains/erp-workflow/README.md) 管理，通用流程计算归 [`bpm`](../../platform/bpm/README.md)，绑定、材料冻结及精确实例回放等共有步骤由 [`erp-approval-runtime`](../erp-approval-runtime/README.md) 提供。
+[服务端装配](../../../application/core/src/wiring/purchase.rs)注入进程共享的 `AuthorizationService`、采购数据范围、[`ApprovalRuntimePort`](../erp-approval-runtime/src/runtime_port.rs)和财务责任能力。HTTP 负责传递认证身份，不代替用例授权；[写命令授权](src/procure_to_pay/authorization.rs)按当前操作和真实对象在原事务核验范围，列表可见或历史审批参与不授予写权限。工作项规则和审批事实由 [`erp-workflow`](../../domains/erp-workflow/README.md) 管理，通用流程计算归 [`bpm`](../../platform/bpm/README.md)，绑定、材料冻结及精确实例回放等共有步骤由 [`erp-approval-runtime`](../erp-approval-runtime/README.md) 提供。
 
 带回执的命令以原操作人、命令和规范化载荷确定请求身份，按用例绑定来源对象或冻结版本；同键异载荷不能视为成功。[采购变更提交回放](src/procure_to_pay/change/submit/recovery.rs)核对原回执和原提交，而不是返回当前审批状态。遇提交结果未知、回执冲突或瞬态事务冲突时，按入口合同只读查证原命令和当前授权，不重执行写入、不改选最新审批实例；不能确认原结果时，不把未知提交当作已回滚，调用方重试须保留原幂等键和载荷。错误边界保留字段校验明细、稳定审批错误码，以及回执冲突、瞬态冲突和提交未知的区别。
 

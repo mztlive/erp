@@ -30,9 +30,9 @@
 
 Process 对一次业务命令负责，决定调用顺序和事务边界；它可以是资料 Process 类型，也可以是 `upload_contract` 这样的命名函数。领域 Service 组织本域步骤，实体维护不变式，Repository 封装领域集合访问；本库通过这些公开入口协作，不复制领域规则或另建事实集合。
 
-Port 由消费方定义，只说明需要什么事实或能力。例如合同域声明 [`ContractCreationPort` 和 `CustomerFactsPort`](../../domains/erp-contract/src/ports/customer.rs)：前者从指定客户的当前负责人和组织形成合同创建候选，后者提供客户身份和启用状态等最小事实。[应用的合同装配](../../../apps/erp-server/src/wiring/contract.rs)将客户事实适配器注入 `ContractService`，并[把创建候选 Port 接入 `ContractAccess`](../../../apps/erp-server/src/wiring/authorization/master.rs)。本库接收已经装配好的 Service，不构造具体跨域 DataScope 或外部协议适配器。
+Port 由消费方定义，只说明需要什么事实或能力。例如合同域声明 [`ContractCreationPort` 和 `CustomerFactsPort`](../../domains/erp-contract/src/ports/customer.rs)：前者从指定客户的当前负责人和组织形成合同创建候选，后者提供客户身份和启用状态等最小事实。[应用的合同装配](../../../application/core/src/wiring/contract.rs)将客户事实适配器注入 `ContractService`，并[把创建候选 Port 接入 `ContractAccess`](../../../application/core/src/wiring/authorization/master.rs)。本库接收已经装配好的 Service，不构造具体跨域 DataScope 或外部协议适配器。
 
-应用在调用前装配所需的领域 Service、Access 和当前身份资格服务。[`wiring::authorization::build`](../../../apps/erp-server/src/wiring/authorization/mod.rs) 装配 Facts、Mapping 和共享 `AuthorizationService`；权限定义归 `erp-permissions`，授权判定归 `erp-identity`。[应用工厂](../../../apps/erp-server/src/wiring/application.rs)在 `CustomerProfileProcess::new` 注入共享授权源及同源 `CustomerAccess`，在 `SupplierProfileProcess::new` 注入同次装配的身份服务与 `SupplierAccess`。`CatalogHandoverPorts` 和 `OfferingHandoverPorts` 是应用传入的 Access 与写入 Service 组合，不是新授权实现；各自的范围与写入服务、以及命令使用的身份资格服务必须来自同一授权源。
+应用在调用前装配所需的领域 Service、Access 和当前身份资格服务。[`wiring::authorization::build`](../../../application/core/src/wiring/authorization/mod.rs) 装配 Facts、Mapping 和共享 `AuthorizationService`；权限定义归 `erp-permissions`，授权判定归 `erp-identity`。[应用工厂](../../../application/core/src/wiring/application.rs)在 `CustomerProfileProcess::new` 注入共享授权源及同源 `CustomerAccess`，在 `SupplierProfileProcess::new` 注入同次装配的身份服务与 `SupplierAccess`。`CatalogHandoverPorts` 和 `OfferingHandoverPorts` 是应用传入的 Access 与写入 Service 组合，不是新授权实现；各自的范围与写入服务、以及命令使用的身份资格服务必须来自同一授权源。
 
 ### 真实用例与事务边界
 

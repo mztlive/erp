@@ -1,0 +1,76 @@
+[package]
+name = "erp-http-core"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[build-dependencies]
+erp-permissions = { workspace = true }
+serde_json = { workspace = true }
+syn = { workspace = true, features = ["full", "visit"] }
+
+[dependencies]
+application-core = { workspace = true }
+axum = { workspace = true, features = ["macros"] }
+chrono = { workspace = true }
+config = { workspace = true }
+erased-serde = "0.4"
+erp-app = { workspace = true }
+erp-approval-runtime = { workspace = true }
+erp-audit = { workspace = true }
+erp-catalog = { workspace = true }
+erp-connector-jd-vop = { workspace = true }
+erp-contract = { workspace = true }
+erp-core = { workspace = true }
+erp-customer = { workspace = true }
+erp-demo-data = { workspace = true }
+erp-file-assets = { workspace = true }
+erp-finance = { workspace = true }
+erp-finance-posting = { workspace = true }
+erp-fulfillment = { workspace = true }
+erp-fulfillment-execution = { workspace = true }
+erp-identity = { workspace = true }
+erp-import = { workspace = true }
+erp-integration = { workspace = true }
+erp-inventory = { workspace = true }
+erp-master-data = { workspace = true }
+erp-notification = { workspace = true }
+erp-order-to-cash = { workspace = true }
+erp-party = { workspace = true }
+erp-permissions = { workspace = true }
+erp-procure-to-pay = { workspace = true }
+erp-procurement = { workspace = true }
+erp-query-error = { workspace = true }
+erp-returns = { workspace = true }
+erp-sales = { workspace = true }
+erp-supplier = { workspace = true }
+erp-supplier-catalog = { workspace = true }
+erp-supplier-orders = { workspace = true }
+erp-supply = { workspace = true }
+erp-supply-settlement = { workspace = true }
+erp-support = { workspace = true }
+erp-warehouse = { workspace = true }
+erp-workflow = { workspace = true }
+futures-util = { workspace = true }
+id-generator = { workspace = true }
+jwt = { workspace = true }
+jwt-hmac = { workspace = true }
+jwt-sha2 = { workspace = true }
+mime = "0.3"
+mongodb = { workspace = true }
+opentelemetry = { workspace = true }
+opentelemetry_sdk = { workspace = true }
+persistence-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_path_to_error = "0.1"
+storage = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "sync", "time", "rt-multi-thread", "net"] }
+tracing = { workspace = true }
+tracing-opentelemetry = { workspace = true }
+uuid = { workspace = true }
+validator = { workspace = true }
+
+[dev-dependencies]
+tower = { workspace = true }

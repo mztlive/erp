@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 REGISTRY_PATH = Path(__file__).with_name("crate-layers.json")
-LAYERS = {"domains", "orchestration", "read-models", "adapters", "foundation", "platform", "testing", "apps", "configuration"}
+LAYERS = {"domains", "orchestration", "read-models", "adapters", "foundation", "platform", "testing", "bin", "application", "configuration"}
 
 
 @functools.lru_cache(maxsize=1)
@@ -70,7 +70,7 @@ def dependency_errors(edges: Any) -> list[str]:
     """按 crate 层次和编排直接依赖登记检查 normal/build/dev 边，供领域门禁报告违反分层的依赖。"""
     registry = load_registry()
     errors: list[str] = []
-    upper_layers = {"domains", "orchestration", "read-models", "adapters", "apps"}
+    upper_layers = {"domains", "orchestration", "read-models", "adapters", "bin", "application"}
     for edge in edges:
         src, dst, kind = edge.from_package, edge.to_package, edge.kind
         source = registry.get(src)
@@ -88,20 +88,22 @@ def dependency_errors(edges: Any) -> list[str]:
         if layer == "orchestration":
             if dst not in source.get("dependencies", []):
                 errors.append(f"编排直接依赖未登记: {label}")
-            if target_layer in {"adapters", "apps"}:
+            if target_layer in {"adapters", "bin", "application"}:
                 errors.append(f"编排不得依赖具体适配器或应用: {label}")
-        if layer == "domains" and target_layer in {"orchestration", "read-models", "adapters", "apps"}:
+        if layer == "domains" and target_layer in {"orchestration", "read-models", "adapters", "bin", "application"}:
             errors.append(f"领域不得依赖编排、读模型、适配器或应用: {label}")
-        if layer == "read-models" and target_layer in {"read-models", "orchestration", "adapters", "apps", "configuration"}:
+        if layer == "read-models" and target_layer in {"read-models", "orchestration", "adapters", "bin", "application", "configuration"}:
             errors.append(f"读模型的业务依赖须指向领域，禁止同层及上层依赖: {label}")
-        if layer == "adapters" and target_layer in {"orchestration", "read-models", "apps"}:
+        if layer == "adapters" and target_layer in {"orchestration", "read-models", "bin", "application"}:
             errors.append(f"适配器不得依赖编排、读模型或应用: {label}")
         if layer in {"foundation", "platform"} and target_layer in upper_layers:
             errors.append(f"基础或技术 crate 不得依赖 ERP 上层: {label}")
         if target_layer == "testing" and kind != "dev":
             errors.append(f"测试辅助仅允许 dev-dependency: {label}")
-        if dst == "erp-demo-data" and layer != "apps":
+        if dst == "erp-demo-data" and layer not in {"bin", "application"}:
             errors.append(f"演示数据仅允许由应用入口按需调用: {label}")
-        if src == "erp-server" and dst == "cli":
-            errors.append(f"erp-server 不得依赖 cli: {label}")
+        if layer == "application" and target_layer == "bin":
+            errors.append(f"共享应用装配不得依赖进程专属代码: {label}")
+        if src in {"erp-server", "erp-worker"} and dst == "cli":
+            errors.append(f"{src} 不得依赖 cli: {label}")
     return errors

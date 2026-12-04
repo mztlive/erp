@@ -12,7 +12,7 @@ import tempfile
 import tomllib
 
 BACKEND = Path(__file__).resolve().parent.parent
-SERVER = BACKEND / "apps/erp-server"
+SERVER = BACKEND / "bin/http"
 CLIENT_OUTPUT = BACKEND.parent / "erp-client/lib"
 GENERATED_FILES = ("permissions.generated.ts", "audit-actions.generated.ts")
 

@@ -24,7 +24,7 @@ API 的 `app.port` 使用 `10001`；Worker 使用 `10002`，并保存为 `backen
 
 ```bash
 cargo run -p erp-server --bin web-api -- --config-path ./config.toml
-cargo run -p erp-server --bin erp-worker -- --config-path ./config.worker.local.toml
+cargo run -p erp-worker --bin erp-worker -- --config-path ./config.worker.local.toml
 ```
 
 API 固定不运行后台任务。Worker 必须装配供应商跟踪能力，并加载完整 XXL-JOB 配置；不支持内嵌模式或本地周期调度。

@@ -1,21 +1,23 @@
 # ERP Backend
 
-Build ERP HTTP and CLI entrypoints from domain crates, named processes, and read models. Keep business rules and persistence with their owning domain.
+Build ERP HTTP, worker and CLI entrypoints from domain crates, named processes, and read models. Keep business rules and persistence with their owning domain.
 
 ## What’s Included
 
-- **Server application (`apps/erp-server`)**: JWT authentication for ERP operators, Casbin RBAC backed by MongoDB, account management, and authenticated image upload to S3-compatible object storage.
-- **Ops CLI (`apps/cli`)**: Initialize the super admin or reset an existing admin password. Commands may reuse `erp_server::wiring` through a one-way dependency while keeping an independent CLI runtime.
+- **Web API (`bin/http`)**: JWT authentication for ERP operators, Casbin RBAC backed by MongoDB, account management, and authenticated image upload to S3-compatible object storage.
+- **Ops CLI (`bin/cli`)**: Initialize the super admin or reset an existing admin password. Commands run in an independent CLI runtime.
 - **Persistence (`crates/foundation/persistence-core`)**: Generic repositories, executors, transaction support, and Mongo helpers. Domain crates own concrete repositories, collection accessors, and index definitions.
 - **Business domains (`crates/domains/erp-*`)**: 19 domains own entities, DTOs, rules, repositories and services. Cross-domain writes belong to their owning orchestration crate; mixed queries belong to the responsible crate under `crates/read-models/`. Ordinary domains must not depend on other business domains.
 - **Shared crates (`crates/`)**: coordination-free UUID generation (`id-generator`), S3-compatible object storage (`storage`), and proc macros for entities and permissions.
 
 ## Project Layout
 
-- `apps/erp-server/` – Axum entrypoint, routes, authentication/rate-limit middleware, Casbin authorization, and handlers (`http/handler/`), independent Worker (`worker/`), shared composition (`wiring/`) and process lifecycle (`runtime/`).
-- `apps/cli/` – Operator CLI for `init-admin` and `reset-password`.
+- `bin/http/` – Web API entrypoint, top-level router, shared HTTP infrastructure in `core/`, and business-specific HTTP packages.
+- `bin/worker/` – Background task execution, job registration, probes and XXL-JOB protocol.
+- `application/` – Service and authorization wiring, import and approval composition, and shared process initialization.
+- `bin/cli/` – Operator CLI for `init-admin` and `reset-password`.
 - `crates/foundation/` – Shared values (`erp-core`), permission values and catalog (`erp-permissions`), application contracts (`application-core`) and persistence mechanisms (`persistence-core`).
-- `apps/erp-server/README.md` – Required ownership, process startup and shutdown contracts.
+- `bin/http/README.md` – Required ownership, process startup and shutdown contracts.
 - `crates/read-models/` – Cross-domain queries and projections for business documents, the customer center, the workbench, catalog, returns, supplier operations, reporting and the sales timeline.
 - Other `crates/domains/erp-*` – Business domains with independent normal/build/dev dependency boundaries.
 - Legacy `database/tests` and `services/tests` – Historical archives only; preserve bytes and exclude them from Cargo targets.

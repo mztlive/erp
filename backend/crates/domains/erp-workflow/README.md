@@ -30,7 +30,7 @@
 1. **业务 Process 发起。** [采购提交](../../orchestration/erp-procure-to-pay/src/procure_to_pay/submission.rs)在自己的事务中复验采购单对象权限，识别原命令回放，然后由[提交准备](../../orchestration/erp-procure-to-pay/src/procure_to_pay/submission/preparation.rs)推进采购领域状态、准备冻结提交资料，并读取绑定的定义图和启动回执。本域的[定义与回执读取](src/service/approval/read.rs)按有序作用域取首个命中回执；命中不代表载荷和结果已核验。业务入口核对定义版本、命令身份与专属资格后，用[启动输入装配](src/service/approval/execution/start_input.rs)冻结节点审批人及其资格。
 2. **BPM 只计算。** 本域 `prepare_start`、`prepare_decision` 等入口调用 [bpm](../../platform/bpm/README.md)。引擎使用传入的图、状态、ID、时间和资格，返回 `TransitionPlan`、事件及任务意图，决定推进、终结或受阻等结果；它不查询账号或数据库、不创建 ERP 工作项，也不执行业务单据动作。
 3. **共有启动步骤落地。** [采购启动写入](../../orchestration/erp-procure-to-pay/src/procure_to_pay/start_approval/start_persist.rs)先用审批回执唯一键仲裁并发，再保存采购提交；[erp-approval-runtime](../../orchestration/erp-approval-runtime/README.md)在同一 `Executor` 上调用本域仓储保存实例、入口执行和审批人绑定，通过注入的 `ApprovalRuntimePort` 冻结材料、保存主体快照和启动抄送，最后按计划创建继承该快照链路的入口任务。这个编排库还复用绑定和材料授权复验、撤回抄送及精确启动回放；回放只认原回执指定的实例，不改选最新实例，也不重做提交写入。普通单据撤回的[运行事实与输入构造](src/service/approval/execution/cancel_prepare.rs)在本域，全程沿用调用方执行器。
-4. **工作项触发审批决定。** [HTTP 入口](../../../apps/erp-server/src/http/handler/approval_instance/mod.rs)转交 `ApprovalRuntimeService::submit_decision`。[决定用例](src/service/approval/execution/runtime_service/decision_apply.rs)按任务 ID 和期望版本核对当前责任链，经统一授权及当前、下一节点所需的资格复验后调用引擎形成决定计划。新决定先写唯一回执；最终通过或终态驳回按政策调用 `ApprovalDomainActionPort`。[应用动作注册表](../../../apps/erp-server/src/wiring/approval_dispatch/action_registry.rs)把采购最终通过分派到 [erp-procure-to-pay](../../orchestration/erp-procure-to-pay/README.md) 的[采购生效步骤](../../orchestration/erp-procure-to-pay/src/procure_to_pay/formalization_root.rs)，业务写入复用审批事务。随后本域按版本及状态条件推进实例与节点执行，完成或关闭原任务、按计划创建新任务，并保存通知 Outbox 和审计。或签节点首个有效决定结束节点，其余开放任务在同一事务中关闭；终态回放仍须核验原决定身份和当前权限，不再次执行业务动作。
+4. **工作项触发审批决定。** [HTTP 入口](../../../bin/http/approvals/src/approval_instance/mod.rs)转交 `ApprovalRuntimeService::submit_decision`。[决定用例](src/service/approval/execution/runtime_service/decision_apply.rs)按任务 ID 和期望版本核对当前责任链，经统一授权及当前、下一节点所需的资格复验后调用引擎形成决定计划。新决定先写唯一回执；最终通过或终态驳回按政策调用 `ApprovalDomainActionPort`。[应用动作注册表](../../../application/approval-dispatch/src/approval_dispatch/action_registry.rs)把采购最终通过分派到 [erp-procure-to-pay](../../orchestration/erp-procure-to-pay/README.md) 的[采购生效步骤](../../orchestration/erp-procure-to-pay/src/procure_to_pay/formalization_root.rs)，业务写入复用审批事务。随后本域按版本及状态条件推进实例与节点执行，完成或关闭原任务、按计划创建新任务，并保存通知 Outbox 和审计。或签节点首个有效决定结束节点，其余开放任务在同一事务中关闭；终态回放仍须核验原决定身份和当前权限，不再次执行业务动作。
 
 本域直接使用 [erp-identity 的公开授权服务](../erp-identity/README.md#业务授权-api)，并提供本域对象事实与查询映射；其他业务领域的来源事实、授权就绪检查、审计及动作实现由 Process 或应用接入。本域不依赖业务 Process、`erp-approval-runtime` 或应用。跨域材料与履约聚合由 [erp-read-workbench](../../read-models/erp-read-workbench/README.md) 组装，不能借任务查询权限绕过材料授权。术语与统一分工见[总索引](../../README.md#代码中常见名称的含义)。
 
@@ -49,7 +49,7 @@
 
 ## 任务统一授权
 
-应用在[授权组合根](../../../apps/erp-server/src/wiring/authorization/mod.rs)登记固定的 `work_item:list`、`work_item:detail`、`work_item:manage` 映射和对象事实；`WorkItemReadService::new` 接收已装配的 `AuthorizationService`。权限规则由 identity 解释，调用方不传入自定义政策或 Mapping。
+应用在[授权组合根](../../../application/core/src/wiring/authorization/mod.rs)登记固定的 `work_item:list`、`work_item:detail`、`work_item:manage` 映射和对象事实；`WorkItemReadService::new` 接收已装配的 `AuthorizationService`。权限规则由 identity 解释，调用方不传入自定义政策或 Mapping。
 
 | 入口 | 授权执行 |
 | --- | --- |

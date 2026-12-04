@@ -26,9 +26,9 @@
       ]
     },
     "cli": {
-      "layer": "apps",
+      "layer": "bin",
       "paths": [
-        "apps/cli"
+        "bin/cli"
       ]
     },
     "config": {
@@ -871,69 +871,69 @@
       ]
     },
     "erp-app": {
-      "layer": "apps",
+      "layer": "application",
       "paths": [
-        "apps/erp-app"
+        "application/core"
       ]
     },
     "erp-http-approvals": {
-      "layer": "apps",
+      "layer": "bin",
       "paths": [
-        "apps/erp-http-approvals"
+        "bin/http/approvals"
       ]
     },
     "erp-http-commerce": {
-      "layer": "apps",
+      "layer": "bin",
       "paths": [
-        "apps/erp-http-commerce"
+        "bin/http/commerce"
       ]
     },
     "erp-http-platform": {
-      "layer": "apps",
+      "layer": "bin",
       "paths": [
-        "apps/erp-http-platform"
+        "bin/http/platform"
       ]
     },
     "erp-http-supply": {
-      "layer": "apps",
+      "layer": "bin",
       "paths": [
-        "apps/erp-http-supply"
+        "bin/http/supply"
       ]
     },
     "erp-http-trade": {
-      "layer": "apps",
+      "layer": "bin",
       "paths": [
-        "apps/erp-http-trade"
+        "bin/http/trade"
       ]
     },
     "erp-approval-dispatch": {
-      "layer": "apps",
+      "layer": "application",
       "paths": [
-        "apps/erp-approval-dispatch"
+        "application/approval-dispatch"
       ]
     },
     "erp-flow-wiring": {
-      "layer": "apps",
+      "layer": "application",
       "paths": [
-        "apps/erp-flow-wiring"
+        "application/flow"
       ]
     },
     "erp-import-wiring": {
-      "layer": "apps",
+      "layer": "application",
       "paths": [
-        "apps/erp-import-wiring"
+        "application/import"
       ]
     },
     "erp-timeline-access": {
-      "layer": "apps",
+      "layer": "application",
       "paths": [
-        "apps/erp-timeline-access"
+        "application/timeline-access"
       ]
     },
     "erp-server": {
-      "layer": "apps",
+      "layer": "bin",
       "paths": [
-        "apps/erp-server"
+        "bin/http"
       ]
     },
     "erp-notification": {
@@ -946,6 +946,30 @@
       "layer": "foundation",
       "paths": [
         "crates/foundation/erp-permissions"
+      ]
+    },
+    "erp-worker": {
+      "layer": "bin",
+      "paths": [
+        "bin/worker"
+      ]
+    },
+    "erp-http-core": {
+      "layer": "bin",
+      "paths": [
+        "bin/http/core"
+      ]
+    },
+    "erp-http-import": {
+      "layer": "bin",
+      "paths": [
+        "bin/http/import"
+      ]
+    },
+    "erp-runtime": {
+      "layer": "application",
+      "paths": [
+        "application/runtime"
       ]
     }
   }

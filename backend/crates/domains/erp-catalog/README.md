@@ -36,7 +36,7 @@
 
 ### 事实与权限：归谁维护，与是否有权编辑是两件事
 
-打开保温杯档案或编辑 500 mL SKU 时，商品的 `maintainer_user_id`、`business_org_unit_id` 和记录版本是可读取的对象事实，创建人不是维护人的替代值。建档以即将保存的真实商品事实做候选授权；修改已有 SKU 时，对其所属商品用固定动作做对象授权，并核对相应版本，不能以查到商品或通过按钮权限检查代替。事实和固定 Mapping 由[应用授权装配](../../../apps/erp-server/src/wiring/authorization/master.rs)接入；权限定义归 `erp-permissions`，[`erp-identity::AuthorizationService`](../erp-identity/README.md#业务授权-api)解释策略。本域不解释角色条款、不组合权限范围，也不构造授权结果。
+打开保温杯档案或编辑 500 mL SKU 时，商品的 `maintainer_user_id`、`business_org_unit_id` 和记录版本是可读取的对象事实，创建人不是维护人的替代值。建档以即将保存的真实商品事实做候选授权；修改已有 SKU 时，对其所属商品用固定动作做对象授权，并核对相应版本，不能以查到商品或通过按钮权限检查代替。事实和固定 Mapping 由[应用授权装配](../../../application/core/src/wiring/authorization/master.rs)接入；权限定义归 `erp-permissions`，[`erp-identity::AuthorizationService`](../erp-identity/README.md#业务授权-api)解释策略。本域不解释角色条款、不组合权限范围，也不构造授权结果。
 
 [公司商品列表及详情](../../read-models/erp-read-catalog/src/catalog_center/scope.rs)使用本次读取阶段的编译凭证，在分页和计数前应用授权条件；用户筛选只能缩小结果。[详情下的 SKU 与修订](src/service/catalog/product_detail.rs)还须核对对子资源所属商品的访问权限。读取前后检查凭证与当前阶段是否匹配，交付前由身份服务复验：同一快照内核对执行边界和有效期，非事务读取还须重读身份、权限范围及动态事实依赖；凭证不得跨请求、事务或阶段复用。公司商品池是另一个读取入口，[校验固定操作权限](../../read-models/erp-read-catalog/src/catalog_center/mod.rs)，不替代档案对象授权。
 
@@ -44,7 +44,7 @@
 
 [上下架用例](src/service/catalog/listing.rs)在 SKU 上保存上架状态，SPU 只按启用 SKU 汇总上架结果；例如，仅上架 500 mL 时，两个 SKU 均启用的保温杯显示部分上架。新 SKU 默认未上架；旧数据缺少上架字段时按已上架读取，但仍须满足可售条件。即使 500 mL 已上架，在资格业务日也必须满足商品与 SKU 均启用、当前修订启用且已生效、已维护公司一件代发参考价，并有至少一条启用、条款有效且当前可供的供给，才能进入[公司商品池](src/repository/catalog/sellable_query.rs)。商品池是只读投影，不产生独立商品身份，也不暴露供应商采购成本和税率。
 
-[erp-supply](../erp-supply/README.md) 维护「某供应商供应 500 mL SKU」的供给关系、采购价格、税率和可供状态，以及供应商侧履约和结算；[erp-inventory](../erp-inventory/README.md) 维护仓内数量与预占。商品域通过 [CatalogSupplyQueryPort](src/ports/supply.rs)声明商品列表、供给覆盖、可售分页与精确资格复验的合同，由[应用装配](../../../apps/erp-app/src/wiring/catalog_supply_query/mod.rs)组合商品与供给仓储。销售提交按所选 `sku_id` 和 `sku_revision_id` [实时复验](../../orchestration/erp-order-to-cash/src/order_to_cash/adapters/catalog.rs)；之前出现在列表里，不代表下架、断供或换修订后还能沿用原选择。
+[erp-supply](../erp-supply/README.md) 维护「某供应商供应 500 mL SKU」的供给关系、采购价格、税率和可供状态，以及供应商侧履约和结算；[erp-inventory](../erp-inventory/README.md) 维护仓内数量与预占。商品域通过 [CatalogSupplyQueryPort](src/ports/supply.rs)声明商品列表、供给覆盖、可售分页与精确资格复验的合同，由[应用装配](../../../application/core/src/wiring/catalog_supply_query/mod.rs)组合商品与供给仓储。销售提交按所选 `sku_id` 和 `sku_revision_id` [实时复验](../../orchestration/erp-order-to-cash/src/order_to_cash/adapters/catalog.rs)；之前出现在列表里，不代表下架、断供或换修订后还能沿用原选择。
 
 ### API 选品与来源同步：同一个商品可以多家供货，展示资料只有一个来源
 

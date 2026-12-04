@@ -57,7 +57,7 @@
 
 ### 协作示例
 
-审批人通过采购审批的当前节点时，`erp-workflow` 核验工作项和人员资格，再向 BPM 提交决定。BPM 返回当前节点的完成意图，以及下一节点的派发或阻塞计划；若是末节点，则返回最终通过计划。工作流按政策经动作端口调用[应用动作注册表](../../../apps/erp-server/src/wiring/approval_dispatch/action_registry.rs)，由所属业务 Process 在原事务中执行采购生效，再由工作流落地审批状态和工作项变更。BPM 不直接调用其中任何一步。
+审批人通过采购审批的当前节点时，`erp-workflow` 核验工作项和人员资格，再向 BPM 提交决定。BPM 返回当前节点的完成意图，以及下一节点的派发或阻塞计划；若是末节点，则返回最终通过计划。工作流按政策经动作端口调用[应用动作注册表](../../../application/approval-dispatch/src/approval_dispatch/action_registry.rs)，由所属业务 Process 在原事务中执行采购生效，再由工作流落地审批状态和工作项变更。BPM 不直接调用其中任何一步。
 
 ## 验证要求
 

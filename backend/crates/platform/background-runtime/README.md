@@ -44,9 +44,9 @@
 
 停止信号为 `watch::Receiver<bool>`：值为 `true` 或所有发送端关闭均视为停止。`periodic` 在轮次边界检查，间隔等待可由信号变化唤醒；runner 还在调用每个适配器前检查。不再开始下一轮或调用下一个适配器，但不会取消正在等待的 `run_due()` 或独立回调；若需在当前批次内更早停止领取，由业务在其安全边界检查。常驻轮询退出后，runner 按登记顺序等待所有适配器的 `drain()`，不在通用层设置排空超时。
 
-[应用 Worker](../../../apps/erp-server/src/worker/mod.rs) 复用 `wiring` 已装配的资源和业务入口，负责按顺序登记具体任务、启动循环、广播停止信号并监督意外退出。以[供应商目录适配器](../../orchestration/erp-supplier-catalog/src/background/supplier_catalog_adapter.rs)为例，应用将同一实例交给 runner 和 [XXL-JOB 入口](../../../apps/erp-server/src/worker/xxl/mod.rs)：XXL-JOB 触发生成到期任务并持久化，runner 轮询消费和恢复已有任务；适配器自行控制派生工作的并发和排空，超时后沿原检查点恢复。业务继续按原有顺序认领、处理和保存，不因预算耗尽或退出丢弃已持久化工作。
+[应用 Worker](../../../bin/worker/src/lib.rs) 复用 `wiring` 已装配的资源和业务入口，负责按顺序登记具体任务、启动循环、广播停止信号并监督意外退出。以[供应商目录适配器](../../orchestration/erp-supplier-catalog/src/background/supplier_catalog_adapter.rs)为例，应用将同一实例交给 runner 和 [XXL-JOB 入口](../../../bin/worker/src/xxl/mod.rs)：XXL-JOB 触发生成到期任务并持久化，runner 轮询消费和恢复已有任务；适配器自行控制派生工作的并发和排空，超时后沿原检查点恢复。业务继续按原有顺序认领、处理和保存，不因预算耗尽或退出丢弃已持久化工作。
 
-[应用进程](../../../apps/erp-server/src/runtime/server.rs) 先关闭新工作入口，再等待 Worker 与 HTTP 排空；当前总预算为 60 秒，超时返回进程错误。预算不属于 runner，也不保证所有业务任务在关停前完成；未完成工作按原持久状态恢复或核实。详见[服务端执行与退出合同](../../../apps/erp-server/README.md#执行与退出合同)。
+[应用进程](../../../bin/worker/src/server.rs) 先关闭新工作入口，再等待 Worker 与 HTTP 排空；当前总预算为 60 秒，超时返回进程错误。预算不属于 runner，也不保证所有业务任务在关停前完成；未完成工作按原持久状态恢复或核实。详见[服务端执行与退出合同](../../../bin/http/README.md#执行与退出合同)。
 
 ## 验证要求
 

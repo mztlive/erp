@@ -42,17 +42,18 @@ git-fetch-with-cli = true
 EOF
 
 COPY Cargo.toml Cargo.lock ./
-COPY apps ./apps
+COPY bin ./bin
+COPY application ./application
 COPY config ./config
 COPY crates ./crates
 
-# erp-server/build.rs writes frontend audit and permission catalogs beside /app.
+# bin/http/build.rs writes frontend audit and permission catalogs beside /app.
 RUN mkdir -p /erp-client/lib
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/app/target \
-    cargo build --locked --release -p erp-server --bin web-api --bin erp-worker \
+    cargo build --locked --release -p erp-server -p erp-worker --bins \
     && install -D /app/target/release/web-api /tmp/bin/web-api \
     && install -D /app/target/release/erp-worker /tmp/bin/erp-worker
 

@@ -28,7 +28,7 @@
 
 - [`bpm`](../../platform/bpm/src/engine/mod.rs) 根据定义图、命令和已确认的人员资格，计算流程迁移、事件及任务意图；不读取数据库、不判断 ERP 权限，也不创建工作项。
 - [`erp-workflow`](../../domains/erp-workflow/src/lib.rs) 管理 ERP 审批政策、定义绑定、运行事实、工作项和抄送等合同。其 [`prepare_start`](../../domains/erp-workflow/src/service/approval/execution/start.rs) 根据命令身份区分回放与新启动；新启动调用 BPM 并生成待写计划 `PlannedWrites`。工作流自己的 `ApprovalRuntimeService` 承接实例读取和审批决定等用例，不是本 crate 的 `ApprovalRuntime`。
-- 业务 Process 负责单据授权、业务校验和写入，持有事务并决定何时调用共有步骤。审批决定若触发领域动作，由工作流经 `ApprovalDomainActionPort` 调用[应用的动作注册表](../../../apps/erp-server/src/wiring/approval_dispatch/action_registry.rs)，再路由给所属业务 Process；本 crate 不参与动作分派。
+- 业务 Process 负责单据授权、业务校验和写入，持有事务并决定何时调用共有步骤。审批决定若触发领域动作，由工作流经 `ApprovalDomainActionPort` 调用[应用的动作注册表](../../../application/approval-dispatch/src/approval_dispatch/action_registry.rs)，再路由给所属业务 Process；本 crate 不参与动作分派。
 
 ### 启动写入与事务
 
@@ -48,7 +48,7 @@
 
 ### 授权装配与附件读取
 
-[应用组合层](../../../apps/erp-server/src/wiring/approval_runtime.rs) 注入共享 `AuthorizationService`、RBAC、具体 `WorkflowAuthorizationPort` 和 `WorkflowAuditPort`；构造不执行 I/O。除启动快照和撤回抄送外，`ApprovalRuntimePort` 还提供以下入口：
+[应用组合层](../../../application/core/src/wiring/approval_runtime.rs) 注入共享 `AuthorizationService`、RBAC、具体 `WorkflowAuthorizationPort` 和 `WorkflowAuditPort`；构造不执行 I/O。除启动快照和撤回抄送外，`ApprovalRuntimePort` 还提供以下入口：
 
 - `bind_document`：在创建事务中按工作流政策处理定义绑定。必须审批时校验当前发布定义及人员资格，写审计并返回绑定；免审时只登记政策事实，返回 `None`。
 - `revalidate_binding`：在调用方传入的定义图上复验指定审批人的岗位分离、当前资格及所需订单事实。`source_readable` 通过注入的授权端口检查来源可读性，来源取证或授权设施报错时不当作普通不可读。
@@ -56,4 +56,4 @@
 
 消费方按变体转换本 crate 的错误，不把未知提交、回执竞争或瞬态事务冲突压成普通冲突。
 
-读取时，`readable` 根据精确实例或抄送回执检查当前资格和冻结附件允许清单。只有开票审批的独立当前销售来源入口可显式传销售版本，抄送不能走此路径。首次读取在获取文件元数据时记录敏感审计，比对文件与允许清单中的引用，拒绝已销毁或安全扫描标记为拒绝、隔离的文件，然后再次读取引用以复验资格。[HTTP 入口](../../../apps/erp-server/src/http/handler/approval_instance/materials.rs) 在事务外读取对象存储并校验字节；交付前调用 `revalidate` 重验读取资格、治理状态及文件版本、内容指纹和存储键，不重复写首次审计，存储键不进入响应。
+读取时，`readable` 根据精确实例或抄送回执检查当前资格和冻结附件允许清单。只有开票审批的独立当前销售来源入口可显式传销售版本，抄送不能走此路径。首次读取在获取文件元数据时记录敏感审计，比对文件与允许清单中的引用，拒绝已销毁或安全扫描标记为拒绝、隔离的文件，然后再次读取引用以复验资格。[HTTP 入口](../../../bin/http/approvals/src/approval_instance/materials.rs) 在事务外读取对象存储并校验字节；交付前调用 `revalidate` 重验读取资格、治理状态及文件版本、内容指纹和存储键，不重复写首次审计，存储键不进入响应。

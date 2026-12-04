@@ -99,7 +99,7 @@ export E2E_REPORT_ROOT="$E2E_DISK/reports"
 export E2E_BASE_URL=http://127.0.0.1:3100
 export PYTHONDONTWRITEBYTECODE=1
 mkdir -p "$TMPDIR" "$PWTEST_CACHE_DIR"
-(cd backend && cargo build -p erp-server --bins --locked)
+(cd backend && cargo build -p erp-server -p erp-worker --bins --locked)
 python3 scripts/run-e2e-parallel.py all --config "$E2E_DISK/source.toml"
 ```
 

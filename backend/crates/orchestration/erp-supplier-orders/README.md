@@ -26,7 +26,7 @@
 
 - [供给域 `erp-supply`](../../domains/erp-supply/README.md) 持有连接、订单执行状态、供应商履约及结算规则，并定义[供应商协议 Port](../../domains/erp-supply/src/ports/connector/README.md)。采购生效修订由采购域管理；预存款账户、占用和账务规则由[财务域](../../domains/erp-finance/src/service/supplier_deposit/mod.rs)管理；回调及消息接收记录由集成域管理。
 - 本 crate 用领域服务、仓储和 Port 完成跨域编排。同一业务事务的持久化步骤沿用调用方提供的 `Executor`，不在事务中发送供应商 HTTP 请求。直发草稿准备和正式直发过账复用 [`erp-fulfillment-execution`](../erp-fulfillment-execution/README.md)，依赖不反向指向本库。
-- [服务端组合根](../../../apps/erp-server/src/wiring/application/supplier_connectors.rs)将部署配置启用的协议适配器（如[蛋糕叔叔](../../adapters/erp-connector-dangaoshushu/README.md)、[京东 VOP](../../adapters/erp-connector-jd-vop/README.md)）注册到 `SupplierConnectorRegistry`。适配器负责供应商 HTTP、协议验签、请求与响应转换及失败分类；本库按连接和可用能力选择 Port，不依赖具体 connector crate，也不因注册了协议就假定具备写能力。[应用注入点](../../../apps/erp-server/src/wiring/application/supplier_operations.rs)还通过 `SupplierMessageCatalog` 接入目录应用，通过 `OrdersPaymentTasks` 在资金事实应用后同步原付款任务。
+- [服务端组合根](../../../application/core/src/wiring/application/supplier_connectors.rs)将部署配置启用的协议适配器（如[蛋糕叔叔](../../adapters/erp-connector-dangaoshushu/README.md)、[京东 VOP](../../adapters/erp-connector-jd-vop/README.md)）注册到 `SupplierConnectorRegistry`。适配器负责供应商 HTTP、协议验签、请求与响应转换及失败分类；本库按连接和可用能力选择 Port，不依赖具体 connector crate，也不因注册了协议就假定具备写能力。[应用注入点](../../../application/core/src/wiring/application/supplier_operations.rs)还通过 `SupplierMessageCatalog` 接入目录应用，通过 `OrdersPaymentTasks` 在资金事实应用后同步原付款任务。
 
 ### 下单：先提交意图，再调用供应商
 

@@ -46,9 +46,9 @@
 
 #### 调用人和预制审计
 
-[管理端认证中间件](../../../apps/erp-server/src/http/middleware/authentication.rs)验签并核实当前账号后，将 `AuditActor` 放入请求扩展，附上当时取得的显示名及已有追踪号。`AuditActor` 不是授权凭证，也不决定审计动作或目标。`AuditContext::from` 保留身份与可选快照，事件序号从 1 开始；没有名称或请求号就保持缺失，不查询账号补齐。
+[管理端认证中间件](../../../bin/http/core/src/http/middleware/authentication.rs)验签并核实当前账号后，将 `AuditActor` 放入请求扩展，附上当时取得的显示名及已有追踪号。`AuditActor` 不是授权凭证，也不决定审计动作或目标。`AuditContext::from` 保留身份与可选快照，事件序号从 1 开始；没有名称或请求号就保持缺失，不查询账号补齐。
 
-[主体领域的预制审计](../../domains/erp-party/src/ports/audit.rs)保留自己的 `PreparedPartyAudit` 和 `PartyAuditPort`，用 `AuditContext` 与宏搬运操作人、名称、请求关联和序号。共享上下文不生成审计事件 ID 或持久化元数据，不替代安全校验；[组合层适配器](../../../apps/erp-server/src/wiring/audit_conversion.rs)还原事件时重新校验。业务动作、目标及事件顺序由用例按[审计合同](../../../docs/audit-logging.md)决定。
+[主体领域的预制审计](../../domains/erp-party/src/ports/audit.rs)保留自己的 `PreparedPartyAudit` 和 `PartyAuditPort`，用 `AuditContext` 与宏搬运操作人、名称、请求关联和序号。共享上下文不生成审计事件 ID 或持久化元数据，不替代安全校验；[组合层适配器](../../../application/core/src/wiring/audit_conversion.rs)还原事件时重新校验。业务动作、目标及事件顺序由用例按[审计合同](../../../docs/audit-logging.md)决定。
 
 #### 命令回放与只读查证
 
@@ -59,7 +59,7 @@
 #### 错误类型与等待边界
 
 - 共享 `Error` 只有 `Internal`、`ValidationError` 和 `InvalidInput`；后两者归为 `ErrorClass::BusinessRule`。`ValidationIssues` 保留字段路径和可公开的说明，不携带原始输入；跨层不得压成一条字符串。
-- [退货逆向领域错误](../../domains/erp-returns/src/error.rs)用共享宏转换校验错误并保留字段明细，为领域错误实现分类；领域自己拥有 `ConflictError`、`Forbidden`、`OutcomeUnknown` 等变体。提交结果未知归 `Internal` 类，但保留原变体与来源，不当作可重试冲突。[HTTP 错误映射](../../../apps/erp-server/src/http/errors.rs)负责状态码、公开错误码与字段明细，例如同键异载荷映射为 `409`，提交结果未知保留 `OUTCOME_UNKNOWN`。`ErrorClass` 不是 HTTP 状态码表；映射应使用类型和稳定错误码，不用展示文案推断错误。
+- [退货逆向领域错误](../../domains/erp-returns/src/error.rs)用共享宏转换校验错误并保留字段明细，为领域错误实现分类；领域自己拥有 `ConflictError`、`Forbidden`、`OutcomeUnknown` 等变体。提交结果未知归 `Internal` 类，但保留原变体与来源，不当作可重试冲突。[HTTP 错误映射](../../../bin/http/core/src/http/errors.rs)负责状态码、公开错误码与字段明细，例如同键异载荷映射为 `409`，提交结果未知保留 `OUTCOME_UNKNOWN`。`ErrorClass` 不是 HTTP 状态码表；映射应使用类型和稳定错误码，不用展示文案推断错误。
 - 仅在关键操作需要脱离等待方取消时显式使用 `await_owned`。任务启动后，取消等待不会取消该独立 Tokio 任务；操作错误原样返回，任务异常终止映射为内部错误。这不提供事务、自动重试或持久化任务调度。[身份策略事务](../../domains/erp-identity/src/service/iam/rbac/transaction.rs)用它保护提交和提交后的策略收尾，事务内容与一致性处理仍由身份领域负责。
 
 ## 验证要求

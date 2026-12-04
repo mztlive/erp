@@ -20,7 +20,7 @@
 
 ### 演示初始化入口
 
-管理端[路由](../../../apps/erp-server/src/http/routes/demo_master_data.rs)统一通过 JWT 认证；[处理器](../../../apps/erp-server/src/http/handler/demo_master_data/mod.rs)将已认证的 `AuditActor` 交给 `DemoMasterDataProcess<A>`。路由权限标记仅用于权限目录，授权由 Process 和正式业务用例执行。
+管理端[路由](../../../bin/http/platform/src/routes/demo_master_data.rs)统一通过 JWT 认证；[处理器](../../../bin/http/platform/src/demo_master_data/mod.rs)将已认证的 `AuditActor` 交给 `DemoMasterDataProcess<A>`。路由权限标记仅用于权限目录，授权由 Process 和正式业务用例执行。
 
 | 请求 | 用例与执行条件 |
 | --- | --- |
@@ -29,7 +29,7 @@
 | `POST /admin/demo-master-data` | `apply_chunk` 校验同一开关及生成权限，从 `cursor`（缺省为 `0`）起按固定清单每批最多处理 8 项，返回本批计数、`next_cursor` 和 `done`。 |
 | `DELETE /admin/demo-master-data` | `reset_database` 校验开关并按下述专门的超管授权重置整个目标数据库，而非按演示登记逐条删除。路由登记 `demo_master_data:remove`，仅具有该权限不足以重置。 |
 
-[系统管理页面的生成流程](../../../../erp-client/features/demo-master-data/hooks/queries.ts)先调用基础准备，再从 `0` 开始按 `next_cursor` 逐批调用，直到 `done`。两个写入口相互独立，`apply_chunk` 不会自动补建基础岗位。应用组合根的[工厂](../../../apps/erp-server/src/wiring/application.rs)读取当前配置快照中的 `demo.master_data`（默认关闭），注入目标数据库、共享 RBAC 与授权服务、S3 存储和图片指纹密钥；构造本身不写入。关闭时禁止基础准备、分批生成和重置，不得以测试或迁移为由绕过。
+[系统管理页面的生成流程](../../../../erp-client/features/demo-master-data/hooks/queries.ts)先调用基础准备，再从 `0` 开始按 `next_cursor` 逐批调用，直到 `done`。两个写入口相互独立，`apply_chunk` 不会自动补建基础岗位。应用组合根的[工厂](../../../application/core/src/wiring/application.rs)读取当前配置快照中的 `demo.master_data`（默认关闭），注入目标数据库、共享 RBAC 与授权服务、S3 存储和图片指纹密钥；构造本身不写入。关闭时禁止基础准备、分批生成和重置，不得以测试或迁移为由绕过。
 
 ### 资料构造与执行顺序
 
@@ -39,10 +39,10 @@
 
 ### 授权、事务与重试
 
-- **装配与操作身份。** Process 通过 `DemoRuntimePorts<A>` 接收已装配的领域服务、资料与供给命令、采购责任命令、工作项服务，以及工作流授权和审计 Port。`A` 必须实现 `WorkflowAuthorizationPort`；具体 `WorkflowAuth` 和外域适配器只在[应用组合根](../../../apps/erp-server/src/wiring/application/demo_data.rs)装配。各步骤沿用正式命令的身份与范围：例如新建客户用真实销售岗位，卡券创建、供给及上架用真实采购岗位；其余步骤按命令传递请求操作人，不借演示开关提升权限。
+- **装配与操作身份。** Process 通过 `DemoRuntimePorts<A>` 接收已装配的领域服务、资料与供给命令、采购责任命令、工作项服务，以及工作流授权和审计 Port。`A` 必须实现 `WorkflowAuthorizationPort`；具体 `WorkflowAuth` 和外域适配器只在[应用组合根](../../../application/core/src/wiring/application/demo_data.rs)装配。各步骤沿用正式命令的身份与范围：例如新建客户用真实销售岗位，卡券创建、供给及上架用真实采购岗位；其余步骤按命令传递请求操作人，不借演示开关提升权限。
 - **恢复与失败停止。** 字典、仓库、商品按演示登记的稳定种子键和实际主键确认归属，拒绝认领撞号的未登记资料；客户、供应商优先按原幂等键恢复创建回执关联的资料与主体。软删除恢复在同一审计事务内重验生成权限、读取当前版本并按版本恢复。供给命令键包含当前 SKU 与供应商主键，避免重建后回放旧关系。基础准备和生成批次都不是一个大事务：各正式命令沿用原有校验及事务，演示登记在正式写入后另存。阻断性校验、授权或写入失败时不继续后续生成，已提交的步骤不会随整批回滚；批次可用原游标重试，沿已有登记和回执继续，不保证自动认领尚未登记的撞号资料。图片字节先上传 S3，再由正式商品用例在同一数据库事务内登记文件资产并提交商品修订；对象上传不随数据库事务回滚。
 - **全库重置。** 只允许启用的后台 `admin` 本人，且必须直接持有启用的内建超管角色及其 `*:*` 授权。重置前读取目标数据库的非系统集合（包括未登记的历史集合）；在单个受授权策略版本约束的事务内复验身份与保留记录，按物理主键保留 `admin` 账号（含原密码）、内建超管角色、直接绑定、通配授权及策略版本记录，并对其余文档执行物理删除、检查残留。成功返回删除的文档总数，无游标；策略版本冲突或事务内失败不提交，提交结果未知不等于未执行。此操作会删除非演示业务数据、其他账号、审批配置和文件资产登记等，但不删除集合、索引或 S3 对象。只应在可清空的专用演示库启用。
-- **索引归属。** [服务端](../../../apps/erp-server/src/indexes.rs)和 [CLI](../../../apps/cli/src/indexes.rs)调用的 `ensure_indexes` 只登记 `demo_master_records.key` 的唯一索引 `uk_demo_master_records_key`，不受生成开关控制；其他集合和索引继续由各领域的公开索引入口唯一拥有。
+- **索引归属。** [服务端](../../../application/runtime/src/indexes.rs)和 [CLI](../../../bin/cli/src/indexes.rs)调用的 `ensure_indexes` 只登记 `demo_master_records.key` 的唯一索引 `uk_demo_master_records_key`，不受生成开关控制；其他集合和索引继续由各领域的公开索引入口唯一拥有。
 
 ### 验证要求
 

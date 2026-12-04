@@ -42,7 +42,7 @@
 
 ## 3. 增加独立自动授权处理
 
-[记录授权装配](../backend/apps/erp-server/src/wiring/authorization/resource_grants/) 根据事件与可信业务事实计算应有授权，由独立的 `erp-worker` 进程驱动消费。
+[记录授权装配](../backend/application/core/src/wiring/authorization/resource_grants/) 根据事件与可信业务事实计算应有授权，由独立的 `erp-worker` 进程驱动消费。
 
 | 触发事实 | 接收人 | 授权目标 |
 | --- | --- | --- |
@@ -71,18 +71,18 @@
 5. 支持按来源、资源类型和规则重算，并定期有界对账。历史读取从开票审批通过事实、正式分配记录及同事务事件重建，完成、转派状态不清除读取来源。
 6. 接入 worker 启停、监督和恢复机制，记录积压量、最老未完成时长、失败原因及最近应用版本。
 
-第 3 项实现合同见 [记录读取授权装配](../backend/apps/erp-server/README.md#记录读取授权装配)。业务事务追加事件、接口状态映射及前端刷新按第 4 项接入；上线前须完成真实数据库恢复与并发验收。
+第 3 项实现合同见 [记录读取授权装配](../backend/bin/http/README.md#记录读取授权装配)。业务事务追加事件、接口状态映射及前端刷新按第 4 项接入；上线前须完成真实数据库恢复与并发验收。
 
 ## 4. 接入业务查询和命令
 
 | 改动位置 | 执行内容 |
 | --- | --- |
 | [SalesAccess](../backend/crates/domains/erp-sales/src/service/sales_order/access.rs)、[销售查询范围](../backend/crates/domains/erp-sales/src/repository/sales_order/scope.rs) | 将销售单访问判定和查询范围生成接到统一权限接口，合并指定记录读取授权 |
-| [采购授权接线](../backend/apps/erp-server/src/wiring/purchase.rs) | 接入统一查询约束及指定采购单读取来源 |
+| [采购授权接线](../backend/application/core/src/wiring/purchase.rs) | 接入统一查询约束及指定采购单读取来源 |
 | [财务来源授权](../backend/crates/read-models/erp-read-finance/src/finance/funds_scope/source_authorization.rs)、[命令守卫](../backend/crates/read-models/erp-read-finance/src/finance/funds_scope/guard.rs)、[开票申请查询](../backend/crates/read-models/erp-read-finance/src/finance/funds_scope/request.rs) | 统一来源范围、列表、详情、分配候选及命令检查，替换 `authorized_sales_ids`、`FundsAccess::allows` 等分散判断 |
 | [应收创建](../backend/crates/orchestration/erp-finance-posting/src/finance_posting/receivable/account.rs)、[财务编排](../backend/crates/orchestration/erp-finance-posting/src/finance_posting/receivable/) | 在应收创建、回款提交、发票登记事务中检查实际来源集合与办理资格 |
 | [开票派工](../backend/crates/orchestration/erp-finance-posting/src/finance_posting/receivable/invoice_request/execution.rs)、[工作项服务](../backend/crates/domains/erp-workflow/src/service/work_item/)、[审批执行](../backend/crates/domains/erp-workflow/src/service/approval/execution/) | 在开票最终审批通过并创建执行任务、销售或采购审批节点正式分配的事务追加对应事件；将任务访问判定接到统一接口 |
-| [worker 装配](../backend/apps/erp-server/src/worker/mod.rs) | 装配自动授权消费、重试、重算与对账 |
+| [worker 装配](../backend/bin/worker/src/lib.rs) | 装配自动授权消费、重试、重算与对账 |
 | [客户往来](../erp-client/features/customer-receivables/)、[开票工作面](../erp-client/features/workspace/components/workspace-invoice-task.tsx) | 办理所需资料改由授权后的财务接口返回；展示授权处理状态，收到范围失效后刷新缓存 |
 
 查询统一按“授权范围与业务筛选 → 去重 → 分页、计数、汇总”执行，单条检查使用同一规则。财务数据按真实销售来源取数；跨单回款、发票只输出允许份额，完整操作检查全部必要来源。
@@ -97,7 +97,7 @@
 6. 可信正式来源已存在但授权未生成时，返回 HTTP 409、`RESOURCE_AUTHORIZATION_NOT_READY`；开票工作面每 2 秒重新查询资料，并提供手动刷新。该状态不得触发审批、派工或财务命令自动重放。授权修订纳入范围版本，`DATA_SCOPE_CHANGED` 继续由统一缓存订阅撤下旧结果并重新查询。
 7. 本人待办（`scope=mine`）列表与统计以持久化 `work_item` 为准：入口检查 `work_item:list`，按该动作自身 DataScope 收窄任务范围，再限定当前负责人为登录账号、状态为开放且未删除。不得绕过 WorkItem 自身 DataScope；配置为空或不覆盖本人时，列表和统计均不得包含该任务。来源销售单、采购单的功能权限、数据范围、指定记录授权就绪状态及办理资格不得作为本人任务可见性或计数条件。业务筛选只收窄该任务集合；关联资料仅用于展示与检索。转派、完成、关闭后按最新任务事实移出本人待办。任务详情、业务资料和办理命令分别执行各自访问与操作检查。
 
-本节接线生产第 3 节定义的四类事件。管理员授予、来源查询、永久撤销、事件重算和存量证据回填使用 [记录授权管理接口](../backend/apps/erp-server/README.md#记录授权管理接口)。回填只追加经过核验的授权事件，不得重放旧业务命令。
+本节接线生产第 3 节定义的四类事件。管理员授予、来源查询、永久撤销、事件重算和存量证据回填使用 [记录授权管理接口](../backend/bin/http/README.md#记录授权管理接口)。回填只追加经过核验的授权事件，不得重放旧业务命令。
 
 
 实施按“统一接口与存储 → 自动授权运行时 → 业务读写接入 → 存量回填与切换”推进。按对应审批通过及正式分配证据回填存量授权，按完整业务链路切换并移除对应旧判定。

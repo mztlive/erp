@@ -16,7 +16,7 @@ const MIN_SECRET_LEN: usize = 32;
 
 /// 用种子管理员的账号 ID 和以秒计的有效期签发后台 JWT，供路由测试作为 Bearer 凭据使用。
 /// 不依赖 Web API，但 `sub`、`exp` 及私有声明 `id`、`account`、`subject_kind`、`account_kind`、
-/// `account_version` 必须与 `apps/erp-server/src/http/auth/jwt.rs` 同步。
+/// `account_version` 必须与 `bin/http/core/src/http/auth/jwt.rs` 同步。
 /// HMAC-SHA256 密钥须与测试应用的 `app.secret` 一致，且至少 32 字节；密钥过短、HMAC 初始化失败
 /// 或签名失败时返回错误。
 pub fn mint_jwt(account_id: &str, secret: &str, exp_seconds: u64) -> Result<String> {

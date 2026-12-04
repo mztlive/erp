@@ -62,6 +62,7 @@ BPM_FORBIDDEN_PACKAGES = {
     "database",
     "services",
     "erp-server",
+    "erp-worker",
     "config",
     "mongodb",
     "axum",
@@ -71,7 +72,7 @@ PLANNED_DOMAIN_PACKAGES = FOUNDATION | COMPOSITION | BUSINESS_DOMAINS
 KINDS = ("normal", "build", "dev")
 REQUIRED_PACKAGES = (
     FOUNDATION | READ_MODELS | (BUSINESS_DOMAINS - {"erp-commerce"})
-    | {"bpm", "cli", "erp-server", "config", "entity-core", "entity-macros",
+    | {"bpm", "cli", "erp-server", "erp-worker", "config", "entity-core", "entity-macros",
        "storage", "aliyun-ocr", CONTRACT_RECOGNITION, "id-generator", "test-support",
        "background-runtime", "erp-connector-jd-vop", "erp-connector-dangaoshushu",
        "erp-master-data", "erp-data-import", "erp-supplier-catalog", "erp-supplier-orders",
@@ -359,10 +360,10 @@ def forbidden_graph_errors(graph: Graph) -> list[str]:
             errors.append(f"合同识别适配器必须由应用装配，领域和流程仅持有 Port: {label}")
         if src == CONTRACT_RECOGNITION and dst in (
             FOUNDATION | (BUSINESS_DOMAINS - {"erp-contract"}) | COMPOSITION
-            | {"config", "erp-server", "cli", "mongodb", "storage", "test-support"}
+            | {"config", "erp-server", "erp-worker", "cli", "mongodb", "storage", "test-support"}
         ):
             errors.append(f"合同识别适配器只可依赖合同 Port 和技术客户端: {label}")
-        if src == "aliyun-ocr" and dst in FOUNDATION | BUSINESS_DOMAINS | COMPOSITION | {CONTRACT_RECOGNITION, "config", "erp-server", "cli"}:
+        if src == "aliyun-ocr" and dst in FOUNDATION | BUSINESS_DOMAINS | COMPOSITION | {CONTRACT_RECOGNITION, "config", "erp-server", "erp-worker", "cli"}:
             errors.append(f"OCR 技术客户端不得依赖业务或应用组合层: {label}")
         if forbidden_domain_dependency(src, dst):
             errors.append(f"普通领域 crate 之间禁止直接依赖: {label}")
@@ -492,7 +493,7 @@ def resolved_rust_path(path: str, bindings: Mapping[str, str]) -> str:
     return path
 
 
-GLOBAL_AUTH = "apps/erp-app/src/wiring/authorization"
+GLOBAL_AUTH = "application/core/src/wiring/authorization"
 # 只接受注册元组中直接作为第二项的构造结果；嵌套参数、DTO 和类型注解不构成提供方证据。
 REGISTERED_PAIR = re.compile(
     rf"\(\s*{RUST_PATH}(?:\.{IDENT}\(\s*\))*\s*,\s*"
@@ -729,6 +730,7 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
     graph_pos = graph_from_packages(json.loads(read_text(fixture_dir / "graph_positive.json")))
     require_empty("graph_positive", forbidden_graph_errors(graph_pos))
     for name in (
+        "graph_negative_application_to_bin.json",
         "graph_negative_ocr_to_domain.json",
         "graph_negative_domain_to_ocr.json",
         "graph_negative_domain_to_ai.json",
@@ -784,7 +786,7 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
         literal.replace(" as Arc<dyn AccessFactsPort>", ""), auth_aliases, read_model=False,
     ))
     require_empty("普通 handler 可构造读取服务", read_model_source_errors(
-        "apps/erp-app/src/http/handler.rs", registration, auth_aliases, read_model=False,
+        "bin/http/core/src/http/handler.rs", registration, auth_aliases, read_model=False,
     ))
     require_empty("全局授权允许领域及命令专用编排实现", read_model_source_errors(
         GLOBAL_AUTH + "/sales.rs", read_text(fixture_dir / "global_auth_provider_positive.rs"),

@@ -27,6 +27,7 @@ CFG_TEST = re.compile(
     re.S,
 )
 TEST_ATTR = re.compile(r"#\s*\[\s*(?:[A-Za-z_][A-Za-z0-9_]*::)*test\b")
+SOURCE_ROOTS = ("application", "bin", "crates")
 LIB_ENTRY = {"lib.rs", "main.rs", "mod.rs"}
 
 
@@ -483,8 +484,8 @@ def load_registry(path: Path) -> dict[Dependency, dict]:
 def production_sources(backend: Path) -> dict[str, str]:
     sources = {}
     test_files = set()
-    for root in (backend / "apps", backend / "crates"):
-        for path in sorted(root.rglob("*.rs")):
+    for root in SOURCE_ROOTS:
+        for path in sorted((backend / root).rglob("*.rs")):
             relative = path.relative_to(backend).as_posix()
             if "src" not in Path(relative).parts or "archive" in Path(relative).parts or is_excluded_path(relative):
                 continue
@@ -692,8 +693,8 @@ def main() -> int:
         test_files: set[str] = set()
         dep_candidates: set[str] = set()
         entry_candidates: set[str] = set()
-        for root in (args.backend / "apps", args.backend / "crates"):
-            for path in sorted(root.rglob("*.rs")):
+        for root in SOURCE_ROOTS:
+            for path in sorted((args.backend / root).rglob("*.rs")):
                 relative = path.relative_to(args.backend).as_posix()
                 if "src" not in Path(relative).parts or "archive" in Path(relative).parts or is_excluded_path(relative):
                     continue

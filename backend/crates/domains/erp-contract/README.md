@@ -41,24 +41,24 @@
 
 | 消费方 Port | 生产接线与边界 |
 | --- | --- |
-| `CustomerFactsPort`、`ContractCreationPort` | [合同服务装配](../../../apps/erp-server/src/wiring/contract.rs)读取客户是否启用、客户编号等事实；[创建候选](src/repository/authorization/creation.rs)由组合根注入真实客户事实，按当前负责人和组织建立候选，不能用合同负责人或请求填报代替来源。 |
-| `SigningCompanyPort`、`ContractAuditPort` | [公司事实装配](../../../apps/erp-server/src/wiring/contract_template.rs)从 `erp-party` 读取公司资格；[审计装配](../../../apps/erp-server/src/wiring/contract.rs)接入 `erp-audit`，使用原写入执行器。 |
-| `ContractParticipantPort` | [授权装配](../../../apps/erp-server/src/wiring/authorization/master/contract.rs)接入 `erp-workflow` 的历史参与事实，只补充读取，不提供写入责任。 |
+| `CustomerFactsPort`、`ContractCreationPort` | [合同服务装配](../../../application/core/src/wiring/contract.rs)读取客户是否启用、客户编号等事实；[创建候选](src/repository/authorization/creation.rs)由组合根注入真实客户事实，按当前负责人和组织建立候选，不能用合同负责人或请求填报代替来源。 |
+| `SigningCompanyPort`、`ContractAuditPort` | [公司事实装配](../../../application/core/src/wiring/contract_template.rs)从 `erp-party` 读取公司资格；[审计装配](../../../application/core/src/wiring/contract.rs)接入 `erp-audit`，使用原写入执行器。 |
+| `ContractParticipantPort` | [授权装配](../../../application/core/src/wiring/authorization/master/contract.rs)接入 `erp-workflow` 的历史参与事实，只补充读取，不提供写入责任。 |
 | `FileAssetFactsPort` | 本域公开的只读资产存在性接口，不负责上传、登记或读取字节。当前导入 Process 直接核验 `erp-support` 的源资产；正式合同附件由[附件读模型](../../read-models/erp-read-contract/src/contract_attachment/mod.rs)核对合同权限、修订关联和资产后交付元数据，不经此 Port。 |
 | [`ContractOcr`、`ContractExtractor`](src/ports/recognition.rs) | OCR 接受 PDF 与独立校验的页数，按原顺序返回页面并保留空白页信息；缺页或不可读页不能当作成功。字段提取读取完整 OCR，输出带页码、引文的类型化字段及冲突，不匹配 ERP 身份，不访问主数据或写库。 |
 
 ### 合同识别导入执行合同
 
-1. [HTTP 上传与任务入口](../../../apps/erp-server/src/http/handler/contract/imports.rs)只接受 PDF 和控制命令（请求键、可选预期客户及追加目标），不接收手填业务字段。服务端独立解析 1 至 200 页并计算 SHA-256；对象存储写入在事务外。[`erp-data-import::contract_import`](../../orchestration/erp-data-import/src/contract_import/mod.rs) 的[登记步骤](../../orchestration/erp-data-import/src/contract_import/source.rs)在同一事务登记 `erp-support` 文件资产和本域任务。同一创建人、同一请求键仅在文件摘要及控制上下文一致时重放；异载荷拒绝，提交结果未知不得删除对象。
-2. HTTP `run` 只等待任务领取，[应用后台任务](../../../apps/erp-http-commerce/src/contract/import_execution.rs)继续执行。任务从 `ready` 进入 `processing`，依次记录读文件、OCR、字段提取、准备核对；过期处理可在原任务恢复，版本比较防止并发覆盖。供应商调用在事务外；[应用装配](../../../apps/erp-import-wiring/src/lib.rs)按配置注入 [erp-contract-recognition](../../adapters/erp-contract-recognition/src/lib.rs) 的 Poppler／阿里云逐页 OCR 和 OpenAI Responses 兼容字段提取。Process 只持有领域 Port；未配置或供应商失败记为 `failed`，保留原任务和文件，不伪造结果。识别成功进入 `review`，缺失、冲突或无可靠证据的字段留空，用户可核对修正。
+1. [HTTP 上传与任务入口](../../../bin/http/commerce/src/contract/imports.rs)只接受 PDF 和控制命令（请求键、可选预期客户及追加目标），不接收手填业务字段。服务端独立解析 1 至 200 页并计算 SHA-256；对象存储写入在事务外。[`erp-data-import::contract_import`](../../orchestration/erp-data-import/src/contract_import/mod.rs) 的[登记步骤](../../orchestration/erp-data-import/src/contract_import/source.rs)在同一事务登记 `erp-support` 文件资产和本域任务。同一创建人、同一请求键仅在文件摘要及控制上下文一致时重放；异载荷拒绝，提交结果未知不得删除对象。
+2. HTTP `run` 只等待任务领取，[应用后台任务](../../../bin/http/commerce/src/contract/import_execution.rs)继续执行。任务从 `ready` 进入 `processing`，依次记录读文件、OCR、字段提取、准备核对；过期处理可在原任务恢复，版本比较防止并发覆盖。供应商调用在事务外；[应用装配](../../../application/import/src/lib.rs)按配置注入 [erp-contract-recognition](../../adapters/erp-contract-recognition/src/lib.rs) 的 Poppler／阿里云逐页 OCR 和 OpenAI Responses 兼容字段提取。Process 只持有领域 Port；未配置或供应商失败记为 `failed`，保留原任务和文件，不伪造结果。识别成功进入 `review`，缺失、冲突或无可靠证据的字段留空，用户可核对修正。
 3. 只有人工确认才能进入[归档事务](../../orchestration/erp-data-import/src/contract_import/archive.rs)。事务内重验本人任务与版本、源文件、我方签约主体、实际客户及相关权限。复用已有启用客户；没有客户身份时，仅在用户明确提交 `create_customer` 且具备建档权限时补建，不覆盖已有资料。指定预期客户或追加目标时不得借建档换客户；新建企业须有有效统一社会信用代码。
 4. 新合同以我方签约主体为默认结算主体；追加须核对原合同版本、有效状态、编号、客户、结算主体，以及原修订有证据时的我方签约主体。合同、修订中的 PDF 关联、识别及确认依据、任务 `succeeded` 结果与成功审计原子提交；需要补建的客户也在同一事务。相同成功确认返回原结果，异内容或过期版本拒绝。
 
-[erp-master-data::contract::upload_contract](../../orchestration/erp-master-data/src/contract.rs) 是独立的登记入口：接收已写入对象存储的 PDF 元数据和合同业务字段，同一事务登记文件资产、合同、首修订及成功审计。它不负责识别、主数据匹配或人工确认，也不是当前 `/admin/contracts/upload` 调用链；旧手填创建和追加 [HTTP 入口](../../../apps/erp-server/src/http/handler/contract/mod.rs)均拒绝。文件字节由 [storage](../../platform/storage/README.md) 保存和读取，本域只维护业务关联。
+[erp-master-data::contract::upload_contract](../../orchestration/erp-master-data/src/contract.rs) 是独立的登记入口：接收已写入对象存储的 PDF 元数据和合同业务字段，同一事务登记文件资产、合同、首修订及成功审计。它不负责识别、主数据匹配或人工确认，也不是当前 `/admin/contracts/upload` 调用链；旧手填创建和追加 [HTTP 入口](../../../bin/http/commerce/src/contract/mod.rs)均拒绝。文件字节由 [storage](../../platform/storage/README.md) 保存和读取，本域只维护业务关联。
 
 ### 合同模板与申请执行合同
 
-合同号按 `编号组-S-两位年度四位流水` 分配。公司改名不换编号组，同组共用年度流水；校准须核对版本、不得回退或回收号码。2026 年承接历史流水，其他年度从 `0001` 起，具体起点、号段与上限见[编号实体](src/entity/template.rs)和[流水服务](src/service/template/counter.rs)。模板维护与本人申请分别授权；[应用入口](../../../apps/erp-server/src/http/handler/contract/templates.rs)在事务外上传、读取和处理 DOCX，提交结果未知不得清理新对象或自动重放写入。开放领号前的[迁移命令](../../../apps/cli/src/migrate_contract_templates.rs)复用 [`ensure_templates`](src/indexes/mod.rs)，不改写历史合同或已用流水。
+合同号按 `编号组-S-两位年度四位流水` 分配。公司改名不换编号组，同组共用年度流水；校准须核对版本、不得回退或回收号码。2026 年承接历史流水，其他年度从 `0001` 起，具体起点、号段与上限见[编号实体](src/entity/template.rs)和[流水服务](src/service/template/counter.rs)。模板维护与本人申请分别授权；[应用入口](../../../bin/http/commerce/src/contract/templates.rs)在事务外上传、读取和处理 DOCX，提交结果未知不得清理新对象或自动重放写入。开放领号前的[迁移命令](../../../bin/cli/src/migrate_contract_templates.rs)复用 [`ensure_templates`](src/indexes/mod.rs)，不改写历史合同或已用流水。
 
 ## 修改执行要求
 

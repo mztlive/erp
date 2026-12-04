@@ -763,7 +763,7 @@ print('Dropped E2E database: ' + name);
                 self.worker_binary = self.binary.with_name("erp-worker")
                 for binary in (self.binary, self.worker_binary):
                     if not binary.is_file() or not os.access(binary, os.X_OK):
-                        raise RunnerError(f"未找到 debug/{binary.name}；请先运行 cd backend && cargo build -p erp-server --bins --locked")
+                        raise RunnerError(f"未找到 debug/{binary.name}；请先运行 cd backend && cargo build -p erp-server -p erp-worker --bins --locked")
                 self.archive = self.temp / "source.archive"
                 mongo_config = self.temp / "mongo-source.yaml"
                 private_write(mongo_config, json.dumps({"uri": uri_for_database(self.source_uri, self.source_db)}))

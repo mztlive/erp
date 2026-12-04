@@ -1,18 +1,24 @@
 [workspace]
 members = [
-  # 应用
-  "apps/cli",
-  "apps/erp-app",
-  "apps/erp-http-approvals",
-  "apps/erp-http-commerce",
-  "apps/erp-http-platform",
-  "apps/erp-http-supply",
-  "apps/erp-http-trade",
-  "apps/erp-approval-dispatch",
-  "apps/erp-flow-wiring",
-  "apps/erp-import-wiring",
-  "apps/erp-timeline-access",
-  "apps/erp-server",
+  # 进程入口
+  "bin/cli",
+  "bin/http",
+  "bin/worker",
+  # 业务 HTTP
+  "bin/http/core",
+  "bin/http/import",
+  "bin/http/approvals",
+  "bin/http/commerce",
+  "bin/http/platform",
+  "bin/http/supply",
+  "bin/http/trade",
+  # 应用装配
+  "application/core",
+  "application/runtime",
+  "application/approval-dispatch",
+  "application/flow",
+  "application/import",
+  "application/timeline-access",
   # 领域
   "crates/domains/erp-audit",
   "crates/domains/erp-catalog",
@@ -177,17 +183,21 @@ storage = { path = "crates/platform/storage" }
 test-support = { path = "crates/testing/test-support" }
 # 配置
 config = { path = "config" }
-# 应用拆分：装配内核与按域并行编译的 HTTP handler
-erp-app = { path = "apps/erp-app" }
-erp-http-approvals = { path = "apps/erp-http-approvals" }
-erp-http-commerce = { path = "apps/erp-http-commerce" }
-erp-http-platform = { path = "apps/erp-http-platform" }
-erp-http-supply = { path = "apps/erp-http-supply" }
-erp-http-trade = { path = "apps/erp-http-trade" }
-erp-approval-dispatch = { path = "apps/erp-approval-dispatch" }
-erp-flow-wiring = { path = "apps/erp-flow-wiring" }
-erp-import-wiring = { path = "apps/erp-import-wiring" }
-erp-timeline-access = { path = "apps/erp-timeline-access" }
+# 应用装配
+erp-app = { path = "application/core" }
+erp-runtime = { path = "application/runtime" }
+erp-approval-dispatch = { path = "application/approval-dispatch" }
+erp-flow-wiring = { path = "application/flow" }
+erp-import-wiring = { path = "application/import" }
+erp-timeline-access = { path = "application/timeline-access" }
+# 业务 HTTP
+erp-http-core = { path = "bin/http/core" }
+erp-http-import = { path = "bin/http/import" }
+erp-http-approvals = { path = "bin/http/approvals" }
+erp-http-commerce = { path = "bin/http/commerce" }
+erp-http-platform = { path = "bin/http/platform" }
+erp-http-supply = { path = "bin/http/supply" }
+erp-http-trade = { path = "bin/http/trade" }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
 schemars = "1.2.3"
 bytes = "1.12.2"

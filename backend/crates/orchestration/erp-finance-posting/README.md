@@ -24,7 +24,7 @@
 
 ### 权限与应用装配
 
-`PayableProcess`、`PurchasePaymentRequestProcess` 和 `ReceivableProcess` 接收应用注入的 `FinancePostingPorts`，不在编排内部构造身份、数据范围或工作流适配器。[服务端装配](../../../apps/erp-server/src/wiring/finance_posting.rs) 分别通过 `finance_posting_ports(db, rbac, authorization)` 和 `receivable_posting_ports(db, authorization)` 接入同一个进程共享的 `AuthorizationService`。共享服务不保存当前账号、事务或命令状态；用例在当前 `Executor` 上使用本次操作人的身份核对真实对象、完整来源或精确任务，菜单资格不能代替完整授权。
+`PayableProcess`、`PurchasePaymentRequestProcess` 和 `ReceivableProcess` 接收应用注入的 `FinancePostingPorts`，不在编排内部构造身份、数据范围或工作流适配器。[服务端装配](../../../application/core/src/wiring/finance_posting.rs) 分别通过 `finance_posting_ports(db, rbac, authorization)` 和 `receivable_posting_ports(db, authorization)` 接入同一个进程共享的 `AuthorizationService`。共享服务不保存当前账号、事务或命令状态；用例在当前 `Executor` 上使用本次操作人的身份核对真实对象、完整来源或精确任务，菜单资格不能代替完整授权。
 
 [`ApprovalRuntimePort`](../erp-approval-runtime/src/runtime_port.rs) 提供审批材料授权、定义绑定与复验、启动快照和撤回抄送；`FinanceTaskPort` 提供工作项资格校验和财务责任人解析。实际付款和开票以正式任务为依据，核对任务关联、责任人和版本，不以客户端传来的任务或来源声明代替取证。
 
@@ -46,4 +46,4 @@ Process 建立业务写事务；若由审批决策触发，则沿用审批原事
 
 应用组合入口先调用 `FinanceAttachmentService::new(db, authorization).prepare_attachment_upload(&actor, upload)`，通过后才写入对象存储。`FinanceAttachmentUpload` 只接受固定工作流：客户回款、销项发票草稿、销项发票过账、进项发票、销售附加费用和采购付款。[identity](../../domains/erp-identity/README.md#业务授权-api) 统一维护对应的完整功能资格及同角色要求。此预检仅检查功能资格，不证明具体对象、来源或任务可操作，不产生可复用的写入凭证，也不得额外要求独立的 `file_asset:upload` 菜单权限。文件存储后的业务写事务仍须用当前账号、真实目标及该事务的同一执行器重新完成完整授权，并在原业务事务中登记本批文件及写入业务关系。
 
-供应商付款由 [HTTP 付款入口](../../../apps/erp-server/src/http/handler/purchase_payment_request/payments.rs)调用 [`PayableProcess::commit_purchase_payment_request_with_assets`](src/finance_posting/payable/payment.rs)，只能从一份已批准的申请办理。旧应付直付入口通过 `reject_client_payment` 在上传前拒绝。首次办理必须使用本批上传的银行回单，命中原成功回执时不消费新文件。付款结果将 `assets_committed` 与详情回读结果分开；[对象存储补偿](../../../apps/erp-server/src/http/handler/file_asset/compensation.rs)只清理本次确认未消费的对象，提交未知或已确认提交后回读失败时不得误删。
+供应商付款由 [HTTP 付款入口](../../../bin/http/trade/src/purchase_payment_request/payments.rs)调用 [`PayableProcess::commit_purchase_payment_request_with_assets`](src/finance_posting/payable/payment.rs)，只能从一份已批准的申请办理。旧应付直付入口通过 `reject_client_payment` 在上传前拒绝。首次办理必须使用本批上传的银行回单，命中原成功回执时不消费新文件。付款结果将 `assets_committed` 与详情回读结果分开；[对象存储补偿](../../../bin/http/core/src/http/handler/file_asset/compensation.rs)只清理本次确认未消费的对象，提交未知或已确认提交后回读失败时不得误删。

@@ -71,8 +71,8 @@ Repository、Port 和事务内业务步骤复用调用方传入的 `persistence_
 
 | 定位 | 源码 |
 | --- | --- |
-| HTTP 路由和分流 | [routes/customer.rs](../../../apps/erp-server/src/http/routes/customer.rs)、[handler/customer/mod.rs](../../../apps/erp-server/src/http/handler/customer/mod.rs) |
-| 应用装配、主体事实和审计接入 | [wiring/application.rs](../../../apps/erp-server/src/wiring/application.rs)、[wiring/customer.rs](../../../apps/erp-server/src/wiring/customer.rs)、[wiring/authorization/master.rs](../../../apps/erp-server/src/wiring/authorization/master.rs) |
+| HTTP 路由和分流 | [routes/customer.rs](../../../bin/http/commerce/src/routes/customer.rs)、[handler/customer/mod.rs](../../../bin/http/commerce/src/customer/mod.rs) |
+| 应用装配、主体事实和审计接入 | [wiring/application.rs](../../../application/core/src/wiring/application.rs)、[wiring/customer.rs](../../../application/core/src/wiring/customer.rs)、[wiring/authorization/master.rs](../../../application/core/src/wiring/authorization/master.rs) |
 | 账户查询、范围复核、分配与仓储 | [query.rs](src/service/customer/query.rs)、[service/customer/scope.rs](src/service/customer/scope.rs)、[assignment.rs](src/service/customer/assignment.rs)、[repository/scope.rs](src/repository/scope.rs)、[repository/customer.rs](src/repository/customer.rs) |
 | 账户软删除与完整资料命令 | [erp-master-data/src/customer.rs](../../orchestration/erp-master-data/src/customer.rs)、[customer_profile/mod.rs](../../orchestration/erp-master-data/src/customer_profile/mod.rs)、[idempotency.rs](../../orchestration/erp-master-data/src/customer_profile/idempotency.rs) |
 | 完整资料详情与客户中心汇总 | [customer_center/profile/mod.rs](../../read-models/erp-read-customer/src/customer_center/profile/mod.rs)、[customer_center/service.rs](../../read-models/erp-read-customer/src/customer_center/service.rs) |

@@ -1,0 +1,48 @@
+[package]
+name = "erp-server"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+default-run = "web-api"
+
+[[bin]]
+name = "web-api"
+path = "src/main.rs"
+
+[dependencies]
+axum = { workspace = true, features = ["macros"] }
+config = { workspace = true }
+erp-app = { workspace = true }
+erp-http-approvals = { workspace = true }
+erp-http-commerce = { workspace = true }
+erp-http-core = { workspace = true }
+erp-http-platform = { workspace = true }
+erp-http-supply = { workspace = true }
+erp-http-trade = { workspace = true }
+erp-identity = { workspace = true }
+erp-permissions = { workspace = true }
+erp-runtime = { workspace = true }
+tokio = { workspace = true, features = [
+  "macros",
+  "sync",
+  "time",
+  "rt-multi-thread",
+  "net",
+  "signal",
+] }
+tower = { workspace = true }
+tower-http = { workspace = true }
+tracing = { workspace = true }
+
+[build-dependencies]
+erp-permissions = { workspace = true }
+serde_json = { workspace = true }
+syn = { workspace = true, features = ["full", "visit"] }
+
+[dev-dependencies]
+application-core = { workspace = true }
+erp-core = { workspace = true }
+mongodb = { workspace = true }
+serde_json = { workspace = true }
+storage = { workspace = true }
+syn = { workspace = true, features = ["full", "visit"] }

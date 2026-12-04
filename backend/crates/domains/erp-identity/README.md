@@ -4,7 +4,7 @@
 
 所有权限判断必须统一通过本 crate 执行；业务模块只提供业务事实并调用授权入口，不得自行实现、解释或组合权限规则。
 
-本 crate 不依赖其他业务领域。业务模块提供事实读取器和 Mapping；server 的 `wiring/authorization/` 装配事实读取器和 Mapping；identity 固定并执行授权规则。
+本 crate 不依赖其他业务领域。业务模块提供事实读取器和 Mapping；`application/core/src/wiring/authorization/` 装配事实读取器和 Mapping；identity 固定并执行授权规则。
 
 公共权限值与目录由 `erp-permissions` 提供，identity 的 `Permission` 导出引用同一类型。业务用例使用统一公共 API，HTTP 和 worker 通过完整 Facts/Mapping 装配取得共享服务。系统总体设计见[权限系统设计](../../../../docs/authorization-system-design.md)。
 
@@ -26,9 +26,9 @@
 
 ## 共享服务
 
-需要业务授权的进程启动时通过 server 的 `wiring/authorization/` 构造一个 `Arc<AuthorizationService>`。HTTP 和 worker 将实例保存在 `Application`；CLI 保持独立运行时，可按需单向复用 `erp_server::wiring`。`HttpState` 通过 `Application` 使用它；业务 Service、Process 和 ReadModel 通过构造函数接收共享实例。
+需要业务授权的进程启动时通过 `application/core/src/wiring/authorization/` 构造一个 `Arc<AuthorizationService>`。HTTP 和 worker 将实例保存在 `Application`；CLI 使用独立的命令运行时。`HttpState` 通过 `Application` 使用它；业务 Service、Process 和 ReadModel 通过构造函数接收共享实例。
 
-identity 固定授权规则，事实读取器和 Mapping 在 server 的 `wiring/authorization/` 统一装配。`Application::authorization()` 只克隆共享 `Arc`，请求处理期间不再创建授权服务或登记政策。
+identity 固定授权规则，事实读取器和 Mapping 在 `application/core/src/wiring/authorization/` 统一装配。`Application::authorization()` 只克隆共享 `Arc`，请求处理期间不再创建授权服务或登记政策。
 
 共享服务不保存当前账号、事务、候选对象或授权结果。每次检查使用本次调用的执行器读取权限、范围和对象事实。
 
@@ -125,7 +125,7 @@ Mapping 只描述字段和关系，并用本次授权上下文构造数据库条
 
 `erp-permissions` 提供权限值、内置常量、资源标识和公共目录。server 补充 HTTP 路由及接口说明。identity 不公开登记政策、选择授权主体或独立编译查询的接口。业务调用使用本文 API。
 
-identity 按权限执行固定函数，检查功能资格、数据范围和必要记录关系。server 的 `wiring::authorization::build(db, rbac)` 创建真实 Facts 和 Mapping，并返回 `Result<Arc<AuthorizationService>>`。Builder 只绑定实现，不声明政策。
+identity 按权限执行固定函数，检查功能资格、数据范围和必要记录关系。`erp_app::wiring::authorization::build(db, rbac)` 创建真实 Facts 和 Mapping，并返回 `Result<Arc<AuthorizationService>>`。Builder 只绑定实现，不声明政策。
 
 使用 `AuthorizationService::builder(db, rbac)` 开始装配，依次调用 `facts(resource, facts)?` 和 `mapping(&permission, mapping)?`，最后调用 `build()?`。全部固定数据规则所需资源必须有 Facts，每个支持查询的权限必须有唯一 Mapping；仅功能权限操作不需要对象或查询绑定。缺失、重复、未知引用、事实能力不足、来源资源或输出粒度错配均返回接入错误。不得用空实现补齐生产绑定。
 
@@ -135,7 +135,7 @@ Mapping 的 `model()` 和 `relations()` 必须提供不依赖请求的描述。B
 | --- | --- |
 | `erp-permissions` | 权限值、常量、资源标识和公共展示目录 |
 | identity | 固定授权规则、范围解析、对象判断与查询转换 |
-| server 的 `wiring/authorization/` | 连接身份设施、Facts 和 Mapping |
+| `application/core/src/wiring/authorization/` | 连接身份设施、Facts 和 Mapping |
 | 业务 Facts 与 Mapping | 读取真实事实，提供查询字段及来源关系 |
 | 应用入口 | 构造共享实例并注入业务服务 |
 
@@ -218,7 +218,7 @@ Facts 返回的根对象和各层来源对象按资源与身份视为无序集�
 
 各事件必填字段见 [GrantEventPayload](src/entity/resource_access/event.rs)。`append_event` 必须加入业务事务：新事件返回 `true`，相同内容重放返回 `false`；内容非法、幂等冲突或写库失败时，业务事务也必须失败。
 
-`erp-worker` 通过 `Application::resource_grants()` 取得[记录授权运行时](../../../apps/erp-server/src/wiring/authorization/resource_grants/mod.rs)并领取事件，并将领取凭据传给 `ResourceGrantService::apply_source`。身份域在同一事务内复核领取，经 `ResourceGrantFacts` 一次计算正式业务事实，应用有效结果并完成事件。事件已追加不代表授权已生效。
+`erp-worker` 通过 `Application::resource_grants()` 取得[记录授权运行时](../../../application/core/src/wiring/authorization/resource_grants/mod.rs)并领取事件，并将领取凭据传给 `ResourceGrantService::apply_source`。身份域在同一事务内复核领取，经 `ResourceGrantFacts` 一次计算正式业务事实，应用有效结果并完成事件。事件已追加不代表授权已生效。
 
 ## 代码位置
 

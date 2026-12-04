@@ -1,0 +1,50 @@
+[package]
+name = "erp-runtime"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+config = { workspace = true }
+erp-app = { workspace = true }
+erp-approval-dispatch = { workspace = true }
+erp-audit = { workspace = true }
+erp-catalog = { workspace = true }
+erp-contract = { workspace = true }
+erp-customer = { workspace = true }
+erp-demo-data = { workspace = true }
+erp-finance = { workspace = true }
+erp-flow-wiring = { workspace = true }
+erp-fulfillment = { workspace = true }
+erp-identity = { workspace = true }
+erp-import = { workspace = true }
+erp-integration = { workspace = true }
+erp-inventory = { workspace = true }
+erp-notification = { workspace = true }
+erp-party = { workspace = true }
+erp-procurement = { workspace = true }
+erp-returns = { workspace = true }
+erp-sales = { workspace = true }
+erp-supplier = { workspace = true }
+erp-supply = { workspace = true }
+erp-support = { workspace = true }
+erp-warehouse = { workspace = true }
+erp-workflow = { workspace = true }
+mongodb = { workspace = true }
+opentelemetry = { workspace = true }
+opentelemetry-otlp = { workspace = true }
+opentelemetry_sdk = { workspace = true }
+persistence-core = { workspace = true }
+storage = { workspace = true }
+tokio = { workspace = true, features = [
+  "macros",
+  "sync",
+  "time",
+  "rt-multi-thread",
+  "net",
+  "signal",
+] }
+tracing = { workspace = true }
+tracing-appender = { workspace = true }
+tracing-opentelemetry = { workspace = true }
+tracing-subscriber = { workspace = true }

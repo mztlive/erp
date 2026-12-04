@@ -25,13 +25,13 @@
 
 ### 应用装配与能力边界
 
-[服务端启动](../../../apps/erp-server/src/bootstrap.rs)从启动配置快照取值，连接应用数据库后，由[供应商连接器装配](../../../apps/erp-server/src/wiring/application/supplier_connectors.rs)注入 MongoDB 凭据提供器、OAuth 刷新客户端和网关传输，并注册 `JdVopRuntime`。ERP 连接用端点和凭据引用绑定部署配置，不保存京东密钥或令牌；运行时核对原连接、供应商、部署账号及配置绑定，拒绝已删除的连接和陈旧或不匹配的引用。
+[服务端启动](../../../application/runtime/src/lib.rs)从启动配置快照取值，连接应用数据库后，由[供应商连接器装配](../../../application/core/src/wiring/application/supplier_connectors.rs)注入 MongoDB 凭据提供器、OAuth 刷新客户端和网关传输，并注册 `JdVopRuntime`。ERP 连接用端点和凭据引用绑定部署配置，不保存京东密钥或令牌；运行时核对原连接、供应商、部署账号及配置绑定，拒绝已删除的连接和陈旧或不匹配的引用。
 
 启用[京东技术配置](../../../config/src/jd_vop.rs)默认只装配目录和地址读取。已核实的账号执行资料用于开放订单执行能力；新增下单和预占确认还需要已核实的确认资金规则。新增下单另要求 ERP 连接已启用自动下单、当前技术配置通过健康检查，并绑定核实的外部预存款账号。关闭自动下单不切换账号，也不阻断仍具备相应能力的原单跟踪。消息订阅独立装配，拉取和删除消息不授予订单写权限；资金查询需要与执行账号一致的资金资料。配置或持有令牌都不证明账号已获全部接口权限，商品池读取健康检查也不替代完整能力核验。
 
 ### 从页面授权到网关请求
 
-1. [HTTP 状态](../../../apps/erp-server/src/http/state.rs)将 `ReqwestAuthorizationHttp` 注入 ERP 页面授权流程。[授权存储](../../orchestration/erp-supplier-orders/src/supplier_credentials/authorization/store.rs)在获取授权码和换取令牌之前重验操作人权限及原连接绑定，并在事务内登记发送阶段。适配器按京东协议准备授权参数，向固定授权端点 `authorizeForVOP` 请求，从 `302` 的 `Location` 中核对回调地址并取授权码，不访问回调地址，再向 `access_token` 端点换取令牌。[授权流程](../../orchestration/erp-supplier-orders/src/supplier_credentials/authorization/engine.rs)把返回的令牌加密保存到原凭据记录。
+1. [HTTP 状态](../../../bin/http/core/src/http/state.rs)将 `ReqwestAuthorizationHttp` 注入 ERP 页面授权流程。[授权存储](../../orchestration/erp-supplier-orders/src/supplier_credentials/authorization/store.rs)在获取授权码和换取令牌之前重验操作人权限及原连接绑定，并在事务内登记发送阶段。适配器按京东协议准备授权参数，向固定授权端点 `authorizeForVOP` 请求，从 `302` 的 `Location` 中核对回调地址并取授权码，不访问回调地址，再向 `access_token` 端点换取令牌。[授权流程](../../orchestration/erp-supplier-orders/src/supplier_credentials/authorization/engine.rs)把返回的令牌加密保存到原凭据记录。
 2. 业务调用按部署凭据标识向[令牌提供器](../../orchestration/erp-supplier-orders/src/supplier_credentials/provider.rs)取令牌，网关传输校验令牌期限和账号范围。进入刷新窗口时，提供器按 MongoDB 记录版本争抢续期资格，先登记发送，再通过 `OAuthHttp` 单次刷新。刷新结果未知时不沿用旧令牌，也不在租期结束后重发原刷新请求。错误摘要不回传密钥、令牌、敏感请求 URI 或原始错误正文。
 3. 以商品池读取为例，`JdVopReadRequest::Pools` 选定 `jingdong.vop.goods.getSkuPoolInfo`，编码器将部署渠道放入该方法的请求对象。传输用固定 UTC+8 时间生成系统参数；签名按参数名排序，对原值拼接计算大写 MD5，再将同一份业务 JSON 和签名进行表单编码。随后由[生产发送器](src/http_transport/sender.rs)执行一次 POST，禁止重定向和隐式重试，并限制响应大小。读写共用运行时的并发和速率限制；获取并发许可、等待限速和执行传输共用一次请求的超时预算，响应解码在该预算之外。HTTP 成功不等于业务成功，仍须核对请求对应的网关及 RPC 结果。
 

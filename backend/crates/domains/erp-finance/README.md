@@ -30,7 +30,7 @@
 | [dto/](src/dto/mod.rs)、[ports/](src/ports/mod.rs) | DTO 定义财务请求、查询参数和返回视图。端口层定义需要外部提供的窄能力或事实类型，例如组织筛选展开、原付款申请占用恢复所需的合同，以及应收使用的销售版本快照。 |
 | [service/](src/service/mod.rs) | [应收](src/service/receivable.rs)、[应付](src/service/payable.rs)、[成本](src/service/cost.rs)、[预存款](src/service/supplier_deposit/mod.rs)与[回执](src/service/command_receipt.rs)组织本域查询和命令步骤：装载事实、调用领域规则，并按调用方执行器完成财务读写。 |
 | [repository/](src/repository/mod.rs) | 财务 MongoDB 集合访问器、过滤分页、批量事实查询及条件写入。应收、应付、成本各有仓储模块，付款申请和提交快照在应付仓储下；预存款、资金证据和命令回执各有对应仓储。 |
-| [indexes/](src/indexes/mod.rs) | 维护查询索引与唯一约束，公开整体和分组注册入口。应用组合根使用分组入口，保持既有跨领域逐集合注册顺序（见[服务端索引接线](../../../apps/erp-server/src/indexes.rs)）。 |
+| [indexes/](src/indexes/mod.rs) | 维护查询索引与唯一约束，公开整体和分组注册入口。应用组合根使用分组入口，保持既有跨领域逐集合注册顺序（见[服务端索引接线](../../../application/runtime/src/indexes.rs)）。 |
 
 ## 架构设计
 

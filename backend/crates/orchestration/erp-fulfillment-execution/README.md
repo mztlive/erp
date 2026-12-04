@@ -26,7 +26,7 @@
 
 ### 实际链路：采购收货过账
 
-1. [收货 HTTP 入口](../../../apps/erp-server/src/http/handler/fulfillment/purchase_receipt.rs) 将请求和认证操作人交给 [`FulfillmentProcess::post_purchase_receipt`](src/fulfillment_execution/purchase_receipt_posting.rs)。Process 开启事务后，先按收货单身份找到唯一开放的 W01 执行任务，再用共享授权服务按[任务 ID 和版本核验办理资格](src/fulfillment_execution/task_access.rs)；任务缺失、重复或操作人无资格时，不读取收货单据。
+1. [收货 HTTP 入口](../../../bin/http/commerce/src/fulfillment/purchase_receipt.rs) 将请求和认证操作人交给 [`FulfillmentProcess::post_purchase_receipt`](src/fulfillment_execution/purchase_receipt_posting.rs)。Process 开启事务后，先按收货单身份找到唯一开放的 W01 执行任务，再用共享授权服务按[任务 ID 和版本核验办理资格](src/fulfillment_execution/task_access.rs)；任务缺失、重复或操作人无资格时，不读取收货单据。
 2. 授权通过后，[履约领域服务](../../domains/erp-fulfillment/src/service/purchase_receipt_posting.rs) 校验收货草稿、期望版本、冻结仓库和明细。Process 加载采购当前生效版本，把历史版本的累计合格收货归并到当前明细后逐行防止超收。采购单须处于可履约状态；[预付款门槛](src/fulfillment_execution/purchase_context.rs) 用于供应商 API 下单，不阻止登记实际到货。
 3. 只有合格数量进入库存。[库存领域服务](../../domains/erp-inventory/src/service/fulfillment.rs) 更新或建立余额并记录入库流水；存在采购销售分配时，Process 按分配比例把本次合格数量分摊到稳定销售明细，末项吸收舍入尾差，再由库存领域写入预占、冻结可用量并记录预占分录。
 4. 同一事务继续由履约域标记收货单已过账、由工作流域完成入库任务，再更新采购履约进度。若形成销售预占，按销售单和仓库创建或补充尚未分配地址、装箱或录入运单的普通仓发草稿，已有安排时为本次入库另建草稿。草稿行引用该预占，并确保有指派给仓发经办人的 W01 任务。最后写成功审计，并[唤醒既有供应商执行的收货核验](../../domains/erp-supply/src/api_order/receipt_wakeup.rs)，不在事务内发出供应商请求。任一步失败都不会留下部分过账结果。

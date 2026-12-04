@@ -1,0 +1,44 @@
+[package]
+name = "erp-import-wiring"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+application-core = { workspace = true }
+async-trait = { workspace = true }
+erp-app = { workspace = true }
+erp-audit = { workspace = true }
+erp-contract = { workspace = true }
+erp-contract-recognition = { workspace = true }
+erp-core = { workspace = true }
+erp-customer = { workspace = true }
+erp-data-import = { workspace = true }
+erp-finance = { workspace = true }
+erp-finance-posting = { workspace = true }
+erp-fulfillment = { workspace = true }
+erp-identity = { workspace = true }
+erp-inventory = { workspace = true }
+erp-party = { workspace = true }
+erp-permissions = { workspace = true }
+erp-procurement = { workspace = true }
+erp-query-error = { workspace = true }
+erp-read-finance = { workspace = true }
+erp-approval-runtime = { workspace = true }
+erp-read-purchase = { workspace = true }
+erp-read-reporting = { workspace = true }
+erp-read-sales-order = { workspace = true }
+erp-read-supplier = { workspace = true }
+erp-read-workbench = { workspace = true }
+erp-sales = { workspace = true }
+erp-supplier = { workspace = true }
+erp-supplier-catalog = { workspace = true }
+erp-supply = { workspace = true }
+erp-support = { workspace = true }
+erp-workflow = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+validator = { workspace = true }

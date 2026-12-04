@@ -31,13 +31,13 @@
 | 由用例开启事务，执行类型化命令 | [`run_audited_event`](src/execution/transaction.rs) 建立唯一事务，在其中调用 `execute_audited`。例如 [合同导入确认](../../orchestration/erp-data-import/src/contract_import/archive.rs) 将归档与审计一起提交，[命令实现](../../orchestration/erp-data-import/src/contract_import/audit.rs) 在同一确认已处理时返回 `Replayed`。 |
 | 普通业务写入，已有准备好的日志 | [`execute_prepared`](src/execution/command.rs) 先校验登记信息和成功标记，再以同一 `Executor` 执行业务闭包并保存审计。需要由用例开事务时用 [`run_audited`](src/execution/transaction.rs)，在开事务前准备并验证日志和尝试上下文。 |
 | 自管事务中的单条或批量追加 | [`persist_log` / `persist_logs`](src/execution/command.rs) 复用原 `Executor`，验证登记配对并重建中文摘要，不复制自由说明。`persist_logs` 先校验整批，再以 `create_many_ordered` 按传入顺序写入；例如 [附件资产批次](../../orchestration/erp-file-assets/src/pending.rs)。 |
-| 登录等内部日志 | [`AuditLogService::new(db).create(data)`](src/service.rs) 用 `NoTransaction` 直接写入 `audit_logs`，不生成结构化业务事件。比如 [后台登录](../../../apps/erp-server/src/http/handler/auth/login.rs) 尽力留痕，写日志失败不改变认证结果；不得以此替代正式业务的同事务审计。 |
+| 登录等内部日志 | [`AuditLogService::new(db).create(data)`](src/service.rs) 用 `NoTransaction` 直接写入 `audit_logs`，不生成结构化业务事件。比如 [后台登录](../../../bin/http/platform/src/auth/login.rs) 尽力留痕，写日志失败不改变认证结果；不得以此替代正式业务的同事务审计。 |
 
 正式业务写入和成功审计必须以同一 `Executor` 原子提交；业务、投影或审计写入任一步失败都不能提交。事务中只放需要原子的数据库校验与读写，外部 HTTP、S3 和文件 I/O 留在事务外。单事件序号默认 `1`，`event_sequence` 不允许零；同一命令的多事件共享 `command_id`，按实际业务写入顺序分配序号，并在首笔写入前检查批次容量和序号溢出。原名称、请求号和序号应沿入口、领域和适配器传递，缺失的名称和请求号不补造。身份策略写入仍走 [`RbacService::run_authorized_audited_policy_transaction`](../erp-identity/src/service/iam/rbac/transaction.rs) 的版本重验、原子审计和提交后刷新流程，不用普通事务包装替换。
 
 ### 独立尝试记录
 
-`run_audited`、`run_audited_event` 在原事务返回后调用 [`finish_attempt`](src/execution/attempt.rs)。自管事务的用例也必须在外层事务返回后再调用，例如 [服务履约确认](../../orchestration/erp-fulfillment-execution/src/fulfillment_execution/service_confirm.rs) 在事务内执行类型化审计、在事务外记录尝试。工作项转交和关闭通过 [工作流审计适配器](../../../apps/erp-server/src/wiring/workflow/audit.rs) 的 `WorkflowAuditPort::persist_attempt` 接入同一集合。
+`run_audited`、`run_audited_event` 在原事务返回后调用 [`finish_attempt`](src/execution/attempt.rs)。自管事务的用例也必须在外层事务返回后再调用，例如 [服务履约确认](../../orchestration/erp-fulfillment-execution/src/fulfillment_execution/service_confirm.rs) 在事务内执行类型化审计、在事务外记录尝试。工作项转交和关闭通过 [工作流审计适配器](../../../application/core/src/wiring/workflow/audit.rs) 的 `WorkflowAuditPort::persist_attempt` 接入同一集合。
 
 `MongoAuditAttemptSink` 用独立 `NoTransaction` 保存 `event_kind=command_attempt`。成功不写尝试；失败由 `AuditFailure` 映射为 `failed`、`rejected` 或 `unknown`，只保存已验证动作、操作人、执行前已知目标以及命令和请求关联。未知目标保持缺失，不存原请求、错误正文或敏感字段。补记写入失败只输出固定的安全诊断，原错误及未知提交的来源不变。
 
@@ -45,7 +45,7 @@
 
 ### 查询审计日志
 
-[管理端路由](../../../apps/erp-server/src/http/routes/admin.rs) 先经 [JWT 认证中间件](../../../apps/erp-server/src/http/middleware/authentication.rs) 校验当前账号并注入 `AuditActor`；`permission_route` 只登记目录元数据，不执行授权。[列表 Handler](../../../apps/erp-server/src/http/handler/admin/audit_log.rs) 以应用数据库和进程共享的完整 `AuthorizationService` 构造 `AuditLogReadService::new(db, authorization)`，调用 `audit_log_list(&params, &actor)`。
+[管理端路由](../../../bin/http/src/http/routes/admin.rs) 先经 [JWT 认证中间件](../../../bin/http/core/src/http/middleware/authentication.rs) 校验当前账号并注入 `AuditActor`；`permission_route` 只登记目录元数据，不执行授权。[列表 Handler](../../../bin/http/platform/src/admin/audit_log.rs) 以应用数据库和进程共享的完整 `AuthorizationService` 构造 `AuditLogReadService::new(db, authorization)`，调用 `audit_log_list(&params, &actor)`。
 
 [读取服务](src/read.rs) 在同一快照事务中先用 `AuthorizationService::require` 检查 [`admin::AUDIT_LOG_LIST_AUDIT_LOGS`](../../foundation/erp-permissions/src/admin.rs)（`audit_log:list`）和 `AccessTarget::Operation`，再验证、归一化查询参数，并以同一执行器读取分页和总数。无资格、身份设施失败或参数非法时不查询审计集合，错误按原分类返回。管理端列表没有免授权的服务入口，列表权限也不授予关联业务对象或敏感信息的读取资格。
 
@@ -53,7 +53,7 @@
 
 ## 修改执行要求
 
-无 I/O 的校验与不变式放在实体或值对象，Repository 复用调用方的 `Executor`，HTTP 优先复用本域 DTO。调整查询时同步评估索引；[服务端](../../../apps/erp-server/src/indexes.rs) 与 [CLI](../../../apps/cli/src/indexes.rs) 统一调用 `erp_audit::indexes::ensure`，按既有顺序注册 `audit_logs`、`audit_attempts` 的索引。新增或迁移审计行为时遵循[审计执行合同](../../../docs/audit-logging.md)，扩展公开接口时同步核对 Process、ReadModel 和应用调用方。
+无 I/O 的校验与不变式放在实体或值对象，Repository 复用调用方的 `Executor`，HTTP 优先复用本域 DTO。调整查询时同步评估索引；[服务端](../../../application/runtime/src/indexes.rs) 与 [CLI](../../../bin/cli/src/indexes.rs) 统一调用 `erp_audit::indexes::ensure`，按既有顺序注册 `audit_logs`、`audit_attempts` 的索引。新增或迁移审计行为时遵循[审计执行合同](../../../docs/audit-logging.md)，扩展公开接口时同步核对 Process、ReadModel 和应用调用方。
 
 ## 验证要求
 

@@ -2,7 +2,7 @@
 
 本目录的 crate 按业务职责和技术能力组织。开发时先确定“修改哪类业务事实”或“组合哪些业务步骤”，再选择对应入口。每个 crate 的 README 说明用途、使用场景、协作示例、代码入口及修改要求。
 
-活动 crate 以 [workspace](../Cargo.toml) 成员及[层次登记](../scripts/crate-layers.json)为准；20 个业务领域保留各自包名与事实归属。服务端应用见 [erp-server](../apps/erp-server/README.md)，运维命令见 [cli](../apps/cli/README.md)，全局开发要求见 [backend/AGENTS.md](../AGENTS.md)。
+活动 crate 以 [workspace](../Cargo.toml) 成员及[层次登记](../scripts/crate-layers.json)为准；20 个业务领域保留各自包名与事实归属。服务端应用见 [erp-server](../bin/http/README.md)，运维命令见 [cli](../bin/cli/README.md)，全局开发要求见 [backend/AGENTS.md](../AGENTS.md)。
 
 ## 目录与登记要求
 
@@ -29,8 +29,9 @@
 | 多个领域需要相同的金额、数量、时间类型 | [erp-core](foundation/erp-core/README.md) | 使用 Amount 计算金额，使用 BusinessDate 表达到期日 |
 | 多个用例需要相同的请求处理约定 | [application-core](foundation/application-core/README.md) | 分页结构、调用人上下文、命令重试匹配 |
 | 多个仓储需要相同的数据库操作机制 | [persistence-core](foundation/persistence-core/README.md) | 通用 CRUD、分页、共享事务执行器 |
-| 接收 HTTP 请求、返回响应、装配后台 worker | [web-api](../apps/erp-server/README.md) | 路由、JWT 中间件、请求参数提取、任务启停 |
-| 装配导入及持久化文件任务 | [erp-import-wiring](../apps/erp-import-wiring/README.md) | HTTP 和 worker 复用业务服务、授权与存储 |
+| 接收 HTTP 请求、返回响应 | [web-api](../bin/http/) | 路由、JWT 中间件、请求参数提取 |
+| 执行后台任务 | [erp-worker](../bin/worker/) | 任务注册、启停与调度 |
+| 装配导入及持久化文件任务 | [erp-import-wiring](../application/import/README.md) | HTTP 和 worker 复用业务服务、授权与存储 |
 
 普通的单领域查询仍放在该领域的 Service/Repository。新增列表接口时，先判断它是否真的需要跨领域组合，再决定是否使用 ReadModel。
 
@@ -159,7 +160,7 @@
 
 1. 业务领域的 normal、build、dev 依赖允许指向 erp-identity 的公开身份与授权服务；其余领域之间及领域到组合层仍禁止直接依赖。erp-identity 禁止反向依赖业务领域、组合层或应用。基础库和通用技术组件不得依赖 identity。其余外域事实通过窄 Port 或输入事实接入。
 2. 编排库只依赖实际消费的领域、读模型和明确下层能力；编排之间仅允许 [crate-layers.json](../scripts/crate-layers.json) 登记的单向依赖。读模型直接组合各领域的公开读取接口。禁止把一个读模型作为另一个读模型的事实提供方。应用和编排库直接依赖所用读模型，读模型不得反向依赖编排库。共享基础 crate 不得持有业务实体或依赖业务领域。
-3. HTTP、CLI 等应用负责装配具体服务和适配器；CLI 可按需单向复用 `erp_server::wiring`，不挂载 HTTP 或启动 worker 常驻循环；`erp-server` 不得依赖 `cli`，两者均不得直接依赖 `bpm`。test-support 仅作为 dev-dependency 使用。
+3. HTTP、Worker、CLI 的专属代码归 `bin/` 下对应入口。共享服务和适配器由 `application/` 装配。入口间保持独立，均不得直接依赖 `bpm`。test-support 仅作为 dev-dependency 使用。
 4. bpm 只接收调用方提供的模型、人员资格、ID 和时间；ERP 政策与持久化由 erp-workflow 接入。
 5. 不得恢复 entities、database、services 旧三层 crate 或兼容转发层，历史归档不得接入活动 Cargo target。
 6. 新增 crate 时同步更新 workspace 成员、依赖、层次及编排直接依赖登记、边界检查配置、本索引及该 crate 的 README。

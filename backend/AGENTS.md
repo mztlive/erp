@@ -13,8 +13,8 @@
 | 跨域写入、审批后的业务动作、事务编排           | `crates/orchestration/` 下负责该业务的 Process                                                               |
 | 跨域查询、报表、工作台投影                     | `crates/read-models/` 下负责该业务查询的 crate                                                               |
 | 外域事实或外部能力接口                         | 消费方的 `ports/`。跨域实现在编排层或应用组合层接入，外部协议适配放 `crates/adapters/`                       |
-| HTTP 参数提取、路由、响应、错误映射            | `apps/erp-server/src/http/`。复用用例所在层的 DTO，数据库访问经业务入口                                      |
-| 共享资源和工厂、HTTP 专属状态、常驻任务        | 分别放 `apps/erp-server/src/wiring/`、`http/`、`worker/`。HTTP 和 worker 各自调用组合层                      |
+| HTTP 参数提取、路由、响应、错误映射            | 业务接口放 `bin/http/` 对应业务包，公共协议和 HTTP 状态放 `bin/http/core/`，总路由放 `bin/http/src/http/routes/`。复用用例 DTO，数据库访问经业务入口                                      |
+| 共享资源、服务工厂和进程任务                   | 共享服务装配放 `application/`。后台消费和调度协议放 `bin/worker/`，运维命令放 `bin/cli/`                      |
 | 共享类型与基础合同、通用技术组件               | 分别放 `crates/foundation/`、`crates/platform/`。ERP 审批政策和工作项归 `erp-workflow`，通用流程计算归 `bpm` |
 
 业务领域可直接使用 `erp-identity` 的公开接口。其他领域间通过 Port 或显式传入的事实协作。ReadModel 可被编排库调用，编排库之间只允许已登记的单向依赖。新增或迁移 crate 按 [Crate 指南](crates/README.md#依赖与接入要求) 更新登记和入口文档。
@@ -23,7 +23,7 @@
 
 业务方法通过具名错误或具名构造报告失败，并传入必要的上下文参数。错误模块维护文案模板和错误转换。校验派生宏要求的字面量随字段声明维护。跨层传播保留错误分类、字段路径和可用的底层错误来源。HTTP 边界负责公开错误码、状态码和重试语义。
 
-应用启动、配置和 CLI 用法见 [后端 README](README.md) 与 [服务端 README](apps/erp-server/README.md)。
+应用启动、配置和 CLI 用法见 [后端 README](README.md) 与 [服务端 README](bin/http/README.md)。
 
 ## 授权和事务
 
