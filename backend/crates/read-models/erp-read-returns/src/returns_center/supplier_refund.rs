@@ -8,7 +8,7 @@ use persistence_core::{Executor, Transactional};
 use super::ReturnsReadService;
 use super::approval::supplier_refund_approval_view;
 use super::dto::SupplierRefundView;
-use crate::{Error, Result};
+use crate::Result;
 
 impl ReturnsReadService {
     // -----------------------------------------------------------------------
@@ -82,7 +82,7 @@ impl ReturnsReadService {
             .supplier_refunds()
             .find_by_id(&id, executor)
             .await?
-            .ok_or_else(Error::supplier_refund_not_found)?;
+            .ok_or_else(erp_returns::query_errors::supplier_refund_not_found)?;
         let binding = super::approval::optional_approval_binding(&self.db, &id, executor).await?;
 
         Ok(SupplierRefundView {

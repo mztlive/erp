@@ -14,3 +14,5 @@ pub use ports::{
     FailClosedPurchaseDataScopePort, PurchaseDataScope, PurchaseDataScopePort, PurchaseResolvedScope,
 };
 pub use service::purchase_order::access::PurchaseAccess;
+
+pub mod query_errors;

@@ -7,6 +7,14 @@
 //! 关闭只走 W02，共享层外不得保留同义 DTO。
 
 mod common;
+pub mod diagnostics;
+
+#[derive(Default)]
+pub struct IntegrationTaskLabels {
+    pub business_object_label: Option<String>,
+    pub message_label: Option<String>,
+}
+
 mod error_task;
 mod inbox_message;
 mod prepared_decision;

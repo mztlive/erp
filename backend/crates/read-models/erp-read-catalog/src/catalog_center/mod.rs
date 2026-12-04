@@ -13,17 +13,15 @@ use erp_permissions::catalog;
 use mongodb::Database;
 use persistence_core::{ExecutionBoundary, Executor, Transactional};
 
-use crate::{Error, Result};
+use crate::Result;
 
 pub mod delivery_coverage;
+pub mod inquiry_template;
 pub(crate) mod procurement;
 mod scope;
 mod supplier_codes;
 
-pub use procurement::{
-    MapProductProcurementOwners, MongoProductProcurementOwners, ProductProcurementOwners,
-    SkuProcurementOwners, ensure_authorized_count,
-};
+pub use procurement::{MapProductProcurementOwners, MongoProductProcurementOwners, ProductProcurementOwners};
 
 /// 商品列表与可售商品列表的组合入口。
 #[derive(Clone)]
@@ -129,7 +127,7 @@ impl CatalogCenterReadService {
         supplier_codes::apply_supplier_codes(&mut view.items, &supplier_ids, &numbers);
 
         if !boundary.is_current(executor) {
-            return Err(Error::product_query_expired());
+            return Err(crate::errors::product_query_expired());
         }
         Ok(view)
     }
@@ -142,7 +140,7 @@ async fn require_sellable_read(
     executor: &mut dyn Executor,
 ) -> Result<ExecutionBoundary> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::sellable_product_query_unavailable());
+        return Err(crate::errors::sellable_product_query_unavailable());
     }
     authorization
         .require(actor, &catalog::PRODUCT_SELLABLE_SKU_LIST, AccessTarget::Operation, executor)
@@ -150,7 +148,7 @@ async fn require_sellable_read(
     executor
         .boundary()
         .filter(|boundary| boundary.is_snapshot())
-        .ok_or_else(Error::sellable_product_scope_unavailable)
+        .ok_or_else(crate::errors::sellable_product_scope_unavailable)
 }
 
 // 可售商品读取资格确认后，按领域条件查询当前页，并另外返回同序的供应商身份供编号补齐。

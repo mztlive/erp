@@ -2,9 +2,9 @@
 //!
 //! 查询按主体读取最新实例，再映射为单据只读审批结构；不得在此推导下一节点。
 
-use erp_read_approval::approval_runtime::{binding_route, load_approval_summary};
 use erp_sales::entity::sales_order::{BusinessType, CommercialStatus, ReviewStatus};
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
+use erp_workflow::service::approval::document_runtime::{binding_route, load_approval_summary};
 use mongodb::Database;
 use persistence_core::Executor;
 

@@ -19,15 +19,11 @@ erp-inventory = { workspace = true }
 erp-party = { workspace = true }
 erp-permissions = { workspace = true }
 erp-procurement = { workspace = true }
-erp-read-approval = { workspace = true }
-erp-read-catalog = { workspace = true }
-erp-read-core = { workspace = true }
-erp-read-finance-facts = { workspace = true }
-erp-read-fulfillment = { workspace = true }
-erp-read-sales = { workspace = true }
+erp-query-error = { workspace = true }
 erp-returns = { workspace = true }
 erp-sales = { workspace = true }
 erp-supplier = { workspace = true }
+erp-support = { workspace = true }
 erp-supply = { workspace = true }
 erp-warehouse = { workspace = true }
 erp-workflow = { workspace = true }
@@ -35,6 +31,7 @@ mongodb = { workspace = true }
 persistence-core = { workspace = true }
 rust_decimal = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros"] }
 tracing = { workspace = true }
 validator = { workspace = true }
@@ -45,7 +42,5 @@ erp-contract = { workspace = true }
 erp-identity = { workspace = true, features = ["test-support"] }
 erp-import = { workspace = true }
 erp-integration = { workspace = true }
-erp-support = { workspace = true }
 persistence-core = { workspace = true, features = ["test-support"] }
-serde_json = { workspace = true }
 test-support = { workspace = true }

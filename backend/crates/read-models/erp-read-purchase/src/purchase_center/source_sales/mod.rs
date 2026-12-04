@@ -5,17 +5,18 @@ mod material;
 
 use std::collections::BTreeSet;
 
+use erp_catalog::repository::catalog::sku_reference_prices;
 use erp_core::ids::{SalesOrderRevisionId, SalesOrderRevisionLineId};
 use erp_identity::AccessControlExt;
 use erp_identity::repository::prelude::*;
 use erp_procurement::dto::purchase_order::{PurchaseOrderLineView, TotalsView};
 use erp_procurement::entity::purchase_order::PurchaseOrder;
-use erp_read_sales::sales_center::materials::repository::revision_lines;
-use erp_read_sales::sales_center::materials::revision_materials;
-use erp_read_sales::sales_center::prices::revision_line_prices;
 use erp_sales::entity::sales_order::SalesOrderRevision;
+use erp_sales::ports::materials::RevisionMaterialsReader;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
+use erp_sales::repository::sales_order::revision_lines;
+use erp_sales::service::sales_order::prices::revision_line_prices;
 pub use material::PurchaseSalesMaterialReference;
 use mongodb::Database;
 use persistence_core::Executor;
@@ -23,7 +24,7 @@ use persistence_core::Executor;
 use super::dto::{
     PurchaseSourceSalesLineView, PurchaseSourceSalesMaterialView, PurchaseSourceSalesOrderView,
 };
-use crate::{Error, Result};
+use crate::Result;
 
 // 沿采购行精确销售版本引用加载销售正文、价格和允许材料，不取得当前销售内容。
 //
@@ -38,6 +39,7 @@ pub async fn source_sales(
     db: &Database,
     order: &PurchaseOrder,
     purchase_lines: &[PurchaseOrderLineView],
+    read_materials: RevisionMaterialsReader,
     executor: &mut dyn Executor,
 ) -> Result<PurchaseSourceSalesOrderView> {
     let revision = source_revision(db, order, purchase_lines, executor).await?;
@@ -45,12 +47,12 @@ pub async fn source_sales(
         .sales_orders()
         .find_by_id(&order.sales_order_id, executor)
         .await?
-        .ok_or_else(Error::purchase_related_sales_not_found)?;
+        .ok_or_else(crate::errors::purchase_related_sales_not_found)?;
     let names =
         db.accounts().names_by_ids(std::slice::from_ref(&sales.sales_owner_user_id), executor).await?;
 
     let lines = sales_lines(db, &revision, executor).await?;
-    let (materials, materials_unavailable) = source_materials(db, &revision, executor).await;
+    let (materials, materials_unavailable) = source_materials(db, &revision, read_materials, executor).await;
 
     let view = PurchaseSourceSalesOrderView {
         sales_order_id: sales.base.id,
@@ -77,12 +79,12 @@ pub async fn source_sales(
 async fn source_materials(
     db: &Database,
     revision: &SalesOrderRevision,
+    revision_materials: RevisionMaterialsReader,
     executor: &mut dyn Executor,
 ) -> (Vec<PurchaseSourceSalesMaterialView>, bool) {
     match revision_materials(db, revision, executor).await {
         Ok(materials) => {
-            let contract_file =
-                materials.contract.as_ref().map(|contract| contract.contract_pdf_file_id.as_ref());
+            let contract_file = materials.contract_pdf_id.as_deref();
             (materials.files.iter().map(|file| mapping::material_view(file, contract_file)).collect(), false)
         },
         Err(error) => {
@@ -114,9 +116,9 @@ async fn source_revision(
         .sales_order_revisions()
         .find_by_id(&revision_id, executor)
         .await?
-        .ok_or_else(Error::purchase_sales_revision_not_found)?;
+        .ok_or_else(crate::errors::purchase_sales_revision_not_found)?;
     if revision.sales_order_id != order.sales_order_id {
-        return Err(Error::purchase_source_revision_owner_mismatch());
+        return Err(crate::errors::purchase_source_revision_owner_mismatch());
     }
     Ok(revision)
 }
@@ -136,8 +138,10 @@ async fn sales_lines(
         db.sales_order_goods_service_line_revisions().list_by_revision_line_ids(&ids, executor).await?;
     let mut views = mapping::sales_line_views(&lines, &goods)?;
 
-    let prices =
+    let source_prices =
         revision_line_prices(db, &ids.iter().map(ToString::to_string).collect::<Vec<_>>(), executor).await?;
+    let references = sku_reference_prices(db, &source_prices.sku_revision_ids(), executor).await?;
+    let prices = source_prices.with_reference_prices(&references)?;
     for view in &mut views {
         view.sales_prices = prices.get(&view.sales_order_revision_line_id).cloned();
     }

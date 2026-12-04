@@ -6,11 +6,11 @@ use erp_core::money::Amount;
 use erp_finance::entity::payable::PayableAccount;
 use erp_finance::repository::prelude::*;
 use erp_finance::repository::{PayableExt, PurchasePaymentRequestExt};
+use erp_finance::service::payable::purchase_payments::FulfillmentRequestView;
 use erp_procurement::entity::payment_arrangement::PaymentArrangementState;
 use erp_procurement::entity::purchase_order::PurchaseOrder;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::purchase_source_update::find_open_for_purchase;
-use erp_read_finance_facts::purchase_payments::FulfillmentRequestView;
 use erp_supplier::{SupplierPaymentTerm, split_encoded_payment_term_snapshot};
 use erp_workflow::repository::prelude::*;
 use erp_workflow::{WorkItem, WorkItemExt, WorkItemType};
@@ -19,7 +19,7 @@ use persistence_core::{Executor, Transactional};
 use serde::Serialize;
 
 use super::PurchaseOrderReadService;
-use crate::{Error, Result};
+use crate::Result;
 
 /// 供写用例在原事务内同步待办的权威事实；不提供独立授权。
 pub struct PaymentArrangementFacts {
@@ -60,8 +60,11 @@ pub async fn arrangement_facts(
     id: &str,
     executor: &mut dyn Executor,
 ) -> Result<PaymentArrangementFacts> {
-    let order =
-        db.purchase_orders().find_by_id(id, executor).await?.ok_or_else(Error::purchase_order_not_found)?;
+    let order = db
+        .purchase_orders()
+        .find_by_id(id, executor)
+        .await?
+        .ok_or_else(erp_procurement::query_errors::purchase_order_not_found)?;
     let account = db.payable_accounts().find_by_purchase_order(&PurchaseOrderId::new(id), executor).await?;
 
     let tasks = db.work_items().list_active_by_object("purchase_order", id, executor).await?;
@@ -69,7 +72,7 @@ pub async fn arrangement_facts(
         tasks.into_iter().filter(|item| item.work_item_type == WorkItemType::PurchasePaymentArrangement);
     let task = tasks.next();
     if tasks.next().is_some() {
-        return Err(Error::purchase_payment_arrangement_owners_ambiguous());
+        return Err(crate::errors::purchase_payment_arrangement_owners_ambiguous());
     }
 
     let blocked = find_open_for_purchase(db, id, executor).await?.is_some_and(|value| value.blocks_payment);
@@ -135,7 +138,7 @@ async fn arrangement_view(
 
     let requests = db.purchase_payment_requests().linked_for_account(&account.base.id, executor).await?;
     if requests.len() > 10_000 {
-        return Err(Error::purchase_order_payment_request_limit());
+        return Err(erp_procurement::query_errors::purchase_order_payment_request_limit());
     }
     view.requests = requests
         .iter()
@@ -181,7 +184,7 @@ async fn fill_terms(
             .purchase_order_revisions()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(Error::purchase_effective_revision_missing_refresh)?;
+            .ok_or_else(crate::errors::purchase_effective_revision_missing_refresh)?;
         let code = split_encoded_payment_term_snapshot(&revision.payment_term_snapshot.payment_term_code)
             .payment_term_code;
         view.payment_term_label = SupplierPaymentTerm::parse(&code)

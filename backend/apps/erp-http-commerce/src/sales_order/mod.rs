@@ -17,7 +17,7 @@ use erp_app::http::state::HttpState;
 use erp_app::wiring::sales::sales_services;
 use erp_order_to_cash::order_to_cash::SalesOrderCommandProcess;
 use erp_read_sales_order::sales_center::order::dto::SalesOrderDetailView;
-use erp_read_sales_order::sales_center::order::{SalesListParams, SalesListView, SalesOrderReadService};
+use erp_read_sales_order::sales_center::order::{SalesListParams, SalesListView};
 use erp_sales::dto::sales_order::{
     BindSalesOrderContractRequest, CancelSalesOrderApprovalRequest, CreateSalesOrderRequest,
     HandoverCandidateView, HandoverSalesOrderRequest, HandoverSalesOrderView, SaveWorkingCopyRequest,
@@ -30,9 +30,7 @@ pub async fn sales_order_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<SalesListParams>,
 ) -> Result<SalesListView> {
-    let page = SalesOrderReadService::new(state.application().db(), state.application().authorization())
-        .sales_order_list(&params, &actor)
-        .await?;
+    let page = state.application().sales_order_read().sales_order_list(&params, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -64,9 +62,7 @@ pub async fn sales_order_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<SalesOrderDetailView> {
-    let view = SalesOrderReadService::new(state.application().db(), state.application().authorization())
-        .sales_order_detail(&id, Some(&actor))
-        .await?;
+    let view = state.application().sales_order_read().sales_order_detail(&id, Some(&actor)).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }

@@ -8,7 +8,7 @@ use erp_sales::entity::sales_order::{AttributionOrgNode, SalesAttribution, Sales
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 依据单据负责销售和业务组织采集历史归属，组织路径包含根至当前节点。
 ///
@@ -35,15 +35,15 @@ pub async fn sales_attribution(
         .find_by_id(&order.sales_owner_user_id, executor)
         .await?
         .filter(|a| a.is_active_backoffice())
-        .ok_or_else(Error::original_sales_owner_inactive)?;
+        .ok_or_else(crate::errors::original_sales_owner_inactive)?;
 
     let state = OrganizationRepository::new(db).state(executor).await?;
     let tree = OrgTree::new(&state.units)?;
     let path = tree.path(&order.business_org_unit_id)?;
     if path.iter().any(|node| !node.enabled) {
-        return Err(Error::document_business_org_disabled());
+        return Err(crate::errors::document_business_org_disabled());
     }
-    let org = path.last().ok_or_else(Error::document_business_org_missing)?;
+    let org = path.last().ok_or_else(crate::errors::document_business_org_missing)?;
 
     let snapshot = SalesAttribution {
         attribution_user_id: account.base.id,
@@ -79,10 +79,10 @@ pub async fn ensure_attribution(
     order: &SalesOrder,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let frozen = order.attribution.as_ref().ok_or_else(Error::sales_effective_attribution_missing)?;
+    let frozen = order.attribution.as_ref().ok_or_else(crate::errors::sales_effective_attribution_missing)?;
     let current = sales_attribution(db, order, frozen.attributed_at, executor).await?;
     if current != *frozen {
-        return Err(Error::sales_attribution_changed());
+        return Err(crate::errors::sales_attribution_changed());
     }
     Ok(())
 }

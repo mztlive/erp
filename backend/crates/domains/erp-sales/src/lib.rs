@@ -9,3 +9,5 @@ pub mod repository;
 pub mod service;
 
 pub use error::{Error, Result};
+
+pub mod query_errors;

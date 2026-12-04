@@ -9,7 +9,7 @@ use erp_customer::repository::CustomerAccountFilter;
 use erp_customer::repository::scope::authorized_versions;
 use erp_customer::{CustomerAccess, CustomerResolvedScope};
 use erp_permissions::internal;
-use erp_read_sales::sales_center::access::SalesAccess;
+use erp_sales::service::sales_order::access::SalesAccess;
 use persistence_core::{Executor, Transactional};
 use rust_decimal::Decimal;
 
@@ -153,12 +153,12 @@ async fn expand_requested_orgs(
 ) -> Result<Option<BTreeSet<String>>> {
     let Some(org_ids) = &query.org_unit_ids else {
         if query.include_descendants == Some(true) {
-            return Err(crate::Error::organization_required_for_descendants());
+            return Err(erp_identity::query_errors::organization_required_for_descendants());
         }
         return Ok(None);
     };
     if query.include_descendants == Some(true) && org_ids.as_slice().is_empty() {
-        return Err(crate::Error::organization_required_for_descendants());
+        return Err(erp_identity::query_errors::organization_required_for_descendants());
     }
     let expanded = port
         .organization()

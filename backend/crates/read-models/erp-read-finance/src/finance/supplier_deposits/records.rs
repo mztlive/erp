@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use entity_core::HasBaseModel;
 
-use crate::{Error, Result};
+use crate::Result;
 
 // 处理供应商预存款时，为同一授权账户合并近期与全部待处理记录，不按近期窗口截断历史事项。
 //
@@ -16,14 +16,14 @@ use crate::{Error, Result};
 // 输入超限或同一身份读取到冲突版本时拒绝，不能交付不完整资金明细。
 pub(super) fn merge_recent<T: HasBaseModel + PartialEq>(recent: Vec<T>, required: Vec<T>) -> Result<Vec<T>> {
     if recent.len() > 100 || required.len() > 1000 {
-        return Err(Error::pending_funds_limit());
+        return Err(crate::errors::pending_funds_limit());
     }
 
     let mut records = BTreeMap::new();
     for value in recent.into_iter().chain(required) {
         let id = value.base().id.clone();
         if records.get(&id).is_some_and(|previous| previous != &value) {
-            return Err(Error::funds_detail_changed());
+            return Err(crate::errors::funds_detail_changed());
         }
         records.insert(id, value);
     }
@@ -44,6 +44,7 @@ mod tests {
     use entity_core::BaseModel;
 
     use super::*;
+    use crate::Error;
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     struct Record(BaseModel);

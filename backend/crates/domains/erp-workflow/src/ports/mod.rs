@@ -162,3 +162,5 @@ pub use object_facts::{
     OrderTaskSource, SubjectBrief, W29CloseFact,
 };
 pub use upgrade_subject::{ApprovalUpgradeSubjectFacts, FailClosedUpgradeSubjectPort, UpgradeSubjectPort};
+
+pub mod work_item_authorization;

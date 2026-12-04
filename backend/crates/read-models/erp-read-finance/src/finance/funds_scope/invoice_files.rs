@@ -1,13 +1,13 @@
 //! 整张发票的附件只向具有整票读取范围的账号开放。
 use application_core::AuditActor;
 use erp_core::ids::BusinessDocumentId;
-use erp_read_finance_facts::document_files::{FinancialFileView, readable_file};
 use erp_support::FileAssetExt;
 use erp_support::repository::prelude::*;
+use erp_support::service::file_asset::document_files::{FinancialFileView, readable_file};
 use persistence_core::Transactional;
 
 use super::FundsAccess;
-use crate::{Error, Result};
+use crate::Result;
 
 impl FundsAccess {
     /// 读取销项发票附件时，在同一读取事务中验证整票资格并列出附件。
@@ -64,7 +64,7 @@ impl FundsAccess {
 // 核对销项发票附件边界时，整票文件不能按份额裁剪，部分授权必须拒绝。
 fn ensure_whole_invoice(permission_limited: bool) -> Result<()> {
     if permission_limited {
-        return Err(Error::whole_invoice_download_forbidden());
+        return Err(crate::errors::whole_invoice_download_forbidden());
     }
     Ok(())
 }
@@ -72,6 +72,7 @@ fn ensure_whole_invoice(permission_limited: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Error;
     #[test]
     fn invoice_files_require_whole_document_scope() {
         assert!(ensure_whole_invoice(false).is_ok());

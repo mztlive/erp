@@ -23,7 +23,7 @@ use super::access::PurchaseAccess;
 use super::dto::PurchaseOrderListItemView;
 use super::repository::list_facts::keyword_reference_ids;
 use super::repository::{PurchaseOrderListFacts, load_purchase_order_list_page};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 查询直接复用领域 DTO，scope_version 与原有数值参数均在 URL 边界解码。
 pub type PurchaseListParams = PurchaseOrderListParams;
@@ -196,7 +196,7 @@ async fn list_query(
 // 超过 10000 行时返回原有查询上限错误。
 fn list_scope_version(scope_version: &str, versions: &[PurchaseVersion]) -> Result<String> {
     if versions.len() > 10_000 {
-        return Err(Error::purchase_order_query_limit());
+        return Err(crate::errors::purchase_order_query_limit());
     }
     let mut fingerprint = DefaultHasher::new();
     versions.hash(&mut fingerprint);
@@ -206,6 +206,7 @@ fn list_scope_version(scope_version: &str, versions: &[PurchaseVersion]) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Error;
 
     // 验证采购单列表：指纹保持原先对完整 Vec 哈希的协议，空集合也必须绑定授权版本。
     #[test]

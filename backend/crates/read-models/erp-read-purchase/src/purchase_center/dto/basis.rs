@@ -2,7 +2,7 @@
 
 use erp_core::delivery_policy::DeliveryTerm;
 use erp_procurement::entity::purchase_order::{PurchaseDeliveryAllocation, PurchaseInquiryQuoteSource};
-use erp_read_sales::sales_center::prices::SalesLinePrices;
+use erp_sales::service::sales_order::prices::SalesLinePrices;
 
 use super::*;
 

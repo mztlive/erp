@@ -1,6 +1,8 @@
 //! 文件资产管理入口统一检查功能资格；已授权业务投影复用原执行器。
 mod command;
+mod frozen;
 mod governance;
+pub use frozen::{require_contract_pdf, validate_materials};
 mod upload;
 
 use std::sync::Arc;
@@ -380,3 +382,5 @@ mod tests {
         assert_eq!(first.destroy(Instant::from_unix_secs(2)).unwrap_err().to_string(), "文件资产已销毁");
     }
 }
+
+pub mod document_files;

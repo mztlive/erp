@@ -9,11 +9,12 @@ use std::collections::HashMap;
 use erp_catalog::repository::{CatalogExt, SellableSkuProjectionState, SellableSkuRow};
 use erp_core::change_scan::ChangeWindow;
 use erp_core::common::time::{BusinessDate, Instant};
-use erp_read_catalog::catalog_supply::CatalogSupplyRepository;
 use erp_supply::repository::{SupplierOfferingExt, supplier_catalog};
 use mongodb::Database;
 use persistence_core::dirty_marks::DirtyMark;
 use persistence_core::{NoTransaction, Result};
+
+use crate::catalog_supply::CatalogSupplyRepository;
 
 /// 每批重算的 SKU 数。
 const RECOMPUTE_BATCH: i64 = 200;

@@ -10,6 +10,7 @@ use erp_identity::repository::AccountCoreRepositoryExt;
 use erp_procurement::entity::purchase_order::{
     ChangeQuantityBound, PurchaseOrder, PurchaseOrderRevisionLine, ReturnSettlementDecision,
 };
+use erp_procurement::ports::coverage::ProcurementCoveragePort;
 use erp_procurement::repository::purchase_source_update::find_open_for_purchase;
 use erp_returns::entity::returns::{PurchaseReturnStatus, SupplierRefundStatus, SupplierSettlementMethod};
 use erp_returns::repository::ReturnsExt;
@@ -141,10 +142,11 @@ async fn finance_tasks(
 /// 来源缺失、数量不一致或仓储失败时拒绝。
 pub async fn direct_return_plan(
     db: &Database,
+    coverage: &dyn ProcurementCoveragePort,
     order: &PurchaseOrder,
     executor: &mut dyn Executor,
 ) -> Result<DirectReturnPlan> {
-    let facts = load_legacy_quantity_facts(db, order, executor).await?;
+    let facts = load_legacy_quantity_facts(db, coverage, order, executor).await?;
     let mut shipped: HashMap<String, Decimal> = HashMap::new();
     for (id, qty) in shipped_rows(db, order, executor).await? {
         *shipped.entry(id).or_default() += qty.to_decimal();
@@ -235,8 +237,8 @@ fn option_for_line(
         bound.base_quantity.to_decimal()
     };
     let target = Quantity::try_from(target).map_err(Error::Logic)?;
-    let cost = line.unit_cost_gross.ok_or_else(Error::purchase_item_price_missing)?;
-    let rate = line.input_tax_rate.ok_or_else(Error::purchase_item_tax_rate_missing)?;
+    let cost = line.unit_cost_gross.ok_or_else(crate::errors::purchase_item_price_missing)?;
+    let rate = line.input_tax_rate.ok_or_else(crate::errors::purchase_item_tax_rate_missing)?;
     let gross = line_amounts(cost, target, rate).0;
 
     let actual_return = returned.get(&bound.sales_order_line_id).copied().unwrap_or_default();

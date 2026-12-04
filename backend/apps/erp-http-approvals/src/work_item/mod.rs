@@ -3,7 +3,6 @@
 //! 已删除 start-processing / release-to-team / claim。通用写接口拒绝审批任务。
 
 use std::result::Result as StdResult;
-use std::sync::Arc;
 
 use application_core::AuditActor;
 use axum::Extension;
@@ -14,8 +13,7 @@ use erp_app::http::extractor::{Json, Query};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
 use erp_app::wiring::errors::Error as ProcessError;
-use erp_app::wiring::workflow::work_item_service;
-use erp_read_workbench::workbench::authority::WorkItemFactsReader;
+use erp_app::wiring::workflow::{work_item_counterparties, work_item_service};
 use erp_read_workbench::{
     Error as ReadModelError, FulfillmentQueueListParams, FulfillmentQueuePageView, WorkbenchReadService,
 };
@@ -232,7 +230,7 @@ impl HttpWorkItemConflict {
 fn work_item_read_service(state: &HttpState) -> WorkItemReadService {
     let db = state.application().db();
     WorkItemReadService::new(db.clone(), state.application().authorization())
-        .with_counterparty_port(Arc::new(WorkItemFactsReader::new(db)))
+        .with_counterparty_port(work_item_counterparties(db))
 }
 
 /// 查询服务端责任过滤后的待办队列。

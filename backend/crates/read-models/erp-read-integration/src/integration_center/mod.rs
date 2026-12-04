@@ -1,17 +1,13 @@
 //! 集成异常与差异详情：组合本域事实、正式责任与权威证据。
 mod display;
 mod error_detail;
-mod error_labels;
-pub use error_labels::{IntegrationTaskLabels, integration_error_labels};
-pub use repository::object_labels;
 mod error_task;
 mod list;
-pub use error_detail::IntegrationErrorDetailView;
-
-pub use crate::errors::{
+pub use erp_integration::dto::diagnostics::{
     connection_job_failure_note, health_check_failure_note, integration_attempt_note,
     integration_error_next_step, skipped_item_note,
 };
+pub use error_detail::IntegrationErrorDetailView;
 mod reconciliation_difference;
 mod repository;
 use std::sync::Arc;
@@ -25,6 +21,7 @@ use mongodb::Database;
 pub struct IntegrationCenterReadService {
     db: Database,
     evidence: Arc<dyn IntegrationEvidenceAuthority>,
+    labels: Arc<dyn erp_integration::ports::labels::IntegrationLabels>,
     access: IntegrationAccess,
 }
 
@@ -44,9 +41,10 @@ impl IntegrationCenterReadService {
     pub fn new(
         db: Database,
         evidence: Arc<dyn IntegrationEvidenceAuthority>,
+        labels: Arc<dyn erp_integration::ports::labels::IntegrationLabels>,
         access: IntegrationAccess,
     ) -> Self {
-        Self { db, evidence, access }
+        Self { db, evidence, labels, access }
     }
 }
 
@@ -63,6 +61,25 @@ mod testing {
     use super::*;
 
     struct UnusedEvidence;
+    #[async_trait::async_trait]
+    impl erp_integration::ports::labels::IntegrationLabels for UnusedEvidence {
+        async fn error_labels(
+            &self,
+            _: &[erp_integration::dto::ErrorTaskView],
+            _: &mut dyn Executor,
+        ) -> persistence_core::Result<
+            std::collections::HashMap<String, erp_integration::dto::IntegrationTaskLabels>,
+        > {
+            panic!("授权失败不得读取任务标签")
+        }
+        async fn difference_labels(
+            &self,
+            _: &[erp_integration::dto::DifferenceView],
+            _: &mut dyn Executor,
+        ) -> persistence_core::Result<std::collections::HashMap<(String, String), String>> {
+            panic!("授权失败不得读取差异标签")
+        }
+    }
     impl IntegrationEvidenceAuthority for UnusedEvidence {
         fn query_original<'a>(
             &'a self,
@@ -111,6 +128,7 @@ mod testing {
         let db = client.database("integration_detail_authorization");
         IntegrationCenterReadService::new(
             db.clone(),
+            Arc::new(UnusedEvidence),
             Arc::new(UnusedEvidence),
             IntegrationAccess::new(db, unbound_authorization()),
         )

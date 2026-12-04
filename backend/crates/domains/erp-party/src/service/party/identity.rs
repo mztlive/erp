@@ -31,3 +31,20 @@ pub async fn ensure_identity_available(
     }
     Ok(())
 }
+
+/// 读取当前生效的法定名称与信用代码。缺失字段留空。
+pub async fn tax_identity(
+    db: &Database,
+    id: &erp_core::ids::PartyId,
+    executor: &mut dyn Executor,
+) -> Result<(String, String)> {
+    let Some((party, revision)) =
+        crate::repository::PartyDomainRepository::new(db).find_with_current_revision(id, executor).await?
+    else {
+        return Ok((String::new(), String::new()));
+    };
+    Ok((
+        revision.map(|row| row.legal_name).unwrap_or_default().trim().to_owned(),
+        party.unified_credit_code.unwrap_or_default().trim().to_owned(),
+    ))
+}

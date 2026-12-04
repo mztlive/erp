@@ -4,7 +4,7 @@ use erp_sales::entity::sales_review::SalesChangeOrder;
 use erp_sales::repository::{SalesOrderExt, SalesReviewExt};
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 // 读取销售变更已提交目标时，在同一授权执行器内读取当前提交来源的内容身份。
 //
@@ -26,11 +26,11 @@ pub(super) async fn submitted_content_hash(
         .sales_change_submissions()
         .find_by_id(submission_id.as_ref(), executor)
         .await?
-        .ok_or_else(Error::sales_change_current_submission_missing)?;
+        .ok_or_else(crate::errors::sales_change_current_submission_missing)?;
     let copy = db
         .sales_order_working_copies()
         .find_by_id(submission.working_copy_id.as_ref(), executor)
         .await?
-        .ok_or_else(Error::sales_change_submission_content_missing)?;
+        .ok_or_else(crate::errors::sales_change_submission_content_missing)?;
     Ok(Some(submission.saved_target_content_hash(change, &copy)?.to_string()))
 }

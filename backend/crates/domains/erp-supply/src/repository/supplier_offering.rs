@@ -5,6 +5,7 @@
 
 #![allow(async_fn_in_trait)]
 
+pub mod active;
 pub mod history;
 pub mod procurement;
 use std::collections::HashMap;

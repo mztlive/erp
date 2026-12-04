@@ -19,7 +19,7 @@ use persistence_core::Executor;
 
 use super::super::brief::{BRIEF_LINE_LIMIT, BriefLine, BriefSection, ObjectBriefSource, push_section};
 use super::super::presentation::format_yuan;
-use crate::{Error, Result};
+use crate::Result;
 
 /// 在指定审批实例的授权快照中读取的唯一申请、当前来源及额度占用事实。
 pub struct ReviewFacts {
@@ -27,6 +27,7 @@ pub struct ReviewFacts {
     pub account: ReceivableAccount,
     pub reserved: Vec<SalesInvoiceRequest>,
     pub order: SalesOrder,
+    pub revision: SalesOrderRevision,
     pub source: ApprovalRelatedSalesSnapshot,
     pub frozen_sources: Vec<ApprovalRelatedSalesSnapshot>,
 }
@@ -45,12 +46,13 @@ pub async fn review_facts<A: WorkflowAuthorizationPort>(
     for row in &reserved {
         validate_binding(row, &account)?;
     }
-    let (order, _, source) = load(db, &request, executor).await?;
+    let (order, revision, source) = load(db, &request, executor).await?;
     Ok(ReviewFacts {
         request,
         account,
         reserved,
         order,
+        revision,
         source,
         frozen_sources: materials.display.source_sales,
     })
@@ -62,17 +64,17 @@ pub(super) async fn bound_request(
     executor: &mut dyn Executor,
 ) -> Result<(SalesInvoiceRequest, ReceivableAccount)> {
     if materials.document_type != "sales_invoice_request" {
-        return Err(Error::approval_subject_not_invoice_request());
+        return Err(crate::errors::approval_subject_not_invoice_request());
     }
     let request = super::request(db, &materials.document_id, materials.subject_version, executor).await?;
     if materials.display.root_document_id != request.sales_order_id.as_ref() {
-        return Err(Error::approval_sales_source_mismatch());
+        return Err(crate::errors::approval_sales_source_mismatch());
     }
     let account = db
         .receivable_accounts()
         .find_by_id(request.receivable_account_id.as_ref(), executor)
         .await?
-        .ok_or_else(Error::bound_receivable_missing)?;
+        .ok_or_else(crate::errors::bound_receivable_missing)?;
     validate_binding(&request, &account)?;
     Ok((request, account))
 }
@@ -91,7 +93,7 @@ pub fn validate_binding(request: &SalesInvoiceRequest, account: &ReceivableAccou
         || request.customer_id != account.customer_id
         || request.counterparty_party_id != account.counterparty_party_id
     {
-        return Err(Error::invoice_request_receivable_mismatch());
+        return Err(crate::errors::invoice_request_receivable_mismatch());
     }
     Ok(())
 }
@@ -114,14 +116,15 @@ pub(super) async fn load(
         .find_by_id(request.sales_order_id.as_ref(), executor)
         .await?
         .filter(|row| row.customer_id == request.customer_id)
-        .ok_or_else(Error::invoice_request_sales_order_mismatch)?;
-    let id = order.current_revision_id().ok_or_else(Error::source_sales_effective_revision_missing)?;
+        .ok_or_else(crate::errors::invoice_request_sales_order_mismatch)?;
+    let id =
+        order.current_revision_id().ok_or_else(crate::errors::source_sales_effective_revision_missing)?;
     let revision = db
         .sales_order_revisions()
         .find_by_id(id.as_ref(), executor)
         .await?
         .filter(|row| row.sales_order_id == request.sales_order_id)
-        .ok_or_else(Error::source_sales_revision_mismatch)?;
+        .ok_or_else(crate::errors::source_sales_revision_mismatch)?;
 
     let display = display(db, &order, &revision, executor).await?;
     Ok((order, revision, display))
@@ -163,7 +166,7 @@ async fn display(
             amount_label: Some(format_yuan(&revision.gross_amount)),
             lines: brief,
             more_count: u32::try_from(lines.len().saturating_sub(BRIEF_LINE_LIMIT))
-                .map_err(|_| Error::sales_line_quantity_limit())?,
+                .map_err(|_| crate::errors::sales_line_quantity_limit())?,
             extra_sections: sections(revision),
             ..Default::default()
         },
@@ -186,7 +189,7 @@ fn line_brief(
             .find(|row| row.revision_line_id.as_ref() == line.base.id)
             .map(|row| format!("{} 张 · 面值 {}", row.card_count, format_yuan(&row.face_value))),
     }
-    .ok_or_else(Error::sales_revision_lines_incomplete)?;
+    .ok_or_else(crate::errors::sales_revision_lines_incomplete)?;
     Ok(BriefLine {
         title: line.item_name_snapshot.clone(),
         quantity: Some(quantity),

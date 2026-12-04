@@ -5,6 +5,7 @@ edition = "2024"
 autotests = false
 
 [dependencies]
+erp-read-supplier = { workspace = true }
 application-core = { workspace = true }
 async-trait = { workspace = true }
 background-runtime = { workspace = true }
@@ -28,6 +29,7 @@ id-generator = { workspace = true }
 image = { workspace = true }
 mongodb = { workspace = true }
 persistence-core = { workspace = true }
+regex = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -40,5 +42,6 @@ validator = { workspace = true }
 zune-jpeg = { workspace = true }
 
 [dev-dependencies]
+test-support = { workspace = true }
 erp-identity = { workspace = true, features = ["test-support"] }
 persistence-core = { workspace = true, features = ["test-support"] }

@@ -1,7 +1,7 @@
 //! 单据统一只读审批展示视图。
 
-use erp_read_approval::approval_runtime::DocumentApprovalView as ApprovalView;
-pub use erp_read_approval::approval_runtime::{
+use erp_workflow::service::approval::document_runtime::DocumentApprovalView as ApprovalView;
+pub use erp_workflow::service::approval::document_runtime::{
     DocumentApprovalDefinitionView, DocumentApprovalHistoryPageView,
     DocumentApprovalHistorySummaryItemView as DocumentApprovalHistoryItemView,
     DocumentApprovalInstanceSummaryView as DocumentApprovalInstanceView, DocumentApprovalNodeView,

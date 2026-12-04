@@ -12,10 +12,10 @@ erp-identity = { workspace = true }
 erp-inventory = { workspace = true }
 erp-permissions = { workspace = true }
 erp-procurement = { workspace = true }
-erp-read-catalog = { workspace = true }
-erp-read-core = { workspace = true }
-erp-read-sales = { workspace = true }
+erp-query-error = { workspace = true }
 erp-returns = { workspace = true }
+erp-party = { workspace = true }
+erp-supplier = { workspace = true }
 erp-sales = { workspace = true }
 mongodb = { workspace = true }
 persistence-core = { workspace = true }
@@ -25,6 +25,7 @@ tracing = { workspace = true }
 validator = { workspace = true }
 
 [dev-dependencies]
+erp-workflow = { workspace = true }
 entity-core = { workspace = true }
 erp-identity = { workspace = true, features = ["test-support"] }
 persistence-core = { workspace = true, features = ["test-support"] }

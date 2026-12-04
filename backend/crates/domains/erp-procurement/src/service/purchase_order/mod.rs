@@ -13,7 +13,9 @@ pub mod expense;
 pub mod formalization;
 pub mod lifecycle;
 pub mod line_input;
+pub mod return_quantities;
 pub mod shared;
+pub mod source_summary;
 pub mod start_approval;
 pub mod submission;
 pub mod void_order;
@@ -27,3 +29,7 @@ impl PurchaseOrderService {
         Self { db }
     }
 }
+
+pub mod expense_lines;
+
+pub mod freight_follow_up;

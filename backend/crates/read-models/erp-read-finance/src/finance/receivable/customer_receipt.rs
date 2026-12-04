@@ -36,7 +36,7 @@ impl ReceivableReadService {
             .customer_receipts()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(Error::customer_receipt_not_found)?;
+            .ok_or_else(erp_finance::query_errors::customer_receipt_not_found)?;
 
         let allocations = self
             .db

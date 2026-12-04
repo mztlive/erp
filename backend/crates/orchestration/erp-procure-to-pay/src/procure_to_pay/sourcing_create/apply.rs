@@ -68,8 +68,14 @@ async fn prepare_plan(
     .await?;
     let mut order = load_effective_sales_order(db, input.sales_order_id, executor).await?;
 
-    let (groups, stock_groups) =
-        sourcing_groups_for_order(db, &order, task.responsibility_scope_ids(), executor).await?;
+    let (groups, stock_groups) = sourcing_groups_for_order(
+        &crate::coverage::DatabaseCoverageSource::new(db),
+        db,
+        &order,
+        task.responsibility_scope_ids(),
+        executor,
+    )
+    .await?;
     let plan = SourcingPlan::plan(
         &sales_order_basis_fact(&order),
         &groups,
@@ -95,8 +101,14 @@ async fn reserve_stock(
     plan: &SourcingPlan,
     executor: &mut dyn Executor,
 ) -> Result<Vec<ExistingStockReservationResult>> {
-    let latest_stock_groups =
-        stock_basis_groups_for_order(db, order, task.responsibility_scope_ids(), executor).await?;
+    let latest_stock_groups = stock_basis_groups_for_order(
+        &crate::coverage::DatabaseCoverageSource::new(db),
+        db,
+        order,
+        task.responsibility_scope_ids(),
+        executor,
+    )
+    .await?;
     plan.validate_against_latest_stock(&latest_stock_groups).map_err(map_sourcing_plan_error)?;
 
     let persisted = persist_stock_allocations(
@@ -199,8 +211,14 @@ impl SourcingWriteContext<'_, '_> {
         let db = self.db;
         let ports = self.ports;
         let input = self.input;
-        let (latest_groups, latest_facts) =
-            basis_groups_and_facts(db, order, task.responsibility_scope_ids(), executor).await?;
+        let (latest_groups, latest_facts) = basis_groups_and_facts(
+            &crate::coverage::DatabaseCoverageSource::new(db),
+            db,
+            order,
+            task.responsibility_scope_ids(),
+            executor,
+        )
+        .await?;
         let verified_groups =
             plan.validate_against_latest_sourcing(&latest_groups).map_err(map_sourcing_plan_error)?;
 

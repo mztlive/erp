@@ -9,7 +9,7 @@ use erp_identity::AuthorizationService;
 use erp_identity::entity::organization::OrgTree;
 use erp_identity::entity::organization_change::OrganizationState;
 use erp_identity::repository::OrganizationRepository;
-use erp_read_core::Result as ReadResult;
+use erp_query_error::Result as ReadResult;
 use erp_read_finance::finance::funds_scope::FundsAccess;
 use erp_read_finance::ports::invoice_grants::InvoiceGrantReadiness;
 use mongodb::Database;

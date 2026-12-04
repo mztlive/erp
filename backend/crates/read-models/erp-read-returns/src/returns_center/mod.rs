@@ -6,7 +6,15 @@ pub mod dto;
 mod payment_reversal;
 mod purchase_return;
 pub use purchase_return::{PurchaseReturnListView, enrich_purchase_return_order_views};
+mod procurement_source;
 mod receipt_reversal;
+mod reship_guard;
+mod sales_return_valuation;
+pub use procurement_source::{SalesReturnProcurementSource, resolve_sales_return_procurement_source};
+pub use reship_guard::ensure_acceptance_reverse_not_breaking_completed_reship;
+pub use sales_return_valuation::{
+    evaluate_customer_settlement_coverage, evaluate_sales_return_gross_valuation,
+};
 mod repository;
 pub mod sales_return;
 pub mod sales_return_disposition;
@@ -19,7 +27,7 @@ use erp_procurement::{FailClosedPurchaseDataScopePort, PurchaseDataScopePort};
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 组合逆向本域事实与只读审批摘要的查询入口。
 #[derive(Clone)]
@@ -34,7 +42,7 @@ impl ReturnsReadService {
         if executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
             Ok(())
         } else {
-            Err(Error::return_command_result_unavailable())
+            Err(crate::errors::return_command_result_unavailable())
         }
     }
 
@@ -73,8 +81,8 @@ impl ReturnsReadService {
     //
     // 业务边界：
     // 采购退货必须沿来源采购单责任接入。
-    fn purchase_access(&self) -> erp_read_purchase::purchase_center::access::PurchaseAccess {
-        erp_read_purchase::purchase_center::access::PurchaseAccess::new(
+    fn purchase_access(&self) -> erp_procurement::service::purchase_order::access::PurchaseAccess {
+        erp_procurement::service::purchase_order::access::PurchaseAccess::new(
             self.db.clone(),
             Arc::clone(&self.purchase_scope),
         )
@@ -87,6 +95,7 @@ mod command_snapshot_tests {
     use persistence_core::{NoTransaction, ReadExecutor};
 
     use super::*;
+    use crate::Error;
 
     // 验证退货中心：裸投影不能在提交后换用普通执行器，并且在读取数据库之前失败。
     #[tokio::test]

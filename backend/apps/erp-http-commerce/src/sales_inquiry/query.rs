@@ -7,9 +7,11 @@ use erp_app::http::errors::Result;
 use erp_app::http::extractor::{Json, Query};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_read_catalog::catalog_center::inquiry_template::{
+    InquiryTemplateProduct, InquiryTemplateProductsRequest,
+};
 use erp_read_sales::inquiry::{
-    InquiryListParams, InquiryListView, InquiryReadService, InquiryTaskParams, InquiryTemplateProduct,
-    InquiryTemplateProductsRequest, ProcurementInquiryDetail,
+    InquiryListParams, InquiryListView, InquiryReadService, InquiryTaskParams, ProcurementInquiryDetail,
 };
 use erp_sales::dto::sales_inquiry::InquirySalesView;
 use erp_supply::inquiry::InquiryQuote;
@@ -89,7 +91,9 @@ pub async fn sales_template_products(
     Extension(actor): Extension<AuditActor>,
     Json(request): Json<InquiryTemplateProductsRequest>,
 ) -> Result<Vec<InquiryTemplateProduct>> {
-    Ok(ApiResponse::ok_with_data(service(&state).template_products(&actor, &request.sku_ids).await?))
+    Ok(ApiResponse::ok_with_data(
+        state.application().catalog_center().template_products(&actor, &request.sku_ids).await?,
+    ))
 }
 
 #[cfg(test)]

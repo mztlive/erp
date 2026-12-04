@@ -17,7 +17,7 @@ use mongodb::options::FindOptions;
 use persistence_core::{Executor, Pagination, QueryFilter, aggregate, mongo_ops};
 use serde::Deserialize;
 
-use crate::{Error, Result};
+use crate::Result;
 
 #[derive(Deserialize)]
 struct RefundIdRow {
@@ -297,7 +297,7 @@ async fn query_customer_refund_page(
         .as_deref()
         .filter(|field| ["occurred_at", "amount", "created_at"].contains(field))
         .unwrap_or("created_at");
-    let skip = i64::try_from(filter.skip()).map_err(|_| Error::return_page_number_limit())?;
+    let skip = i64::try_from(filter.skip()).map_err(|_| crate::errors::return_page_number_limit())?;
     let limit = filter.limit();
 
     let mut page_pipeline = prefix.clone();

@@ -25,6 +25,7 @@
 | [Cargo.toml](Cargo.toml)、[src/lib.rs](src/lib.rs) | 依赖清单、公开模块及 `Error`、`Result`、`FieldUpdate`、`AccountKind` 等重导出。 |
 | [src/money.rs](src/money.rs)、[src/ids.rs](src/ids.rs) | 定点数值、舍入与拆税；各域稳定主表、修订和行记录的类型化 ID。 |
 | [src/common/](src/common/mod.rs)（[基元选用说明](src/common/README.md)） | 自然日与时刻、自然周期、来源、公共字段和状态迁移校验。 |
+| [src/file_reference.rs](src/file_reference.rs) | 冻结文件身份、版本、内容类型、大小、文件名及内容指纹，供销售修订与审批材料按同一字段合同核对。 |
 | [src/field_update.rs](src/field_update.rs)、[src/validation.rs](src/validation.rs) | 可空字段补丁、文本规范化和联系方式校验。 |
 | [src/identity.rs](src/identity.rs)、[src/errors.rs](src/errors.rs) | 稳定操作人类别和共享业务值错误，不定义账号实体或授权逻辑。 |
 | [src/region.rs](src/region.rs)、[data/regions.tsv](data/regions.tsv) | 内置省、市、区县数据及区划代码校验。 |

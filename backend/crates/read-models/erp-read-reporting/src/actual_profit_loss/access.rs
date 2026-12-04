@@ -1,8 +1,8 @@
 //! 报表使用销售对象的当前读取范围，额外证明同角色成本查询权限。
 use application_core::AuditActor;
 use erp_permissions::internal as internal_permissions;
-use erp_read_sales::sales_center::access::{SalesAccess, SalesReadContext};
 use erp_sales::repository::sales_order::scope::SalesReadScope;
+use erp_sales::service::sales_order::access::{SalesAccess, SalesReadContext};
 use persistence_core::Executor;
 
 use super::ActualProfitLossReadModel;

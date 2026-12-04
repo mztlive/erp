@@ -65,7 +65,7 @@ Repository、Port 和事务内业务步骤复用调用方传入的 `persistence_
 - `POST /customer-profiles` 建档时新建主体，或在确认后复用尚无客户账户的既有企业；复用保留其已有资料，首位负责人仍为认证创建人。`PUT /customer-profiles/{id}` 同时核对客户和主体版本，新增主体修订并保存显式提交的资料变更；负责人改动必须走分配入口。Process 在同一事务检查客户范围与资料字段权限，并保存变更、成功回执和审计。
 - 资料命令重试先重验权限，再按原幂等键核对操作、修订目标、发起人及请求指纹，匹配时返回原结果。指纹基于 DTO 的 JSON 字节计算 SHA-256；内存使用版本化指纹，持久化保留兼容旧记录的裸摘要。提交结果不明时流程只查证原回执，不重做写入。`GET /customer-profile-commands/{idempotency_key}` 也只回读成功结果：校验回读功能资格，非原发起人还须通过关联客户的详情范围。
 - `GET /customer-profiles/{id}` 走 [erp-read-customer](../../read-models/erp-read-customer/README.md) 的 `CustomerProfileReadService::detail`，在同一授权快照组装账户、主体修订、归属历史和人员姓名，按字段权限裁剪从属资料及敏感字段令牌，交付前复验客户读凭证。`POST /customer-sensitive-fields/reveal` 则由主数据流程校验短时令牌、客户范围、字段资格及归属，解密单字段并写审计。
-- 客户中心的合同与销售摘要走 `CustomerCenterReadService::related`，应收汇总走 `receivable`；各自叠加客户详情和来源业务授权，只读聚合，不把合同、销售或应收事实写回客户域。
+- 客户中心的合同与销售摘要走 `CustomerCenterReadService::related`，应收汇总走 `FundsAccess::customer_receivable`；各自叠加客户详情和来源业务授权，只读聚合，不把合同、销售或应收事实写回客户域。
 
 ## 代码入口
 

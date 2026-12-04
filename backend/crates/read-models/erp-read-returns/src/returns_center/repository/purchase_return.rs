@@ -36,7 +36,7 @@ pub(in crate::returns_center) async fn search(
     let total = aggregate::count(&collection, filter.to_doc(), stages, executor).await?;
 
     scope.ensure_current(executor)?;
-    let total = i64::try_from(total).map_err(|_| erp_read_core::purchase_return_total_overflow())?;
+    let total = i64::try_from(total).map_err(|_| crate::errors::purchase_return_total_overflow())?;
     Ok(PageResult { items, total })
 }
 
@@ -147,7 +147,7 @@ mod tests {
     use erp_permissions::purchase_order as purchase_order_permissions;
     use erp_procurement::PurchaseDataScope;
     use erp_procurement::authorization::PurchaseMapping;
-    use erp_read_purchase::purchase_center::access::PurchaseAccess;
+    use erp_procurement::service::purchase_order::access::PurchaseAccess;
     use mongodb::bson::Bson;
     use persistence_core::testing::SnapshotExecutor;
 

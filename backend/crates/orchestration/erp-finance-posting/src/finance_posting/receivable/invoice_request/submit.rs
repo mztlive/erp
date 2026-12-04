@@ -9,7 +9,7 @@ use erp_finance::entity::receivable::{InvoiceRequestData, InvoiceRequestStatus};
 use erp_finance::service::command_receipt::FinanceCommandReceiptService;
 use erp_finance::service::receivable::mapping::ensure_expected_version;
 use erp_read_finance::finance::receivable::invoice_request::InvoiceRequestView;
-use erp_read_finance_facts::receivable::invoice_request_source;
+use erp_read_finance::finance::receivable::invoice_request_source;
 use erp_workflow::entity::approval_integration::{
     ApprovalSubjectCounterparty, ApprovalSubjectSnapshotPayload, subject_ref_for,
 };

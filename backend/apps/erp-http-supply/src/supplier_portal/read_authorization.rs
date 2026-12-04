@@ -6,7 +6,7 @@ use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_identity::AuthorizationService;
 use erp_permissions::{supplier, supplier_offering};
-use erp_read_core::{Error as ReadError, Result as ReadResult};
+use erp_query_error::{Error as ReadError, Result as ReadResult};
 use erp_read_supplier::supplier_portal::PortalReadAuthorizationPort;
 use erp_supplier::Error as SupplierError;
 use erp_supplier_catalog::Error;

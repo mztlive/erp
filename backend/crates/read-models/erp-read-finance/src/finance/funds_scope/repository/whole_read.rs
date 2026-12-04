@@ -4,7 +4,7 @@ use mongodb::bson::{Bson, Document, doc};
 use persistence_core::Executor;
 
 use super::super::{FundsAccess, FundsAuthorization};
-use crate::{Error, Result};
+use crate::Result;
 
 impl FundsAccess {
     // 需要交付资金整单信息时，沿原事务按当前根身份和仓储读取的完整来源引用查询整单可见性。
@@ -28,7 +28,7 @@ impl FundsAccess {
             "customer_receipt" => "customer_receipts",
             "supplier_payment" => "supplier_payments",
             "invoice" => "invoices",
-            _ => return Err(Error::whole_funds_model_unknown()),
+            _ => return Err(crate::errors::whole_funds_model_unknown()),
         };
         authorization.validate(executor).await?;
 

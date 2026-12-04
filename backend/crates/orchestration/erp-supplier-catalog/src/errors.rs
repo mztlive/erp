@@ -132,9 +132,9 @@ from_domain!(erp_integration);
 from_domain!(erp_supply);
 from_domain!(erp_returns);
 
-impl From<erp_read_catalog::portal_catalog::CatalogReadError> for Error {
-    fn from(error: erp_read_catalog::portal_catalog::CatalogReadError) -> Self {
-        use erp_read_catalog::portal_catalog::CatalogReadError;
+impl From<erp_read_supplier::portal_catalog::CatalogReadError> for Error {
+    fn from(error: erp_read_supplier::portal_catalog::CatalogReadError) -> Self {
+        use erp_read_supplier::portal_catalog::CatalogReadError;
 
         match error {
             CatalogReadError::Persistence(error) => Self::from(error),
@@ -470,7 +470,7 @@ mod tests {
 
     #[test]
     fn catalog_read_errors_keep_decode_and_persistence_failures_distinct() {
-        use erp_read_catalog::portal_catalog::CatalogReadError;
+        use erp_read_supplier::portal_catalog::CatalogReadError;
 
         assert!(matches!(
             Error::from(CatalogReadError::Decode("document field".into())),

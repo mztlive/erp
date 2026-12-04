@@ -1,6 +1,7 @@
 use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_app::wiring::{customer_access, funds_access};
+use erp_approval_runtime::sales_materials::revision_materials;
 use erp_data_import::data_transfer::{TransferKind, TransferReader};
 use erp_permissions::cost;
 use erp_procurement::PurchaseDataScope;
@@ -13,7 +14,6 @@ use erp_app::wiring::Application;
 use erp_read_purchase::purchase_center::PurchaseOrderReadService;
 use erp_read_reporting::actual_profit_loss::{ActualProfitLossReadModel, ProfitLossAccess};
 use erp_read_reporting::customer_quality::CustomerQualityReadModel;
-use erp_read_sales_order::sales_center::order::SalesOrderReadService;
 use erp_read_supplier::supplier_center::{MongoOfferingProcurementOwners, SupplierOfferingReadService};
 use error::{ReadError as Error, Result};
 use serde::Serialize;
@@ -102,6 +102,8 @@ impl Reads {
                     state.db(),
                     state.authorization(),
                     PurchaseDataScope::shared(state.db(), state.authorization()),
+                    revision_materials,
+                    state.procurement_coverage(),
                 )
                 .purchase_order_list(&input(query)?, actor)
                 .await?,
@@ -275,9 +277,5 @@ impl Reads {
 }
 
 async fn sales(state: &Application, query: &Value, actor: &AuditActor) -> Result<Value> {
-    output(
-        SalesOrderReadService::new(state.db(), state.authorization())
-            .sales_order_export_page(&input(query)?, actor)
-            .await?,
-    )
+    output(state.sales_order_read().sales_order_export_page(&input(query)?, actor).await?)
 }

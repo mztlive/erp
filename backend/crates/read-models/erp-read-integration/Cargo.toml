@@ -9,12 +9,9 @@ application-core = { workspace = true }
 erp-audit = { workspace = true }
 erp-core = { workspace = true }
 erp-identity = { workspace = true }
-erp-import = { workspace = true }
 erp-integration = { workspace = true }
 erp-permissions = { workspace = true }
-erp-procurement = { workspace = true }
-erp-read-core = { workspace = true }
-erp-sales = { workspace = true }
+erp-query-error = { workspace = true }
 erp-supply = { workspace = true }
 erp-support = { workspace = true }
 erp-workflow = { workspace = true }
@@ -23,6 +20,7 @@ persistence-core = { workspace = true }
 serde = { workspace = true }
 
 [dev-dependencies]
+async-trait = { workspace = true }
 entity-core = { workspace = true }
 erp-identity = { workspace = true, features = ["test-support"] }
 persistence-core = { workspace = true, features = ["test-support"] }

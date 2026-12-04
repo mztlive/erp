@@ -6,10 +6,10 @@ use erp_identity::dto::inspection::{AccessInspectionRequest, AccessInspectionVie
 use erp_identity::service::access_control::inspection::AccessInspectionService;
 use erp_identity::{AuthorizationService, Error as IdentityError};
 use erp_permissions::{Permission as AccessPermission, sales_order as sales_order_permissions};
+use erp_sales::service::sales_order::access::SalesAccess;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
-use crate::sales_center::access::SalesAccess;
 use crate::{Error, Result};
 
 /// 编排真实身份解析和已接线业务对象判定。

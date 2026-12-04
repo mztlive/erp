@@ -92,8 +92,8 @@ def dependency_errors(edges: Any) -> list[str]:
                 errors.append(f"编排不得依赖具体适配器或应用: {label}")
         if layer == "domains" and target_layer in {"orchestration", "read-models", "adapters", "apps"}:
             errors.append(f"领域不得依赖编排、读模型、适配器或应用: {label}")
-        if layer == "read-models" and target_layer in {"orchestration", "adapters", "apps"}:
-            errors.append(f"读模型不得依赖编排、适配器或应用: {label}")
+        if layer == "read-models" and target_layer in {"read-models", "orchestration", "adapters", "apps", "configuration"}:
+            errors.append(f"读模型的业务依赖须指向领域，禁止同层及上层依赖: {label}")
         if layer == "adapters" and target_layer in {"orchestration", "read-models", "apps"}:
             errors.append(f"适配器不得依赖编排、读模型或应用: {label}")
         if layer in {"foundation", "platform"} and target_layer in upper_layers:

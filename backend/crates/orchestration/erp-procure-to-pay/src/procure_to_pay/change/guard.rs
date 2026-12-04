@@ -23,6 +23,7 @@ use persistence_core::Executor;
 
 use super::super::delivery_plan::{validate_change_input_delivery, validate_change_revision_delivery};
 use super::super::expense_confirm::expense_progress;
+use crate::coverage::DatabaseCoverageSource;
 use crate::{Error, Result};
 
 /// 生效时来源情况已变化的提示前缀。
@@ -51,7 +52,7 @@ pub(super) async fn check_change_inputs(
             .map_err(|error| Error::BusinessLogicError(error.to_string()))?;
     }
 
-    let facts = load_change_quantity_facts(db, order, executor).await?;
+    let facts = load_change_quantity_facts(db, &DatabaseCoverageSource::new(db), order, executor).await?;
     validate_change_quantities(&facts.bounds, &input_quantities(inputs))
         .map_err(|error| Error::BusinessLogicError(error.to_string()))?;
 
@@ -74,7 +75,7 @@ pub(super) async fn check_effective_lines(
     lines: &[PurchaseOrderRevisionLine],
     executor: &mut dyn Executor,
 ) -> Result<Option<ProgressStatus>> {
-    let facts = load_change_quantity_facts(db, order, executor).await?;
+    let facts = load_change_quantity_facts(db, &DatabaseCoverageSource::new(db), order, executor).await?;
     validate_change_quantities(&facts.bounds, &revision_quantities(lines)).map_err(stale)?;
 
     let occurred = occurred_expense_lines(db, order, executor).await?;

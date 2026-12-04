@@ -275,6 +275,30 @@ pub(crate) mod returns {
 pub(crate) mod sales_return {
     use crate::Error;
 
+    pub(crate) fn return_case_for_original_buyer_not_found() -> Error {
+        Error::NotFound("找不到售后单，无法解析原采购负责人".into())
+    }
+
+    pub(crate) fn return_case_id_missing() -> Error {
+        Error::ValidationError("缺少售后单 ID，无法解析原采购负责人".into())
+    }
+
+    pub(crate) fn return_procurement_source_unconfirmed() -> Error {
+        Error::ConflictError("售后单尚未确认原采购来源，请完成采购溯源后再提交".into())
+    }
+
+    pub(crate) fn return_source_purchase_id_invalid() -> Error {
+        Error::ValidationError("售后单关联的原采购单 ID 无效，请核对采购来源".into())
+    }
+
+    pub(crate) fn return_quantity_overflow() -> Error {
+        Error::ValidationError("退货数量汇总溢出".into())
+    }
+
+    pub(crate) fn net_fulfillment_quantity_overflow() -> Error {
+        Error::ValidationError("净履约数量计算溢出".into())
+    }
+
     pub(crate) fn line_amount_disallowed() -> Error {
         Error::ValidationError("明细拟红字冲减金额不能为负数".into())
     }
@@ -322,4 +346,10 @@ pub(crate) mod supplier_refund {
     pub(crate) const TOTAL_REFUND_EXCEEDS_PAYMENT: &str = "累计退款金额不得超过原付款金额";
 
     pub(crate) const REFUND_PAYABLE_SOURCE_REQUIRED: &str = "退款必须指向原付款或原应付";
+}
+
+impl crate::Error {
+    pub(crate) fn net_effective_quantity_overflow() -> Self {
+        Self::ValidationError("净有效数量计算溢出".into())
+    }
 }

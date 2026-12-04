@@ -6,13 +6,12 @@ use erp_core::ids::FileAssetId;
 use erp_finance::entity::payable::{PurchasePaymentRequest, SupplierPayment};
 use erp_finance::repository::PayableExt;
 use erp_finance::repository::prelude::*;
-use erp_read_sales::sales_center::materials::material_from_asset;
 use erp_support::repository::{FileAssetExt, FileAssetRepositoryExt};
 use erp_workflow::entity::approval_integration::ApprovalMaterialFile;
 use persistence_core::Executor;
 
 use super::{PaymentRequestAttachmentView, PaymentRequestPaymentView, PurchasePaymentRequestReadService};
-use crate::{Error, Result};
+use crate::Result;
 
 impl PurchasePaymentRequestReadService {
     pub(super) async fn payments(
@@ -71,12 +70,12 @@ impl PurchasePaymentRequestReadService {
     ) -> Result<Vec<SupplierPayment>> {
         let rows = self.db.supplier_payments().list_for_payment_request(&request.base.id, executor).await?;
         if rows.len() > 10_000 {
-            return Err(Error::payment_request_payment_record_limit());
+            return Err(crate::errors::payment_request_payment_record_limit());
         }
 
         let accounts = request.lines.iter().map(|line| line.payable_account_id.as_str()).collect();
         if rows.iter().any(|payment| !payment_matches(payment, request, &accounts)) {
-            return Err(Error::actual_payment_source_mismatch());
+            return Err(crate::errors::actual_payment_source_mismatch());
         }
         Ok(rows)
     }
@@ -100,9 +99,9 @@ impl PurchasePaymentRequestReadService {
         }
         let assets = self.db.file_assets().find_by_ids(&ids, executor).await?;
         let map: HashMap<String, ApprovalMaterialFile> =
-            assets.iter().map(|asset| (asset.base.id.clone(), material_from_asset(asset))).collect();
+            assets.iter().map(|asset| (asset.base.id.clone(), ApprovalMaterialFile::from(asset))).collect();
         if ids.iter().any(|id| !map.contains_key(id.as_ref())) {
-            return Err(Error::payment_actual_receipt_file_missing());
+            return Err(crate::errors::payment_actual_receipt_file_missing());
         }
         Ok(map)
     }

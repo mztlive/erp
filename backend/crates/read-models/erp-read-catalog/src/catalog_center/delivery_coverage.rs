@@ -8,15 +8,14 @@ use erp_core::delivery_policy::DeliveryPolicy;
 use erp_core::ids::SkuId;
 use erp_core::region::RegionCode;
 use erp_identity::AuthorizationService;
-use erp_procurement::entity::purchase_order::CreationBasisFacts;
 use erp_supply::entity::supplier_offering::{SkuDeliveryCoverage, SkuDeliveryCoverageMemo};
+use erp_supply::repository::supplier_offering::active::ActiveOfferings;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 use serde::{Deserialize, Serialize};
 
 use super::require_sellable_read;
-use crate::delivery_coverage::effective_supply;
-use crate::{Error, Result, load_creation_basis_facts};
+use crate::Result;
 
 const MAX_LINES: usize = 100;
 const MAX_REGIONS_PER_LINE: usize = 100;
@@ -126,22 +125,22 @@ async fn delivery_snapshot(
     if req.lines.len() > MAX_LINES
         || req.lines.iter().any(|line| line.region_codes.len() > MAX_REGIONS_PER_LINE)
     {
-        return Err(Error::delivery_coverage_query_limit());
+        return Err(crate::errors::delivery_coverage_query_limit());
     }
 
     let sku_ids = req.lines.iter().map(|line| SkuId::new(line.sku_id.trim())).collect::<Vec<_>>();
-    let facts = load_creation_basis_facts(db, &sku_ids, executor).await?;
+    let facts = ActiveOfferings::for_skus(db, &sku_ids, executor).await?;
     let view = delivery_view(&req, &facts)?;
 
     if !boundary.is_current(executor) {
-        return Err(Error::delivery_coverage_query_expired());
+        return Err(crate::errors::delivery_coverage_query_expired());
     }
     Ok(view)
 }
 
 // 生成 SKU 配送覆盖视图时，仅投影当前快照的供给事实，地区去重且保留请求顺序。
-fn delivery_view(req: &DeliveryCoverageRequest, facts: &CreationBasisFacts) -> Result<DeliveryCoverageView> {
-    let supplies = effective_supply(facts, BusinessDate::today());
+fn delivery_view(req: &DeliveryCoverageRequest, facts: &ActiveOfferings) -> Result<DeliveryCoverageView> {
+    let supplies = facts.effective_delivery(BusinessDate::today());
     let mut items = Vec::new();
     for line in &req.lines {
         let sku_id = line.sku_id.trim();
@@ -150,7 +149,7 @@ fn delivery_view(req: &DeliveryCoverageRequest, facts: &CreationBasisFacts) -> R
         for code in &line.region_codes {
             let region = RegionCode::parse(code).map_err(|error| {
                 tracing::debug!(%error, "配送地区校验失败");
-                Error::delivery_area_not_found()
+                crate::errors::delivery_area_not_found()
             })?;
             if seen.contains(&region) {
                 continue;
@@ -193,7 +192,7 @@ mod tests {
     use erp_core::delivery_policy::{DeliveryPolicy, DeliveryRegionRule, DeliveryRuleSet, DeliveryTerm};
     use erp_core::region::RegionCode;
     use erp_identity::testing::unavailable_authorization;
-    use erp_procurement::entity::purchase_order::CreationBasisFacts;
+    use erp_supply::repository::supplier_offering::active::ActiveOfferings;
     use persistence_core::ReadExecutor;
     use persistence_core::testing::SnapshotExecutor;
 
@@ -231,7 +230,7 @@ mod tests {
                 region_codes: vec!["440305".into(), "440305".into(), "650102".into()],
             }],
         };
-        let facts = CreationBasisFacts::default();
+        let facts = ActiveOfferings::default();
         let view = delivery_view(&req, &facts).unwrap();
         assert_eq!(
             view.items

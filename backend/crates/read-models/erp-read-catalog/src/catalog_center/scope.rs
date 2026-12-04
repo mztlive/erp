@@ -11,10 +11,11 @@ use erp_catalog::{CatalogAccess, ProductFilter, ProductListParams, ProductListVi
 use erp_identity::AccessControlExt;
 use erp_identity::repository::prelude::*;
 use erp_permissions::catalog as catalog_permissions;
+use erp_procurement::entity::procurement_responsibility::ensure_authorized_count;
 use persistence_core::Transactional;
 
 use super::CatalogCenterReadService;
-use super::procurement::{ProductProcurementOwners, ensure_authorized_count};
+use super::procurement::ProductProcurementOwners;
 use crate::{Error, Result};
 
 impl CatalogCenterReadService {
@@ -33,7 +34,7 @@ impl CatalogCenterReadService {
         params: &ProductListParams,
         actor: &AuditActor,
     ) -> Result<ProductListView> {
-        erp_read_core::ensure_deep_page(params.page.unwrap_or(1), params.scope_version.as_deref())?;
+        application_core::ensure_deep_page(params.page.unwrap_or(1), params.scope_version.as_deref())?;
         let snapshot = self.list_snapshot(params, actor).await?;
         if params.scope_version.as_deref().is_some_and(|value| value != snapshot.scope_version) {
             return Err(Error::data_scope_requires_refresh());
@@ -85,7 +86,7 @@ impl CatalogCenterReadService {
                     let view = product_page_view(page, &filter)?;
 
                     context.validate(executor).await?;
-                    view.items.into_iter().next().ok_or_else(Error::product_not_visible)
+                    view.items.into_iter().next().ok_or_else(crate::errors::product_not_visible)
                 })
             })
             .await
@@ -179,12 +180,12 @@ async fn apply_org_filter(
 ) -> Result<()> {
     let Some(org_ids) = &params.org_unit_ids else {
         if params.include_descendants == Some(true) {
-            return Err(Error::organization_required_for_descendants());
+            return Err(erp_identity::query_errors::organization_required_for_descendants());
         }
         return Ok(());
     };
     if params.include_descendants == Some(true) && org_ids.as_slice().is_empty() {
-        return Err(Error::organization_required_for_descendants());
+        return Err(erp_identity::query_errors::organization_required_for_descendants());
     }
 
     let expanded = access

@@ -27,7 +27,7 @@ use super::brief::{
 };
 use super::presentation::format_yuan;
 use super::{ObjectKind, WorkbenchFactsReader, WorkbenchObjectFact, WorkbenchObjectFactMap, object_ids};
-use crate::{Error, Result};
+use crate::Result;
 
 #[derive(Default)]
 struct SettlementBriefContext {
@@ -73,7 +73,7 @@ pub async fn capture_stock_adjustment_display(
         root_document_id: fact.display.root_document_id,
         counterparty_label: fact.display.counterparty_label,
         impact_summary: fact.display.impact_summary,
-        source: fact.display.brief_source.ok_or_else(Error::approval_document_summary_missing)?,
+        source: fact.display.brief_source.ok_or_else(crate::errors::approval_document_summary_missing)?,
     };
     snapshot.validate()?;
     Ok(snapshot)

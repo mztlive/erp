@@ -105,7 +105,7 @@ pub struct CustomerReceiptView {
 }
 
 /// 单据审批展示合同；实例和历史沿用共用运行态字段。
-pub use erp_read_approval::approval_runtime::{
+pub use erp_workflow::service::approval::document_runtime::{
     DocumentApprovalDefinitionView, DocumentApprovalHistoryItemView, DocumentApprovalHistoryPageView,
     DocumentApprovalInstanceView, DocumentApprovalNodeView, DocumentApprovalView,
 };

@@ -61,7 +61,7 @@
 
 | 边界 | 谁负责什么 |
 | --- | --- |
-| [erp-procure-to-pay](../../orchestration/erp-procure-to-pay/src/procure_to_pay/mod.rs) | 负责建单、审批、变更与采购到付款的跨域事务。[首次正式化过账](../../orchestration/erp-procure-to-pay/src/procure_to_pay/formalization_posting.rs)调用本域写采购版本，再调用 [erp-finance](../erp-finance/README.md) 写应付和确认成本，并登记履约草稿及任务；形成应付不等于已付款。跨域查询投影，如[采购覆盖取数](../../read-models/erp-read-purchase/src/purchase_center/repository/coverage.rs)，由 ReadModel 组合。 |
+| [erp-procure-to-pay](../../orchestration/erp-procure-to-pay/src/procure_to_pay/mod.rs) | 负责建单、审批、变更与采购到付款的跨域事务。[首次正式化过账](../../orchestration/erp-procure-to-pay/src/procure_to_pay/formalization_posting.rs)调用本域写采购版本，再调用 [erp-finance](../erp-finance/README.md) 写应付和确认成本，并登记履约草稿及任务；形成应付不等于已付款。采购及销售查询通过本域的覆盖端口读取[采购覆盖来源](../../orchestration/erp-procure-to-pay/src/coverage/mod.rs)。 |
 | [erp-fulfillment](../erp-fulfillment/README.md) 与 [erp-fulfillment-execution](../../orchestration/erp-fulfillment-execution/README.md) | 采购提供生效版本、分配和目标仓等约定；实际收货、发货和交付事实由履约领域持有。[入库过账](../../orchestration/erp-fulfillment-execution/src/fulfillment_execution/purchase_receipt_posting.rs)读取当前采购版本，将跨版本累计合格收货归并到当前行，并协调履约与库存写入。建履约草稿不等于实际收货或交付。 |
 | [erp-supplier](../erp-supplier/README.md) 与 [erp-supply](../erp-supply/README.md) | 供应商账户、资质及商务档案归前者；SKU 供给、商业修订、可供状态、[询价专项报价及采用余额](../erp-supply/src/inquiry/service.rs)和供应商侧执行事实归后者。采购只记录选中来源及其冻结条款；[API 执行登记](../../orchestration/erp-supplier-orders/src/supplier_api_orders/enqueue.rs)在正式化事务中写执行意图，不在该事务内向供应商下单。 |
 

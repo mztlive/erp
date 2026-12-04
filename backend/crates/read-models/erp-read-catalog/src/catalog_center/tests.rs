@@ -13,6 +13,7 @@ use persistence_core::{Executor, NoTransaction, PageResult, ReadExecutor};
 use serde_json::json;
 
 use super::*;
+use crate::Error;
 
 #[test]
 fn product_maintainer_name_uses_matching_account() {

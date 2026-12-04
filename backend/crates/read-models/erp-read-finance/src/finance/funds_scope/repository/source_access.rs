@@ -8,7 +8,7 @@ use mongodb::bson::{Document, doc};
 use persistence_core::{Executor, aggregate};
 use serde::Deserialize;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 同一根授权固定来源的内部查询；字段私有，不能构造通用领域 Scope。
 #[derive(Clone)]
@@ -141,7 +141,7 @@ impl SourceQuery {
         executor: &mut dyn Executor,
     ) -> Result<Option<SalesSourceFact>> {
         if self.model.resource != "sales_order" {
-            return Err(Error::funds_sales_source_model_mismatch());
+            return Err(crate::errors::funds_sales_source_model_mismatch());
         }
         self.validate(executor).await?;
 

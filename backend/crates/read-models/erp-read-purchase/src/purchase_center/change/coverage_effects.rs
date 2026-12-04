@@ -7,6 +7,7 @@ use erp_core::money::Quantity;
 use erp_procurement::entity::purchase_order::{
     ChangeQuantityBound, PurchaseChangeOrder, PurchaseLineType, PurchaseOrder,
 };
+use erp_procurement::ports::coverage::ProcurementCoveragePort;
 use erp_procurement::repository::PurchaseOrderExt;
 use mongodb::Database;
 use persistence_core::Executor;
@@ -26,6 +27,7 @@ use crate::{Error, Result};
 // 提交行、覆盖事实或已发生数量读取失败时返回错误。
 pub(super) async fn load_coverage_effects(
     db: &Database,
+    coverage: &dyn ProcurementCoveragePort,
     change: &PurchaseChangeOrder,
     order: &PurchaseOrder,
     executor: &mut dyn Executor,
@@ -43,7 +45,7 @@ pub(super) async fn load_coverage_effects(
         .filter(|line| line.line_type == PurchaseLineType::ItemService)
         .filter_map(|line| Some((line.sales_order_line_id.as_ref()?.to_string(), line.quantity?)))
         .collect::<Vec<_>>();
-    let facts = load_change_quantity_facts(db, order, executor).await?;
+    let facts = load_change_quantity_facts(db, coverage, order, executor).await?;
     coverage_effects(&facts.bounds, &target)
 }
 

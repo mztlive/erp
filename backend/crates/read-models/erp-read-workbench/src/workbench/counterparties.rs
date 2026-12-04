@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
+use erp_integration::ports::labels::IntegrationLabels;
 use erp_workflow::ports::{
     ObjectKind, OrderTaskSource, WorkItemCounterpartyFact, WorkItemCounterpartyLookup,
     WorkItemCounterpartyPort,
@@ -10,11 +11,22 @@ use erp_workflow::ports::{
 use persistence_core::Executor;
 
 use super::WorkbenchFactsReader;
-use super::authority::WorkItemFactsReader;
 use super::facts::{WorkbenchObjectFact, WorkbenchObjectFactMap, object_policy};
 
+/// 为混合类型的工作项队列装配业务对象及集成标签查询。
+pub struct WorkItemCounterpartyReader {
+    db: mongodb::Database,
+    integration: Box<dyn IntegrationLabels>,
+}
+
+impl WorkItemCounterpartyReader {
+    pub fn new(db: mongodb::Database, integration: Box<dyn IntegrationLabels>) -> Self {
+        Self { db, integration }
+    }
+}
+
 #[async_trait]
-impl WorkItemCounterpartyPort for WorkItemFactsReader {
+impl WorkItemCounterpartyPort for WorkItemCounterpartyReader {
     async fn load_counterparties(
         &self,
         items: &[WorkItemCounterpartyLookup],
@@ -31,6 +43,15 @@ impl WorkItemCounterpartyPort for WorkItemFactsReader {
         let reader = WorkbenchFactsReader::new(&self.db);
         let mut facts = reader
             .load_object_facts(&keys, executor)
+            .await
+            .map_err(|error| erp_workflow::Error::Internal(error.to_string()))?;
+
+        reader
+            .load_integration_error_task_facts(&keys, &mut facts, self.integration.as_ref(), executor)
+            .await
+            .map_err(|error| erp_workflow::Error::Internal(error.to_string()))?;
+        reader
+            .load_reconciliation_difference_facts(&keys, &mut facts, self.integration.as_ref(), executor)
             .await
             .map_err(|error| erp_workflow::Error::Internal(error.to_string()))?;
 

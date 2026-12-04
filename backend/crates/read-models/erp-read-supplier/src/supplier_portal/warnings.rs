@@ -14,7 +14,7 @@ use persistence_core::Executor;
 use serde::Serialize;
 
 use super::repository::warnings::current_purchase_sources;
-use crate::{Error, Result, errors};
+use crate::{Result, errors};
 
 /// 当前供给事实产生的提示；不能作为修改旧单金额、付款或状态的命令。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -70,7 +70,7 @@ impl PurchaseSupplyWarningReader {
         self.for_purchases(std::slice::from_ref(order_id), executor)
             .await?
             .remove(&order_id.to_string())
-            .ok_or_else(Error::purchase_order_not_visible)
+            .ok_or_else(erp_procurement::query_errors::purchase_order_not_visible)
     }
 
     /// 处理采购及履约供给风险时，批量读取当前页面已经授权的采购选源、正式关系状态及独立可供提示。

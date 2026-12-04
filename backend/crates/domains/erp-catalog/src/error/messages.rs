@@ -11,6 +11,10 @@ pub(crate) mod authorization {
 pub(crate) mod catalog {
     use crate::Error;
 
+    pub(crate) fn category_chain_invalid() -> Error {
+        Error::ValidationError("商品分类链非法".into())
+    }
+
     pub(crate) fn build_voucher_category_update_draft_sku_not_found() -> Error {
         Error::NotFound("卡券类目 SKU 不存在".into())
     }

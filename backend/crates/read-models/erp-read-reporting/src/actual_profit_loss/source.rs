@@ -5,8 +5,8 @@ use erp_finance::entity::cost::{CostAllocation, CostEntry};
 use erp_finance::repository::CostExt;
 use erp_finance::repository::cost::profit_loss::PROFIT_LOSS_ALLOCATION_LIMIT;
 use erp_finance::repository::prelude::*;
-use erp_read_finance_facts::extra_cost::purchase_expense_facts;
-use erp_read_purchase::purchase_center::freight_follow_up::freight_follow_ups;
+use erp_procurement::service::purchase_order::expense_lines::purchase_expense_facts;
+use erp_procurement::service::purchase_order::freight_follow_up::freight_follow_ups;
 use erp_sales::entity::sales_order::{
     SalesOrderGoodsServiceLineRevision, SalesOrderRevision, SalesOrderRevisionLine,
 };
@@ -76,7 +76,9 @@ impl Sources {
         result.pending_extra_cost_orders =
             purchase_expense_facts(db, &ids, executor).await?.sales_orders_with_pending();
         for chunk in ids.chunks(500) {
-            result.pending_freight_orders.extend(freight_follow_ups(db, chunk, executor).await?.into_keys());
+            result.pending_freight_orders.extend(
+                freight_follow_ups(db, chunk, executor).await?.into_iter().map(|line| line.sales_order_id),
+            );
         }
         Ok(result)
     }

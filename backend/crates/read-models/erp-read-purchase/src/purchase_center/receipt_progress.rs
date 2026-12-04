@@ -48,9 +48,7 @@ pub async fn load_warehouse_receipt_returns(
     current_lines: &[PurchaseOrderRevisionLine],
     executor: &mut dyn Executor,
 ) -> Result<WarehouseReceiptReturns> {
-    returned_quantities_by_current_line(db, std::slice::from_ref(order), current_lines, executor)
-        .await
-        .map(WarehouseReceiptReturns)
+    returned_quantities_by_current_line(db, order, current_lines, executor).await.map(WarehouseReceiptReturns)
 }
 
 /// 在调用方快照内读取跨版本合格入库和已过账退货，按指定版本计算净收货进度。

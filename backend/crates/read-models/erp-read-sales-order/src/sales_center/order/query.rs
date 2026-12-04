@@ -6,29 +6,32 @@ mod detail;
 use std::collections::{HashMap, HashSet};
 use std::slice;
 
-use application_core::AuditActor;
+use application_core::{AuditActor, ensure_deep_page};
 use erp_core::ids::{SalesOrderId, SalesOrderSubmissionId};
 use erp_core::money::Amount;
 use erp_identity::AccessControlExt;
 use erp_identity::repository::prelude::*;
+use erp_party::PartyExt;
 use erp_permissions::purchase_order;
-use erp_read_core::ensure_deep_page;
-use erp_read_purchase::purchase_center::creation_authorization::{CreationTaskFilter, query_tasks};
-use erp_read_purchase::purchase_center::freight_follow_up::{FreightFollowUpView, freight_follow_ups};
+use erp_procurement::service::purchase_order::freight_follow_up::freight_follow_ups;
 use erp_sales::dto::sales_order::{PageView, SubmissionView};
 use erp_sales::entity::sales_order::{BusinessType, ReviewStatus, SalesOrder};
 use erp_sales::repository::sales_order::{PendingSalesOrderAmounts, SalesOrderRow};
 use erp_sales::repository::{SalesOrderExt, SalesOrderRevisionRepositoryExt};
+use erp_supplier::SupplierExt;
 use erp_workflow::WorkItemExt;
 use erp_workflow::repository::prelude::*;
+use erp_workflow::repository::work_item::creation_tasks::CreationTaskFilter;
+use erp_workflow::service::work_item::purchase_creation::query_tasks;
 use persistence_core::Executor;
 
 use super::dto::{
-    ActiveCardSalesApprovalView, PurchaseCreationAccessView, SalesOrderView, SalesProcurementCoverageView,
+    ActiveCardSalesApprovalView, FreightFollowUpView, PurchaseCreationAccessView, SalesOrderView,
+    SalesProcurementCoverageView,
 };
 use super::status::stage_code_label_tone;
 use super::{SalesOrderReadService, dto};
-use crate::{Error, Result};
+use crate::Result;
 
 impl SalesOrderReadService {
     /// 调用此入口时，分页查询销售单列表。
@@ -146,12 +149,12 @@ impl SalesOrderReadService {
         .await
         {
             Ok(tasks) => tasks.len(),
-            Err(Error::Forbidden(_) | Error::Unauthenticated(_)) => {
+            Err(erp_workflow::Error::Forbidden(_) | erp_workflow::Error::Unauthenticated(_)) => {
                 return Ok(blocked_purchase_creation_access(
                     "当前账号不能办理供给分配，请联系管理员核对账号状态和创建采购单的权限",
                 ));
             },
-            Err(error) => return Err(error),
+            Err(error) => return Err(error.into()),
         };
         if task_count == 0 {
             return Ok(blocked_purchase_creation_access(
@@ -184,8 +187,27 @@ impl SalesOrderReadService {
         if !authorization.has_permission(actor, &purchase_order::CREATE, executor).await? {
             return Ok(Vec::new());
         }
-        let mut grouped = freight_follow_ups(&self.db, slice::from_ref(&order.base.id), executor).await?;
-        Ok(grouped.remove(&order.base.id).unwrap_or_default())
+        let pending = freight_follow_ups(&self.db, slice::from_ref(&order.base.id), executor).await?;
+        let supplier_ids = pending
+            .iter()
+            .map(|line| erp_core::ids::SupplierAccountId::new(&line.supplier_id))
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>();
+        let refs = self.db.supplier().supplier_party_ids_by_account_ids(&supplier_ids, executor).await?;
+        let names = self.db.party().current_legal_names_by_refs(refs, executor).await?;
+        Ok(pending
+            .into_iter()
+            .map(|line| FreightFollowUpView {
+                supplier_name: names.get(&line.supplier_id).cloned(),
+                sales_order_id: line.sales_order_id,
+                purchase_order_id: line.purchase_order_id,
+                purchase_no: line.purchase_no,
+                supplier_id: line.supplier_id,
+                sales_order_line_id: line.sales_order_line_id,
+                product_name: line.product_name,
+            })
+            .collect())
     }
 
     // 确定销售单的适用条件时，解析当前审核轨阶段的责任角色、责任人和时限（详情页专用）。

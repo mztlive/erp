@@ -9,7 +9,7 @@ use erp_workflow::entity::work_item::WorkItemLink;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 创建任务或切换业务版本时，在原写入事务捕获直接对象和真实上级引用；任务列表、详情及统计读取不得调用此入口。
 ///
@@ -34,7 +34,7 @@ pub async fn capture(
             continue;
         }
         if visited.len() > 1000 {
-            return Err(Error::work_item_link_target_limit());
+            return Err(crate::errors::work_item_link_target_limit());
         }
         pending.extend(parents(db, current.object_type(), current.object_id(), executor).await?);
     }
@@ -79,5 +79,5 @@ fn link(kind: &str, id: impl ToString) -> Result<WorkItemLink> {
     Ok(WorkItemLink::new(kind, id.to_string())?)
 }
 fn required<T>(value: Option<T>) -> Result<T> {
-    value.ok_or_else(Error::work_item_link_target_missing)
+    value.ok_or_else(crate::errors::work_item_link_target_missing)
 }

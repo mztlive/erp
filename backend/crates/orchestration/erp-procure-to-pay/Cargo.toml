@@ -5,6 +5,8 @@ edition = "2024"
 autotests = false
 
 [dependencies]
+erp-read-sales-order = { workspace = true }
+erp-party = { workspace = true }
 erp-permissions.workspace = true
 application-core = { workspace = true }
 async-trait = { workspace = true }
@@ -23,9 +25,8 @@ erp-fulfillment-execution = { workspace = true }
 erp-identity = { workspace = true }
 erp-inventory = { workspace = true }
 erp-procurement = { workspace = true }
-erp-read-catalog = { workspace = true }
-erp-read-core = { workspace = true }
-erp-read-finance-facts = { workspace = true }
+erp-query-error = { workspace = true }
+erp-read-finance = { workspace = true }
 erp-read-purchase = { workspace = true }
 erp-returns = { workspace = true }
 erp-sales = { workspace = true }

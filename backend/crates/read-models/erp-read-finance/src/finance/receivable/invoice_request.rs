@@ -11,19 +11,18 @@ use erp_finance::repository::prelude::*;
 use erp_identity::repository::prelude::*;
 use erp_identity::{AccessControlExt, AccessTarget, AuthorizationService};
 use erp_permissions::internal;
-use erp_read_approval::approval_runtime::binding_route;
-use erp_read_finance_facts::receivable::invoice_request_source;
 use erp_sales::repository::SalesOrderExt;
 use erp_workflow::entity::approval_integration::subject_ref_for;
+use erp_workflow::service::approval::document_runtime::binding_route;
 use erp_workflow::service::document_registry::find_approval_binding;
 use erp_workflow::{BpmExt, DocumentType};
 use persistence_core::{Executor, Transactional};
 use serde::Serialize;
 
-use super::ReceivableReadService;
+use super::{ReceivableReadService, invoice_request_source};
+use crate::Result;
 use crate::finance::command_snapshot;
 use crate::finance::dto::{DocumentApprovalInstanceView, DocumentApprovalView};
-use crate::{Error, Result};
 
 /// 申请详情包含固定来源、单据审批绑定和中文业务单号。
 #[derive(Debug, Clone, Serialize)]
@@ -59,7 +58,7 @@ impl ReceivableReadService {
             .sales_invoice_requests()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(Error::invoice_request_not_found)?;
+            .ok_or_else(crate::errors::invoice_request_not_found)?;
         self.invoice_request_view(request, executor).await
     }
     /// 计算开票申请金额时，汇总本应收的审批中、批准待开与可申请额度。
@@ -100,16 +99,16 @@ impl ReceivableReadService {
         executor: &mut dyn Executor,
     ) -> Result<InvoiceRequestAmounts> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::invoice_amount_query_unavailable());
+            return Err(crate::errors::invoice_amount_query_unavailable());
         }
         authorization
             .require(actor, &internal::INVOICE_REQUEST_AMOUNTS_READ, AccessTarget::Operation, executor)
             .await?;
 
-        let boundary = executor.boundary().ok_or_else(Error::invoice_amount_scope_unavailable)?;
+        let boundary = executor.boundary().ok_or_else(crate::errors::invoice_amount_scope_unavailable)?;
         let view = self.amounts_view(account_id, executor).await?;
         if !boundary.is_current(executor) {
-            return Err(Error::invoice_amount_query_expired());
+            return Err(crate::errors::invoice_amount_query_expired());
         }
         Ok(view)
     }
@@ -125,7 +124,7 @@ impl ReceivableReadService {
             .receivable_accounts()
             .find_by_id(account_id, executor)
             .await?
-            .ok_or_else(Error::sales_receivable_not_found)?;
+            .ok_or_else(crate::errors::sales_receivable_not_found)?;
 
         let requests = self.db.sales_invoice_requests().reserved_for_account(account_id, executor).await?;
         let mut pending = Amount::zero();
@@ -170,7 +169,7 @@ impl ReceivableReadService {
             .sales_orders()
             .find_by_id(&request.sales_order_id, executor)
             .await?
-            .ok_or_else(Error::source_sales_order_not_found)?;
+            .ok_or_else(erp_sales::query_errors::source_sales_order_not_found)?;
 
         let mut approval = super::approval_view::document_approval_view(binding.as_ref(), None, status);
         if let (Some(binding), Some(definition)) = (binding.as_ref(), approval.definition.as_mut()) {
@@ -236,6 +235,7 @@ mod authorization_tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
+    use crate::Error;
 
     #[tokio::test]
     async fn amounts_require_snapshot_and_list_qualification_before_financial_reads() {

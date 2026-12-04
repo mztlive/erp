@@ -30,7 +30,7 @@
 
 ### 协作示例
 
-- [可售 SKU 仓储库单测](../../read-models/erp-read-catalog/src/catalog_supply/repository/sellable.rs) 先断言完整 BSON，再用 `matches_filter` 验证其支持的 `$or` 条件，确认 SKU 与修订 ID 必须成对匹配。
+- [可售 SKU 仓储库单测](../../orchestration/erp-supplier-catalog/src/catalog_supply/repository/sellable.rs) 先断言完整 BSON，再用 `matches_filter` 验证其支持的 `$or` 条件，确认 SKU 与修订 ID 必须成对匹配。
 - [结算仓储的历史库测试](../../orchestration/erp-supply-settlement/src/supply_settlement/repository/persistence_tests.rs) 以 `#[ignore]` 和 `require_mongo!` 双重门控调用 `TestDb`。`mongo_env_present` 和宏只检查 `ERP_TEST_MONGO_URI` 是否存在且非空白，不探测连通性或验证副本集；缺少配置时宏打印提示并从当前测试函数返回。
 
 ### 使用与边界要求

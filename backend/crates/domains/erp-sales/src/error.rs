@@ -213,6 +213,32 @@ fn duplicate_index_conflict_message(index_name: Option<&str>) -> String {
     }
 }
 
+impl From<Error> for erp_query_error::Error {
+    // 读模型向上交付错误时，把销售领域错误映射为应用错误，选品 variants 按冲突/业务规则/内部归类。
+    fn from(error: Error) -> Self {
+        match error {
+            Error::Internal(payload) => Self::Internal(payload),
+            Error::NotFound(payload) => Self::NotFound(payload),
+            Error::ValidationError(payload) => Self::ValidationError(payload),
+            Error::InvalidInput(payload) => Self::InvalidInput(payload),
+            Error::BusinessLogicError(payload) => Self::BusinessLogicError(payload),
+            Error::ConflictError(payload) => Self::ConflictError(payload),
+            Error::SelectionConflict(payload) => Self::ConflictError(payload),
+            Error::SelectionEnded(payload) => Self::BusinessLogicError(payload),
+            Error::SelectionLimitExceeded(payload) => Self::BusinessLogicError(payload),
+            Error::SelectionPrepareFailed(payload) => Self::BusinessLogicError(payload),
+            Error::SelectionPendingCheck(payload) => Self::Internal(payload),
+            Error::ReceiptDuplicate(payload) => Self::ReceiptDuplicate(payload),
+            Error::TransientTransaction(payload) => Self::TransientTransaction(payload),
+            Error::Forbidden(payload) => Self::Forbidden(payload),
+            Error::Unauthenticated(payload) => Self::Unauthenticated(payload),
+            Error::Logic(payload) => Self::Logic(payload),
+            Error::OutcomeUnknown(payload) => Self::OutcomeUnknown(payload),
+            Error::RepositoryError(payload) => Self::RepositoryError(payload),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use application_core::ErrorClass;

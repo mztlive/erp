@@ -5,8 +5,8 @@ use application_core::AuditActor;
 use erp_identity::{AccessTarget, Error as IdentityError};
 use erp_permissions::policy_permission::FINANCE_LEDGER_READ;
 use erp_permissions::{customer as customer_permissions, returns, sales_order as sales_order_permissions};
-use erp_read_sales::sales_center::access::SalesAccess;
 use erp_returns::repository::ReturnsExt;
+use erp_sales::service::sales_order::access::SalesAccess;
 use erp_workflow::DocumentRegistryExt;
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::repository::prelude::*;
@@ -20,7 +20,7 @@ use super::customer_refund_list::{
 };
 use super::dto::{CustomerRefundListParams, CustomerRefundView, PageView, SortDir};
 use super::repository::customer_refund as repo;
-use crate::{Error, Result};
+use crate::Result;
 
 /// 客户退款列表筛选条件类型。
 type CustomerRefundFilter = <mongodb::Database as ReturnsExt>::CustomerRefundFilter;
@@ -154,9 +154,9 @@ impl ReturnsReadService {
                         .customer_refunds()
                         .find_by_id(&id, executor)
                         .await?
-                        .ok_or_else(Error::customer_refund_not_visible)?;
+                        .ok_or_else(crate::errors::customer_refund_not_visible)?;
                     if !this.can_view_customer_refund(&refund, &actor, executor).await? {
-                        return Err(Error::customer_refund_not_visible());
+                        return Err(crate::errors::customer_refund_not_visible());
                     }
                     this.load_customer_refund_view(&id, executor).await
                 })
@@ -241,7 +241,7 @@ impl ReturnsReadService {
             .customer_refunds()
             .find_by_id(&id, executor)
             .await?
-            .ok_or_else(Error::customer_refund_not_found)?;
+            .ok_or_else(erp_returns::query_errors::customer_refund_not_found)?;
         let binding = super::approval::optional_approval_binding(&self.db, &id, executor).await?;
         let mut facts = CustomerRefundListFacts::from_refund(&refund);
         if let Some(case_id) = refund.sales_return_case_id.as_ref() {

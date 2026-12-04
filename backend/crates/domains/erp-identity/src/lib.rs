@@ -58,3 +58,5 @@ pub use {
 
 #[cfg(feature = "test-support")]
 pub mod testing;
+
+pub mod query_errors;

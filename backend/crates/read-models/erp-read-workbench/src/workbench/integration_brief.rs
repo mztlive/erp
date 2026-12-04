@@ -3,12 +3,10 @@
 use std::collections::HashSet;
 
 use erp_core::common::time::Instant;
-use erp_integration::dto::{DifferenceView, ErrorTaskView};
+use erp_integration::dto::diagnostics::{integration_attempt_note, integration_error_next_step};
+use erp_integration::dto::{DifferenceView, ErrorTaskView, IntegrationTaskLabels};
 use erp_integration::entity::integration_ops::{IntegrationErrorTask, ReconciliationDifference};
-use erp_read_integration::integration_center::{
-    IntegrationTaskLabels, integration_attempt_note, integration_error_labels, integration_error_next_step,
-    object_labels,
-};
+use erp_integration::ports::labels::IntegrationLabels;
 use erp_workflow::dto::work_item::role_label;
 use persistence_core::Executor;
 
@@ -160,6 +158,7 @@ impl WorkbenchFactsReader<'_> {
         &self,
         keys: &HashSet<(ObjectKind, String)>,
         facts: &mut WorkbenchObjectFactMap,
+        labels: &dyn IntegrationLabels,
         executor: &mut dyn Executor,
     ) -> Result<()> {
         let ids = object_ids(keys, ObjectKind::IntegrationErrorTask);
@@ -169,7 +168,7 @@ impl WorkbenchFactsReader<'_> {
 
         let tasks = self.facts_reader().read_integration_errors(&ids, executor).await?;
         let views = tasks.iter().cloned().map(ErrorTaskView::from).collect::<Vec<_>>();
-        let mut labels = integration_error_labels(self.db, &views, executor).await?;
+        let mut labels = labels.error_labels(&views, executor).await?;
 
         for task in tasks {
             let mut fact =
@@ -187,6 +186,7 @@ impl WorkbenchFactsReader<'_> {
         &self,
         keys: &HashSet<(ObjectKind, String)>,
         facts: &mut WorkbenchObjectFactMap,
+        labels: &dyn IntegrationLabels,
         executor: &mut dyn Executor,
     ) -> Result<()> {
         let ids = object_ids(keys, ObjectKind::ReconciliationDifference);
@@ -196,7 +196,7 @@ impl WorkbenchFactsReader<'_> {
 
         let differences = self.facts_reader().read_reconciliation_differences(&ids, executor).await?;
         let views = differences.iter().cloned().map(DifferenceView::from).collect::<Vec<_>>();
-        let labels = object_labels(self.db, &views, executor).await?;
+        let labels = labels.difference_labels(&views, executor).await?;
 
         for difference in differences {
             let mut fact = WorkbenchObjectFact::from_authority(

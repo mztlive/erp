@@ -13,10 +13,10 @@ use erp_identity::AccessTarget;
 use erp_party::PartyExt;
 use erp_party::repository::prelude::*;
 use erp_permissions::{payable as payable_permissions, purchase_payment_request as payment_permissions};
-use erp_read_core::ports::work_item_authorization::{AuthorizedTaskFact, WorkItemAuthorizationReadPort};
-use erp_read_sales::sales_center::materials::{material_from_asset, validate_materials};
 use erp_support::repository::FileAssetExt;
+use erp_support::service::file_asset::validate_materials;
 use erp_workflow::entity::approval_integration::ApprovalMaterialFile;
+use erp_workflow::ports::work_item_authorization::{AuthorizedTaskFact, WorkItemAuthorizationReadPort};
 use erp_workflow::repository::prelude::*;
 use erp_workflow::{ApprovalIntegrationExt, DocumentType, WorkItemExt};
 use persistence_core::{Executor, Transactional};
@@ -73,7 +73,7 @@ impl PurchasePaymentRequestReadService {
         let scope = self.source_scope(actor, &payment_permissions::DETAIL, executor).await?;
         let request = self.load(id, executor).await?;
         if !self.readable(&request, &scope, executor).await? {
-            return Err(Error::payment_material_not_downloadable());
+            return Err(crate::errors::payment_material_not_downloadable());
         }
 
         let material = self.material(&request, asset_id, executor).await?;
@@ -174,12 +174,13 @@ impl PurchasePaymentRequestReadService {
             .work_items()
             .find_by_id(input.work_item_id.as_ref(), executor)
             .await?
-            .ok_or_else(Error::payment_request_task_not_found)?;
+            .ok_or_else(crate::errors::payment_request_task_not_found)?;
         if request.base.id != id || task.base.version.to_string() != input.expected_task_version {
-            return Err(Error::payment_request_task_version_changed());
+            return Err(crate::errors::payment_request_task_version_changed());
         }
 
-        let snapshot = request.payee_account.ok_or_else(Error::payment_request_payee_account_not_frozen)?;
+        let snapshot =
+            request.payee_account.ok_or_else(crate::errors::payment_request_payee_account_not_frozen)?;
         self.validate_reveal_account(&snapshot, input, executor).await?;
         Ok(snapshot)
     }
@@ -195,7 +196,7 @@ impl PurchasePaymentRequestReadService {
             .party_bank_accounts()
             .find_by_id(&snapshot.account_id, executor)
             .await?
-            .ok_or_else(Error::payment_request_payee_account_missing)?;
+            .ok_or_else(crate::errors::payment_request_payee_account_missing)?;
         let current = self
             .db
             .party_bank_accounts()
@@ -208,7 +209,7 @@ impl PurchasePaymentRequestReadService {
             || account.party_id.as_ref() != snapshot.supplier_party_id
             || !current.iter().any(|candidate| candidate.base.id == account.base.id)
         {
-            return Err(Error::payment_request_payee_account_changed());
+            return Err(crate::errors::payment_request_payee_account_changed());
         }
         Ok(())
     }
@@ -233,7 +234,7 @@ impl PurchasePaymentRequestReadService {
         let file = files
             .into_iter()
             .find(|file| file.file_asset_id.as_ref() == asset_id)
-            .ok_or_else(Error::payment_material_not_downloadable)?;
+            .ok_or_else(crate::errors::payment_material_not_downloadable)?;
         validate_materials(&self.db, std::slice::from_ref(&file), executor).await?;
         Ok(PaymentRequestMaterialReference {
             file,
@@ -292,7 +293,7 @@ impl PurchasePaymentRequestReadService {
                         && snapshot.business_object_id == request.base.id
                         && snapshot.subject_version == request.submission_version
                 })
-                .ok_or_else(Error::payment_approval_materials_mismatch)?;
+                .ok_or_else(crate::errors::payment_approval_materials_mismatch)?;
             return Ok(snapshot
                 .material_files
                 .into_iter()
@@ -307,8 +308,8 @@ impl PurchasePaymentRequestReadService {
                 .file_assets()
                 .find_by_id(id, executor)
                 .await?
-                .ok_or_else(Error::payment_request_attachment_missing)?;
-            files.push(material_from_asset(&file));
+                .ok_or_else(crate::errors::payment_request_attachment_missing)?;
+            files.push(ApprovalMaterialFile::from(&file));
         }
         Ok(files)
     }

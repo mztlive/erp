@@ -11,7 +11,7 @@ use erp_identity::AuthorizationService;
 use erp_permissions::sales_order as sales_order_permissions;
 use erp_read_fulfillment::fulfillment_center::FulfillmentReadService;
 use erp_read_fulfillment::fulfillment_center::dto::CommitCustomerAcceptanceView;
-use erp_read_sales::sales_center::access::SalesAccess;
+use erp_sales::service::sales_order::access::SalesAccess;
 use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};

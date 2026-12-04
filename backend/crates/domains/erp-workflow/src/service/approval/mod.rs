@@ -12,6 +12,7 @@ pub mod definition;
 pub mod definition_assignees;
 pub mod definition_dto;
 use crate::dto::approval as dto;
+pub mod document_runtime;
 pub mod execution;
 pub mod policy;
 pub mod process_kind;

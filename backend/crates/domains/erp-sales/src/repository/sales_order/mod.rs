@@ -32,7 +32,7 @@ pub use profit_loss::SalesOrderRepositoryProfitLossExt;
 pub use quality::SalesOrderRepositoryQualityExt;
 pub use revision::{
     SalesOrderGoodsServiceLineRevisionRepositoryExt, SalesOrderRevisionLineRepositoryExt,
-    SalesOrderRevisionRepositoryExt, SalesOrderVoucherLineRevisionRepositoryExt,
+    SalesOrderRevisionRepositoryExt, SalesOrderVoucherLineRevisionRepositoryExt, revision_lines,
 };
 pub use scope::SalesOrderRepositoryScopeExt;
 pub use submission::{
@@ -83,3 +83,5 @@ impl<'a> SalesOrderDomainRepository<'a> {
 }
 
 pub mod inquiry_source;
+
+pub mod authorization;

@@ -72,7 +72,7 @@ async fn create_indexes(db: &Database, collection: &str, indexes: Vec<IndexModel
 
 // 返回 `supplier_account` 的身份约束和列表查询索引。
 // `uk_supplier_accounts_id` 覆盖业务主键 `id` 的精确与 `$in` 批量读取（PROC-R10：
-// `current_legal_names_by_account_ids` 经 `supplier_party_refs`的 `active_ids_filter` 按 `id $in` 批量取
+// `supplier_party_ids_by_account_ids` 经 `supplier_party_refs`的 `active_ids_filter` 按 `id $in` 批量取
 // 关联，默认 `_id` 索引不能覆盖业务字段 `id`，此前只能集合扫描）。迁移：先运行
 // `SupplierRepository::duplicate_supplier_account_ids` 确认无重复`id`，再执行幂等 `ensure` 创建索引，最
 // 后用 `explain` 验证 `$in` 命中`uk_supplier_accounts_id` 且无 `COLLSCAN`。回滚：删除

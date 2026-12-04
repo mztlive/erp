@@ -1,20 +1,17 @@
 //! 提交事务冻结本单据直接关联的审批材料，不追溯客户或供应商其他附件。
-
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use application_core::AuditActor;
 use erp_core::ids::{BusinessDocumentId, FileAssetId, SalesChangeOrderId, SalesOrderId};
 use erp_identity::{AccountDirectoryService, AuthorizationService};
-use erp_read_sales::sales_center::materials::{
-    change_evidence, change_submission_contract, material_from_asset, require_contract_pdf,
-    submission_contract, validate_materials,
-};
 use erp_returns::repository::ReturnsExt;
+use erp_sales::ports::materials::{ChangeEvidenceReader, RevisionMaterialsReader};
 use erp_sales::repository::prelude::*;
 use erp_sales::repository::{SalesOrderExt, SalesReviewExt};
 use erp_support::repository::FileAssetExt;
 use erp_support::repository::prelude::*;
+use erp_support::service::file_asset::{require_contract_pdf, validate_materials};
 use erp_workflow::entity::approval_integration::ApprovalSubjectSnapshot;
 use erp_workflow::entity::approval_integration::display_snapshot::{
     ApprovalBriefSection, ApprovalMaterialFile,
@@ -24,6 +21,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::{authorize_material_transfer, capture_approval_display};
+use crate::workbench::submission_contract::{change_submission_contract, submission_contract};
 use crate::{Error, Result, work_item_links};
 
 mod payment_request;
@@ -47,6 +45,8 @@ pub async fn freeze_approval_materials(
     db: &Database,
     auth: &impl WorkflowAuthorizationPort,
     mut snapshot: ApprovalSubjectSnapshot,
+    revision_materials: RevisionMaterialsReader,
+    change_evidence: ChangeEvidenceReader,
     executor: &mut dyn Executor,
 ) -> Result<ApprovalSubjectSnapshot> {
     snapshot.links =
@@ -70,7 +70,8 @@ pub async fn freeze_approval_materials(
     }
 
     if snapshot.document_type == DocumentType::PurchaseOrder {
-        let (source_sales, files) = related_sales::capture(db, &snapshot, executor).await?;
+        let (source_sales, files) =
+            related_sales::capture(db, &snapshot, revision_materials, executor).await?;
         if let Some(display) = &mut snapshot.display {
             display.source_sales = source_sales;
             display.validate()?;
@@ -79,11 +80,11 @@ pub async fn freeze_approval_materials(
     }
 
     if snapshot.document_type == DocumentType::SalesChangeOrder {
-        materials.extend(sales_change_evidence(db, &mut snapshot, executor).await?);
+        materials.extend(sales_change_evidence(db, &mut snapshot, change_evidence, executor).await?);
     }
 
     if snapshot.document_type == DocumentType::PurchasePaymentRequest {
-        let (sources, files) = payment_request::capture(db, &snapshot, executor).await?;
+        let (sources, files) = payment_request::capture(db, &snapshot, revision_materials, executor).await?;
         if let Some(display) = &mut snapshot.display {
             display.source_sales = sources;
             display.validate()?;
@@ -92,7 +93,8 @@ pub async fn freeze_approval_materials(
     }
 
     if snapshot.document_type == DocumentType::SalesInvoiceRequest {
-        let (source, files, request) = super::invoice_snapshot::capture(db, &snapshot, executor).await?;
+        let (source, files, request) =
+            super::invoice_snapshot::capture(db, &snapshot, revision_materials, executor).await?;
         if let Some(display) = &mut snapshot.display {
             display.source_sales = vec![source];
             display.invoice_request = Some(request);
@@ -127,7 +129,7 @@ async fn direct_materials(
         .find_by_id(&snapshot.business_object_id, executor)
         .await?
         .filter(|row| row.document_type == snapshot.document_type)
-        .ok_or_else(Error::approval_material_binding_missing)?;
+        .ok_or_else(crate::errors::approval_material_binding_missing)?;
 
     let mut ids = db
         .document_attachments()
@@ -141,24 +143,24 @@ async fn direct_materials(
     }
     ids.extend(payment_request::direct_ids(db, snapshot, executor).await?);
     if ids.len() > 100 {
-        return Err(Error::approval_material_file_limit());
+        return Err(crate::errors::approval_material_file_limit());
     }
 
     let files =
         db.file_assets().find_by_ids(&ids.iter().map(FileAssetId::new).collect::<Vec<_>>(), executor).await?;
     if files.len() != ids.len() {
-        return Err(Error::approval_material_file_missing());
+        return Err(crate::errors::approval_material_file_missing());
     }
 
     let account = AccountDirectoryService::new(db.clone())
         .account(&snapshot.payload.submitted_by, executor)
         .await?
         .filter(|account| account.is_active_backoffice())
-        .ok_or_else(Error::approval_submitter_inactive)?;
+        .ok_or_else(crate::errors::approval_submitter_inactive)?;
     let actor = AuditActor::new(account.id, account.login_account, account.kind)
         .with_actor_name_snapshot(Some(account.display_name))?;
     authorize_material_transfer(identity_service, db, &actor, &files, executor).await?;
-    Ok((files.iter().map(material_from_asset).collect(), actor))
+    Ok((files.iter().map(ApprovalMaterialFile::from).collect(), actor))
 }
 
 // 处理审批冻结材料时，销售提交只转授本次锁定且提交者当前可读的唯一合同正文，不遍历合同其他附件。
@@ -179,7 +181,7 @@ async fn sales_contract_material(
                     executor,
                 )
                 .await?
-                .ok_or_else(Error::sales_approval_exact_submission_missing)?;
+                .ok_or_else(crate::errors::sales_approval_exact_submission_missing)?;
             submission_contract(db, &submission, executor).await?
         },
         DocumentType::SalesChangeOrder => {
@@ -191,23 +193,23 @@ async fn sales_contract_material(
                     executor,
                 )
                 .await?
-                .ok_or_else(Error::sales_change_approval_submission_missing)?;
+                .ok_or_else(crate::errors::sales_change_approval_submission_missing)?;
             change_submission_contract(db, &submission, executor).await?
         },
         _ => None,
     };
     let Some(contract) = contract else { return Ok(None) };
     if !auth.approval_contract_readable(actor, contract.contract_id.as_ref(), executor).await? {
-        return Err(Error::locked_contract_approval_material_forbidden());
+        return Err(crate::errors::locked_contract_approval_material_forbidden());
     }
 
     let file = db
         .file_assets()
         .find_by_id(contract.contract_pdf_file_id.as_ref(), executor)
         .await?
-        .ok_or_else(Error::sales_approval_locked_contract_pdf_missing)?;
+        .ok_or_else(crate::errors::sales_approval_locked_contract_pdf_missing)?;
     require_contract_pdf(&file)?;
-    let material = material_from_asset(&file);
+    let material = ApprovalMaterialFile::from(&file);
     validate_materials(db, std::slice::from_ref(&material), executor).await?;
     Ok(Some(material))
 }
@@ -216,6 +218,7 @@ async fn sales_contract_material(
 async fn sales_change_evidence(
     db: &Database,
     snapshot: &mut ApprovalSubjectSnapshot,
+    change_evidence: ChangeEvidenceReader,
     executor: &mut dyn Executor,
 ) -> Result<Vec<ApprovalMaterialFile>> {
     let submission = db
@@ -226,7 +229,7 @@ async fn sales_change_evidence(
             executor,
         )
         .await?
-        .ok_or_else(Error::sales_change_approval_submission_missing)?;
+        .ok_or_else(crate::errors::sales_change_approval_submission_missing)?;
     match change_evidence(db, &submission, executor).await {
         Ok(files) => Ok(files),
         Err(error) => {
@@ -335,3 +338,6 @@ mod tests {
         assert_eq!(variants.len(), 2);
     }
 }
+
+pub(super) mod purchase;
+pub(super) mod supplier;

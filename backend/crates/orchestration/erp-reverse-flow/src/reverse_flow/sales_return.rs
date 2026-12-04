@@ -21,9 +21,8 @@ use erp_read_fulfillment::fulfillment_center::purchase_source::{
     FulfillmentPurchaseSource, resolve_lines_purchase_sources,
 };
 use erp_read_fulfillment::fulfillment_center::repository::load_sales_return_quantity_by_fact;
-use erp_read_return_facts::returns_center::evaluate_sales_return_gross_valuation;
-use erp_read_returns::returns_center::ReturnsReadService;
 use erp_read_returns::returns_center::dto::SalesReturnCaseApprovalView;
+use erp_read_returns::returns_center::{ReturnsReadService, evaluate_sales_return_gross_valuation};
 use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
 use erp_returns::dto::{
     CancelSalesReturnCaseApprovalRequest, CreateSalesReturnCaseRequest, SubmitSalesReturnCaseRequest,
@@ -1312,7 +1311,7 @@ async fn confirm_case_purchase_source(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     let resolved = resolve_lines_purchase_sources(db, facts, executor).await?;
-    let line_sources = resolved.line_sources.into_iter().collect::<erp_read_core::Result<Vec<_>>>()?;
+    let line_sources = resolved.line_sources.into_iter().collect::<erp_query_error::Result<Vec<_>>>()?;
     let mut sources = line_sources.into_iter();
     let source = sources.next().ok_or_else(|| {
         Error::ValidationError(

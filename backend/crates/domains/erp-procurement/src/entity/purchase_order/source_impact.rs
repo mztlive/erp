@@ -23,6 +23,37 @@ use super::order::{PurchaseOrder, PurchaseOrderStatus};
 use super::types::{FulfillmentResponsibility, PurchaseLineType};
 use crate::entity::facts::{SalesGoodsLineFact, SalesRevisionLineFact};
 
+/// 同一批事实得到的当前覆盖与受影响采购。
+#[derive(Debug, Clone)]
+pub struct PurchaseSourceState {
+    /// 覆盖与判定所用事实。
+    pub facts: ProcurementCoverageFacts,
+    /// 当前销售版本逐行覆盖。
+    pub coverage: SalesProcurementCoverage,
+    /// 受影响采购，顺序与事实中的采购一致。
+    pub impacts: Vec<PurchaseSourceImpact>,
+}
+
+impl PurchaseSourceState {
+    /// 从同一批采购覆盖来源计算覆盖数量及受影响采购。
+    pub fn from_facts(facts: ProcurementCoverageFacts) -> Result<Self> {
+        let coverage = build_procurement_coverage(facts.clone())?;
+        let impacts = evaluate_source_impacts(&facts, &coverage)?;
+        Ok(Self { facts, coverage, impacts })
+    }
+
+    /// 处理采购来源影响时，查找指定采购的受影响判定。
+    ///
+    /// # 参数
+    /// * `purchase_order_id` - 采购单 ID
+    ///
+    /// # 返回
+    /// 采购受影响时返回判定；否则返回 `None`。
+    pub fn impact_of(&self, purchase_order_id: &str) -> Option<&PurchaseSourceImpact> {
+        self.impacts.iter().find(|impact| impact.purchase_order_id == purchase_order_id)
+    }
+}
+
 /// 采购受影响的原因。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourceImpactKind {

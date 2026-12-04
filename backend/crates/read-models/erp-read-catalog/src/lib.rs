@@ -1,13 +1,8 @@
-//! 商品与供给跨域查询，供目录刷新、采购选源和供应商门户复用。
+//! 商品池、目录刷新、配送覆盖和询价模板的可售商品查询。
 
 pub mod catalog_center;
-pub mod catalog_supply;
-mod creation_basis;
 pub mod delivery_coverage;
-mod offering_facts;
-pub mod portal_catalog;
-pub mod supplier_names;
 
-pub use creation_basis::load_creation_basis_facts;
-pub use erp_read_core::{Error, Result};
-pub use offering_facts::{availability_fact, offering_fact, offering_revision_fact};
+pub use erp_query_error::{Error, Result};
+
+mod errors;

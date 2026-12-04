@@ -24,7 +24,7 @@ from cutover_workspace import active_source_paths, workspace_errors
 from crate_layers import dependency_errors as layer_dependency_errors, load_registry, member_directories
 
 
-FOUNDATION = {"erp-core", "erp-permissions", "application-core", "persistence-core"}
+FOUNDATION = {name for name, entry in load_registry().items() if entry["layer"] == "foundation"}
 ORCHESTRATION = {name for name, entry in load_registry().items() if entry["layer"] == "orchestration"}
 READ_MODELS = {name for name, entry in load_registry().items() if entry["layer"] == "read-models"}
 COMPOSITION = ORCHESTRATION | READ_MODELS
@@ -525,6 +525,7 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
         "graph_negative_domain_to_ocr.json",
         "graph_negative_domain_to_ai.json",
         "graph_negative_domain_to_domain.json",
+        "graph_negative_read_model_to_read_model.json",
         "graph_negative_identity_to_domain.json",
         "graph_negative_foundation_to_identity.json",
         "graph_negative_permissions_io.json",

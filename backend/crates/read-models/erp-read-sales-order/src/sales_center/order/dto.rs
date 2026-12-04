@@ -1,8 +1,7 @@
 //! Cross-domain sales order list, procurement and approval response views.
 use erp_core::money::{Amount, Quantity, Rate};
 use erp_procurement::entity::purchase_order::SourceImpactReason;
-use erp_read_core::OrderLineReturnQuantityView;
-pub use erp_read_purchase::purchase_center::freight_follow_up::FreightFollowUpView;
+use erp_returns::dto::OrderLineReturnQuantityView;
 use erp_sales::dto::sales_order::{RevisionView, SalesOrderLineView, SubmissionView, WorkingCopyView};
 use erp_sales::entity::sales_order::inquiry_source::SalesOrderInquirySource;
 use erp_sales::entity::sales_order::selection_source::SalesSelectionSource;
@@ -11,6 +10,26 @@ use erp_workflow::service::work_item::{ProcessingBlockerView, ProcessingState, W
 use serde::Serialize;
 
 pub use super::current_work::SalesOrderCurrentWork;
+
+/// 一条待追加运费的采购商品。
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct FreightFollowUpView {
+    /// 来源销售单。
+    pub sales_order_id: String,
+    /// 采购单。
+    pub purchase_order_id: String,
+    /// 采购单号；草稿为空。
+    pub purchase_no: String,
+    /// 供应商。
+    pub supplier_id: String,
+    /// 供应商名称。
+    pub supplier_name: Option<String>,
+    /// 稳定销售行。
+    pub sales_order_line_id: String,
+    /// 商品名称。
+    pub product_name: Option<String>,
+}
+
 /// 销售单列表行视图（契约形状；金额以字符串序列化）。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct SalesOrderView {
@@ -350,8 +369,8 @@ pub struct SalesOrderDetailView {
     pub approval: Option<DocumentApprovalView>,
 }
 
-use erp_read_approval::approval_runtime::DocumentApprovalView as ApprovalView;
-pub use erp_read_approval::approval_runtime::{
+use erp_workflow::service::approval::document_runtime::DocumentApprovalView as ApprovalView;
+pub use erp_workflow::service::approval::document_runtime::{
     DocumentApprovalDefinitionView, DocumentApprovalHistoryPageView,
     DocumentApprovalHistorySummaryItemView as DocumentApprovalHistoryItemView,
     DocumentApprovalInstanceSummaryView as DocumentApprovalInstanceView, DocumentApprovalNodeView,

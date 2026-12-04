@@ -10,8 +10,8 @@ use super::dto::{PayableAccountView, PayableEntryView, PaymentRecipientView};
 use super::mapping::{
     payment_allocations_for_entries, payment_recipient_view, resolve_optional_payment_recipient_for_read,
 };
+use crate::Result;
 use crate::finance::command_snapshot;
-use crate::{Error, Result};
 
 impl PayableReadService {
     // -----------------------------------------------------------------------
@@ -46,7 +46,7 @@ impl PayableReadService {
             .payable_accounts()
             .find_by_id(&id, executor)
             .await?
-            .ok_or_else(Error::payable_account_not_found)?;
+            .ok_or_else(crate::errors::payable_account_not_found)?;
 
         let source_document_no = resolve_source_document_no(&self.db, &account, executor).await?;
         let entries = self.detail_entries(&account, source_document_no.as_deref(), executor).await?;

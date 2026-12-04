@@ -2,23 +2,24 @@
 
 use std::collections::HashMap;
 
-use erp_core::ids::{PurchaseOrderId, PurchaseReturnOrderId};
+use erp_core::ids::{PurchaseOrderId, PurchaseOrderRevisionLineId, PurchaseReturnOrderId};
+use erp_core::money::Quantity;
 use mongodb::Database;
 use mongodb::bson::{Document, doc};
 use persistence_core::Executor;
 
 use super::{PurchaseReturnLineRepositoryExt, ReturnsExt};
 use crate::Result;
-use crate::entity::returns::{PurchaseReturnLine, PurchaseReturnStatus, ReturnMode};
+use crate::entity::returns::{PurchaseReturnStatus, ReturnMode};
 
 /// 已独立过账的采购退货行及其所属采购单和退回方式。
 pub struct ConfirmedPurchaseReturnLine {
     /// 来源采购单。
     pub purchase_order_id: PurchaseOrderId,
-    /// 退回方式，用于判断是否扣减合格入库数量。
-    pub mode: ReturnMode,
-    /// 退货数量及其对应的不可变采购版本行。
-    pub line: PurchaseReturnLine,
+    pub revision_line_id: PurchaseOrderRevisionLineId,
+    pub quantity: Quantity,
+    /// 公司仓退回供应商同时冲减合格入库量。
+    pub warehouse_outbound: bool,
 }
 
 /// 在调用方事务快照内批量读取独立过账的采购退货量。
@@ -41,8 +42,9 @@ pub async fn load_confirmed_purchase_return_lines(
             let order = orders.get(line.purchase_return_order_id.as_ref())?;
             Some(ConfirmedPurchaseReturnLine {
                 purchase_order_id: order.purchase_order_id.clone(),
-                mode: order.return_mode,
-                line,
+                revision_line_id: line.purchase_order_revision_line_id,
+                quantity: line.return_quantity,
+                warehouse_outbound: order.return_mode == ReturnMode::CompanyWarehouseToSupplier,
             })
         })
         .collect())

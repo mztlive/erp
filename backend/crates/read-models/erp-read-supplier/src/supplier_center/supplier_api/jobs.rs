@@ -1,7 +1,7 @@
 use application_core::AuditActor;
 use erp_identity::AccessTarget;
+use erp_integration::dto::diagnostics::connection_job_failure_note;
 use erp_permissions::supplier_api;
-use erp_read_integration::integration_center::connection_job_failure_note;
 use erp_support::repository::prelude::*;
 use erp_support::{
     BackgroundJob, BulkJobExt, SUPPLIER_CATALOG_SYNC_JOB_TYPE, SUPPLIER_HEALTH_CHECK_JOB_TYPE,

@@ -14,3 +14,22 @@ pub const SALES_INQUIRY_SOURCES: &str = "sales_order_inquiry_sources";
 pub fn inquiry_sources(db: &Database) -> Repository<'_, SalesOrderInquirySource> {
     Repository::new(db, SALES_INQUIRY_SOURCES)
 }
+
+// 组装销售历史价格对比时，按已授权销售单读取其保存的询价来源。
+//
+// 调用参数：
+// `db`、已授权销售单 `ids` 与调用方的 `executor`。
+//
+// 返回这些销售单的已保存来源，空输入不发查询。
+//
+// 数据库读取或反序列化失败时返回错误。
+pub(crate) async fn inquiry_sources_by_orders(
+    db: &Database,
+    ids: &[String],
+    executor: &mut dyn persistence_core::Executor,
+) -> persistence_core::Result<Vec<SalesOrderInquirySource>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    inquiry_sources(db).find_many(mongodb::bson::doc! { "id": { "$in": ids } }, executor).await
+}

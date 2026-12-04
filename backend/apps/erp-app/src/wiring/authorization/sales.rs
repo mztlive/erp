@@ -6,8 +6,10 @@ use erp_identity::entity::authorization::{AccessContext, ObjectFacts, RelatedObj
 use erp_identity::{AccessFactsPort, AccessMapping, ResourceTargets, Result};
 use erp_permissions::{internal, sales_order};
 use erp_read_reporting::customer_quality::QualitySalesMapping;
-use erp_read_sales::sales_center::access::{SalesFacts, SalesMapping};
 use erp_sales::repository::SalesOrderExt;
+use erp_sales::repository::sales_order::authorization::{SalesMapping, load_sales_facts};
+use erp_workflow::repository::DocumentRegistryExt;
+use erp_workflow::repository::document_registry::DocumentParticipantRepositoryExt;
 use mongodb::Database;
 use persistence_core::Executor;
 
@@ -15,7 +17,6 @@ use crate::wiring::errors::authorization as authorization_errors;
 
 pub(super) struct SalesObjects {
     pub db: Database,
-    pub sales: Arc<dyn AccessFactsPort>,
     pub customers: Arc<dyn AccessFactsPort>,
 }
 
@@ -27,7 +28,11 @@ impl AccessFactsPort for SalesObjects {
         ids: &ResourceTargets,
         executor: &mut dyn Executor,
     ) -> Result<Vec<ObjectFacts>> {
-        let mut objects = self.sales.load(context, ids, executor).await?;
+        let targets = ids.ids().iter().cloned().collect::<Vec<_>>();
+        let participants =
+            self.db.document_participants().document_ids_in(context.actor.id(), &targets, executor).await?;
+        let mut objects =
+            load_sales_facts(&self.db, context.actor.id(), ids, &participants, executor).await?;
         if context.permission != internal::CUSTOMER_QUALITY_CURRENT {
             return Ok(objects);
         }
@@ -63,12 +68,12 @@ pub(super) fn bindings(
     customers: Arc<dyn AccessFactsPort>,
     customer_mapping: Arc<dyn AccessMapping>,
 ) -> Result<(super::FactsBindings, super::MappingBindings, Arc<dyn AccessMapping>)> {
-    let sales: Arc<dyn AccessMapping> =
-        Arc::new(SalesMapping::new(db.clone(), "sales_order", "sales_orders")?);
-    let facts: super::FactsBindings = vec![(
-        "sales_order".into(),
-        Arc::new(SalesObjects { db: db.clone(), sales: Arc::new(SalesFacts(db)), customers }),
-    )];
+    let sales: Arc<dyn AccessMapping> = Arc::new(SalesMapping::new(
+        erp_workflow::repository::document_registry::history_participant_filter,
+        "sales_order",
+        "sales_orders",
+    )?);
+    let facts: super::FactsBindings = vec![("sales_order".into(), Arc::new(SalesObjects { db, customers }))];
     let mut mappings: super::MappingBindings = [
         sales_order::LIST,
         sales_order::DETAIL,

@@ -10,6 +10,7 @@ use erp_finance::repository::supplier_credit::supplier_credits;
 use erp_finance::service::payable::supplier_refund::{
     load_posted_payment_for_refund, validate_return_refund_allocation,
 };
+use erp_procure_to_pay::coverage::DatabaseCoverageSource;
 use erp_procurement::entity::purchase_order::{PurchaseOrder, ReturnSettlementDecision};
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::purchase_source_update::find_open_for_purchase;
@@ -295,7 +296,7 @@ async fn validate_legacy_settlement(
     decision: &ReturnSettlementDecision,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let plan = direct_return_plan(db, order, executor).await?;
+    let plan = direct_return_plan(db, &DatabaseCoverageSource::new(db), order, executor).await?;
     if plan.sales_revision_id != decision.sales_revision_id
         || plan.target_gross != decision.target_gross
         || plan.lines.iter().any(|line| !line.required_return.to_decimal().is_zero())

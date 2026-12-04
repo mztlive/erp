@@ -17,11 +17,11 @@ use erp_party::repository::prelude::*;
 use erp_party::{PartyBankAccountView, PartyExt};
 use erp_permissions::purchase_payment_request as payment_permissions;
 use erp_procurement::repository::{PurchaseOrderExt, PurchaseOrderRepositoryExt};
-use erp_read_approval::approval_runtime::load_document_runtime_for_instance;
-use erp_read_core::ports::work_item_authorization::{AuthorizedTaskFact, WorkItemAuthorizationReadPort};
 use erp_sales::repository::{SalesOrderExt, SalesOrderRepositoryExt};
 use erp_supplier::SupplierExt;
 use erp_workflow::dto::work_item::WorkItemAllowedAction;
+use erp_workflow::ports::work_item_authorization::{AuthorizedTaskFact, WorkItemAuthorizationReadPort};
+use erp_workflow::service::approval::document_runtime::load_document_runtime_for_instance;
 use erp_workflow::{DocumentType, WorkItemExt, WorkItemStatus, WorkItemType};
 use persistence_core::{Executor, Transactional};
 
@@ -95,13 +95,13 @@ impl PurchasePaymentRequestReadService {
         let scope = self.source_scope(actor, &payment_permissions::DETAIL, executor).await?;
         let request = self.load(id, executor).await?;
         if !self.readable(&request, &scope, executor).await? {
-            return Err(Error::payment_request_not_visible());
+            return Err(crate::errors::payment_request_not_visible());
         }
 
         let allowed_actions = self.allowed_actions(actor, &request, executor).await?;
         let scope = self.source_scope(actor, &payment_permissions::DETAIL, executor).await?;
         if !self.readable(&request, &scope, executor).await? {
-            return Err(Error::payment_request_not_visible());
+            return Err(crate::errors::payment_request_not_visible());
         }
 
         let mut view = self.view(request, allowed_actions, executor).await?;
@@ -175,7 +175,7 @@ impl PurchasePaymentRequestReadService {
             .scope_candidates(query, scope.root_access()?, executor)
             .await?;
         if candidates.len() > 10_000 {
-            return Err(Error::payment_request_query_limit());
+            return Err(crate::errors::payment_request_query_limit());
         }
 
         let rows = self.filter_readable(candidates, &scope, executor).await?;
@@ -201,7 +201,7 @@ impl PurchasePaymentRequestReadService {
             .purchase_payment_requests()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(Error::payment_request_not_visible)
+            .ok_or_else(crate::errors::payment_request_not_visible)
     }
 
     pub(super) async fn task_request(
@@ -217,10 +217,10 @@ impl PurchasePaymentRequestReadService {
                 WorkItemType::DocumentApproval | WorkItemType::SupplierPaymentExecution
             )
         {
-            return Err(Error::payment_request_not_visible());
+            return Err(crate::errors::payment_request_not_visible());
         }
         if !task_material_actionable(fact) {
-            return Err(Error::payment_task_reader_not_responsible());
+            return Err(crate::errors::payment_task_reader_not_responsible());
         }
 
         let task = self
@@ -228,7 +228,7 @@ impl PurchasePaymentRequestReadService {
             .work_items()
             .find_by_id(task_id, executor)
             .await?
-            .ok_or_else(Error::payment_request_not_visible)?;
+            .ok_or_else(crate::errors::payment_request_not_visible)?;
         let request = self.load(&fact.business_object_id, executor).await?;
         if task.status != WorkItemStatus::Open
             || task.work_item_type != fact.work_item_type
@@ -246,7 +246,7 @@ impl PurchasePaymentRequestReadService {
                         PurchasePaymentRequestStatus::Approved | PurchasePaymentRequestStatus::PartiallyPaid
                     )))
         {
-            return Err(Error::payment_request_task_submission_mismatch());
+            return Err(crate::errors::payment_request_task_submission_mismatch());
         }
         Ok(request)
     }
@@ -397,10 +397,12 @@ impl PurchasePaymentRequestReadService {
 
         let mut lines = Vec::with_capacity(request.lines.len());
         for line in &request.lines {
-            let account =
-                accounts.get(&line.payable_account_id).ok_or_else(Error::payment_source_payable_missing)?;
-            let order =
-                orders.get(&line.purchase_order_id).ok_or_else(Error::payment_source_purchase_missing)?;
+            let account = accounts
+                .get(&line.payable_account_id)
+                .ok_or_else(crate::errors::payment_source_payable_missing)?;
+            let order = orders
+                .get(&line.purchase_order_id)
+                .ok_or_else(crate::errors::payment_source_purchase_missing)?;
 
             lines.push(PaymentRequestCurrentLine {
                 payable_entries: self.payable_entries(&line.payable_account_id, executor).await?,
@@ -464,7 +466,7 @@ impl PurchasePaymentRequestReadService {
                 has_more: runtime.history.has_more,
             };
         } else if request.submission_version != 0 {
-            return Err(Error::payment_submission_approval_missing());
+            return Err(crate::errors::payment_submission_approval_missing());
         }
         Ok(view)
     }

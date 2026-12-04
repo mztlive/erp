@@ -1,7 +1,7 @@
 //! 在开票审批提交事务里冻结申请及对应的销售依据。
 use erp_finance::entity::receivable::SalesInvoiceRequest;
 use erp_finance::repository::ReceivableExt;
-use erp_read_sales::sales_center::materials::revision_materials;
+use erp_sales::ports::materials::RevisionMaterialsReader;
 use erp_workflow::entity::approval_integration::display_snapshot::{
     ApprovalInvoiceRequestLine, ApprovalInvoiceRequestSnapshot, ApprovalRelatedSalesSnapshot,
 };
@@ -9,7 +9,7 @@ use erp_workflow::entity::approval_integration::{ApprovalMaterialFile, ApprovalS
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 pub(crate) mod materials;
 pub mod source;
@@ -24,7 +24,7 @@ async fn request(
         .find_by_id(id, executor)
         .await?
         .filter(|row| row.approval_subject_version == version)
-        .ok_or_else(Error::workbench_request_missing_or_resubmitted)
+        .ok_or_else(crate::errors::workbench_request_missing_or_resubmitted)
 }
 
 // 读取开票核对时，在提交事务中锁定销售版本及其允许附件，不补写旧审批。
@@ -38,6 +38,7 @@ async fn request(
 pub(super) async fn capture(
     db: &Database,
     snapshot: &ApprovalSubjectSnapshot,
+    revision_materials: RevisionMaterialsReader,
     executor: &mut dyn Executor,
 ) -> Result<(ApprovalRelatedSalesSnapshot, Vec<ApprovalMaterialFile>, ApprovalInvoiceRequestSnapshot)> {
     let request = request(db, &snapshot.business_object_id, snapshot.subject_version, executor).await?;
@@ -45,7 +46,7 @@ pub(super) async fn capture(
         .receivable_accounts()
         .find_by_id(request.receivable_account_id.as_ref(), executor)
         .await?
-        .ok_or_else(Error::invoice_request_receivable_missing)?;
+        .ok_or_else(crate::errors::invoice_request_receivable_missing)?;
     source::validate_binding(&request, &account)?;
 
     let (_, revision, mut source) = source::load(db, &request, executor).await?;

@@ -114,6 +114,28 @@ impl From<IdentityError> for Error {
     }
 }
 
+impl From<Error> for erp_query_error::Error {
+    // 读模型向上交付错误时，把履约领域错误映射为应用错误。
+    // 履约域已删除 `ReceiptDuplicate` 变体（唯一冲突按 `uk_*` 索引名细化为 `ConflictError`），故不用 `from_domain!`
+    // 统一宏而手写映射；分类语义不变（冲突仍归冲突）。
+    fn from(error: Error) -> Self {
+        match error {
+            Error::Internal(payload) => Self::Internal(payload),
+            Error::NotFound(payload) => Self::NotFound(payload),
+            Error::ValidationError(payload) => Self::ValidationError(payload),
+            Error::InvalidInput(payload) => Self::InvalidInput(payload),
+            Error::BusinessLogicError(payload) => Self::BusinessLogicError(payload),
+            Error::ConflictError(payload) => Self::ConflictError(payload),
+            Error::TransientTransaction(payload) => Self::TransientTransaction(payload),
+            Error::Forbidden(payload) => Self::Forbidden(payload),
+            Error::Unauthenticated(payload) => Self::Unauthenticated(payload),
+            Error::Logic(payload) => Self::Logic(payload),
+            Error::OutcomeUnknown(payload) => Self::OutcomeUnknown(payload),
+            Error::RepositoryError(payload) => Self::RepositoryError(payload),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use application_core::ErrorClass;

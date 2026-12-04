@@ -77,7 +77,7 @@
 
 | 改动位置 | 执行内容 |
 | --- | --- |
-| [SalesAccess](../backend/crates/read-models/erp-read-sales/src/sales_center/access.rs)、[销售查询范围](../backend/crates/domains/erp-sales/src/repository/sales_order/scope.rs) | 将销售单访问判定和查询范围生成接到统一权限接口，合并指定记录读取授权 |
+| [SalesAccess](../backend/crates/domains/erp-sales/src/service/sales_order/access.rs)、[销售查询范围](../backend/crates/domains/erp-sales/src/repository/sales_order/scope.rs) | 将销售单访问判定和查询范围生成接到统一权限接口，合并指定记录读取授权 |
 | [采购授权接线](../backend/apps/erp-server/src/wiring/purchase.rs) | 接入统一查询约束及指定采购单读取来源 |
 | [财务来源授权](../backend/crates/read-models/erp-read-finance/src/finance/funds_scope/source_authorization.rs)、[命令守卫](../backend/crates/read-models/erp-read-finance/src/finance/funds_scope/guard.rs)、[开票申请查询](../backend/crates/read-models/erp-read-finance/src/finance/funds_scope/request.rs) | 统一来源范围、列表、详情、分配候选及命令检查，替换 `authorized_sales_ids`、`FundsAccess::allows` 等分散判断 |
 | [应收创建](../backend/crates/orchestration/erp-finance-posting/src/finance_posting/receivable/account.rs)、[财务编排](../backend/crates/orchestration/erp-finance-posting/src/finance_posting/receivable/) | 在应收创建、回款提交、发票登记事务中检查实际来源集合与办理资格 |

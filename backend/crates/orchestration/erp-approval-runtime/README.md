@@ -17,6 +17,7 @@
 | [`approval_recovery.rs`](src/approval_recovery.rs) | `recover_approval_command`、`ApprovalCommandFailure`：原事务退出后有界查证命令结果。 |
 | [`approver_directory.rs`](src/approver_directory.rs) | `resolve_approvers`、`resolve_start_approvers`、`revalidate_approvers`：解析申请人的团队或部门负责人、加载已有实例的运行图、复验动态指派。 |
 | [`approval_materials.rs`](src/approval_materials.rs) | `ApprovalMaterialTarget`、`readable`、`revalidate`、`authorize_attachment`：限定材料读取目标、交付前复验、关联附件前核验转授资格。 |
+| [`sales_materials.rs`](src/sales_materials.rs) | 实现销售材料读取接口。按精确销售修订或变更提交，在同一执行器上核对来源提交、合同修订、审批冻结清单与当前文件。采购详情、付款申请和审批工作台由调用方装配此实现。 |
 | [`runtime_port.rs`](src/runtime_port.rs) | `ApprovalRuntimePort` 与实现 `ApprovalRuntime<A>`：向业务 Process 提供应用装配的审批能力。 |
 | [`resource_grants.rs`](src/resource_grants.rs) | `append_assignments`：为销售单、采购单的正式人工任务追加订单读取授权事件。 |
 | [`errors.rs`](src/errors.rs) | 内部错误模块；对外导出 `Error`、`Result`，保留字段校验、工作流稳定错误码及命令恢复分类。 |

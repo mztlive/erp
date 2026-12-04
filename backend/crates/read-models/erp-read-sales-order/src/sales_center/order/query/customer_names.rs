@@ -1,9 +1,9 @@
 //! 当前页销售单客户名称批量解析。
-use erp_read_sales::sales_center::customers::customer_names_batch;
 use persistence_core::Executor;
 
 use super::{SalesOrderReadService, SalesOrderView};
 use crate::Result;
+use crate::sales_center::customers::customer_names_batch;
 
 impl SalesOrderReadService {
     // 组装销售列表客户名称时，批量补齐当前页客户名称，不改变列表成员与顺序。

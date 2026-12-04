@@ -2,12 +2,12 @@
 
 use application_core::PageView;
 use erp_identity::PortalActor;
-use erp_read_catalog::portal_catalog::catalog_page;
 use persistence_core::NoTransaction;
 
 use super::repository::query::PortalQuery;
 use super::{PortalCatalogSku, PortalListParams, SupplierPortalReadService};
 use crate::Result;
+use crate::portal_catalog::catalog_page;
 
 impl SupplierPortalReadService {
     /// 处理门户定向开放目录时，读取当前供应商定向开放且仍有效的公司 SKU。

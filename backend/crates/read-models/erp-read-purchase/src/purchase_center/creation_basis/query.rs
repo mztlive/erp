@@ -1,27 +1,29 @@
 use std::collections::{HashMap, HashSet};
 
 use application_core::AuditActor;
+use erp_catalog::repository::catalog::sku_reference_prices;
 use erp_core::ids::{SalesOrderId, SkuId};
 use erp_permissions::purchase_order;
 use erp_procurement::entity::purchase_order::{CreationBasisFacts, SalesProcurementCoverage};
 use erp_procurement::service::purchase_order::creation_basis::zero_quantity;
-use erp_read_sales::sales_center::prices::revision_line_prices;
 use erp_sales::entity::sales_order::SalesOrder;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
+use erp_sales::service::sales_order::prices::revision_line_prices;
 use erp_workflow::entity::work_item::WorkItem;
+use erp_workflow::repository::work_item::creation_tasks::{CreationTaskFilter, read_creation_tasks};
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
 use super::super::PurchaseOrderReadService;
 use super::super::dto::{CreationBasisListParams, CreationBasisView};
-use super::super::repository::creation_tasks::{CreationTaskFilter, read_creation_tasks};
 use super::super::repository::{
     InquiryBasis, WarehouseRegionFact, active_warehouse_regions, load_creation_basis_facts,
-    load_sales_procurement_coverage, sales_order_basis_fact, stock_basis_groups_for_order,
+    sales_order_basis_fact, stock_groups_from_coverage,
 };
 use super::mapping::{build_basis_view, build_stock_basis_view};
-use crate::{Error, Result};
+use crate::Result;
+use crate::purchase_center::source_impact::load_sales_procurement_coverage;
 impl PurchaseOrderReadService {
     /// 读取当前账号开放采购任务范围内仍有剩余量的精确采购创建依据。
     ///
@@ -93,7 +95,9 @@ impl PurchaseOrderReadService {
             .iter()
             .flat_map(|view| view.lines.iter().map(|line| line.sales_order_revision_line_id.clone()))
             .collect::<Vec<_>>();
-        let prices = revision_line_prices(&self.db, &ids, executor).await?;
+        let source_prices = revision_line_prices(&self.db, &ids, executor).await?;
+        let references = sku_reference_prices(&self.db, &source_prices.sku_revision_ids(), executor).await?;
+        let prices = source_prices.with_reference_prices(&references)?;
 
         for line in views.iter_mut().flat_map(|view| &mut view.lines) {
             line.sales_prices = prices.get(&line.sales_order_revision_line_id).cloned();
@@ -132,7 +136,7 @@ impl BasisList {
         let orders = orders.into_iter().map(|order| (order.base.id.clone(), order)).collect();
 
         let (coverages, sku_ids) =
-            load_coverages(&service.db, &orders, &tasks, &task_indexes, executor).await?;
+            load_coverages(service.coverage.as_ref(), &orders, &tasks, &task_indexes, executor).await?;
         let facts = load_creation_basis_facts(&service.db, &sku_ids, executor).await?;
         let warehouses = active_warehouse_regions(&service.db, executor).await?;
         Ok(Self { tasks, orders, owner_names, task_indexes, coverages, facts, warehouses })
@@ -143,7 +147,7 @@ impl BasisList {
         let mut views = Vec::new();
         for (order_id, indexes) in &self.task_indexes {
             let Some(order) = self.orders.get(order_id) else { continue };
-            let coverage = self.coverages.get(order_id).ok_or_else(Error::sales_coverage_changed)?;
+            let coverage = self.coverages.get(order_id).ok_or_else(crate::errors::sales_coverage_changed)?;
             let inquiry = InquiryBasis::load(db, order, executor).await?;
             let owner_name = self.owner_names.get(&order.stable.created_by).cloned();
 
@@ -167,7 +171,7 @@ impl BasisList {
                 }
 
                 let stock_groups =
-                    stock_basis_groups_for_order(db, order, task.responsibility_scope_ids(), executor)
+                    stock_groups_from_coverage(db, task.responsibility_scope_ids(), coverage, executor)
                         .await?;
                 for group in stock_groups {
                     views.push(build_stock_basis_view(
@@ -188,7 +192,7 @@ fn group_tasks(tasks: &[WorkItem]) -> Result<Vec<(String, Vec<usize>)>> {
     let mut grouped: Vec<(String, Vec<usize>)> = Vec::new();
     for (index, task) in tasks.iter().enumerate() {
         if !task.is_open_procurement_task() {
-            return Err(Error::allocation_task_scope_missing());
+            return Err(crate::errors::allocation_task_scope_missing());
         }
         if let Some((_, indexes)) = grouped.iter_mut().find(|(id, _)| *id == task.business_object_id) {
             indexes.push(index);
@@ -201,7 +205,7 @@ fn group_tasks(tasks: &[WorkItem]) -> Result<Vec<(String, Vec<usize>)>> {
 
 // 读取采购创建依据时，每张销售单读取一次覆盖，只为任务范围内尚待分配的 SKU 加载供给。
 async fn load_coverages(
-    db: &Database,
+    coverage_source: &dyn erp_procurement::ports::coverage::ProcurementCoveragePort,
     orders: &HashMap<String, SalesOrder>,
     tasks: &[WorkItem],
     indexes: &[(String, Vec<usize>)],
@@ -211,7 +215,7 @@ async fn load_coverages(
     let mut sku_ids = HashSet::new();
     for (id, task_indexes) in indexes {
         let Some(order) = orders.get(id) else { continue };
-        let coverage = load_sales_procurement_coverage(db, order, executor).await?;
+        let coverage = load_sales_procurement_coverage(coverage_source, order, executor).await?;
         let scope = task_indexes
             .iter()
             .flat_map(|&index| tasks[index].responsibility_scope_ids().iter().map(String::as_str))

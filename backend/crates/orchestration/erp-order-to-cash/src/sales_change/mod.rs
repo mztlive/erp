@@ -37,6 +37,14 @@ pub struct SalesChangeProcess {
     authorization: Arc<AuthorizationService>,
 }
 impl SalesChangeProcess {
+    fn read_model(&self) -> SalesChangeReadService {
+        SalesChangeReadService::new(
+            self.db.clone(),
+            self.authorization.clone(),
+            erp_procure_to_pay::coverage::DatabaseCoverageSource::shared(&self.db),
+        )
+    }
+
     /// 使用组合根数据库和授权源创建流程。
     ///
     /// `services` 为应用已装配的领域服务与审批合同；`authorization` 为当前 RBAC 快照。返回使用当前业务服务和身份服务的流程。
@@ -68,7 +76,7 @@ impl SalesChangeProcess {
             })
             .await?;
 
-        SalesChangeReadService::new(self.db.clone(), self.authorization.clone())
+        self.read_model()
             .command_detail(id, actor, &internal::SALES_CHANGE_APPLIED_RESULT_READ)
             .await
             .map_err(crate::Error::from)

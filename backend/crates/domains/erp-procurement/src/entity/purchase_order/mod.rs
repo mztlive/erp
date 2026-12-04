@@ -106,14 +106,15 @@ pub use purchase_submission::{
     PurchaseOrderSubmissionLine, PurchaseOrderSubmissionLineData, PurchaseOrderSubmissionUpdate,
     SubmissionStatus,
 };
+pub(crate) use revision_rollup::current_line_for_return;
 pub use revision_rollup::{
     purchase_line_stable_key, receipt_progress_after_change, receipt_progress_after_returns,
     rekey_to_current_lines, rollup_by_stable_key,
 };
 pub use snapshot::{PaymentTermSnapshot, SupplierSnapshot};
 pub use source_impact::{
-    PurchaseSourceImpact, SourceImpactKind, SourceImpactKindCode, SourceImpactReason, SourceImpactReasonWire,
-    evaluate_source_impacts, predict_source_impacts,
+    PurchaseSourceImpact, PurchaseSourceState, SourceImpactKind, SourceImpactKindCode, SourceImpactReason,
+    SourceImpactReasonWire, evaluate_source_impacts, predict_source_impacts,
 };
 pub use source_update::{
     PurchaseSourceResolution, PurchaseSourceUpdate, PurchaseSourceUpdateStatus, SourceUpdateOpening,

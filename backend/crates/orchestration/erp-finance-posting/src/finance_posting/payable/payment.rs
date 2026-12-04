@@ -569,7 +569,7 @@ mod tests {
     use erp_core::common::time::Instant;
     use erp_core::money::Amount;
     use erp_finance::entity::payable::SupplierPaymentStatus;
-    use erp_read_core::Error as ReadError;
+    use erp_query_error::Error as ReadError;
     use mongodb::error::Error as MongoError;
     use persistence_core::Error as PersistenceError;
 

@@ -20,10 +20,9 @@ erp-identity = { workspace = true }
 erp-inventory = { workspace = true }
 erp-procure-to-pay = { workspace = true }
 erp-procurement = { workspace = true }
-erp-read-core = { workspace = true }
+erp-query-error = { workspace = true }
 erp-read-fulfillment = { workspace = true }
 erp-read-purchase = { workspace = true }
-erp-read-return-facts = { workspace = true }
 erp-read-returns = { workspace = true }
 erp-read-sales = { workspace = true }
 erp-read-workbench = { workspace = true }

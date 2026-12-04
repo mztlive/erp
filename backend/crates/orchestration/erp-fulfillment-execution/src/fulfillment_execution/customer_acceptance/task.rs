@@ -258,7 +258,7 @@ async fn ensure_current_owner_execution_access(
     let rbac = authorization.clone();
     let account = ensure_customer_acceptance_owner_eligible(db, &rbac, actor_id, executor).await?;
     let actor = AuditActor::new(account.id, account.login_account, account.kind);
-    erp_read_sales::sales_center::access::SalesAccess::new(db.clone(), rbac.clone())
+    erp_sales::service::sales_order::access::SalesAccess::new(db.clone(), rbac.clone())
         .require_object(&actor, &sales_order_permissions::DETAIL, &task.business_object_id, executor)
         .await?;
     super::super::task_access::require_assignee(

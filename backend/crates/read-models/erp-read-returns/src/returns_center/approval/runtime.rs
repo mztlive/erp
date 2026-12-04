@@ -1,7 +1,7 @@
 //! 逆向资金单据详情的审批运行事实；列表仍保持批量摘要查询。
 use bpm::model::{ApprovalNodeExecution, ApprovalProcessInstance};
-use erp_read_approval::approval_runtime::{binding_route, read_subject_ref};
 use erp_workflow::entity::document_registry::DocumentType;
+use erp_workflow::service::approval::document_runtime::{binding_route, read_subject_ref};
 use erp_workflow::service::approval::runtime_summary::latest_runtime_summary;
 use mongodb::Database;
 use persistence_core::Executor;

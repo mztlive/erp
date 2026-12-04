@@ -12,10 +12,10 @@ use persistence_core::{Executor, Transactional};
 use serde::Serialize;
 
 use super::FundsAccess;
+use crate::Result;
 use crate::finance::document_files::{
     FinancialFileView, financial_document_files, matching_file, published_invoice,
 };
-use crate::{Error, Result};
 
 /// 开票申请关联的正式发票及其可下载附件。
 #[derive(Debug, Clone, Serialize)]
@@ -115,7 +115,7 @@ pub fn matching_request_invoice_file<'a>(
     let invoice = invoices
         .iter()
         .find(|row| row.invoice_id == invoice_id)
-        .ok_or_else(Error::invoice_file_not_downloadable)?;
+        .ok_or_else(crate::errors::invoice_file_not_downloadable)?;
     matching_file(&invoice.files, invoice_id, Some(asset_id))
 }
 
@@ -164,6 +164,7 @@ mod tests {
     use erp_finance::entity::receivable::{AccountingDirection, InvoiceData};
 
     use super::*;
+    use crate::Error;
 
     fn sample_invoice(
         id: &str,

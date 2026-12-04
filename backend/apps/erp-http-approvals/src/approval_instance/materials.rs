@@ -13,7 +13,7 @@ use erp_app::http::handler::file_asset::verify_content;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
 use erp_approval_runtime::approval_materials::{self, ApprovalMaterialTarget};
-use erp_read_sales_order::sales_center::approval_materials::{ApprovalDocumentMaterials, materials};
+use erp_read_workbench::workbench::document_materials::{ApprovalDocumentMaterials, materials};
 use erp_read_workbench::workbench::{InvoiceApprovalReview, invoice_approval_review};
 use erp_workflow::service::approval::execution::runtime_service::ApprovalMaterialsBatchQuery;
 use serde::Deserialize;
@@ -67,9 +67,14 @@ pub async fn list(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> std::result::Result<Response, Error> {
-    let result: ApprovalDocumentMaterials =
-        materials(&state.application().db(), &state.application().approval_runtime_service(), &actor, &id)
-            .await?;
+    let result: ApprovalDocumentMaterials = materials(
+        &state.application().db(),
+        &state.application().approval_runtime_service(),
+        &actor,
+        &id,
+        erp_approval_runtime::sales_materials::revision_materials,
+    )
+    .await?;
     let mut response = ApiResponse::ok_with_data(result).into_response();
     response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     Ok(response)

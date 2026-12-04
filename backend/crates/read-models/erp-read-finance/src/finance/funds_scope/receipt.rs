@@ -350,7 +350,7 @@ impl FundsAccess {
                     )
                     .await?;
                     if u64::try_from(versions.len()).unwrap_or(u64::MAX) >= flow::FLOW_LIMIT {
-                        return Err(Error::customer_receipt_query_limit());
+                        return Err(crate::errors::customer_receipt_query_limit());
                     }
 
                     authorization.deliver(executor).await?;
@@ -391,7 +391,7 @@ impl FundsAccess {
             whole_ids,
         );
         if decided.len() != expected {
-            return Err(Error::receipt_source_scope_projection_mismatch());
+            return Err(crate::errors::receipt_source_scope_projection_mismatch());
         }
 
         let links = self.receipt_decided_links(&ids, &links, executor).await?;
@@ -602,7 +602,7 @@ impl FundsAccess {
             .collect::<BTreeSet<_>>();
         let row_links = links.get(&row.id).map(Vec::as_slice).unwrap_or_default();
         if !linked_sources_exist(row_links.iter().map(|link| link.order.as_deref()), &facts) {
-            return Err(Error::customer_receipt_not_found());
+            return Err(erp_finance::query_errors::customer_receipt_not_found());
         }
 
         let tuples = receipt_tuples(&row, row_links, &facts);
@@ -617,7 +617,7 @@ impl FundsAccess {
             )
             .await?;
         if !whole && matched.is_empty() {
-            return Err(Error::customer_receipt_not_found());
+            return Err(erp_finance::query_errors::customer_receipt_not_found());
         }
 
         let mut data = Self::cut_receipt_row(&row, row_links, &matched, whole);
@@ -654,7 +654,7 @@ impl FundsAccess {
             ..Default::default()
         };
         let page = self.db.customer_receipts().search_customer_receipts(&filter, executor).await?;
-        page.items.into_iter().next().ok_or_else(Error::customer_receipt_not_found)
+        page.items.into_iter().next().ok_or_else(erp_finance::query_errors::customer_receipt_not_found)
     }
 }
 

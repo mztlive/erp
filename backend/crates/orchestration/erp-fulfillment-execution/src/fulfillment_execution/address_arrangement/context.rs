@@ -9,10 +9,10 @@ use erp_fulfillment::entity::fulfillment::{Delivery, DeliveryAddressSnapshot, De
 use erp_fulfillment::repository::{AddressArrangementExt, FulfillmentExt};
 use erp_party::SensitiveDataCodec;
 use erp_permissions::sales_order as sales_order_permissions;
-use erp_read_sales::sales_center::access::SalesAccess;
 use erp_sales::entity::sales_order::{CloseStatus, CommercialStatus, SalesOrder};
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
+use erp_sales::service::sales_order::access::SalesAccess;
 use mongodb::Database;
 use persistence_core::Executor;
 

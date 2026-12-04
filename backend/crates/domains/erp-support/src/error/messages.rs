@@ -111,6 +111,10 @@ pub(crate) mod bulk_job {
 }
 
 pub(crate) mod file_asset {
+    pub(crate) fn payment_receipt_file_not_found() -> crate::Error {
+        crate::Error::NotFound("付款回单不存在".into())
+    }
+
     use crate::Error;
 
     pub(crate) const ATTACHMENT_FILE_DUPLICATE: &str = "附件中有重复文件，请删除重复项后提交";
@@ -195,4 +199,28 @@ pub(crate) mod source_registry {
     pub(crate) const MAPPING_TIME_AND_ACTOR_MISMATCH: &str = "映射时间与映射责任人必须同时提供或同时省略";
 
     pub(crate) const CONFIRMATION_TIME_AND_ACTOR_MISMATCH: &str = "确认时间与确认人必须同时提供或同时省略";
+}
+
+impl crate::Error {
+    pub(crate) fn source_sales_material_changed() -> Self {
+        Self::ConflictError("来源销售材料已变化，请重新核对".into())
+    }
+
+    pub(crate) fn source_sales_material_link_changed() -> Self {
+        Self::ConflictError("来源销售材料关联已变化".into())
+    }
+
+    pub(crate) fn source_sales_material_missing() -> Self {
+        Self::ConflictError("来源销售材料不存在或已删除".into())
+    }
+
+    pub(crate) fn source_sales_material_unreadable() -> Self {
+        Self::Forbidden("来源销售材料当前不可读取".into())
+    }
+}
+
+impl crate::Error {
+    pub(crate) fn locked_contract_not_pdf() -> Self {
+        Self::ConflictError("锁定合同正文不是 PDF，请核对归档文件".into())
+    }
 }

@@ -58,14 +58,18 @@
         "application-core",
         "async-trait",
         "bpm",
+        "entity-core",
+        "erp-contract",
         "erp-core",
         "erp-identity",
         "erp-permissions",
-        "erp-read-core",
-        "erp-read-return-facts",
+        "erp-query-error",
+        "erp-read-returns",
         "erp-read-workbench",
+        "erp-sales",
         "erp-support",
         "erp-workflow",
+        "futures-util",
         "id-generator",
         "mongodb",
         "persistence-core",
@@ -268,11 +272,10 @@
         "erp-permissions",
         "erp-procure-to-pay",
         "erp-procurement",
-        "erp-read-core",
+        "erp-query-error",
         "erp-read-finance",
-        "erp-read-finance-facts",
         "erp-read-purchase",
-        "erp-read-return-facts",
+        "erp-read-returns",
         "erp-read-sales",
         "erp-read-workbench",
         "erp-returns",
@@ -322,11 +325,11 @@
         "erp-party",
         "erp-permissions",
         "erp-procurement",
-        "erp-read-core",
+        "erp-query-error",
         "erp-read-fulfillment",
         "erp-read-inventory",
         "erp-read-purchase",
-        "erp-read-return-facts",
+        "erp-read-returns",
         "erp-read-sales",
         "erp-read-workbench",
         "erp-sales",
@@ -438,7 +441,7 @@
         "erp-permissions",
         "erp-procure-to-pay",
         "erp-procurement",
-        "erp-read-core",
+        "erp-query-error",
         "erp-read-fulfillment",
         "erp-read-purchase",
         "erp-read-sales",
@@ -490,12 +493,13 @@
         "erp-fulfillment-execution",
         "erp-identity",
         "erp-inventory",
+        "erp-party",
         "erp-permissions",
         "erp-procurement",
-        "erp-read-catalog",
-        "erp-read-core",
-        "erp-read-finance-facts",
+        "erp-query-error",
+        "erp-read-finance",
         "erp-read-purchase",
+        "erp-read-sales-order",
         "erp-returns",
         "erp-sales",
         "erp-supplier",
@@ -544,10 +548,10 @@
         "crates/read-models/erp-read-contract"
       ]
     },
-    "erp-read-core": {
-      "layer": "read-models",
+    "erp-query-error": {
+      "layer": "foundation",
       "paths": [
-        "crates/read-models/erp-read-core"
+        "crates/foundation/erp-query-error"
       ]
     },
     "erp-read-customer": {
@@ -560,12 +564,6 @@
       "layer": "read-models",
       "paths": [
         "crates/read-models/erp-read-finance"
-      ]
-    },
-    "erp-read-finance-facts": {
-      "layer": "read-models",
-      "paths": [
-        "crates/read-models/erp-read-finance-facts"
       ]
     },
     "erp-read-fulfillment": {
@@ -602,12 +600,6 @@
       "layer": "read-models",
       "paths": [
         "crates/read-models/erp-read-reporting"
-      ]
-    },
-    "erp-read-return-facts": {
-      "layer": "read-models",
-      "paths": [
-        "crates/read-models/erp-read-return-facts"
       ]
     },
     "erp-read-returns": {
@@ -673,10 +665,9 @@
         "erp-permissions",
         "erp-procure-to-pay",
         "erp-procurement",
-        "erp-read-core",
+        "erp-query-error",
         "erp-read-fulfillment",
         "erp-read-purchase",
-        "erp-read-return-facts",
         "erp-read-returns",
         "erp-read-sales",
         "erp-read-workbench",
@@ -725,6 +716,7 @@
         "erp-party",
         "erp-permissions",
         "erp-read-catalog",
+        "erp-read-supplier",
         "erp-returns",
         "erp-supplier",
         "erp-supply",
@@ -735,11 +727,13 @@
         "image",
         "mongodb",
         "persistence-core",
+        "regex",
         "reqwest",
         "serde",
         "serde_json",
         "sha2",
         "storage",
+        "test-support",
         "thiserror",
         "tokio",
         "tracing",
@@ -769,7 +763,7 @@
         "erp-party",
         "erp-permissions",
         "erp-procurement",
-        "erp-read-core",
+        "erp-query-error",
         "erp-read-finance",
         "erp-read-purchase",
         "erp-read-supplier",

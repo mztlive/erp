@@ -7,7 +7,8 @@ use erp_finance::entity::receivable::SalesInvoiceRequest;
 use erp_finance::entity::receivable::invoice_request_source::InvoiceRequestSource;
 use erp_identity::AccessControlExt;
 use erp_identity::repository::prelude::*;
-use erp_read_finance_facts::receivable::invoice_request_source;
+use erp_party::service::party::identity::tax_identity;
+use erp_sales::entity::sales_order::CommercialStatus;
 use erp_workflow::WorkflowAuthorizationPort;
 use erp_workflow::entity::approval_integration::display_snapshot::ApprovalRelatedSalesSnapshot;
 use erp_workflow::service::approval::execution::ApprovalRuntimeService;
@@ -87,11 +88,19 @@ async fn review_read<A: WorkflowAuthorizationPort>(
     instance_id: &str,
     executor: &mut dyn Executor,
 ) -> Result<InvoiceApprovalReview> {
-    let invoice_source::ReviewFacts { request, account, reserved, order, source, frozen_sources } =
+    let invoice_source::ReviewFacts { request, account, reserved, order, revision, source, frozen_sources } =
         invoice_source::review_facts(db, runtime, actor, instance_id, executor).await?;
     let amounts =
         InvoiceReviewAmounts::from_requests(account.open_invoiceable_total, &request.base.id, &reserved);
-    let identity = invoice_request_source::load(db, &account, executor).await?;
+    let (invoice_title, tax_number) = tax_identity(db, &account.counterparty_party_id, executor).await?;
+    let (seller_name, seller_tax_number) = tax_identity(db, &revision.settlement_party_id, executor).await?;
+    let identity = InvoiceRequestSource {
+        effective: order.commercial_status == CommercialStatus::Effective,
+        invoice_title,
+        tax_number,
+        seller_name,
+        seller_tax_number,
+    };
     let warnings = warnings(&request, &frozen_sources, &source, &amounts, &identity);
     let sales_owner = owner_name(db, &order.sales_owner_user_id, executor).await?;
     let (requests, request_count) = related_requests(&request, &reserved);

@@ -19,7 +19,7 @@ use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
 use erp_procurement::repository::purchase_order::PurchaseOrderFilter;
 use erp_procurement::repository::purchase_order::scope::PurchaseReadScope;
-use erp_read_purchase::purchase_center::source_impact::payment_paused_by_source_update;
+use erp_procurement::repository::purchase_source_update::payment_paused_by_source_update;
 use erp_sales::repository::SalesOrderExt;
 use erp_supplier::SupplierExt;
 use persistence_core::{Executor, Transactional};
@@ -74,7 +74,7 @@ impl PurchasePaymentRequestReadService {
         };
         let versions = self.db.purchase_orders().query_versions(&filter, &scope, executor).await?;
         if versions.len() > 10_000 {
-            return Err(Error::payment_request_candidate_limit());
+            return Err(crate::errors::payment_request_candidate_limit());
         }
 
         let ids = versions.into_iter().map(|row| row.id).collect::<Vec<_>>();
@@ -109,7 +109,7 @@ impl PurchasePaymentRequestReadService {
                 .purchase_order_revisions()
                 .find_by_id(revision_id, executor)
                 .await?
-                .ok_or_else(Error::payment_candidate_purchase_revision_missing)?;
+                .ok_or_else(crate::errors::payment_candidate_purchase_revision_missing)?;
             if !self.candidate_subject_valid(&order, &revision, account, executor).await? {
                 continue;
             }
@@ -225,7 +225,7 @@ impl PurchasePaymentRequestReadService {
             .supplier_accounts()
             .find_by_id(order.supplier_id.as_ref(), executor)
             .await?
-            .ok_or_else(Error::payment_request_supplier_missing)?;
+            .ok_or_else(crate::errors::payment_request_supplier_missing)?;
         Ok(self
             .db
             .party_bank_accounts()

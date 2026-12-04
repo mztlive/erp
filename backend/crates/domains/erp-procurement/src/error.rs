@@ -133,15 +133,7 @@ fn duplicate_index_conflict_message(index_name: Option<&str>) -> String {
 /// 不匹配子串或前后缀、不规范化索引名称，不拥有其他领域或 HTTP 历史索引的提示。
 ///
 /// 精确命中本域注册索引时返回原提示；未知名称返回 `None`，由调用边界选择通用提示。
-pub fn known_duplicate_index_message(index_name: &str) -> Option<&'static str> {
-    match index_name {
-        "uk_purchase_orders_creation_basis" => Some("该采购来源已生成采购单"),
-        "uk_procurement_responsibility_active_selector" => {
-            Some("同一匹配条件只能启用一个负责人池，请编辑现有规则添加人员")
-        },
-        _ => None,
-    }
-}
+pub use erp_query_error::duplicate::procurement as known_duplicate_index_message;
 
 impl From<erp_identity::Error> for Error {
     fn from(error: erp_identity::Error) -> Self {
@@ -154,6 +146,8 @@ impl From<erp_identity::Error> for Error {
         }
     }
 }
+
+erp_query_error::impl_query_error_conversion!(Error);
 
 #[cfg(test)]
 mod tests {

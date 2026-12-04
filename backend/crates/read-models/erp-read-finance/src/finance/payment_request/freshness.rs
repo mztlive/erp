@@ -12,7 +12,7 @@ use erp_finance::repository::SupplierDepositExt;
 use erp_party::PartyExt;
 use erp_party::repository::prelude::*;
 use erp_procurement::entity::purchase_order::{PurchaseOrder, PurchaseOrderStatus};
-use erp_read_purchase::purchase_center::source_impact::payment_paused_by_source_update;
+use erp_procurement::repository::purchase_source_update::payment_paused_by_source_update;
 use erp_sales::entity::sales_order::SalesOrder;
 use persistence_core::Executor;
 

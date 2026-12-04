@@ -9,7 +9,7 @@ use erp_core::ids::SupplierOfferingId;
 use erp_identity::AccessControlExt;
 use erp_identity::repository::prelude::*;
 use erp_permissions::supplier_offering as supplier_offering_permissions;
-use erp_read_catalog::catalog_center::ensure_authorized_count;
+use erp_procurement::entity::procurement_responsibility::ensure_authorized_count;
 use erp_supply::repository::supplier_offering::SupplierOfferingFilter;
 use erp_supply::repository::supplier_offering::procurement::ProcurementOfferingRepositoryExt;
 use erp_supply::{OfferingAccess, SupplierOfferingExt};
@@ -66,7 +66,7 @@ impl SupplierOfferingReadService {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
             return Err(errors::offering_list_unavailable());
         }
-        erp_read_core::ensure_deep_page(params.page.unwrap_or(1), params.scope_version.as_deref())?;
+        application_core::ensure_deep_page(params.page.unwrap_or(1), params.scope_version.as_deref())?;
 
         let snapshot = build_snapshot(
             self.db.clone(),

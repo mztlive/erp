@@ -13,7 +13,7 @@ use super::super::rows::{FundsSummaryView, build_summary, zero_amount};
 use super::super::whole_amount;
 use super::invoice::InvoiceVersion;
 use super::payable_source::source_key;
-use crate::{Error, Result};
+use crate::Result;
 
 /// 首拍版本游标顺带读取的必要票面资格，不包括分配金额数组。
 #[derive(Debug, Deserialize)]
@@ -107,7 +107,7 @@ fn assemble_summary_rows(
     let headers = versions
         .iter()
         .map(|row| {
-            let header = row.summary.as_ref().ok_or_else(Error::invoice_summary_access_missing)?;
+            let header = row.summary.as_ref().ok_or_else(crate::errors::invoice_summary_access_missing)?;
             Ok((row.id.as_str(), header))
         })
         .collect::<Result<HashMap<_, _>>>()?;
@@ -249,6 +249,7 @@ pub(super) fn invoice_summary(rows: &[InvoiceSummaryRow], version: &str) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Error;
 
     // 验证发票及分配汇总：独立生产装配保留父票排序、两方向原 find 流和未匹配来源的 owner 覆盖。
     #[test]

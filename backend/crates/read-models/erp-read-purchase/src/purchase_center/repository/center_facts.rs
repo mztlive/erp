@@ -20,6 +20,7 @@ use erp_finance::repository::PayableExt;
 use erp_finance::repository::prelude::*;
 use erp_identity::AccessControlExt;
 use erp_identity::repository::prelude::*;
+use erp_party::PartyExt;
 use erp_procurement::entity::purchase_order::{
     PurchaseChangeOrder, PurchaseLineSalesAllocation, PurchaseOrder, PurchaseOrderRevision,
     PurchaseOrderRevisionLine, PurchaseOrderSubmission, PurchaseOrderSubmissionLine,
@@ -30,10 +31,10 @@ use erp_returns::entity::returns::{SupplierRefund, SupplierRefundStatus, Supplie
 use erp_returns::repository::{PurchaseReturnOrderRepositoryExt, ReturnsExt, SupplierRefundRepositoryExt};
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
+use erp_supplier::SupplierExt;
 use mongodb::Database;
 use persistence_core::{Executor, NoTransaction, Result};
 
-use super::supplier_names::current_legal_names_by_account_ids;
 use crate::purchase_center::dto::PurchaseReturnRefundRecordView;
 
 /// 采购单对象中心事实 Bundle。
@@ -272,7 +273,9 @@ async fn load_supplier_name(
     supplier_id: &SupplierAccountId,
     executor: &mut dyn Executor,
 ) -> Result<Option<String>> {
-    let mut names = current_legal_names_by_account_ids(db, slice::from_ref(supplier_id), executor).await?;
+    let references =
+        db.supplier().supplier_party_ids_by_account_ids(slice::from_ref(supplier_id), executor).await?;
+    let mut names = db.party().current_legal_names_by_refs(references, executor).await?;
     Ok(names.remove(supplier_id.as_ref()))
 }
 

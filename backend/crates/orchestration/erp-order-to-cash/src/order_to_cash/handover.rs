@@ -17,12 +17,12 @@ use erp_identity::{
     AccessControlExt, AccessTarget, AccountSummary, AuthorizationService, Error as IdentityError,
 };
 use erp_permissions::{internal as internal_permissions, sales_order as sales_order_permissions};
-use erp_read_core::Error as ReadModelError;
-use erp_read_sales::sales_center::access::SalesAccess;
+use erp_query_error::Error as ReadModelError;
 use erp_sales::dto::sales_order::{HandoverCandidateView, HandoverSalesOrderRequest, HandoverSalesOrderView};
 use erp_sales::entity::command_receipt::SalesCommandResult;
 use erp_sales::entity::sales_order::SalesOrder;
 use erp_sales::service::sales_order::SalesOrderService;
+use erp_sales::service::sales_order::access::SalesAccess;
 use erp_sales::service::sales_order::command::identity::{
     sales_handover_audit_id, sales_handover_fingerprint,
 };

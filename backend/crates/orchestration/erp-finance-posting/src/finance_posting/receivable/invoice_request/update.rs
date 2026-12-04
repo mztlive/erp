@@ -6,7 +6,7 @@ use erp_audit::execution::persist_log;
 use erp_finance::dto::receivable::UpdateInvoiceRequest;
 use erp_finance::service::receivable::mapping::ensure_expected_version;
 use erp_read_finance::finance::receivable::invoice_request::InvoiceRequestView;
-use erp_read_finance_facts::receivable::invoice_request_source;
+use erp_read_finance::finance::receivable::invoice_request_source;
 use persistence_core::Transactional;
 
 use super::super::ReceivableProcess;

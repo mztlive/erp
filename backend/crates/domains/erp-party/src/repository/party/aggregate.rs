@@ -17,6 +17,20 @@ use crate::entity::party::{
 use crate::repository::owned::{PartyRepository, PartyRevisionRepository};
 
 impl<'a> PartyDomainRepository<'a> {
+    /// 按调用方已读取的主体引用，返回对应业务记录的当前法定名称。
+    pub async fn current_legal_names_by_refs(
+        &self,
+        references: HashMap<String, PartyId>,
+        executor: &mut dyn Executor,
+    ) -> Result<HashMap<String, String>> {
+        let party_ids = references.values().cloned().collect::<Vec<_>>();
+        let names = self.current_legal_names_by_party_ids(&party_ids, executor).await?;
+        Ok(references
+            .into_iter()
+            .filter_map(|(id, party_id)| names.get(party_id.as_ref()).cloned().map(|name| (id, name)))
+            .collect())
+    }
+
     /// 按稳定 ID 读取未删除主体。
     ///
     /// # 参数

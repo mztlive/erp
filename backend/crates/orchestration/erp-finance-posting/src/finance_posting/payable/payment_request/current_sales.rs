@@ -1,7 +1,7 @@
 //! 当前正式销售来源证明；销售草稿和当前可变主体不构成付款依据。
 
 use erp_procurement::entity::purchase_order::PaymentSubjectSnapshot;
-use erp_read_purchase::purchase_center::source_impact::payment_paused_by_source_update;
+use erp_procurement::repository::purchase_source_update::payment_paused_by_source_update;
 use erp_sales::repository::SalesOrderExt;
 
 use super::*;

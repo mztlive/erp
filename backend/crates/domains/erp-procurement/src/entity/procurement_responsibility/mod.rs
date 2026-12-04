@@ -4,7 +4,9 @@
 //! 在维护和解析时校验。本模块负责选择器形状、文本规范化与同层唯一命中规则。
 
 mod catalog;
+mod owner_filter;
 mod resolution;
+pub use owner_filter::{ensure_authorized_count, matches_procurement_owner};
 mod rotation;
 mod rule;
 pub use erp_core::assignment::AssignmentStrategy;

@@ -21,7 +21,7 @@ use mongodb::options::FindOptions;
 use persistence_core::{Executor, PageResult, Pagination, QueryFilter, aggregate, mongo_ops};
 use serde::Deserialize;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 仓储/执行岗位对销售退货单的精确数据范围：
 /// - `authorized_warehouse_ids`：调用方具备入仓验收权且在其仓库数据范围内的仓库 ID 列表（仅匹配关联该仓库的 `company_warehouse` 处理单）；
@@ -472,7 +472,7 @@ fn page_pipeline(mut prefix: Vec<Document>, filter: &SalesReturnCaseFilter) -> R
         .as_deref()
         .filter(|field| ["discovered_at", "return_no", "created_at"].contains(field))
         .unwrap_or("created_at");
-    let skip = i64::try_from(filter.skip()).map_err(|_| Error::return_page_number_limit())?;
+    let skip = i64::try_from(filter.skip()).map_err(|_| crate::errors::return_page_number_limit())?;
     let limit = filter.limit();
     prefix.extend([
         doc! { "$sort": { field: direction, "id": direction } },

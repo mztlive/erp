@@ -61,7 +61,7 @@ pub(super) fn bindings(
         vec![payable::PURCHASE_INVOICE_ALLOCATION_LIST],
     ] {
         let mapping: Arc<dyn AccessMapping> =
-            Arc::new(FundsMapping::new(db.clone(), permissions[0].resource())?.with_sources(
+            Arc::new(FundsMapping::new(permissions[0].resource())?.with_sources(
                 sales.clone(),
                 purchase.clone(),
                 settlement.clone(),

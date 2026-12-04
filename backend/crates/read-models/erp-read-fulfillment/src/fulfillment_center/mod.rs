@@ -11,7 +11,7 @@ use erp_fulfillment::service::FulfillmentService;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 组合销售版本展示信息与履约资格、验收历史的只读服务。
 pub struct FulfillmentReadService {
@@ -50,18 +50,18 @@ impl FulfillmentReadService {
         let boundary = executor
             .boundary()
             .filter(|boundary| boundary.is_snapshot() && boundary.is_current(executor))
-            .ok_or_else(Error::acceptance_command_result_unavailable)?;
+            .ok_or_else(crate::errors::acceptance_command_result_unavailable)?;
 
         let acceptance = self.domain.load_customer_acceptance(acceptance_id, executor).await?.acceptance;
         if acceptance.sales_order_id != sales_order_id.as_ref() {
-            return Err(Error::acceptance_sales_order_mismatch());
+            return Err(crate::errors::acceptance_sales_order_mismatch());
         }
 
         let remaining_eligibility =
             self.load_acceptance_eligibility(sales_order_id.as_ref(), executor).await?;
 
         if !boundary.is_current(executor) {
-            return Err(Error::acceptance_command_result_expired());
+            return Err(crate::errors::acceptance_command_result_expired());
         }
         Ok(CommitCustomerAcceptanceView { acceptance, remaining_eligibility })
     }

@@ -7,4 +7,4 @@ pub mod extra_cost;
 pub mod finance;
 pub mod ports;
 
-pub use erp_read_core::{Error, Result};
+pub use erp_query_error::{Error, Result};

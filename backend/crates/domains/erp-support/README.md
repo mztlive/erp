@@ -31,6 +31,7 @@
 | [src/service/source_registry/mod.rs](src/service/source_registry/mod.rs) | `SourceRegistryService`：来源系统和外部身份映射用例。 |
 | [src/service/bulk_job/mod.rs](src/service/bulk_job/mod.rs) | `BulkJobService`：选择快照、任务登记、查询与取消用例。 |
 | [src/service/file_asset/mod.rs](src/service/file_asset/mod.rs) | `FileAssetService`：资产、附件管理和已获业务授权的读取步骤；登记与关联、上传预检、治理分别在 `command`、`upload`、`governance` 子模块。 |
+| [src/service/file_asset/frozen.rs](src/service/file_asset/frozen.rs) | 业务来源已获授权后，沿原执行器批量核对每个冻结引用与当前文件的版本、内容及治理状态。 |
 | [src/service/scheduled_execution/mod.rs](src/service/scheduled_execution/mod.rs)、[src/repository/scheduled_runs.rs](src/repository/scheduled_runs.rs) | 定时调度回执的接收、认领、恢复和回报，以及 MongoDB 回执存储。 |
 | [src/repository/mod.rs](src/repository/mod.rs) | 本域 MongoDB 集合访问器、过滤分页和跨集合写入步骤；后台任务私有输入实现在 [`bulk_job/input.rs`](src/repository/bulk_job/input.rs)。 |
 | [src/authorization/mod.rs](src/authorization/mod.rs)、[src/ports/mod.rs](src/ports/mod.rs) | 后台任务、文件资产的授权事实与查询映射；审计、单据注册事实、待处理附件和调度回执的端口。 |

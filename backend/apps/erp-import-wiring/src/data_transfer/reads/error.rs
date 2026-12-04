@@ -196,7 +196,7 @@ impl From<validator::ValidationErrors> for ReadError {
     }
 }
 
-from_domain!(erp_read_core, Rbac, Coded);
+from_domain!(erp_query_error, Rbac, Coded);
 
 impl From<erp_finance_posting::Error> for ReadError {
     fn from(error: erp_finance_posting::Error) -> Self {

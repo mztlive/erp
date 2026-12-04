@@ -2,14 +2,14 @@
 use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_permissions::sales_order;
-use erp_read_sales::sales_center::access::{SalesAccess, SalesReadContext};
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use erp_sales::repository::sales_order::scope::SalesReadScope;
+use erp_sales::service::sales_order::access::{SalesAccess, SalesReadContext};
 use persistence_core::Executor;
 
 use super::{BusinessFinanceFiles, FinancialFileView};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 固定销售详情读取的三个阶段；不提供调用方替换政策的能力。
 #[async_trait]
@@ -49,7 +49,7 @@ impl SalesFilesRead for BusinessFinanceFiles {
             .sales_orders()
             .find_authorized(id, &access.1, executor)
             .await?
-            .ok_or_else(Error::sales_order_not_visible)?;
+            .ok_or_else(erp_sales::query_errors::sales_order_not_visible)?;
         self.sales_files(id, executor).await
     }
 
@@ -79,6 +79,7 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
+    use crate::Error;
 
     struct Files {
         denied: bool,

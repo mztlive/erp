@@ -10,7 +10,7 @@ use erp_workflow::ports::{ObjectFact, ObjectFactMap, ObjectKind, SubjectBrief};
 use persistence_core::Executor;
 
 use super::{WorkItemFactsReader, object_ids};
-use crate::{Error, Result};
+use crate::Result;
 
 impl WorkItemFactsReader {
     // 读取供应商申请工作项事实时，有界读取三类申请的权威事实，不读取全库候选或正式商品资料。
@@ -54,7 +54,7 @@ fn insert_request(facts: &mut ObjectFactMap, id: &str, fact: Option<ObjectFact>)
     if let Some(fact) = fact
         && facts.insert((ObjectKind::SupplierPortalRequest, id.into()), fact).is_some()
     {
-        return Err(Error::supplier_request_identity_ambiguous());
+        return Err(crate::errors::supplier_request_identity_ambiguous());
     }
     Ok(())
 }

@@ -83,7 +83,7 @@
     },
     {
       "name": "erp-read-sales",
-      "deps": []
+      "deps": [{ "name": "erp-sales", "kind": "normal" }]
     },
     {
       "name": "bpm",

@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use application_core::AuditActor;
 use erp_identity::{AuthorizationService, CompiledAccess};
+use erp_party::PartyExt;
 use erp_permissions::supplier_fulfillment;
 use erp_procurement::repository::PurchaseOrderExt;
-use erp_read_catalog::supplier_names::current_legal_names_by_account_ids;
-use erp_read_core::ports::work_item_authorization::{AuthorizedTaskFact, WorkItemAuthorizationReadPort};
+use erp_supplier::SupplierExt;
 use erp_supply::after_sales::{RefundExecutionView, refunds_for_order};
 use erp_supply::api_order::ApiOrderExt;
 use erp_supply::authorization::CompiledScope;
@@ -27,6 +27,7 @@ use erp_supply::repository::prelude::*;
 use erp_supply::repository::{SupplierApiExt, SupplierFulfillmentExt};
 use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::WorkItemType;
+use erp_workflow::ports::work_item_authorization::{AuthorizedTaskFact, WorkItemAuthorizationReadPort};
 use erp_workflow::repository::prelude::*;
 use erp_workflow::service::work_item::WorkItemAllowedAction;
 use persistence_core::{Executor, Transactional};
@@ -210,10 +211,17 @@ impl SupplierFulfillmentDetailReadService {
     ) -> Result<SupplierFulfillmentOrderDetailView> {
         let id = order.base.id.as_str();
         let facts = self.order_detail_facts(&SupplierFulfillmentOrderId::new(id), executor).await?;
-        let supplier_name =
-            current_legal_names_by_account_ids(&self.db, std::slice::from_ref(&order.supplier_id), executor)
-                .await?
-                .remove(order.supplier_id.as_ref());
+        let references = self
+            .db
+            .supplier()
+            .supplier_party_ids_by_account_ids(std::slice::from_ref(&order.supplier_id), executor)
+            .await?;
+        let supplier_name = self
+            .db
+            .party()
+            .current_legal_names_by_refs(references, executor)
+            .await?
+            .remove(order.supplier_id.as_ref());
 
         let mut action_blockers = display_blockers(supplier_name.is_some());
         let projection = self

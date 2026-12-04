@@ -247,7 +247,7 @@ impl FundsAccess {
                     )
                     .await?;
                     if u64::try_from(versions.len()).unwrap_or(u64::MAX) >= flow::FLOW_LIMIT {
-                        return Err(Error::supplier_payment_query_limit());
+                        return Err(crate::errors::supplier_payment_query_limit());
                     }
 
                     authorization.deliver(executor).await?;
@@ -275,7 +275,7 @@ impl FundsAccess {
         let expected = rows.len();
         let decided = decide_payment_rows(rows, &links, &facts, &allowed, whole_ids);
         if decided.len() != expected {
-            return Err(Error::payment_source_scope_projection_mismatch());
+            return Err(crate::errors::payment_source_scope_projection_mismatch());
         }
         let mut items = payment_page_items(&decided, &links, whole_ids);
         let supplier_ids = items.iter().map(|item| item.supplier_id.clone()).collect::<Vec<_>>();
@@ -341,7 +341,7 @@ impl FundsAccess {
             ..Default::default()
         };
         let page = self.db.supplier_payments().search_supplier_payments(&filter, executor).await?;
-        let row = page.items.into_iter().next().ok_or_else(Error::supplier_payment_not_found)?;
+        let row = page.items.into_iter().next().ok_or_else(crate::errors::supplier_payment_not_found)?;
 
         let links = self.payment_matched_links(std::slice::from_ref(&row.id), executor).await?;
         let order_ids = links.values().flatten().filter_map(|link| link.order.clone()).collect::<Vec<_>>();
@@ -349,7 +349,7 @@ impl FundsAccess {
         let allowed = self.payable_targets(&authorization, &facts, executor).await?;
         let row_links = links.get(&row.id).map(Vec::as_slice).unwrap_or_default();
         if !linked_sources_exist(row_links.iter().map(|link| link.order.as_deref()), &facts) {
-            return Err(Error::supplier_payment_not_found());
+            return Err(crate::errors::supplier_payment_not_found());
         }
 
         let tuples = payment_tuples(&row, row_links, &facts);
@@ -364,7 +364,7 @@ impl FundsAccess {
             )
             .await?;
         if !whole && matched.is_empty() {
-            return Err(Error::supplier_payment_not_found());
+            return Err(crate::errors::supplier_payment_not_found());
         }
 
         let mut data = cut_payment_row(&row, row_links, &matched, whole);
@@ -375,7 +375,7 @@ impl FundsAccess {
                 .supplier_payments()
                 .find_by_id(&row.id, executor)
                 .await?
-                .ok_or_else(Error::supplier_payment_not_found)?;
+                .ok_or_else(crate::errors::supplier_payment_not_found)?;
             data.effective_amount = Some(payment.effective_amount());
         }
 

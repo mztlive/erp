@@ -1,6 +1,7 @@
 //! 异常详情的跨领域展示合同；不从展示记录推导业务身份或开放动作。
 use erp_audit::entity::AuditLog;
 use erp_audit::repository::{AuditExt, AuditTimelineRepositoryExt, TimelineTarget};
+use erp_integration::dto::diagnostics::integration_attempt_note;
 use erp_integration::dto::{ErrorTaskDetailView, ErrorTaskView};
 use erp_integration::entity::integration_ops::ErrorClass;
 use erp_supply::service::supplier_api::context::digest;
@@ -12,9 +13,7 @@ use persistence_core::Executor;
 use serde::Serialize;
 
 use super::IntegrationCenterReadService;
-use super::error_labels::connection_task_identity;
 use crate::Result;
-use crate::errors::integration_attempt_note;
 
 /// 已授权错误详情及其关联责任、来源与处理历史。
 #[derive(Debug, Clone, Serialize)]
@@ -51,7 +50,7 @@ impl IntegrationCenterReadService {
         task: &ErrorTaskView,
         executor: &mut dyn Executor,
     ) -> Result<Option<ConnectionFailureView>> {
-        let Some(connection_id) = connection_task_identity(task) else { return Ok(None) };
+        let Some(connection_id) = task.supplier_connection_id() else { return Ok(None) };
         for kind in [SUPPLIER_HEALTH_CHECK_JOB_TYPE, SUPPLIER_CATALOG_SYNC_JOB_TYPE] {
             let candidates = self
                 .db

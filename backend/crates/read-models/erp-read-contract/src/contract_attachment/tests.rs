@@ -5,6 +5,7 @@ use persistence_core::testing::SnapshotExecutor;
 use persistence_core::{ExecutionBoundary, NoTransaction};
 
 use super::*;
+use crate::Error;
 
 struct Reads {
     denied: bool,

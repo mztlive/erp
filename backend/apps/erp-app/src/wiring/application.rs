@@ -149,6 +149,30 @@ pub struct Application {
 }
 
 impl Application {
+    pub fn procurement_coverage(&self) -> Arc<dyn erp_procurement::ports::coverage::ProcurementCoveragePort> {
+        erp_procure_to_pay::coverage::DatabaseCoverageSource::shared(&self.db)
+    }
+
+    pub fn sales_order_read(&self) -> erp_read_sales_order::sales_center::order::SalesOrderReadService {
+        let db = self.db();
+        let coverage = self.procurement_coverage();
+        erp_read_sales_order::sales_center::order::SalesOrderReadService::new(
+            db,
+            self.authorization(),
+            coverage,
+        )
+    }
+
+    pub fn sales_change_read(&self) -> erp_read_sales_order::sales_center::review::SalesChangeReadService {
+        let db = self.db();
+        let coverage = self.procurement_coverage();
+        erp_read_sales_order::sales_center::review::SalesChangeReadService::new(
+            db,
+            self.authorization(),
+            coverage,
+        )
+    }
+
     /// 返回进程共享的统一授权服务。
     /// 进程启动时通过完整绑定校验构造的 `Arc<AuthorizationService>`。
     pub fn authorization(&self) -> Arc<AuthorizationService> {
@@ -340,6 +364,7 @@ impl Application {
         IntegrationCenterReadService::new(
             self.db(),
             Arc::clone(&self.integration_evidence),
+            Arc::new(crate::wiring::workflow::MongoIntegrationLabels(self.db())),
             IntegrationAccess::new(self.db(), self.authorization()),
         )
     }

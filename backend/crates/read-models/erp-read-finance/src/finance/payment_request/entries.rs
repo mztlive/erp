@@ -12,7 +12,7 @@ use erp_finance::repository::prelude::*;
 use persistence_core::Executor;
 
 use super::{PaymentRequestPayableEntryView, PurchasePaymentRequestReadService};
-use crate::{Error, Result};
+use crate::Result;
 
 impl PurchasePaymentRequestReadService {
     pub(super) async fn payable_entries(
@@ -25,7 +25,7 @@ impl PurchasePaymentRequestReadService {
             .payable_accounts()
             .find_by_id(account_id, executor)
             .await?
-            .ok_or_else(Error::payment_source_payable_missing)?;
+            .ok_or_else(crate::errors::payment_source_payable_missing)?;
         let entries = self
             .db
             .payable_entries()
@@ -69,7 +69,7 @@ fn entry_views(
         let offset_total = decreased.get(entry.base.id.as_str()).copied().unwrap_or_else(Amount::zero);
         let raw_open = entry.amount.checked_sub(settled_total).checked_sub(offset_total);
         if raw_open < Amount::zero() || settled_total < Amount::zero() {
-            return Err(Error::payment_source_entry_balance_invalid());
+            return Err(crate::errors::payment_source_entry_balance_invalid());
         }
         // 未指定逐笔抵销的采购退货红字会下调子账未付总额，各增加分录可付余量不得超过子账当前未付总额。
         let open_total = raw_open.min(account_open_cap);
@@ -90,7 +90,7 @@ fn add(totals: &mut BTreeMap<String, Amount>, id: &str, amount: Amount) -> Resul
     let decimal = value
         .to_decimal()
         .checked_add(amount.to_decimal())
-        .ok_or_else(Error::payment_request_entry_total_overflow)?;
+        .ok_or_else(crate::errors::payment_request_entry_total_overflow)?;
     *value = Amount::try_from(decimal)?;
     Ok(())
 }
@@ -103,6 +103,7 @@ mod tests {
     use erp_finance::entity::payable::{PayableEntryType, PaymentAllocationSource};
 
     use super::*;
+    use crate::Error;
 
     fn entry(id: &str, direction: EntryDirection) -> PayableEntry {
         PayableEntry {

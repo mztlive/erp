@@ -244,3 +244,11 @@ pub(crate) fn invoiceable_below_invoiced(
         invoiced_total
     ))
 }
+
+pub(crate) fn referenced_receipt_not_found() -> Error {
+    Error::NotFound("应收账户引用的回款单不存在".into())
+}
+
+pub(crate) fn referenced_invoice_not_found() -> Error {
+    Error::NotFound("应收账户引用的发票不存在".into())
+}

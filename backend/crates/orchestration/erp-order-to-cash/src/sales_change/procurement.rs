@@ -56,7 +56,12 @@ impl EffectiveChangeIdentity {
             .find_by_id(&sales_order_id, executor)
             .await?
             .ok_or_else(crate::errors::messages::sales_change::source_sales_order_not_found)?;
-        let state = load_purchase_source_state(db, &order, executor).await?;
+        let state = load_purchase_source_state(
+            &erp_procure_to_pay::coverage::DatabaseCoverageSource::new(db),
+            &order,
+            executor,
+        )
+        .await?;
 
         SalesChangeWithdrawal {
             approval: services.approvals.as_ref(),

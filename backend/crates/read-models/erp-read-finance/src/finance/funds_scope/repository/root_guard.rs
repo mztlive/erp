@@ -31,7 +31,7 @@ impl FundsAccess {
         let rows: Vec<Document> =
             aggregate::rows(&self.db.collection(&access.model().collection), pipeline, executor).await?;
         if rows.is_empty() {
-            return Err(crate::Error::funds_document_not_visible());
+            return Err(crate::errors::funds_document_not_visible());
         }
         Ok(())
     }

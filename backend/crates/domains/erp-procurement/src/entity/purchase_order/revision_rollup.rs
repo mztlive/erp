@@ -121,6 +121,31 @@ pub fn receipt_progress_after_returns(
     }
 }
 
+pub(crate) fn current_line_for_return<'a>(
+    historical: &PurchaseOrderRevisionLine,
+    candidates: &[&'a PurchaseOrderRevisionLine],
+) -> crate::Result<Option<&'a PurchaseOrderRevisionLine>> {
+    match candidates {
+        [] => Ok(None),
+        [line] => Ok(Some(*line)),
+        _ => {
+            // 历史拆行先按原版本行身份，再按采购二次确认分行定位，避免同笔退货重复冲减。
+            let exact = candidates.iter().copied().find(|line| line.base.id == historical.base.id);
+            if exact.is_some() {
+                return Ok(exact);
+            }
+            let mut matches = candidates.iter().copied().filter(|line| {
+                historical.procurement_confirmation_line_id.is_some()
+                    && historical.procurement_confirmation_line_id == line.procurement_confirmation_line_id
+            });
+            match (matches.next(), matches.next()) {
+                (Some(line), None) => Ok(Some(line)),
+                _ => Err(crate::error::messages::purchase_order::purchase_return_line_ambiguous()),
+            }
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::str::FromStr;
@@ -220,5 +245,17 @@ mod tests {
         );
         let full = received(&[("v2-a", "8")]);
         assert_eq!(receipt_progress_after_returns(&current, &full, &full, &full), ProgressStatus::Completed);
+    }
+
+    #[test]
+    fn posted_return_cannot_match_two_current_splits() {
+        let old = line("old", "v1", "stable", "4");
+        let current = line("next", "v2", "stable", "4");
+        let mut other = current.clone();
+        other.base.id = "other".into();
+        assert!(current_line_for_return(&old, &[&current, &other]).is_err());
+        other.procurement_confirmation_line_id = Some(ProcurementConfirmationLineId::new("other-split"));
+        assert_eq!(current_line_for_return(&old, &[&current, &other]).unwrap().unwrap().base.id, "next");
+        assert_eq!(current_line_for_return(&old, &[&old, &current]).unwrap().unwrap().base.id, "old");
     }
 }

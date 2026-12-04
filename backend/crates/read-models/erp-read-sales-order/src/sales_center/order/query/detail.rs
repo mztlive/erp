@@ -6,12 +6,13 @@ use application_core::AuditActor;
 use erp_core::ids::{SalesOrderId, SalesOrderRevisionId, SalesOrderSubmissionId};
 use erp_identity::AccessTarget;
 use erp_permissions::{Permission, sales_order as sales_order_permissions, sales_order};
-use erp_read_core::{Error, OrderLineReturnQuantityView, Result};
-use erp_read_sales::sales_center::access::SalesAccess;
+use erp_query_error::Result;
+use erp_returns::dto::OrderLineReturnQuantityView;
 use erp_sales::entity::sales_order::SalesOrder;
 use erp_sales::repository::prelude::*;
 use erp_sales::repository::sales_order::inquiry_source::inquiry_sources;
 use erp_sales::repository::{SalesOrderExt, SalesReviewExt};
+use erp_sales::service::sales_order::access::SalesAccess;
 use erp_support::FileAssetExt;
 use erp_support::repository::prelude::*;
 use persistence_core::{Executor, Transactional};
@@ -56,9 +57,9 @@ impl SalesOrderReadService {
         id: &str,
         actor: Option<&AuditActor>,
     ) -> Result<SalesOrderDetailView> {
-        let actor = actor.ok_or_else(Error::sales_detail_actor_required)?.clone();
+        let actor = actor.ok_or_else(crate::errors::sales_detail_actor_required)?.clone();
         let id = id.to_string();
-        let this = Self::new(self.db.clone(), self.authorization.clone());
+        let this = self.clone();
         self.db
             .client()
             .clone()
@@ -73,7 +74,7 @@ impl SalesOrderReadService {
                         .sales_orders()
                         .find_by_id(&id, executor)
                         .await?
-                        .ok_or_else(Error::sales_order_not_visible)?;
+                        .ok_or_else(erp_sales::query_errors::sales_order_not_visible)?;
                     let view = this.detail_view(order, &actor, executor).await?;
 
                     let (context, scope) = SalesAccess::new(this.db.clone(), this.authorization.clone())
@@ -83,7 +84,7 @@ impl SalesOrderReadService {
                         .sales_orders()
                         .find_authorized(&id, &scope, executor)
                         .await?
-                        .ok_or_else(Error::sales_order_not_visible)?;
+                        .ok_or_else(erp_sales::query_errors::sales_order_not_visible)?;
                     context.validate(executor).await?;
                     Ok(view)
                 })
@@ -112,7 +113,7 @@ impl SalesOrderReadService {
         if permission.resource() != "sales_order"
             || !executor.boundary().is_some_and(|boundary| boundary.is_snapshot())
         {
-            return Err(Error::sales_command_result_unavailable());
+            return Err(crate::errors::sales_command_result_unavailable());
         }
         self.authorization.require(actor, permission, AccessTarget::record(id)?, executor).await?;
 
@@ -121,7 +122,7 @@ impl SalesOrderReadService {
             .sales_orders()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(Error::sales_order_not_visible)?;
+            .ok_or_else(erp_sales::query_errors::sales_order_not_visible)?;
         let view = self.detail_view(order, actor, executor).await?;
 
         self.authorization.require(actor, permission, AccessTarget::record(id)?, executor).await?;
@@ -337,13 +338,18 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
+    use crate::Error;
 
     // 处理销售详情时，不可用数据库仅用于证明拒绝路径不会触发业务读取。
     async fn service() -> SalesOrderReadService {
         let client = mongodb::Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1")
             .await
             .expect("合法测试地址");
-        SalesOrderReadService::new(client.database("sales_detail_authorization"), unavailable_authorization())
+        SalesOrderReadService::new(
+            client.database("sales_detail_authorization"),
+            unavailable_authorization(),
+            crate::sales_center::unused_coverage(),
+        )
     }
 
     #[tokio::test]

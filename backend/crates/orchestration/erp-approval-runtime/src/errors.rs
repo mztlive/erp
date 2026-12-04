@@ -1,6 +1,7 @@
 //! 应用边界拥有的错误类型；领域错误载荷与命令恢复分类保持冻结合同。
 
 pub(crate) mod formatting;
+pub(crate) mod frozen_materials;
 
 pub(crate) mod messages;
 
@@ -154,7 +155,7 @@ impl Error {
 }
 
 // Process 调用读模型时按全部 14 个 variant 穷尽接收；读模型没有反向依赖。
-from_domain!(erp_read_core, Rbac, Coded);
+from_domain!(erp_query_error, Rbac, Coded);
 
 use erp_workflow::Error as WorkflowError;
 pub(crate) fn map_workflow_error(error: Error) -> WorkflowError {
@@ -399,7 +400,7 @@ mod tests {
 
     #[test]
     fn read_model_bridge_preserves_typed_errors_and_workflow_code() {
-        let error = Error::from(erp_read_core::Error::ReceiptDuplicate(named_duplicate("receipt-index")));
+        let error = Error::from(erp_query_error::Error::ReceiptDuplicate(named_duplicate("receipt-index")));
         assert!(
             matches!(&error, Error::ReceiptDuplicate(source) if source.duplicate_index_name() == Some("receipt-index"))
         );
@@ -407,10 +408,10 @@ mod tests {
 
         let code = WorkflowErrorCode::ApprovalAlreadyStarted;
         assert!(
-            matches!(Error::from(erp_read_core::Error::Coded(code)), Error::Coded(actual) if actual == code)
+            matches!(Error::from(erp_query_error::Error::Coded(code)), Error::Coded(actual) if actual == code)
         );
         assert!(
-            matches!(Error::from(erp_read_core::Error::Rbac("rbac".to_string())), Error::Rbac(message) if message == "rbac")
+            matches!(Error::from(erp_query_error::Error::Rbac("rbac".to_string())), Error::Rbac(message) if message == "rbac")
         );
     }
 }

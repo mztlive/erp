@@ -4,9 +4,8 @@ pub mod access_inspection;
 mod errors;
 pub mod inquiry;
 pub mod sales_attribution;
-pub mod sales_center;
 pub mod sales_money_progress;
 pub mod selection;
 pub mod selection_pricing;
 
-pub use erp_read_core::{Error, Result};
+pub use erp_query_error::{Error, Result};

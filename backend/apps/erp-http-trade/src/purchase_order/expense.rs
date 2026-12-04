@@ -17,7 +17,7 @@ use erp_procurement::dto::purchase_order::{
     ConfirmExpenseOccurrenceRequest, ConfirmExpenseOccurrenceResult, CreateExpensePurchaseRequest,
     CreatePurchaseOrderResult,
 };
-use erp_read_purchase::purchase_center::expense_source::{
+use erp_read_sales_order::sales_center::expense_source::{
     ExpenseSourceDetail, ExpenseSourceList, ExpenseSourceParams, ExpenseSourceReadService,
 };
 use erp_support::SensitivityClass;

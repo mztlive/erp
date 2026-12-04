@@ -11,7 +11,7 @@ use persistence_core::{Executor, Transactional};
 use serde::{Deserialize, Serialize};
 
 use super::FundsAccess;
-use crate::{Error, Result};
+use crate::Result;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -80,7 +80,7 @@ impl FundsAccess {
             .receivable_accounts()
             .find_by_id(&account_id, ex)
             .await?
-            .ok_or_else(Error::allocation_source_not_found)?;
+            .ok_or_else(crate::errors::allocation_source_not_found)?;
         let result = self.allocation_source_view(&account, ex).await?;
 
         authorization.deliver(ex).await?;
@@ -101,7 +101,7 @@ impl FundsAccess {
                 .receivable_entries()
                 .find_by_id(id, ex)
                 .await?
-                .ok_or_else(Error::allocation_source_not_found)?
+                .ok_or_else(crate::errors::allocation_source_not_found)?
                 .receivable_account_id
                 .to_string(),
         };
@@ -120,13 +120,13 @@ impl FundsAccess {
             .find_by_id(account.source_sales_order_revision_id.as_ref(), ex)
             .await?
             .filter(|revision| revision.sales_order_id == account.sales_order_id)
-            .ok_or_else(Error::receivable_source_revision_not_found)?;
+            .ok_or_else(crate::errors::receivable_source_revision_not_found)?;
         let order = self
             .db
             .sales_orders()
             .find_by_id(account.sales_order_id.as_ref(), ex)
             .await?
-            .ok_or_else(Error::source_sales_order_not_found)?;
+            .ok_or_else(erp_sales::query_errors::source_sales_order_not_found)?;
         let owner_name = self.db.accounts().find_by_id(&order.sales_owner_user_id, ex).await?.map(|a| a.name);
         Ok(AllocationSource {
             customer_name: revision.customer_snapshot.customer_name,
@@ -178,6 +178,7 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
+    use crate::Error;
 
     // 验证财务分配办理资料：两类来源都必须先完成统一资格检查，拒绝时不读取分录或子账。
     #[tokio::test]

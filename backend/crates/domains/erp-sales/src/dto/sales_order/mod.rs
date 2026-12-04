@@ -31,6 +31,12 @@ use crate::entity::sales_order::{
     SalesDeliveryAllocation, SalesPricingMode, SalesProcurementPriceBasis, VoucherLineDraft, WelfareScenario,
 };
 
+/// 销售正式修订的冻结附件及其归档合同正文。
+pub struct RevisionMaterials {
+    pub files: Vec<erp_core::file_reference::FrozenFileReference>,
+    pub contract_pdf_id: Option<FileAssetId>,
+}
+
 /// 销售单列表允许的排序字段白名单（api-contract §4：Service 层校验）。
 pub(crate) const SALES_ORDER_SORT_FIELDS: &[&str] = &["created_at", "order_no"];
 
@@ -577,18 +583,7 @@ pub struct WorkingCopyView {
     pub lines: Vec<SalesOrderWorkingCopyLineView>,
 }
 
-/// 草稿续编所需的精确 SKU 修订参考价；由跨域查询补齐，不参与成交金额。
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct SalesReferencePricesView {
-    /// 一件代发含税参考价。
-    pub sales_visible_price_gross: Option<Amount>,
-    /// 集采含税参考价。
-    pub bulk_price_gross: Option<Amount>,
-    /// 集采价起订数量。
-    pub bulk_min_quantity: Option<Quantity>,
-    /// 市场含税参考价。
-    pub market_price: Option<Amount>,
-}
+pub use erp_core::money::SkuReferencePrices as SalesReferencePricesView;
 
 /// 工作副本行视图。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

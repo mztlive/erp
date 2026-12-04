@@ -12,3 +12,5 @@ pub use entity::command_receipt::{FinanceCommandReceipt, FinanceCommandResource,
 pub use error::{Error, Result};
 pub use repository::{FinanceCommandExt, FinanceCommandReceiptRepositoryExt};
 pub use service::command_receipt::FinanceCommandReceiptService;
+
+pub mod query_errors;

@@ -30,6 +30,7 @@ use erp_procurement::repository::purchase_order::{PurchaseOrderFilter, PurchaseO
 use erp_sales::entity::sales_order::SalesOrder;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
+use erp_supplier::SupplierExt;
 use erp_supplier::repository::prelude::*;
 use mongodb::Database;
 use persistence_core::{Executor, PageResult, Result};
@@ -99,8 +100,8 @@ pub async fn load_purchase_order_list_page(
     let supplier_ids = unique_supplier_ids(&page);
     let (payment_statuses, payable_over_settled_totals, payable_over_invoiced_totals) =
         current_payable_list_facts(db, &page, executor).await?;
-    let supplier_names =
-        super::supplier_names::current_legal_names_by_account_ids(db, &supplier_ids, executor).await?;
+    let references = db.supplier().supplier_party_ids_by_account_ids(&supplier_ids, executor).await?;
+    let supplier_names = db.party().current_legal_names_by_refs(references, executor).await?;
 
     let sales_ids = unique_sales_ids(&page);
     let sales_orders = db.sales_orders().find_orders_by_ids(&sales_ids, executor).await?;
@@ -166,7 +167,7 @@ async fn current_customer_names_by_account_ids(
         return Ok(HashMap::new());
     }
     let accounts = db.customer_accounts().find_accounts_by_ids(customer_ids, executor).await?;
-    let party_ids = erp_read_core::dedup_ordered(accounts.iter().map(|account| account.party_id.clone()));
+    let party_ids = application_core::dedup_ordered(accounts.iter().map(|account| account.party_id.clone()));
     let party_names = db.party().current_legal_names_by_party_ids(&party_ids, executor).await?;
     Ok(accounts
         .into_iter()
@@ -216,14 +217,14 @@ fn unique_account_ids<'a>(
     page: &'a PageResult<PurchaseOrderRow>,
     sales_owner_ids: impl IntoIterator<Item = &'a str>,
 ) -> Vec<String> {
-    erp_read_core::dedup_trimmed_nonempty(
+    application_core::dedup_trimmed_nonempty(
         page.items.iter().filter_map(|row| row.owner_user_id.as_deref()).chain(sales_owner_ids),
     )
 }
 
 // 定位采购列表关联事实关联时，提取来源销售单去重后的客户账号 ID。
 fn unique_customer_ids(sales_orders: &[SalesOrder]) -> Vec<CustomerAccountId> {
-    erp_read_core::dedup_ordered(sales_orders.iter().map(|order| order.customer_id.clone()))
+    application_core::dedup_ordered(sales_orders.iter().map(|order| order.customer_id.clone()))
 }
 
 // 定位采购列表关联事实关联时，提取列表页去重后的供应商账号 ID。
@@ -236,7 +237,7 @@ fn unique_customer_ids(sales_orders: &[SalesOrder]) -> Vec<CustomerAccountId> {
 // 调用约束：
 // 去重只用于缩小 `$in` 范围，不改变任何业务语义。
 fn unique_supplier_ids(page: &PageResult<PurchaseOrderRow>) -> Vec<SupplierAccountId> {
-    erp_read_core::dedup_ordered(page.items.iter().map(|row| row.supplier_id.clone()))
+    application_core::dedup_ordered(page.items.iter().map(|row| row.supplier_id.clone()))
 }
 
 // 定位采购列表关联事实关联时，提取列表页去重后的来源销售单 ID。
@@ -249,7 +250,7 @@ fn unique_supplier_ids(page: &PageResult<PurchaseOrderRow>) -> Vec<SupplierAccou
 // 调用约束：
 // 去重只用于缩小 `$in` 范围，不改变过滤、排序与总数语义。
 fn unique_sales_ids(page: &PageResult<PurchaseOrderRow>) -> Vec<SalesOrderId> {
-    erp_read_core::dedup_ordered(page.items.iter().map(|row| row.sales_order_id.clone()))
+    application_core::dedup_ordered(page.items.iter().map(|row| row.sales_order_id.clone()))
 }
 
 // 定位采购列表关联事实关联时，按命名空间拆分列表行当前内容指针。
@@ -300,7 +301,6 @@ pub(crate) async fn keyword_reference_ids(
     executor: &mut dyn Executor,
 ) -> Result<(Vec<SalesOrderId>, Vec<SupplierAccountId>)> {
     use erp_party::PartyExt;
-    use erp_supplier::SupplierExt;
 
     let Some(keyword) = keyword.filter(|value| !value.trim().is_empty()) else {
         return Ok((Vec::new(), Vec::new()));

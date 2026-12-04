@@ -10,7 +10,7 @@ use erp_support::{FileAssetService, FileAssetView};
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
-use crate::{Error, Result};
+use crate::Result;
 
 #[cfg(test)]
 mod tests;
@@ -178,12 +178,12 @@ async fn read<P: AttachmentRead>(
     executor: &mut dyn Executor,
 ) -> Result<P::Asset> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::contract_attachment_unavailable());
+        return Err(crate::errors::contract_attachment_unavailable());
     }
 
     let proof = port.query(actor, executor).await?;
     if !port.bound(&proof, contract_id, file_id, executor).await? {
-        return Err(Error::contract_attachment_not_visible());
+        return Err(crate::errors::contract_attachment_not_visible());
     }
 
     let asset = port.asset(file_id, actor, preview, executor).await?;

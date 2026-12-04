@@ -5,12 +5,7 @@ edition = "2024"
 autotests = false
 
 [dependencies]
-erp-read-approval = { workspace = true }
-erp-read-core = { workspace = true }
-erp-read-fulfillment = { workspace = true }
-erp-read-purchase = { workspace = true }
-erp-read-return-facts = { workspace = true }
-erp-read-sales = { workspace = true }
+erp-query-error = { workspace = true }
 erp-permissions = { workspace = true }
 erp-sales = { workspace = true }
 erp-procurement = { workspace = true }
@@ -19,27 +14,19 @@ erp-returns = { workspace = true }
 serde_json = { workspace = true }
 erp-finance = { workspace = true }
 application-core = { workspace = true }
-async-trait = { workspace = true }
 bpm = { workspace = true }
-chrono = { workspace = true }
 entity-core = { workspace = true }
-erp-audit = { workspace = true }
 erp-core = { workspace = true }
 erp-identity = { workspace = true }
 erp-workflow = { workspace = true }
 erp-party = { workspace = true }
 erp-customer = { workspace = true }
 erp-supplier = { workspace = true }
-erp-catalog = { workspace = true }
 erp-warehouse = { workspace = true }
-erp-contract = { workspace = true }
-erp-inventory = { workspace = true }
-futures-util = { workspace = true }
 mongodb = { workspace = true }
 persistence-core = { workspace = true }
 rust_decimal = { workspace = true }
 serde = { workspace = true }
-thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros"] }
 validator = { workspace = true }
 

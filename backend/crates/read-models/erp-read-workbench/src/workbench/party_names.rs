@@ -31,7 +31,7 @@ impl WorkbenchReadService {
         items: &mut [super::ApprovalListItem],
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        let ids = erp_read_core::dedup_sorted(
+        let ids = application_core::dedup_sorted(
             items
                 .iter()
                 .filter_map(|item| item.document_summary.as_ref())

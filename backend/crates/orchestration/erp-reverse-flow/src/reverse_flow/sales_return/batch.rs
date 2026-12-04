@@ -198,7 +198,7 @@ impl ReturnsProcess {
         )
         .await?;
         let resolved = resolve_lines_purchase_sources(&self.db, &validated.facts, executor).await?;
-        let line_sources = resolved.line_sources.into_iter().collect::<erp_read_core::Result<Vec<_>>>()?;
+        let line_sources = resolved.line_sources.into_iter().collect::<erp_query_error::Result<Vec<_>>>()?;
         validate_group_sources(&drafts, &line_sources)?;
         let order_numbers = resolved.orders.into_iter().map(|(id, order)| (id, order.purchase_no)).collect();
         sort_drafts(&mut drafts, &order_numbers)?;

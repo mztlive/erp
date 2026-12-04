@@ -5,6 +5,7 @@
 use erp_procurement::entity::purchase_order::{
     PurchaseOrder, PurchaseSourceResolution, PurchaseSourceUpdate, PurchaseSourceUpdateStatus, PurchaseType,
 };
+use erp_procurement::ports::coverage::ProcurementCoveragePort;
 use erp_procurement::repository::purchase_source_update::latest_for_purchase;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
@@ -23,6 +24,7 @@ use crate::purchase_center::dto::PurchaseSourceUpdateView;
 // 采购引用旧销售版本或存在未处理记录时返回提示；否则返回 `None`。
 pub(super) async fn purchase_source_update_view(
     db: &Database,
+    coverage: &dyn ProcurementCoveragePort,
     order: &PurchaseOrder,
     executor: &mut dyn Executor,
 ) -> Result<Option<PurchaseSourceUpdateView>> {
@@ -53,7 +55,7 @@ pub(super) async fn purchase_source_update_view(
     );
 
     if open && order.stable.current_revision_id.is_some() && order.purchase_type == PurchaseType::Physical {
-        view.return_handling = Some(direct_return_plan(db, order, executor).await?);
+        view.return_handling = Some(direct_return_plan(db, coverage, order, executor).await?);
     }
     Ok(Some(view))
 }

@@ -34,3 +34,5 @@ pub mod payment_reversal;
 pub mod offset_batch;
 
 pub mod supplier_settlement;
+
+pub mod purchase_payments;

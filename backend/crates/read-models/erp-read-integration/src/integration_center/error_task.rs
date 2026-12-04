@@ -15,7 +15,7 @@ use persistence_core::{Executor, Transactional};
 
 use super::repository::error_task as authorized_error_task;
 use super::{IntegrationCenterReadService, IntegrationErrorDetailView};
-use crate::{Error, Result};
+use crate::Result;
 
 impl IntegrationCenterReadService {
     /// 处理集成异常详情时，查询集成错误任务详情，独立按 detail 动作解析。
@@ -103,7 +103,7 @@ impl IntegrationCenterReadService {
         let mut items =
             self.db.work_items().find_unique_for_integration_error_task(task_id, executor).await?;
         if items.len() > 1 {
-            return Err(Error::integration_error_tasks_ambiguous());
+            return Err(crate::errors::integration_error_tasks_ambiguous());
         }
         Ok(items.pop())
     }
@@ -141,6 +141,7 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
+    use crate::Error;
     use crate::integration_center::testing::service;
 
     #[tokio::test]

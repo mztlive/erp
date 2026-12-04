@@ -1,6 +1,7 @@
 //! 逐采购证明申请资格，并冻结精确生效版本、销售来源与账户。
 
 mod funding;
+use erp_approval_runtime::sales_materials::revision_materials;
 use erp_core::common::time::{BusinessDate, Instant};
 use erp_core::ids::PurchaseOrderRevisionId;
 use erp_finance::entity::payable::{
@@ -13,7 +14,7 @@ use erp_party::repository::prelude::PartyBankAccountRepositoryExt;
 use erp_procure_to_pay::procure_to_pay::sync_payment_arrangement;
 use erp_procurement::entity::purchase_order::{PurchaseOrder, PurchaseOrderRevision, PurchaseOrderStatus};
 use erp_procurement::repository::PurchaseOrderExt;
-use erp_read_finance::finance::payment_request::freeze_payment_request_source;
+use erp_read_purchase::purchase_center::payment_request_source::freeze_payment_request_source;
 use erp_supplier::SupplierExt;
 use erp_support::FileAssetExt;
 use erp_support::authorization::files::require_owned;
@@ -131,7 +132,8 @@ async fn freeze_line(
         other_reserved_total: account.payment_request_reserved_total,
         payment_terms: serde_json::to_value(&revision.payment_term_snapshot)
             .map_err(|e| Error::Internal(e.to_string()))?,
-        source_snapshot: freeze_payment_request_source(db, order, revision, executor).await?,
+        source_snapshot: freeze_payment_request_source(db, order, revision, revision_materials, executor)
+            .await?,
     })
 }
 

@@ -9,7 +9,6 @@ use erp_core::ids::{
     SupplierAccountId, SupplierCommercialProfileRevisionId, SupplierOfferingId, WarehouseId,
 };
 use erp_core::money::{Quantity, Rate, UnitPrice};
-use serde::{Deserialize, Serialize};
 
 use crate::entity::purchase_order::PurchaseDeliveryAllocation;
 
@@ -123,43 +122,7 @@ pub struct SalesGoodsLineFact {
     pub assigned_delivery_allocations: Vec<PurchaseDeliveryAllocation>,
 }
 
-/// 采购使用的商品业务类型，wire 与提供方一致。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "UPPERCASE")]
-pub enum ProductKind {
-    /// 实物商品。
-    Physical,
-    /// 虚拟商品。
-    Virtual,
-    /// 线下服务。
-    #[serde(rename = "OFFLINE_SERVICE")]
-    OfflineService,
-    /// 卡券。
-    Voucher,
-}
-
-impl ProductKind {
-    /// 返回稳定代码，用于既有采购责任选择器。
-    ///
-    /// 返回 `PHYSICAL`、`VIRTUAL`、`OFFLINE_SERVICE` 或 `VOUCHER`。
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Physical => "PHYSICAL",
-            Self::Virtual => "VIRTUAL",
-            Self::OfflineService => "OFFLINE_SERVICE",
-            Self::Voucher => "VOUCHER",
-        }
-    }
-    /// 将商品类型转换为面向操作人的中文展示名称。返回「实物」「虚拟」「线下服务」或「卡券」。
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Physical => "实物",
-            Self::Virtual => "虚拟",
-            Self::OfflineService => "线下服务",
-            Self::Voucher => "卡券",
-        }
-    }
-}
+pub use erp_core::product_kind::ProductKind;
 
 /// SKU 与商品之间的目录引用。
 #[derive(Debug, Clone, PartialEq, Eq)]

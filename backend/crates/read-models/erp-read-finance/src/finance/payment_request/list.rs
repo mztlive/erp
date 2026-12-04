@@ -8,7 +8,7 @@ use erp_core::money::Amount;
 use erp_finance::dto::payable::payment_request::{PaymentRequestSort, PurchasePaymentRequestQuery};
 use erp_finance::entity::payable::PurchasePaymentRequest;
 
-use crate::{Error, Result};
+use crate::Result;
 
 pub(super) struct PaymentRequestList;
 
@@ -42,7 +42,7 @@ impl PaymentRequestList {
             });
         }
 
-        let total = i64::try_from(rows.len()).map_err(|_| Error::payment_request_count_overflow())?;
+        let total = i64::try_from(rows.len()).map_err(|_| crate::errors::payment_request_count_overflow())?;
         let page = query.page.unwrap_or(1).max(1);
         let page_size = query.page_size.unwrap_or(20).clamp(1, 100);
         let start = page.saturating_sub(1).saturating_mul(u64::from(page_size));

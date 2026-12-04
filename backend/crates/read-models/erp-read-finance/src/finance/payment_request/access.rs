@@ -12,8 +12,8 @@ use erp_permissions::{Permission as PaymentPermission, purchase_payment_request 
 use persistence_core::Executor;
 
 use super::PurchasePaymentRequestReadService;
+use crate::Result;
 use crate::finance::funds_scope::{FundsAuthorization, SourceQuery};
-use crate::{Error, Result};
 
 pub(super) struct PaymentReadScope {
     scope: SourceQuery,
@@ -73,7 +73,7 @@ impl PurchasePaymentRequestReadService {
         let scope = authorization
             .purchase_scope
             .clone()
-            .ok_or_else(Error::payment_request_purchase_source_missing)?;
+            .ok_or_else(crate::errors::payment_request_purchase_source_missing)?;
         Ok(PaymentReadScope { scope, authorization })
     }
 

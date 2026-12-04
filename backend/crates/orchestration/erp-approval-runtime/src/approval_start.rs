@@ -118,7 +118,16 @@ pub async fn persist_start_snapshot<A: WorkflowAuthorizationPort>(
     auth: &A,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let mut snapshot = freeze_approval_materials(identity_service, db, auth, snapshot, executor).await?;
+    let mut snapshot = freeze_approval_materials(
+        identity_service,
+        db,
+        auth,
+        snapshot,
+        crate::sales_materials::revision_materials,
+        crate::sales_materials::change_evidence,
+        executor,
+    )
+    .await?;
     snapshot.freeze_resubmission_display()?;
 
     db.approval_subject_snapshots().create_immutable_snapshot(&snapshot, executor).await?;

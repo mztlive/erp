@@ -8,11 +8,11 @@ use erp_fulfillment::dto::{
 use erp_fulfillment::service::FulfillmentService;
 use erp_identity::AuthorizationService;
 use erp_permissions::sales_order as sales_order_permissions;
-use erp_read_sales::sales_center::access::SalesAccess;
+use erp_sales::service::sales_order::access::SalesAccess;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 客户验收读取授权入口。
 #[derive(Clone)]
@@ -105,7 +105,7 @@ impl AcceptanceReadService {
 
         let identity = super::repository::acceptance_identity(&self.db, id, &scope, executor)
             .await?
-            .ok_or_else(Error::customer_acceptance_not_visible)?;
+            .ok_or_else(crate::errors::customer_acceptance_not_visible)?;
 
         let detail =
             FulfillmentService::new(self.db.clone()).load_customer_acceptance(&identity, executor).await?;
@@ -153,10 +153,11 @@ mod tests {
     use erp_core::AccountKind;
     use erp_identity::entity::access_control::{ResolvedScope, ScopeClause};
     use erp_identity::testing::{fixed_authorization, unavailable_authorization};
-    use erp_read_sales::sales_center::access::SalesMapping;
+    use erp_sales::repository::sales_order::authorization::SalesMapping;
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
+    use crate::Error;
 
     // 验证独立验收入口：实际读取路径必须先经过统一授权，身份设施故障时不得触达验收查询。
     #[tokio::test]
@@ -182,7 +183,14 @@ mod tests {
             vec![],
             vec![(
                 sales_order_permissions::DETAIL,
-                Arc::new(SalesMapping::new(db.clone(), "sales_order", "acceptance_sales").unwrap()),
+                Arc::new(
+                    SalesMapping::new(
+                        erp_workflow::repository::document_registry::history_participant_filter,
+                        "sales_order",
+                        "acceptance_sales",
+                    )
+                    .unwrap(),
+                ),
             )],
         )
         .unwrap();

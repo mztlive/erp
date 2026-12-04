@@ -20,6 +20,10 @@ pub(crate) mod ports {
 pub(crate) mod procurement_responsibility {
     use crate::Error;
 
+    pub(crate) fn owner_filter_limit() -> Error {
+        Error::ValidationError("采购负责人筛选超过上限，请收窄组织或维护人条件".into())
+    }
+
     pub(crate) const ACTOR_REQUIRED: &str = "操作人不能为空";
     pub(crate) const ACTOR_TOO_LONG: &str = "操作人过长";
     pub(crate) fn owner_changed() -> Error {
@@ -90,6 +94,18 @@ pub(crate) mod purchase_email {
 }
 
 pub(crate) mod purchase_order {
+    pub(crate) fn purchase_return_quantity_overflow() -> Error {
+        Error::BusinessLogicError("采购退货累计数量超出范围".into())
+    }
+
+    pub(crate) fn purchase_return_line_ambiguous() -> Error {
+        Error::BusinessLogicError("采购退货数量无法唯一归属当前采购拆分明细".into())
+    }
+
+    pub(crate) fn posted_purchase_return_source_line_missing() -> Error {
+        Error::NotFound("已过账采购退货缺少原采购版本行".into())
+    }
+
     use crate::Error;
 
     pub(crate) const ACCUMULATE_SUBMISSION_COVERAGE_PROCUREMENT_SUBMISSION_MISSING: &str =

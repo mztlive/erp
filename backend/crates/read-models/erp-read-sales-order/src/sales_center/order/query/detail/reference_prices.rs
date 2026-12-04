@@ -1,7 +1,8 @@
 //! 销售草稿续编补齐与审批一致的锁定版本价格。
 
-use erp_read_sales::sales_center::prices::enrich_line_prices;
+use erp_catalog::repository::catalog::sku_reference_prices;
 use erp_sales::dto::sales_order::WorkingCopyView;
+use erp_sales::service::sales_order::prices::{apply_reference_prices, sku_revision_ids};
 use persistence_core::Executor;
 
 use super::SalesOrderReadService;
@@ -21,6 +22,8 @@ impl SalesOrderReadService {
         view: &mut WorkingCopyView,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        enrich_line_prices(&self.db, &mut view.lines, executor).await
+        let prices = sku_reference_prices(&self.db, &sku_revision_ids(&view.lines), executor).await?;
+        apply_reference_prices(&mut view.lines, &prices)?;
+        Ok(())
     }
 }

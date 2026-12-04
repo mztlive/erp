@@ -6,7 +6,7 @@ use application_core::{AuditActor, PageView};
 use serde::{Deserialize, Serialize};
 
 use super::{PurchasePaymentRequestCandidate, PurchasePaymentRequestReadService};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 可申请列表查询；身份及文本条件同时满足，分页不改变来源资格。
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -49,7 +49,7 @@ impl PaymentCandidateQuery {
         ] {
             *text = text.take().map(|value| value.trim().to_owned()).filter(|value| !value.is_empty());
             if text.as_ref().is_some_and(|value| value.chars().count() > 200) {
-                return Err(Error::query_text_too_long());
+                return Err(crate::errors::query_text_too_long());
             }
         }
 
@@ -99,7 +99,8 @@ impl PaymentCandidateQuery {
         rows: Vec<PurchasePaymentRequestCandidate>,
     ) -> Result<PageView<PurchasePaymentRequestCandidate>> {
         let rows = self.matching(rows);
-        let total = i64::try_from(rows.len()).map_err(|_| Error::purchase_candidate_count_overflow())?;
+        let total =
+            i64::try_from(rows.len()).map_err(|_| crate::errors::purchase_candidate_count_overflow())?;
         let page = self.page.unwrap_or(1).max(1);
         let page_size = self.page_size.unwrap_or(50).clamp(1, 100);
         let offset = page.saturating_sub(1).saturating_mul(u64::from(page_size));

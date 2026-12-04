@@ -273,8 +273,6 @@ impl WorkbenchFactsReader<'_> {
         self.load_stock_adjustment_facts(keys, facts, executor).await?;
         self.load_supplier_settlement_facts(keys, facts, executor).await?;
         self.load_legacy_import_batch_facts(keys, facts, executor).await?;
-        self.load_integration_error_task_facts(keys, facts, executor).await?;
-        self.load_reconciliation_difference_facts(keys, facts, executor).await?;
         self.load_supplier_fulfillment_order_facts(keys, facts, executor).await?;
         self.load_supplier_offering_facts(keys, facts, executor).await?;
         self.load_supplier_portal_facts(keys, facts, executor).await

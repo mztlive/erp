@@ -2,4 +2,6 @@
 
 pub mod contract_attachment;
 
-pub use erp_read_core::{Error, Result};
+pub use erp_query_error::{Error, Result};
+
+mod errors;

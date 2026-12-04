@@ -29,8 +29,7 @@ use erp_finance::entity::cost::{
 use erp_finance::repository::CostExt;
 use erp_finance::repository::cost::CostAllocationRepositoryExt;
 use erp_finance::service::command_receipt::FinanceCommandReceiptService;
-use erp_finance::service::cost::{PreparedCostEntry, persist_cost_entry};
-use erp_read_finance_facts::extra_cost::order_costs;
+use erp_finance::service::cost::{PreparedCostEntry, order_costs, persist_cost_entry};
 use erp_sales::entity::sales_order::SalesOrder;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::service::sales_order::extra_cost::ensure_attributable_line;

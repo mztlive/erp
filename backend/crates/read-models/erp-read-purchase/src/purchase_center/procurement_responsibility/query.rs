@@ -11,7 +11,7 @@ use super::{
     ProcurementResponsibilityReadService, ProcurementRuleListPage, load_procurement_rule_list_page,
     to_rule_list_views,
 };
-use crate::{Error, Result};
+use crate::Result;
 
 /// 规则列表只暴露固定资格检查与包含展示事实的完整分页读取。
 #[async_trait]
@@ -82,14 +82,14 @@ async fn rule_list_page(
     executor: &mut dyn Executor,
 ) -> Result<ProcurementResponsibilityRulePageView> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::purchase_assignment_rules_unavailable());
+        return Err(crate::errors::purchase_assignment_rules_unavailable());
     }
 
     source.require(actor, executor).await?;
     let boundary = executor
         .boundary()
         .filter(|boundary| boundary.is_snapshot())
-        .ok_or_else(Error::purchase_assignment_rule_scope_unavailable)?;
+        .ok_or_else(crate::errors::purchase_assignment_rule_scope_unavailable)?;
 
     let filter = ProcurementResponsibilityRuleFilter {
         rule_type: params.rule_type,
@@ -102,7 +102,7 @@ async fn rule_list_page(
     let items = to_rule_list_views(page.items, &page.facts);
 
     if !boundary.is_current(executor) {
-        return Err(Error::purchase_assignment_rule_query_expired());
+        return Err(crate::errors::purchase_assignment_rule_query_expired());
     }
     Ok(ProcurementResponsibilityRulePageView {
         items,
@@ -126,6 +126,7 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
+    use crate::Error;
     use crate::purchase_center::procurement_responsibility::ProcurementRuleListDisplayFacts;
 
     /// 每个阶段记录原执行器；错误分别在授权、读取和阶段变化处注入。

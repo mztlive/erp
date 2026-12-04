@@ -25,7 +25,7 @@ use persistence_core::Executor;
 use serde::Serialize;
 
 use self::records::merge_recent;
-use crate::{Error, Result};
+use crate::Result;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DepositAccountRow {
@@ -90,7 +90,7 @@ pub async fn account_row(
         .supplier_accounts()
         .find_by_id(&account.identity.supplier_id, executor)
         .await?
-        .ok_or_else(Error::supplier_not_found)?;
+        .ok_or_else(crate::errors::supplier_not_found)?;
     let supplier_name = party_name(db, supplier.party_id.as_ref(), executor).await?;
     let external_account_label = format!("{supplier_name}预存款（人民币）");
     Ok(DepositAccountRow { account, payer_party_name, supplier_name, external_account_label })
@@ -157,7 +157,7 @@ async fn hydrate_reservations(
         .collect();
     let purchase_nos = db.purchase_order().purchase_nos_by_ids(&purchase_ids, executor).await?;
 
-    let request_ids = erp_read_core::dedup_sorted(
+    let request_ids = application_core::dedup_sorted(
         reservations
             .iter()
             .map(|item| item.basis.payment_request_id.clone())
@@ -193,7 +193,7 @@ async fn payee_bank_accounts(
         .supplier_accounts()
         .find_by_id(supplier_id, executor)
         .await?
-        .ok_or_else(Error::supplier_not_found)?;
+        .ok_or_else(crate::errors::supplier_not_found)?;
     let banks =
         db.party_bank_accounts().list_active_on(&supplier.party_id, BusinessDate::today(), executor).await?;
     Ok(banks
@@ -208,12 +208,13 @@ async fn payee_bank_accounts(
 }
 
 async fn party_name(db: &Database, id: &str, executor: &mut dyn Executor) -> Result<String> {
-    let party = db.parties().find_by_id(id, executor).await?.ok_or_else(Error::party_not_found)?;
-    let revision = party.stable.current_revision_id.ok_or_else(Error::party_current_name_revision_missing)?;
+    let party = db.parties().find_by_id(id, executor).await?.ok_or_else(crate::errors::party_not_found)?;
+    let revision =
+        party.stable.current_revision_id.ok_or_else(crate::errors::party_current_name_revision_missing)?;
     Ok(db
         .party_revisions()
         .find_by_id(&revision, executor)
         .await?
-        .ok_or_else(Error::party_name_revision_not_found)?
+        .ok_or_else(crate::errors::party_name_revision_not_found)?
         .legal_name)
 }

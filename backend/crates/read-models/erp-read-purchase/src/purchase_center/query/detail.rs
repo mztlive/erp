@@ -9,6 +9,7 @@ use erp_procurement::entity::purchase_order::{
     PurchaseOrder, PurchaseOrderRevisionLine,
 };
 use erp_procurement::repository::purchase_expense::occurrences_by_orders;
+use erp_procurement::service::purchase_order::freight_follow_up::freight_follow_ups;
 use erp_returns::entity::returns::SalesReturnCaseStatus;
 use erp_returns::repository::ReturnsExt;
 use erp_sales::repository::sales_order::inquiry_source::inquiry_sources;
@@ -29,7 +30,6 @@ use crate::purchase_center::dto::{
     PurchaseOrderCenterView, PurchaseOrderPayableSummaryView, PurchaseReturnRefundRecordView,
     PurchaseSourceSalesOrderView,
 };
-use crate::purchase_center::freight_follow_up::freight_follow_ups;
 use crate::purchase_center::repository::{PurchaseOrderCenterFacts, load_purchase_order_center_facts};
 use crate::purchase_center::return_quantities::returned_quantities_by_current_line;
 use crate::purchase_center::source_sales::source_sales;
@@ -77,7 +77,8 @@ impl PurchaseOrderReadService {
         executor: &mut dyn Executor,
     ) -> Result<PurchaseOrderCenterView> {
         let mut facts = load_purchase_order_center_facts(&self.db, id, executor).await?;
-        let order = facts.order.take().ok_or_else(Error::purchase_order_not_visible)?;
+        let order =
+            facts.order.take().ok_or_else(erp_procurement::query_errors::purchase_order_not_visible)?;
 
         let identity = center_identity(&order, &facts)?;
         let mut content = center_content(&facts);
@@ -88,13 +89,14 @@ impl PurchaseOrderReadService {
             occurrences_by_orders(&self.db, std::slice::from_ref(&order.base.id), executor).await?;
         PurchaseOrderLineView::attach_occurrences(&mut content.lines, &occurrences);
 
-        let source = match source_sales(&self.db, &order, &content.lines, executor).await {
-            Ok(source) => Some(source),
-            Err(error) => {
-                tracing::warn!(purchase_order_id = %id, error = %error, "采购关联销售资料暂不可读取");
-                None
-            },
-        };
+        let source =
+            match source_sales(&self.db, &order, &content.lines, self.revision_materials, executor).await {
+                Ok(source) => Some(source),
+                Err(error) => {
+                    tracing::warn!(purchase_order_id = %id, error = %error, "采购关联销售资料暂不可读取");
+                    None
+                },
+            };
         let relations = center_relations(facts);
 
         let binding =
@@ -110,7 +112,8 @@ impl PurchaseOrderReadService {
         let mut view = center_view(&order, identity, content, source, relations, approval);
         view.line_return_quantities = line_return_quantities;
         view.target_warehouse_name = target_warehouse_name(&self.db, &order, executor).await?;
-        view.source_update = purchase_source_update_view(&self.db, &order, executor).await?;
+        view.source_update =
+            purchase_source_update_view(&self.db, self.coverage.as_ref(), &order, executor).await?;
         view.pending_direct_return_numbers =
             pending_direct_return_numbers(&self.db, &order, executor).await?;
         view.delivery = delivery_summary(&self.db, &order, executor).await?;
@@ -132,14 +135,13 @@ async fn load_line_return_quantities(
     if !current_lines.iter().any(|line| line.quantity.is_some()) {
         return Ok(Vec::new());
     }
-    let returned =
-        returned_quantities_by_current_line(db, std::slice::from_ref(order), current_lines, executor).await?;
+    let returned = returned_quantities_by_current_line(db, order, current_lines, executor).await?;
     current_lines
         .iter()
         .filter_map(|line| line.quantity.map(|ordered| (line.base.id.as_str(), ordered)))
         .map(|(id, ordered)| {
             let returned = returned.total.get(&PurchaseOrderRevisionLineId::new(id)).copied();
-            OrderLineReturnQuantityView::new(id, ordered, returned)
+            OrderLineReturnQuantityView::new(id, ordered, returned).map_err(Error::from)
         })
         .collect()
 }
@@ -217,11 +219,9 @@ async fn delivery_summary(
     let sales_order_id = order.sales_order_id.to_string();
     let follow_ups = freight_follow_ups(db, std::slice::from_ref(&sales_order_id), executor).await?;
     let pending = follow_ups
-        .get(&sales_order_id)
         .into_iter()
-        .flatten()
         .filter(|item| item.purchase_order_id == order.base.id)
-        .map(|item| item.sales_order_line_id.clone())
+        .map(|item| item.sales_order_line_id)
         .collect::<std::collections::HashSet<_>>();
 
     let lines = order

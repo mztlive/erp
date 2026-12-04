@@ -1,10 +1,10 @@
 //! 仅展示当前应收份额，不返回整张跨单回款或发票金额及访问入口。
+use erp_core::ids::ReceivableAccountId;
 use erp_core::money::Amount;
 use erp_finance::dto::receivable::{ReceivableInvoiceFactView, ReceivableReceiptFactView};
 use erp_finance::entity::receivable::ReceivableAccount;
-use erp_read_finance_facts::receivable::snapshot::{
-    invoice_fact_views, load_receivable_snapshot, receipt_fact_views,
-};
+use erp_finance::service::receivable::ReceivableService;
+use erp_finance::service::receivable::mapping::{invoice_views, receipt_views};
 use mongodb::Database;
 use persistence_core::Executor;
 use serde::Serialize;
@@ -42,9 +42,11 @@ pub(super) async fn load(
     account: &ReceivableAccount,
     executor: &mut dyn Executor,
 ) -> Result<InvoiceReviewRecords> {
-    let snapshot = load_receivable_snapshot(db, account, executor).await?;
-    let receipts = receipt_fact_views(&snapshot);
-    let invoices = invoice_fact_views(&snapshot);
+    let records = ReceivableService::new(db.clone())
+        .account_records(&ReceivableAccountId::new(&account.base.id), executor)
+        .await?;
+    let receipts = receipt_views(&records.receipts, &records.receipt_allocations);
+    let invoices = invoice_views(&records.invoices, &records.invoice_allocations);
     Ok(InvoiceReviewRecords {
         receipt_count: receipts.len(),
         invoice_count: invoices.len(),

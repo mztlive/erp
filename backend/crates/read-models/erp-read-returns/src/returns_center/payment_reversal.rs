@@ -8,7 +8,7 @@ use persistence_core::{Executor, Transactional};
 use super::ReturnsReadService;
 use super::approval::payment_reversal_approval_view;
 use super::dto::PaymentReversalView;
-use crate::{Error, Result};
+use crate::Result;
 
 impl ReturnsReadService {
     // -----------------------------------------------------------------------
@@ -82,7 +82,7 @@ impl ReturnsReadService {
             .payment_reversals()
             .find_by_id(&id, executor)
             .await?
-            .ok_or_else(Error::payment_reversal_not_found)?;
+            .ok_or_else(erp_returns::query_errors::payment_reversal_not_found)?;
         let binding = super::approval::optional_approval_binding(&self.db, &id, executor).await?;
 
         Ok(PaymentReversalView {

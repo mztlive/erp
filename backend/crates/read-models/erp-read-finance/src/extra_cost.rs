@@ -4,13 +4,17 @@ use std::sync::Arc;
 
 use application_core::AuditActor;
 use erp_finance::dto::extra_cost::{SalesExtraCostListView, SalesExtraCostView};
+use erp_finance::service::cost::order_costs;
 use erp_identity::AuthorizationService;
 use erp_permissions::internal;
-use erp_read_finance_facts::extra_cost::{order_costs, purchase_expense_facts, purchase_expense_views};
+use erp_procurement::service::purchase_order::expense_lines::purchase_expense_facts;
+mod purchase_expenses;
 use erp_sales::repository::sales_order::scope::SalesReadScope;
 use erp_sales::repository::{SalesOrderExt, SalesOrderRepositoryScopeExt};
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
+pub use purchase_expenses::extra_cost_category;
+use purchase_expenses::purchase_expense_views;
 
 use crate::Result;
 use crate::errors::extra_cost::sales_fee_order_not_visible;

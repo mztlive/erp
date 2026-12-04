@@ -118,7 +118,7 @@ fn classify_upgrade_subject(document_type: DocumentType) -> Result<UpgradeSubjec
         | DocumentType::ElectronicDelivery
         | DocumentType::ServiceFulfillment
         | DocumentType::CustomerAcceptance
-        | DocumentType::Invoice => Err(Error::approval_upgrade_subject_type_invalid()),
+        | DocumentType::Invoice => Err(crate::errors::approval_upgrade_subject_type_invalid()),
     }
 }
 
@@ -154,7 +154,7 @@ impl ApprovalUpgradeSubjectFacts {
             UpgradeSubjectKind::PurchaseChangeOrder => load_purchase_change(db, document_id, executor).await,
             UpgradeSubjectKind::StockAdjustment => load_stock_adjustment(db, document_id, executor).await,
             UpgradeSubjectKind::InvoiceRequestRejected => {
-                Err(Error::submitted_invoice_approval_upgrade_blocked(document_type))
+                Err(crate::errors::submitted_invoice_approval_upgrade_blocked(document_type))
             },
             UpgradeSubjectKind::CustomerReceipt => load_customer_receipt(db, document_id, executor).await,
             UpgradeSubjectKind::CustomerRefund => load_customer_refund(db, document_id, executor).await,
@@ -188,7 +188,7 @@ impl ApprovalUpgradeSubjectFacts {
     /// 版本不一致时返回冲突，调用方不得继续升级注册投影。
     pub fn ensure_expected_business_object_version(&self, expected: u64) -> Result<()> {
         if self.business_object_version != expected {
-            return Err(Error::approval_upgrade_subject_changed());
+            return Err(crate::errors::approval_upgrade_subject_changed());
         }
         Ok(())
     }
@@ -257,7 +257,7 @@ pub async fn ensure_initial_unsubmitted_approval_upgrade_subject(
         UpgradeSubjectKind::PurchaseChangeOrder => ensure_fresh_purchase_change(db, facts, executor).await,
         UpgradeSubjectKind::StockAdjustment => ensure_fresh_stock_adjustment(db, facts, executor).await,
         UpgradeSubjectKind::InvoiceRequestRejected => {
-            Err(Error::submitted_invoice_approval_upgrade_blocked(facts.document_type))
+            Err(crate::errors::submitted_invoice_approval_upgrade_blocked(facts.document_type))
         },
         UpgradeSubjectKind::CustomerReceipt => ensure_fresh_customer_receipt(db, facts, executor).await,
         UpgradeSubjectKind::CustomerRefund => ensure_fresh_customer_refund(db, facts, executor).await,

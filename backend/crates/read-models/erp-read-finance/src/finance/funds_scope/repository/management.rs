@@ -10,9 +10,11 @@ use erp_identity::entity::authorization::{
 use erp_identity::{AccessFactsPort, AccessTarget, Permission, ResourceTargets, Result as IdentityResult};
 use erp_permissions::internal;
 use erp_procurement::authorization::PurchaseFacts;
-use erp_read_sales::sales_center::access::SalesFacts;
+use erp_sales::repository::sales_order::authorization::load_sales_facts;
 use erp_supply::repository::SupplierSettlementExt;
 use erp_supply::repository::prelude::*;
+use erp_workflow::repository::DocumentRegistryExt;
+use erp_workflow::repository::document_registry::DocumentParticipantRepositoryExt;
 use mongodb::Database;
 use mongodb::bson::{Bson, Document, deserialize_from_document, doc};
 use persistence_core::{Executor, aggregate};
@@ -91,7 +93,7 @@ impl AccessFactsPort for FinancialFacts {
         for row in rows {
             invoice_result_state(&context.permission, &row)?;
             if !matches!(row.get_bool("__funds_sources_valid"), Ok(true)) {
-                return Err(erp_read_core::errors::finance::actual_finance_source_refs_incomplete());
+                return Err(crate::errors::actual_finance_source_refs_incomplete());
             }
 
             let mut root = root_facts(&self.resource, &row)?;
@@ -117,9 +119,9 @@ fn invoice_result_state(permission: &Permission, row: &Document) -> IdentityResu
         return Ok(());
     }
     let invoice: Invoice = deserialize_from_document(row.clone())
-        .map_err(|_| erp_read_core::errors::finance::invoice_registration_state_invalid())?;
+        .map_err(|_| crate::errors::invoice_registration_state_invalid())?;
     if !invoice.is_registered() && invoice.stable.status() != InvoiceStatus::RedInvoiced {
-        return Err(erp_read_core::errors::finance::invoice_result_state_forbidden());
+        return Err(crate::errors::invoice_result_state_forbidden());
     }
     Ok(())
 }
@@ -203,7 +205,7 @@ impl FinancialFacts {
                 ("original_receivable_entry_id", "receivable_entries", "receivable_account_id")
             },
             "payable_account" => ("original_payable_entry_id", "payable_entries", "payable_account_id"),
-            _ => return Err(erp_read_core::errors::finance::refund_source_unknown()),
+            _ => return Err(crate::errors::refund_source_unknown()),
         };
         let Some(id) = row.get_str(field).ok() else {
             return Ok(None);
@@ -214,7 +216,7 @@ impl FinancialFacts {
         rows.first()
             .and_then(|entry| entry.get_str(account_field).ok())
             .map(|id| Some(id.to_owned()))
-            .ok_or_else(erp_read_core::errors::finance::refund_original_entry_not_found)
+            .ok_or_else(crate::errors::refund_original_entry_not_found)
     }
 }
 
@@ -230,13 +232,13 @@ fn reversal_facts(resource: &str, row: &Document) -> IdentityResult<ReversalSour
     let (source_resource, relation, field) = match resource {
         "receipt_reversal" => ("customer_receipt", "receipt_source", "original_customer_receipt_id"),
         "payment_reversal" => ("supplier_payment", "payment_source", "original_supplier_payment_id"),
-        _ => return Err(erp_read_core::errors::finance::funds_reversal_resource_unknown()),
+        _ => return Err(crate::errors::funds_reversal_resource_unknown()),
     };
     let id = row
         .get_str(field)
         .ok()
         .filter(|id| !id.trim().is_empty())
-        .ok_or_else(erp_read_core::errors::finance::reversal_original_funds_identity_invalid)?;
+        .ok_or_else(crate::errors::reversal_original_funds_identity_invalid)?;
     let mut root = root_facts(resource, row)?;
     root.owner_id = FactValue::Known(row.get_str("handled_by").ok().map(str::to_owned));
     Ok(ReversalSourceFacts {
@@ -248,12 +250,11 @@ fn reversal_facts(resource: &str, row: &Document) -> IdentityResult<ReversalSour
 }
 
 fn root_facts(resource: &str, row: &Document) -> IdentityResult<ObjectFacts> {
-    let id =
-        row.get_str("id").map_err(|_| erp_read_core::errors::finance::finance_root_identity_missing())?;
+    let id = row.get_str("id").map_err(|_| crate::errors::finance_root_identity_missing())?;
     let version = match row.get("version") {
         Some(Bson::Int64(v)) => v.to_string(),
         Some(Bson::Int32(v)) => v.to_string(),
-        _ => return Err(erp_read_core::errors::finance::finance_root_version_invalid()),
+        _ => return Err(crate::errors::finance_root_version_invalid()),
     };
     Ok(ObjectFacts {
         resource: resource.into(),
@@ -265,14 +266,14 @@ fn root_facts(resource: &str, row: &Document) -> IdentityResult<ObjectFacts> {
 }
 fn source_ids(row: &Document, field: &str) -> IdentityResult<BTreeSet<String>> {
     row.get_array(field)
-        .map_err(|_| erp_read_core::errors::finance::finance_sources_not_loaded())?
+        .map_err(|_| crate::errors::finance_sources_not_loaded())?
         .iter()
         .map(|value| {
             value
                 .as_str()
                 .filter(|id| !id.is_empty())
                 .map(str::to_owned)
-                .ok_or_else(erp_read_core::errors::finance::finance_source_identity_invalid)
+                .ok_or_else(crate::errors::finance_source_identity_invalid)
         })
         .collect()
 }
@@ -287,10 +288,16 @@ async fn source_objects(
     let context = AccessContext { resource: resource.into(), model: None, ..context.clone() };
     let targets = ResourceTargets::new(&ids.iter().map(String::as_str).collect::<Vec<_>>())?;
     match resource {
-        "sales_order" => SalesFacts(db.clone()).load(&context, &targets, executor).await,
+        "sales_order" => {
+            let participants = db
+                .document_participants()
+                .document_ids_in(context.actor.id(), &ids.iter().cloned().collect::<Vec<_>>(), executor)
+                .await?;
+            load_sales_facts(db, context.actor.id(), &targets, &participants, executor).await
+        },
         "purchase_order" => PurchaseFacts::new(db.clone()).load(&context, &targets, executor).await,
         "supplier_settlement_statement" => settlement_objects(db, &targets, executor).await,
-        _ => Err(erp_read_core::errors::finance::actual_finance_source_unknown()),
+        _ => Err(crate::errors::actual_finance_source_unknown()),
     }
 }
 

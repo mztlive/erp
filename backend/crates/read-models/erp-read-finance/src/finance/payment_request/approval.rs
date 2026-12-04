@@ -10,8 +10,8 @@ use erp_workflow::service::document_registry::find_registered_document;
 use persistence_core::Executor;
 
 use super::PurchasePaymentRequestReadService;
+use crate::Result;
 use crate::finance::dto::{DocumentApprovalDefinitionView, DocumentApprovalNodeView};
-use crate::{Error, Result};
 
 impl PurchasePaymentRequestReadService {
     pub(super) async fn request_approval_binding(
@@ -48,7 +48,7 @@ impl PurchasePaymentRequestReadService {
             .load_definition_graph(&id, executor)
             .await?
             .filter(|graph| graph.definition.definition_version == version)
-            .ok_or_else(Error::payment_approval_definition_mismatch)?;
+            .ok_or_else(crate::errors::payment_approval_definition_mismatch)?;
         graph.nodes.sort_by_key(|node| node.display_order);
         Ok(Some(
             DocumentApprovalDefinitionView::new(id.to_string(), graph.definition.name)
@@ -68,13 +68,13 @@ fn registered_binding(
         if status == PurchasePaymentRequestStatus::Draft && submission_version == 0 {
             return Ok(None);
         }
-        return Err(Error::submitted_payment_registration_missing());
+        return Err(crate::errors::submitted_payment_registration_missing());
     };
     if document.base.id != id || document.document_type != DocumentType::PurchasePaymentRequest {
-        return Err(Error::payment_request_binding_identity_mismatch());
+        return Err(crate::errors::payment_request_binding_identity_mismatch());
     }
     if submission_version != 0 && document.approval_binding.is_none() {
-        return Err(Error::submitted_payment_frozen_definition_missing());
+        return Err(crate::errors::submitted_payment_frozen_definition_missing());
     }
     Ok(document.approval_binding)
 }

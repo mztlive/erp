@@ -5,14 +5,14 @@ use std::sync::Arc;
 use application_core::{AuditActor, PageView};
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::{Permission, internal, sales_order as sales_order_permissions, sales_review};
-use erp_read_approval::approval_runtime::DocumentApprovalNodeView;
-use erp_read_sales::sales_center::access::{SalesAccess, SalesReadContext};
 use erp_sales::dto::sales_review::{SalesChangeOrderListParams, SalesChangeOrderView};
 use erp_sales::entity::sales_review::SalesChangeOrder;
 use erp_sales::repository::prelude::*;
 use erp_sales::repository::{SalesOrderExt, SalesReviewExt};
+use erp_sales::service::sales_order::access::{SalesAccess, SalesReadContext};
 use erp_workflow::BpmExt;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
+use erp_workflow::service::approval::document_runtime::DocumentApprovalNodeView;
 use erp_workflow::service::document_registry::find_approval_binding;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
@@ -62,7 +62,7 @@ impl SalesChangeReadService {
         actor: &AuditActor,
     ) -> Result<SalesChangeListView> {
         let expected = params.scope_version.as_deref();
-        erp_read_core::ensure_deep_page(params.page.unwrap_or(1), expected)?;
+        application_core::ensure_deep_page(params.page.unwrap_or(1), expected)?;
         params.validate()?;
 
         let snapshot = self.change_list_snapshot(params, actor).await?;
@@ -96,8 +96,7 @@ impl SalesChangeReadService {
         actor: &AuditActor,
     ) -> Result<SalesChangeOrderDetailView> {
         let (view, _) =
-            load_authorized_change(&self.db, &self.rbac, actor, id, &sales_review::SALES_CHANGE_ORDER_DETAIL)
-                .await?;
+            load_authorized_change(self, actor, id, &sales_review::SALES_CHANGE_ORDER_DETAIL).await?;
         Ok(view)
     }
     /// 准备销售变更时，在新快照按原命令资格及来源详情权限重新读取结果。
@@ -124,9 +123,9 @@ impl SalesChangeReadService {
         ]
         .contains(permission)
         {
-            return Err(Error::sales_change_command_result_unavailable());
+            return Err(crate::errors::sales_change_command_result_unavailable());
         }
-        Ok(load_authorized_change(&self.db, &self.rbac, actor, id, permission).await?.0)
+        Ok(load_authorized_change(self, actor, id, permission).await?.0)
     }
 }
 
@@ -143,8 +142,7 @@ impl SalesChangeReadService {
 // 业务边界：
 // 不泄露越权变更单的存在性。
 async fn load_authorized_change(
-    db: &Database,
-    rbac: &Arc<AuthorizationService>,
+    service: &SalesChangeReadService,
     actor: &AuditActor,
     id: &str,
     permission: &Permission,
@@ -152,14 +150,13 @@ async fn load_authorized_change(
     let permission = permission.clone();
     let actor = actor.clone();
     let id = id.to_string();
-    let rbac = rbac.clone();
-    let db = db.clone();
-    db.client()
+    let service = service.clone();
+    service
+        .db
+        .client()
         .clone()
         .with_transaction(move |executor| {
-            Box::pin(
-                async move { load_change_snapshot(&db, &rbac, &actor, &id, &permission, executor).await },
-            )
+            Box::pin(async move { load_change_snapshot(&service, &actor, &id, &permission, executor).await })
         })
         .await
 }
@@ -176,20 +173,21 @@ async fn load_authorized_change(
 //
 // 来源不可见、缺单、审批关系非法或仓储失败时拒绝。
 async fn load_change_snapshot(
-    db: &Database,
-    rbac: &Arc<AuthorizationService>,
+    service: &SalesChangeReadService,
     actor: &AuditActor,
     id: &str,
     permission: &Permission,
     executor: &mut dyn Executor,
 ) -> Result<(SalesChangeOrderDetailView, String)> {
+    let db = &service.db;
+    let rbac = &service.rbac;
     rbac.require(actor, permission, AccessTarget::Operation, executor).await?;
 
     let change = db
         .sales_change_orders()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(Error::sales_change_not_visible)?;
+        .ok_or_else(crate::errors::sales_change_not_visible)?;
     SalesAccess::new(db.clone(), rbac.clone())
         .require_object(actor, &sales_order_permissions::DETAIL, change.sales_order_id.as_ref(), executor)
         .await?;
@@ -200,9 +198,7 @@ async fn load_change_snapshot(
         Err(error) => return Err(error),
     };
     let mut view = runtime_detail_view(db, rbac, actor, change, binding, executor).await?;
-    view.procurement = SalesChangeReadService::new(db.clone(), rbac.clone())
-        .change_procurement(&view, actor, executor)
-        .await?;
+    view.procurement = service.change_procurement(&view, actor, executor).await?;
 
     // 按钮检查可能开始新的授权阶段；根查询在这些检查结束后签发并交付。
     let AuthorizedChange { context, version, .. } = load_change_facts(db, rbac, actor, id, executor).await?;
@@ -227,14 +223,14 @@ async fn load_change_facts(
         .sales_change_orders()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(Error::sales_change_not_visible)?;
+        .ok_or_else(crate::errors::sales_change_not_visible)?;
     let access = SalesAccess::new(db.clone(), rbac.clone());
     let (context, scope) = access.resolve(actor, &sales_order_permissions::DETAIL, executor).await?;
     let order = db
         .sales_orders()
         .find_authorized(change.sales_order_id.as_ref(), &scope, executor)
         .await?
-        .ok_or_else(Error::sales_change_not_visible)?;
+        .ok_or_else(crate::errors::sales_change_not_visible)?;
 
     let version =
         format!("{}:{}:{}:{}", context.scope_version, order.base.id, order.base.version, change.base.version);
@@ -266,7 +262,7 @@ async fn runtime_detail_view(
             db.bpm_workflow()
                 .load_definition_graph(&binding.approval_process_definition_id, executor)
                 .await?
-                .ok_or_else(Error::sales_change_approval_definition_missing)?,
+                .ok_or_else(crate::errors::sales_change_approval_definition_missing)?,
         ),
         None => None,
     };
@@ -344,8 +340,11 @@ mod authorization_tests {
             sales_review::SALES_CHANGE_ORDER_VOID,
         ] {
             let result = load_change_snapshot(
-                &db,
-                &authorization,
+                &SalesChangeReadService::new(
+                    db.clone(),
+                    authorization.clone(),
+                    crate::sales_center::unused_coverage(),
+                ),
                 &actor,
                 "change",
                 &entry,

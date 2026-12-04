@@ -53,17 +53,14 @@ members = [
   "crates/read-models/erp-read-approval",
   "crates/read-models/erp-read-catalog",
   "crates/read-models/erp-read-contract",
-  "crates/read-models/erp-read-core",
   "crates/read-models/erp-read-customer",
   "crates/read-models/erp-read-finance",
-  "crates/read-models/erp-read-finance-facts",
   "crates/read-models/erp-read-fulfillment",
   "crates/read-models/erp-read-import",
   "crates/read-models/erp-read-integration",
   "crates/read-models/erp-read-inventory",
   "crates/read-models/erp-read-purchase",
   "crates/read-models/erp-read-reporting",
-  "crates/read-models/erp-read-return-facts",
   "crates/read-models/erp-read-returns",
   "crates/read-models/erp-read-sales",
   "crates/read-models/erp-read-sales-order",
@@ -76,6 +73,7 @@ members = [
   "crates/adapters/erp-contract-recognition",
   # 基础合同
   "crates/foundation/application-core",
+  "crates/foundation/erp-query-error",
   "crates/foundation/erp-core",
   "crates/foundation/erp-permissions",
   "crates/foundation/persistence-core",
@@ -145,17 +143,14 @@ erp-supply-settlement = { path = "crates/orchestration/erp-supply-settlement" }
 erp-read-approval = { path = "crates/read-models/erp-read-approval" }
 erp-read-catalog = { path = "crates/read-models/erp-read-catalog" }
 erp-read-contract = { path = "crates/read-models/erp-read-contract" }
-erp-read-core = { path = "crates/read-models/erp-read-core" }
 erp-read-customer = { path = "crates/read-models/erp-read-customer" }
 erp-read-finance = { path = "crates/read-models/erp-read-finance" }
-erp-read-finance-facts = { path = "crates/read-models/erp-read-finance-facts" }
 erp-read-fulfillment = { path = "crates/read-models/erp-read-fulfillment" }
 erp-read-import = { path = "crates/read-models/erp-read-import" }
 erp-read-integration = { path = "crates/read-models/erp-read-integration" }
 erp-read-inventory = { path = "crates/read-models/erp-read-inventory" }
 erp-read-purchase = { path = "crates/read-models/erp-read-purchase" }
 erp-read-reporting = { path = "crates/read-models/erp-read-reporting" }
-erp-read-return-facts = { path = "crates/read-models/erp-read-return-facts" }
 erp-read-returns = { path = "crates/read-models/erp-read-returns" }
 erp-read-sales = { path = "crates/read-models/erp-read-sales" }
 erp-read-sales-order = { path = "crates/read-models/erp-read-sales-order" }
@@ -168,6 +163,7 @@ erp-connector-jd-vop = { path = "crates/adapters/erp-connector-jd-vop" }
 erp-contract-recognition = { path = "crates/adapters/erp-contract-recognition" }
 # 基础合同
 application-core = { path = "crates/foundation/application-core" }
+erp-query-error = { path = "crates/foundation/erp-query-error" }
 erp-core = { path = "crates/foundation/erp-core" }
 erp-permissions = { path = "crates/foundation/erp-permissions" }
 persistence-core = { path = "crates/foundation/persistence-core" }

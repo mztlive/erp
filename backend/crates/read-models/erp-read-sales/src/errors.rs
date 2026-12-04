@@ -28,17 +28,6 @@ pub(crate) fn inquiry_task_scope_or_version_changed() -> Error {
     Error::ConflictError("询价任务责任或版本已变化，请刷新".into())
 }
 
-pub(crate) fn inquiry_template_product_selection_invalid() -> Error {
-    Error::ValidationError("请选择 1 至 1000 个不重复的商品".into())
-}
-
-pub(crate) fn inquiry_template_products_unavailable(count: usize, details: &str) -> Error {
-    Error::ValidationError(format!(
-        "有 {count} 个商品无法生成询价模板，本次未下载：{details}{}",
-        if count > 5 { "；仅显示前 5 项，请处理后重试" } else { "" }
-    ))
-}
-
 pub(crate) fn purchase_inquiry_task_permission_mismatch() -> Error {
     Error::ValidationError("采购询价任务不能使用其他资源权限".into())
 }
@@ -53,4 +42,24 @@ pub(crate) fn sales_proposal_not_visible() -> Error {
 
 pub(crate) fn selection_booklet_not_visible() -> Error {
     Error::NotFound("选品册不存在或无权查看".into())
+}
+
+pub(crate) fn document_business_org_disabled() -> Error {
+    Error::BusinessLogicError("单据业务组织已停用，必须先完成交接".into())
+}
+
+pub(crate) fn document_business_org_missing() -> Error {
+    Error::BusinessLogicError("单据业务组织缺失".into())
+}
+
+pub(crate) fn original_sales_owner_inactive() -> Error {
+    Error::BusinessLogicError("首次生效的负责销售已失效".into())
+}
+
+pub(crate) fn sales_attribution_changed() -> Error {
+    Error::ConflictError("销售归属事实已变化，请重新提交生效".into())
+}
+
+pub(crate) fn sales_effective_attribution_missing() -> Error {
+    Error::BusinessLogicError("这张销售单缺少生效时的归属记录，请联系销售经办人核对".into())
 }

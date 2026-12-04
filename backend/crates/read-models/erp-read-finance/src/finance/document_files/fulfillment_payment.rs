@@ -9,9 +9,9 @@ use erp_finance::repository::prelude::*;
 use erp_finance::repository::{PayableExt, PurchasePaymentRequestExt};
 use erp_procurement::entity::purchase_order::PurchaseOrderRevision;
 use erp_procurement::repository::PurchaseOrderExt;
-use erp_read_core::ports::work_item_authorization::WorkItemAuthorizationReadPort;
 use erp_supplier::{SupplierPaymentTerm, split_encoded_payment_term_snapshot};
 use erp_workflow::WorkItemType;
+use erp_workflow::ports::work_item_authorization::WorkItemAuthorizationReadPort;
 use persistence_core::{Executor, Transactional};
 use serde::Serialize;
 
@@ -55,7 +55,7 @@ impl BusinessFinanceFiles {
                 Box::pin(async move {
                     let (expected, access) = auth.authorize(&task_id, &actor, executor).await?;
                     if expected.work_item_type != WorkItemType::FulfillmentOperation {
-                        return Err(Error::purchase_fulfillment_task_not_visible());
+                        return Err(crate::errors::purchase_fulfillment_task_not_visible());
                     }
 
                     let purchase_id = this
@@ -84,7 +84,7 @@ impl BusinessFinanceFiles {
             .payable_accounts()
             .find_by_purchase_order(purchase_id, executor)
             .await?
-            .ok_or_else(Error::purchase_payable_unavailable)?;
+            .ok_or_else(crate::errors::purchase_payable_unavailable)?;
 
         let revision = self.payment_revision(purchase_id, executor).await?;
         let code = split_encoded_payment_term_snapshot(&revision.payment_term_snapshot.payment_term_code)
@@ -113,22 +113,22 @@ impl BusinessFinanceFiles {
             .purchase_orders()
             .find_by_id(purchase_id.as_ref(), executor)
             .await?
-            .ok_or_else(Error::purchase_order_not_found)?;
+            .ok_or_else(erp_procurement::query_errors::purchase_order_not_found)?;
         let revision_id = order
             .stable
             .current_revision_id
             .as_deref()
-            .ok_or_else(Error::purchase_payment_terms_unavailable)?;
+            .ok_or_else(crate::errors::purchase_payment_terms_unavailable)?;
 
         let revision = self
             .db
             .purchase_order_revisions()
             .find_by_id(revision_id, executor)
             .await?
-            .ok_or_else(Error::purchase_effective_revision_not_found)?;
+            .ok_or_else(crate::errors::purchase_effective_revision_not_found)?;
 
         if &revision.purchase_order_id != purchase_id {
-            return Err(Error::purchase_payment_terms_source_mismatch());
+            return Err(crate::errors::purchase_payment_terms_source_mismatch());
         }
         Ok(revision)
     }
@@ -141,7 +141,7 @@ impl BusinessFinanceFiles {
     ) -> Result<Vec<FulfillmentRequestView>> {
         let candidates = self.db.purchase_payment_requests().linked_for_account(account_id, executor).await?;
         if candidates.len() > 10_000 {
-            return Err(Error::purchase_order_payment_request_limit());
+            return Err(erp_procurement::query_errors::purchase_order_payment_request_limit());
         }
         Ok(candidates
             .iter()

@@ -2,14 +2,14 @@
 
 use application_core::AuditActor;
 use erp_procurement::dto::purchase_order::PurchaseOrderLineView;
-use erp_read_sales::sales_center::materials::{revision_materials, validate_materials};
+use erp_support::service::file_asset::validate_materials;
 use erp_workflow::entity::approval_integration::ApprovalMaterialFile;
 use persistence_core::Transactional;
 
 use super::super::PurchaseOrderReadService;
 use super::super::repository::{PurchaseOrderCenterFacts, load_purchase_order_center_facts};
 use super::source_revision;
-use crate::{Error, Result};
+use crate::Result;
 
 /// 只在服务器使用的精确采购来源证明，不得序列化为客户端资产读取资格。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +40,7 @@ impl PurchaseOrderReadService {
     ) -> Result<PurchaseSalesMaterialReference> {
         let db = self.db.clone();
         let access = self.access();
+        let revision_materials = self.revision_materials;
         let actor = actor.clone();
         let order_id = order_id.to_string();
         let asset_id = asset_id.to_string();
@@ -58,7 +59,7 @@ impl PurchaseOrderReadService {
                         .files
                         .into_iter()
                         .find(|file| file.file_asset_id.as_ref() == asset_id)
-                        .ok_or_else(Error::purchase_sales_material_not_downloadable)?;
+                        .ok_or_else(crate::errors::purchase_sales_material_not_downloadable)?;
                     validate_materials(&db, std::slice::from_ref(&file), executor).await?;
 
                     scope.validate(executor).await?;

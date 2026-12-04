@@ -5,6 +5,7 @@ edition = "2024"
 autotests = false
 
 [dependencies]
+thiserror = { workspace = true }
 application-core = { workspace = true }
 async-trait = { workspace = true }
 entity-core = { workspace = true }
@@ -15,9 +16,8 @@ erp-identity = { workspace = true }
 erp-party = { workspace = true }
 erp-permissions = { workspace = true }
 erp-procurement = { workspace = true }
-erp-read-catalog = { workspace = true }
-erp-read-core = { workspace = true }
-erp-read-integration = { workspace = true }
+erp-query-error = { workspace = true }
+erp-integration = { workspace = true }
 erp-supplier = { workspace = true }
 erp-supply = { workspace = true }
 erp-support = { workspace = true }

@@ -21,6 +21,8 @@
 | [ports](src/ports/mod.rs)、[authorization](src/authorization/mod.rs) | 外域业务事实、来源授权和审计等端口；审批实例的授权事实与查询映射。审批业务动作端口见 [action.rs](src/service/approval/action.rs)。 |
 | [repository](src/repository/mod.rs)、[indexes](src/indexes/mod.rs) | MongoDB 集合访问、查询及索引注册；[BPM 仓储](src/repository/bpm.rs)只读写流程模型，不调用引擎或执行 ERP 业务动作。 |
 
+单据详情完成业务对象授权后，沿同一执行器读取审批路线、实例与历史。命令回执提供实例和提交版本时，按该实例读取。销售和采购摘要使用无办理令牌的摘要视图。[单据审批运行查询](src/service/approval/document_runtime/mod.rs)
+
 ## 架构设计
 
 ### 从采购单提交到最终审批

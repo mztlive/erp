@@ -165,3 +165,9 @@ mod tests {
         assert_eq!(owned.to_string(), "业务错误");
     }
 }
+
+impl Error {
+    pub(crate) fn invalid_frozen_file() -> Self {
+        Self::from("审批材料元数据无效")
+    }
+}

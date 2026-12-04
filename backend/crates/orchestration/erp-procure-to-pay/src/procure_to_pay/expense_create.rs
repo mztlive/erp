@@ -11,6 +11,7 @@ use erp_audit::{AuditActorLogs, AuditLog};
 use erp_core::ids::{PurchaseOrderId, PurchaseOrderSubmissionId, SalesOrderId, SalesOrderRevisionId};
 use erp_identity::AuthorizationService;
 use erp_identity::service::business_ownership::required_business_org;
+use erp_party::PartyExt;
 use erp_permissions::sales_inquiry as sales_inquiry_permissions;
 use erp_procurement::dto::purchase_order::{
     CREATE_EXPENSE_ACTION, CreateExpensePurchaseRequest, CreatePurchaseOrderResult,
@@ -23,10 +24,10 @@ use erp_procurement::entity::purchase_order::{
 use erp_procurement::repository::PurchaseCommandExt;
 use erp_procurement::service::purchase_order::creation_basis::build_draft_submission;
 use erp_procurement::service::purchase_order::expense::build_expense_draft_lines;
-use erp_read_catalog::supplier_names::current_legal_names_by_account_ids;
-use erp_read_purchase::purchase_center::expense_source::ExpenseSourceReadService;
+use erp_read_sales_order::sales_center::expense_source::ExpenseSourceReadService;
 use erp_sales::entity::sales_order::SalesOrder;
 use erp_sales::service::sales_order::extra_cost::ensure_attributable_line;
+use erp_supplier::SupplierExt;
 use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
@@ -280,8 +281,11 @@ async fn supplier_name(
     req: &CreateExpensePurchaseRequest,
     executor: &mut dyn Executor,
 ) -> Result<String> {
-    let names =
-        current_legal_names_by_account_ids(db, std::slice::from_ref(&req.supplier_id), executor).await?;
+    let references = db
+        .supplier()
+        .supplier_party_ids_by_account_ids(std::slice::from_ref(&req.supplier_id), executor)
+        .await?;
+    let names = db.party().current_legal_names_by_refs(references, executor).await?;
     names
         .get(req.supplier_id.as_ref())
         .cloned()

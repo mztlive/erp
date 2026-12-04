@@ -19,7 +19,6 @@ use std::sync::Arc;
 
 use application_core::AuditActor;
 use async_trait::async_trait;
-pub use erp_read_catalog::portal_catalog::{PortalCatalogSku, PortalSkuImageSource};
 pub use management::PortalGrantView;
 use mongodb::Database;
 use persistence_core::Executor;
@@ -30,6 +29,7 @@ pub use views::{PortalApplicationView, PortalDecisionView, PortalSubmissionView}
 pub use warnings::{PurchaseSupplyWarningReader, PurchaseSupplyWarnings, SupplyInterruptionWarning};
 
 use crate::Result;
+pub use crate::portal_catalog::{PortalCatalogSku, PortalSkuImageSource};
 pub use crate::supplier_center::offering::portal::{
     PortalOfferingParams, PortalOfferingReadService, PortalOfferingView, PortalRevisionView,
 };
@@ -40,7 +40,7 @@ pub async fn portal_sku_image_source(
     sku_id: &str,
     executor: &mut dyn Executor,
 ) -> Result<Option<PortalSkuImageSource>> {
-    Ok(erp_read_catalog::portal_catalog::portal_sku_image_source(db, sku_id, executor).await?)
+    Ok(crate::portal_catalog::portal_sku_image_source(db, sku_id, executor).await?)
 }
 
 /// 外部统一分页筛选，只能收窄当前供应商的授权结果。

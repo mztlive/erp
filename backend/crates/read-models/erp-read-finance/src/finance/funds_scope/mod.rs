@@ -18,6 +18,7 @@ mod receipt_display;
 mod receipt_files;
 mod receipt_pending;
 mod receivable;
+pub use receivable::CustomerCenterReceivableView;
 mod receivable_display;
 mod repository;
 mod request;

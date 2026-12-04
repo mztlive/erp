@@ -6,7 +6,7 @@ use application_core::AuditActor;
 use async_trait::async_trait;
 use bpm::model::{ApprovalNodeExecution, ApprovalProcessInstance};
 use erp_inventory::StockAdjustment;
-use erp_read_core::{Error as ReadError, Result as ReadResult};
+use erp_query_error::{Error as ReadError, Result as ReadResult};
 use erp_read_inventory::inventory_center::InventoryAdjustmentApprovalPolicyPort;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
 use erp_workflow::entity::work_item::WorkItem;

@@ -16,6 +16,35 @@ use crate::dto::catalog::SKU_REVISION_SORT_FIELDS;
 use crate::entity::catalog::{EnableStatus, Sku, SkuRevision};
 use crate::repository::CatalogExt;
 
+/// 按 SKU 与修订的双重身份交付目录参考价。
+pub async fn sku_reference_prices(
+    db: &mongodb::Database,
+    ids: &[SkuRevisionId],
+    executor: &mut dyn Executor,
+) -> Result<HashMap<(SkuId, SkuRevisionId), erp_core::money::SkuReferencePrices>> {
+    let revisions = db.sku_revisions().find_by_ids(ids, executor).await?;
+    Ok(sku_price_map(revisions))
+}
+
+fn sku_price_map(
+    revisions: Vec<SkuRevision>,
+) -> HashMap<(SkuId, SkuRevisionId), erp_core::money::SkuReferencePrices> {
+    revisions
+        .into_iter()
+        .map(|r| {
+            (
+                (r.sku_id, SkuRevisionId::new(r.base.id)),
+                erp_core::money::SkuReferencePrices {
+                    sales_visible_price_gross: r.sales_visible_price_gross,
+                    bulk_price_gross: r.bulk_price_gross,
+                    bulk_min_quantity: r.bulk_min_quantity,
+                    market_price: r.market_price,
+                },
+            )
+        })
+        .collect()
+}
+
 /// `sku_revision_attribute_value` 集合名（单一来源：`CatalogExt` 关联常量）。
 pub(super) const SKU_REVISION_ATTRIBUTE_VALUES: &str =
     <mongodb::Database as CatalogExt>::SKU_REVISION_ATTRIBUTE_VALUES;
@@ -394,4 +423,46 @@ pub(super) fn select_current_sku_revisions(
 // `barcode` 为条码原值。
 pub(super) fn normalized_barcode(barcode: &str) -> &str {
     barcode.trim()
+}
+
+#[cfg(test)]
+mod reference_prices_tests {
+    use std::str::FromStr;
+
+    use super::*;
+    use crate::entity::sku_revision::SkuRevisionData;
+    #[test]
+    fn draft_reference_prices_use_exact_locked_revision_and_verify_sku_identity() {
+        let sku = SkuId::new("sku-1");
+        let locked = SkuRevisionId::new("locked");
+        let mut data = SkuRevisionData {
+            sku_id: sku.clone(),
+            revision_no: 1,
+            name: "礼盒".into(),
+            description: None,
+            specification: None,
+            barcode: None,
+            source_main_image_asset_id: None,
+            weight_kg: None,
+            volume_m3: None,
+            sales_visible_price_gross: Some(Amount::from_str("10.00").unwrap()),
+            bulk_price_gross: Some(Amount::from_str("8.00").unwrap()),
+            bulk_min_quantity: Some(Quantity::from_str("10.000001").unwrap()),
+            market_price: Some(Amount::from_str("12.00").unwrap()),
+            status: EnableStatus::Active,
+            effective_from: BusinessDate::from_ymd(2026, 1, 1).unwrap(),
+            effective_to: None,
+        };
+        let old = SkuRevision::new(locked.clone(), data.clone()).unwrap();
+        data.revision_no = 2;
+        data.sales_visible_price_gross = Some(Amount::from_str("99.00").unwrap());
+        let current = SkuRevision::new(SkuRevisionId::new("current"), data).unwrap();
+        let revisions = sku_price_map(vec![old, current]);
+        let prices = revisions.get(&(sku.clone(), locked.clone())).unwrap();
+        assert_eq!(prices.sales_visible_price_gross.unwrap().to_string(), "10.00");
+        assert_eq!(prices.bulk_price_gross.unwrap().to_string(), "8.00");
+        assert_eq!(prices.bulk_min_quantity.unwrap().to_string(), "10.000001");
+        assert!(!revisions.contains_key(&(SkuId::new("another"), locked)));
+        assert!(!revisions.contains_key(&(sku, SkuRevisionId::new("missing"))));
+    }
 }

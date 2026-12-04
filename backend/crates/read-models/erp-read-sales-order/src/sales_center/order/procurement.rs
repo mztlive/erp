@@ -7,19 +7,20 @@
 use std::collections::HashMap;
 
 use application_core::AuditActor;
-use erp_core::ids::{SalesOrderLineId, SupplierAccountId};
+use erp_core::ids::{SalesOrderId, SalesOrderLineId, SalesOrderRevisionId, SupplierAccountId};
 use erp_core::money::{Quantity, Rate};
 use erp_identity::AccessControlExt;
 use erp_identity::repository::prelude::*;
+use erp_party::PartyExt;
 use erp_procurement::entity::purchase_order::{
-    PurchaseOrder, PurchaseSourceUpdate, PurchaseSourceUpdateStatus, SalesProcurementCoverage,
-    SourceImpactReason,
+    PurchaseOrder, PurchaseSourceState, PurchaseSourceUpdate, PurchaseSourceUpdateStatus,
+    SalesProcurementCoverage, SourceImpactReason,
 };
 use erp_procurement::repository::purchase_source_update::list_by_sales_order;
-use erp_read_core::{OrderLineReturnQuantityView, Result};
-use erp_read_purchase::purchase_center::repository::supplier_names::current_legal_names_by_account_ids;
-use erp_read_purchase::purchase_center::source_impact::{PurchaseSourceState, load_purchase_source_state};
+use erp_query_error::{Error, Result};
+use erp_returns::dto::OrderLineReturnQuantityView;
 use erp_sales::entity::sales_order::SalesOrder;
+use erp_supplier::SupplierExt;
 use persistence_core::Executor;
 use rust_decimal::Decimal;
 
@@ -57,11 +58,19 @@ impl SalesOrderReadService {
         actor: Option<&AuditActor>,
         executor: &mut dyn Executor,
     ) -> Result<(SalesProcurementCoverageView, Vec<OrderLineReturnQuantityView>)> {
-        if order.current_revision_id().is_none() {
+        let Some(revision_id) = order.current_revision_id() else {
             return Ok((empty_coverage()?, Vec::new()));
-        }
+        };
 
-        let state = load_purchase_source_state(&self.db, order, executor).await?;
+        let facts = self
+            .coverage
+            .load_procurement_coverage_facts(
+                &SalesOrderRevisionId::new(revision_id),
+                &SalesOrderId::new(&order.base.id),
+                executor,
+            )
+            .await?;
+        let state = PurchaseSourceState::from_facts(facts).map_err(crate::Error::Logic)?;
         let records = list_by_sales_order(&self.db, &order.base.id, executor).await?;
         let pending = pending_purchases(&state, &records);
         let awaiting = pending.iter().filter(|purchase| purchase.awaiting_submission).count();
@@ -87,7 +96,9 @@ impl SalesOrderReadService {
             .iter()
             .map(|purchase| purchase.order.supplier_id.clone())
             .collect::<Vec<SupplierAccountId>>();
-        let suppliers = current_legal_names_by_account_ids(&self.db, &supplier_ids, executor).await?;
+        let references =
+            self.db.supplier().supplier_party_ids_by_account_ids(&supplier_ids, executor).await?;
+        let suppliers = self.db.party().current_legal_names_by_refs(references, executor).await?;
         let owner_ids =
             pending.iter().filter_map(|purchase| purchase.order.owner_user_id.clone()).collect::<Vec<_>>();
         let owners = self.db.accounts().names_by_ids(&owner_ids, executor).await?;
@@ -105,6 +116,7 @@ fn line_return_quantities(
         .map(|line| {
             let id = &line.revision_line.sales_order_line_id;
             OrderLineReturnQuantityView::new(id.as_ref(), line.goods_line.quantity, returned.get(id).copied())
+                .map_err(Error::from)
         })
         .collect()
 }
@@ -246,11 +258,10 @@ mod tests {
     };
     use erp_procurement::entity::purchase_order::{
         FulfillmentResponsibility, ProcurementCoverageFacts, PurchaseOrder, PurchaseOrderData,
-        PurchaseOrderStatus, PurchaseSourceImpact, PurchaseSourceResolution, PurchaseSourceUpdate,
-        PurchaseType, SalesProcurementCoverage, SourceImpactKind, SourceImpactReason, SourceUpdateOpening,
-        build_procurement_coverage,
+        PurchaseOrderStatus, PurchaseSourceImpact, PurchaseSourceResolution, PurchaseSourceState,
+        PurchaseSourceUpdate, PurchaseType, SalesProcurementCoverage, SourceImpactKind, SourceImpactReason,
+        SourceUpdateOpening, build_procurement_coverage,
     };
-    use erp_read_purchase::purchase_center::source_impact::PurchaseSourceState;
 
     use super::{PendingPurchase, coverage_view, pending_purchases, source_update_view};
 

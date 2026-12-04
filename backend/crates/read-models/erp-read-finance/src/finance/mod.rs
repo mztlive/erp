@@ -14,14 +14,14 @@ pub mod supplier_deposits;
 
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 // 处理财务读模型时，命令内完整投影必须沿用调用方已经完成授权的活动快照。
 fn command_snapshot(executor: &mut dyn Executor) -> Result<()> {
     if executor.boundary().is_some_and(|boundary| boundary.is_snapshot() && boundary.is_current(executor)) {
         Ok(())
     } else {
-        Err(Error::finance_command_result_unavailable())
+        Err(crate::errors::finance_command_result_unavailable())
     }
 }
 
@@ -32,7 +32,7 @@ mod command_tests {
 
     use super::payable::PayableReadService;
     use super::receivable::ReceivableReadService;
-    use super::*;
+    use crate::Error;
 
     #[tokio::test]
     async fn full_command_projections_reject_non_snapshot_before_any_business_read() {

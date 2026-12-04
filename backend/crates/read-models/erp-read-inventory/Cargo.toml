@@ -9,8 +9,7 @@ application-core = { workspace = true }
 async-trait = { workspace = true }
 bpm = { workspace = true }
 erp-inventory = { workspace = true }
-erp-read-approval = { workspace = true }
-erp-read-core = { workspace = true }
+erp-query-error = { workspace = true }
 erp-workflow = { workspace = true }
 mongodb = { workspace = true }
 persistence-core = { workspace = true }

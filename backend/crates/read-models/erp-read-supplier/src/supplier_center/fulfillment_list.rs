@@ -136,12 +136,12 @@ async fn apply_org_filter(
 ) -> Result<()> {
     let Some(org_ids) = &query.org_unit_ids else {
         if query.include_descendants == Some(true) {
-            return Err(Error::organization_required_for_descendants());
+            return Err(erp_identity::query_errors::organization_required_for_descendants());
         }
         return Ok(());
     };
     if query.include_descendants == Some(true) && org_ids.as_slice().is_empty() {
-        return Err(Error::organization_required_for_descendants());
+        return Err(erp_identity::query_errors::organization_required_for_descendants());
     }
 
     let expanded = access

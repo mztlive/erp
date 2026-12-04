@@ -75,7 +75,7 @@ impl PurchaseApiExecutionView {
                     || root.supplier_id != purchase.supplier_id
             })
         {
-            return Err(Error::automatic_purchase_execution_not_visible());
+            return Err(crate::errors::automatic_purchase_execution_not_visible());
         }
         match root {
             Some(root) => Ok(Self::from_execution(execution, &root.fulfillment_order_no)),
@@ -136,7 +136,7 @@ impl PurchaseApiExecutionView {
             || execution.cancellation_payload_hash.is_some()
             || execution.superseded_by_purchase_revision_id.is_some()
         {
-            return Err(Error::automatic_purchase_fulfillment_not_found());
+            return Err(crate::errors::automatic_purchase_fulfillment_not_found());
         }
         let mut view = Self::from_execution(execution, "");
         view.detail_available = false;
@@ -170,7 +170,7 @@ impl PurchaseFulfillmentQuantityView {
             || (inbound.is_some() && responsibility != FulfillmentResponsibility::Warehouse)
             || (shipped.is_some() && responsibility != FulfillmentResponsibility::SupplierDirect)
         {
-            return Err(Error::fulfillment_purchase_facts_mismatch());
+            return Err(crate::errors::fulfillment_purchase_facts_mismatch());
         }
 
         let completed = match responsibility {
@@ -191,7 +191,7 @@ impl PurchaseFulfillmentQuantityView {
                 let remaining = ordered
                     .to_decimal()
                     .checked_sub(completed.to_decimal())
-                    .ok_or_else(Error::purchase_remaining_quantity_overflow)?;
+                    .ok_or_else(crate::errors::purchase_remaining_quantity_overflow)?;
                 Some(Quantity::try_from(remaining).map_err(Error::Logic)?)
             },
             (Some(ordered), Some(completed)) if completed > ordered => {

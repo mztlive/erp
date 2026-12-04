@@ -8,9 +8,8 @@ use erp_identity::entity::authorization::{
 use erp_identity::ports::{QueryFragment, RelationMapping};
 use erp_identity::{AccessMapping, Result};
 use erp_procurement::authorization::PurchaseMapping;
-use erp_read_sales::sales_center::access::SalesMapping;
+use erp_sales::repository::sales_order::authorization::SalesMapping;
 use erp_workflow::WorkItemType;
-use mongodb::Database;
 use mongodb::bson::{Bson, Document, doc};
 
 use super::settlement_mapping::SettlementMapping;
@@ -25,18 +24,22 @@ impl FundsMapping {
     /// 初始化固定资金根和它全部可能的来源，供财务来源范围使用。
     ///
     /// # 参数
-    /// db 为共享数据库；resource 为已有资金资源。
+    /// resource 为已登记的资金资源。
     ///
     /// # 返回
     /// 只在数据库内准备完整关系的固定映射。
     ///
     /// # 错误
     /// 未支持的资源或映射描述非法时拒绝。
-    pub fn new(db: Database, resource: &str) -> Result<Self> {
+    pub fn new(resource: &str) -> Result<Self> {
         let sources: BTreeMap<_, Arc<dyn AccessMapping>> = [
             (
                 RelationKey::parse("sales_source")?,
-                Arc::new(SalesMapping::new(db, "sales_order", "funds_sales")?) as Arc<dyn AccessMapping>,
+                Arc::new(SalesMapping::new(
+                    erp_workflow::repository::document_registry::history_participant_filter,
+                    "sales_order",
+                    "funds_sales",
+                )?) as Arc<dyn AccessMapping>,
             ),
             (
                 RelationKey::parse("purchase_source")?,
@@ -78,7 +81,7 @@ impl FundsMapping {
             ("settlement_source", "supplier_settlement_statement", settlement),
         ] {
             if mapping.model().resource != resource {
-                return Err(erp_read_core::errors::finance::funds_source_resource_mismatch());
+                return Err(crate::errors::funds_source_resource_mismatch());
             }
             self.sources.insert(RelationKey::parse(key)?, mapping);
         }
@@ -113,18 +116,15 @@ impl AccessMapping for FundsMapping {
                 ],
             });
         }
-        Err(erp_read_core::errors::finance::funds_root_fact_unsupported())
+        Err(crate::errors::funds_root_fact_unsupported())
     }
     fn relation(&self, key: &RelationKey, _: &AccessContext) -> Result<RelationMapping> {
-        let mapping = self
-            .sources
-            .get(key)
-            .ok_or_else(erp_read_core::errors::finance::funds_source_relation_unknown)?;
+        let mapping = self.sources.get(key).ok_or_else(crate::errors::funds_source_relation_unknown)?;
         let field = match key.as_str() {
             "sales_source" => "__funds_sales_ids",
             "purchase_source" => "__funds_purchase_ids",
             "settlement_source" => "__funds_settlement_ids",
-            _ => return Err(erp_read_core::errors::finance::funds_source_unknown()),
+            _ => return Err(crate::errors::funds_source_unknown()),
         };
         Ok(RelationMapping { expected_ids: format!("${field}").into(), mapping: mapping.clone() })
     }
@@ -172,7 +172,7 @@ pub(super) fn collection(resource: &str) -> Result<&'static str> {
         "cost_entry" => Ok("cost_entries"),
         "cost_allocation" => Ok("cost_allocations"),
         "purchase_invoice_allocation" => Ok("purchase_invoice_allocations"),
-        _ => Err(erp_read_core::errors::finance::funds_query_resource_unsupported()),
+        _ => Err(crate::errors::funds_query_resource_unsupported()),
     }
 }
 
@@ -200,7 +200,7 @@ pub(super) fn source_projection(resource: &str) -> Result<Vec<Document>> {
             stages.push(lookup("cost_allocations", "$id".into(), "cost_entry_id", "__funds_allocations"));
             stages.push(doc! { "$set": { "__funds_sales_ids": "$__funds_allocations.sales_order_id" } });
         },
-        _ => return Err(erp_read_core::errors::finance::funds_source_projection_unknown()),
+        _ => return Err(crate::errors::funds_source_projection_unknown()),
     }
     Ok(stages)
 }

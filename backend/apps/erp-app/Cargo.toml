@@ -46,13 +46,14 @@ erp-procurement = { workspace = true }
 erp-read-approval = { workspace = true }
 erp-read-catalog = { workspace = true }
 erp-read-contract = { workspace = true }
-erp-read-core = { workspace = true }
+erp-query-error = { workspace = true }
 erp-read-customer = { workspace = true }
 erp-read-finance = { workspace = true }
 erp-read-integration = { workspace = true }
 erp-read-purchase = { workspace = true }
 erp-read-reporting = { workspace = true }
 erp-read-sales = { workspace = true }
+erp-read-sales-order = { workspace = true }
 erp-read-supplier = { workspace = true }
 erp-read-workbench = { workspace = true }
 erp-returns = { workspace = true }
@@ -88,4 +89,3 @@ uuid = { workspace = true }
 validator = { workspace = true }
 
 [dev-dependencies]
-erp-read-sales-order = { workspace = true }

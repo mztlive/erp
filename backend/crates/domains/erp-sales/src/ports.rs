@@ -282,3 +282,27 @@ pub mod sales_selection {
         async fn load_bytes(&self, storage_object_key: &str) -> Result<(Vec<u8>, String)>;
     }
 }
+
+/// 销售修订和销售变更的冻结材料读取接口。调用方先证明业务来源，并提供原执行器。
+pub mod materials {
+    use erp_core::file_reference::FrozenFileReference;
+    use erp_query_error::Result;
+    use futures_util::future::BoxFuture;
+    use mongodb::Database;
+    use persistence_core::Executor;
+
+    use crate::dto::sales_order::RevisionMaterials;
+    use crate::entity::sales_order::SalesOrderRevision;
+    use crate::entity::sales_review::SalesChangeSubmission;
+
+    pub type RevisionMaterialsReader = for<'a> fn(
+        &'a Database,
+        &'a SalesOrderRevision,
+        &'a mut dyn Executor,
+    ) -> BoxFuture<'a, Result<RevisionMaterials>>;
+    pub type ChangeEvidenceReader = for<'a> fn(
+        &'a Database,
+        &'a SalesChangeSubmission,
+        &'a mut dyn Executor,
+    ) -> BoxFuture<'a, Result<Vec<FrozenFileReference>>>;
+}

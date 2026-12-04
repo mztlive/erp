@@ -2,21 +2,20 @@
 
 use std::collections::HashMap;
 
+use application_core::dedup_ordered;
 use erp_core::ids::{PurchaseLineSalesAllocationId, PurchaseOrderId, SalesOrderLineId, StockReservationId};
 use erp_fulfillment::entity::fulfillment::{Delivery, DeliveryLine, DeliveryType};
 use erp_fulfillment::repository::FulfillmentExt;
-use erp_identity::AccessControlExt;
-use erp_identity::repository::prelude::*;
 use erp_inventory::entity::inventory::{StockReservation, StockReservationSourceType};
 use erp_inventory::repository::InventoryExt;
+use erp_party::PartyExt;
 use erp_procurement::entity::purchase_order::PurchaseOrder;
 use erp_procurement::repository::PurchaseOrderExt;
-use erp_read_catalog::supplier_names::current_legal_names_by_account_ids;
-use erp_read_core::dedup_ordered;
+use erp_supplier::SupplierExt;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 来自已读取履约实体的采购来源引用。
 pub enum FulfillmentPurchaseSource {
@@ -102,7 +101,7 @@ pub async fn resolve_lines_purchase_sources(
         if let Ok(Some(id)) = source
             && !orders.contains_key(id.as_ref())
         {
-            *source = Err(Error::source_purchase_order_missing(id));
+            *source = Err(crate::errors::source_purchase_order_missing(id));
         }
     }
     Ok(ResolvedPurchaseSources { line_sources, orders })
@@ -120,7 +119,7 @@ fn purchase_reference<'a>(
         let order = line
             .purchase_order_id
             .as_ref()
-            .ok_or_else(|| Error::direct_shipment_purchase_missing(&line.fact_id))?;
+            .ok_or_else(|| crate::errors::direct_shipment_purchase_missing(&line.fact_id))?;
         return Ok(PurchaseReference::Direct(order, line.allocation_id.as_ref(), &line.fact_id));
     }
 
@@ -129,7 +128,7 @@ fn purchase_reference<'a>(
         .as_ref()
         .and_then(|id| reservations.get(id.as_ref()))
         .filter(|row| row.sales_order_line_id == line.sales_order_line_id)
-        .ok_or_else(|| Error::warehouse_shipment_reservation_missing(&line.fact_id))?;
+        .ok_or_else(|| crate::errors::warehouse_shipment_reservation_missing(&line.fact_id))?;
     match reservation.source_type {
         StockReservationSourceType::ExistingStock => Ok(PurchaseReference::ExistingStock),
         StockReservationSourceType::PurchaseReceipt => {
@@ -139,7 +138,7 @@ fn purchase_reference<'a>(
             let receipt_line = reservation
                 .source_receipt_line_id
                 .as_ref()
-                .ok_or_else(|| Error::purchase_receipt_source_missing(&line.fact_id))?;
+                .ok_or_else(|| crate::errors::purchase_receipt_source_missing(&line.fact_id))?;
             Ok(PurchaseReference::ReceiptLine(receipt_line.as_ref(), &line.fact_id))
         },
     }
@@ -172,16 +171,16 @@ impl<'a> PurchaseReference<'a> {
             Self::Order(order) | Self::Direct(order, None, _) => order,
             Self::Direct(order, Some(allocation), fact_id) => {
                 if allocation_orders.get(allocation.as_ref()) != Some(order) {
-                    return Err(Error::direct_shipment_purchase_allocation_mismatch(fact_id));
+                    return Err(crate::errors::direct_shipment_purchase_allocation_mismatch(fact_id));
                 }
                 order
             },
             Self::Allocation(id, fact_id) => allocation_orders
                 .get(id)
-                .ok_or_else(|| Error::reservation_purchase_allocation_untraceable(fact_id))?,
-            Self::ReceiptLine(id, fact_id) => {
-                receipt_orders.get(id).ok_or_else(|| Error::reservation_receipt_line_untraceable(fact_id))?
-            },
+                .ok_or_else(|| crate::errors::reservation_purchase_allocation_untraceable(fact_id))?,
+            Self::ReceiptLine(id, fact_id) => receipt_orders
+                .get(id)
+                .ok_or_else(|| crate::errors::reservation_receipt_line_untraceable(fact_id))?,
         };
         Ok(Some(order.clone()))
     }
@@ -252,40 +251,24 @@ async fn load_receipt_orders(
         .collect())
 }
 
-pub struct PurchaseSourceSummary {
-    pub purchase_order_no: String,
-    pub supplier_name: Option<String>,
-    pub owner_user_id: Option<String>,
-    pub owner_name: Option<String>,
-}
+pub use erp_procurement::service::purchase_order::source_summary::PurchaseSourceSummary;
 
-// 仅补齐已授权业务视图中引用的采购单摘要。
+/// 补齐已授权采购来源的当前供应商及采购负责人。
 pub async fn load_purchase_source_summaries(
     db: &Database,
     orders: HashMap<String, PurchaseOrder>,
     executor: &mut dyn Executor,
 ) -> Result<HashMap<String, PurchaseSourceSummary>> {
-    if orders.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let suppliers = dedup_ordered(orders.values().map(|order| order.supplier_id.clone()));
-    let supplier_names = current_legal_names_by_account_ids(db, &suppliers, executor).await?;
-    let owners = dedup_ordered(
-        orders.values().filter_map(|order| order.owner_user_id.clone()).filter(|id| !id.trim().is_empty()),
-    );
-    let owner_names = db.accounts().names_by_ids(&owners, executor).await?;
-    Ok(orders
-        .into_iter()
-        .map(|(id, order)| {
-            let summary = PurchaseSourceSummary {
-                purchase_order_no: order.purchase_no,
-                supplier_name: supplier_names.get(order.supplier_id.as_ref()).cloned(),
-                owner_name: order.owner_user_id.as_ref().and_then(|id| owner_names.get(id)).cloned(),
-                owner_user_id: order.owner_user_id.filter(|id| !id.trim().is_empty()),
-            };
-            (id, summary)
-        })
-        .collect())
+    let supplier_ids = dedup_ordered(orders.values().map(|order| order.supplier_id.clone()));
+    let refs = db.supplier().supplier_party_ids_by_account_ids(&supplier_ids, executor).await?;
+    let supplier_names = db.party().current_legal_names_by_refs(refs, executor).await?;
+    Ok(erp_procurement::service::purchase_order::source_summary::load_purchase_source_summaries(
+        db,
+        orders,
+        &supplier_names,
+        executor,
+    )
+    .await?)
 }
 
 #[cfg(test)]
@@ -295,6 +278,7 @@ mod tests {
     use erp_inventory::entity::inventory::ReservationStatus;
 
     use super::*;
+    use crate::Error;
 
     #[test]
     fn warehouse_purchase_reservation_resolves_allocation_then_legacy_receipt() {

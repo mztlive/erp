@@ -52,7 +52,7 @@ impl PurchaseOrderReadService {
         actor: &AuditActor,
     ) -> Result<PurchaseListView> {
         let expected = params.scope_version.as_deref();
-        erp_read_core::ensure_deep_page(params.page.unwrap_or(1), expected)?;
+        application_core::ensure_deep_page(params.page.unwrap_or(1), expected)?;
         params.validate()?;
 
         let snapshot = self.list_snapshot(params, actor).await?;
@@ -105,7 +105,7 @@ impl PurchaseOrderReadService {
         id: &str,
         actor: Option<&AuditActor>,
     ) -> Result<PurchaseOrderCenterView> {
-        let actor = actor.ok_or_else(Error::purchase_detail_actor_required)?.clone();
+        let actor = actor.ok_or_else(crate::errors::purchase_detail_actor_required)?.clone();
         let service = self.clone();
         let id = id.to_owned();
         self.db
@@ -170,7 +170,7 @@ impl PurchaseOrderReadService {
         account_ids: &[String],
         executor: &mut dyn Executor,
     ) -> Result<HashMap<String, String>> {
-        let unique = erp_read_core::dedup_trimmed_nonempty(account_ids.iter().map(String::as_str));
+        let unique = application_core::dedup_trimmed_nonempty(account_ids.iter().map(String::as_str));
         if unique.is_empty() {
             return Ok(HashMap::new());
         }
@@ -359,7 +359,7 @@ pub(super) fn supplier_display(supplier_id: &str, name: Option<&str>) -> String 
 // 调用约束：
 // 缺失不得回退为 ID，必须失败关闭.
 fn sales_no_for(no: Option<&str>) -> Result<String> {
-    no.map(str::to_owned).ok_or_else(Error::purchase_related_sales_order_missing)
+    no.map(str::to_owned).ok_or_else(crate::errors::purchase_related_sales_order_missing)
 }
 
 // 生成采购单查询视图时，过滤空白及与对象 ID 相同的污染名称；缺失时返回 `None`。
@@ -424,6 +424,8 @@ mod detail_authorization_tests {
             client.database("purchase_detail_authorization"),
             unavailable_authorization(),
             FailClosedPurchaseDataScopePort::shared(),
+            |_, _, _| panic!("授权失败时不得读取销售修订材料"),
+            crate::purchase_center::unused_coverage(),
         )
     }
 

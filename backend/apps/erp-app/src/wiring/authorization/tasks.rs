@@ -11,7 +11,7 @@ use erp_permissions::{
     Permission, internal, payable, purchase_order, purchase_payment_request, receivable, sales_order,
     work_item,
 };
-use erp_read_core::Error as ReadError;
+use erp_query_error::Error as ReadError;
 use erp_read_workbench::workbench::authority::WorkItemFactsReader;
 use erp_workflow::ports::{ObjectFact, ObjectKind, OrderTaskSource};
 use erp_workflow::repository::{BpmExt, WorkItemRepositoryExt};

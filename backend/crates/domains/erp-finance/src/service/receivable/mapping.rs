@@ -11,7 +11,10 @@ use crate::dto::receivable::{ReceivableInvoiceFactView, ReceivableReceiptFactVie
 pub fn zero_amount() -> Amount {
     crate::entity::receivable::allocation_amount::zero_amount()
 }
-use crate::entity::receivable::{CustomerReceiptStatus, InvoiceKind, InvoiceStatus};
+use crate::entity::receivable::{
+    CustomerReceipt, CustomerReceiptStatus, Invoice, InvoiceKind, InvoiceStatus, ReceiptAllocation,
+    SalesInvoiceAllocation,
+};
 use crate::ports::receivable::ReceivableSnapshot;
 use crate::{Error, Result};
 
@@ -21,8 +24,16 @@ use crate::{Error, Result};
 /// 输入约定：
 /// - `snapshot`：当前账户的回款与分配事实。
 pub fn receipt_fact_views(snapshot: &ReceivableSnapshot) -> Vec<ReceivableReceiptFactView> {
-    let allocations_by_receipt = allocations_by_receipt_id(snapshot);
-    let mut receipts = snapshot.receipts.iter().collect::<Vec<_>>();
+    receipt_views(&snapshot.receipts, &snapshot.receipt_allocations)
+}
+
+/// 按回款时间展示当前应收的净分配。
+pub fn receipt_views(
+    receipts: &[CustomerReceipt],
+    allocations: &[ReceiptAllocation],
+) -> Vec<ReceivableReceiptFactView> {
+    let allocations_by_receipt = allocations_by_receipt_id(allocations);
+    let mut receipts = receipts.iter().collect::<Vec<_>>();
     receipts.sort_by(|left, right| {
         left.received_at.cmp(&right.received_at).then_with(|| left.base.id.cmp(&right.base.id))
     });
@@ -58,8 +69,16 @@ pub fn receipt_fact_views(snapshot: &ReceivableSnapshot) -> Vec<ReceivableReceip
 /// 输入约定：
 /// - `snapshot`：当前账户的发票与分配事实。
 pub fn invoice_fact_views(snapshot: &ReceivableSnapshot) -> Vec<ReceivableInvoiceFactView> {
-    let allocations_by_invoice = allocations_by_invoice_id(snapshot);
-    let mut invoices = snapshot.invoices.iter().collect::<Vec<_>>();
+    invoice_views(&snapshot.invoices, &snapshot.invoice_allocations)
+}
+
+/// 按开票日展示当前应收的净分配。
+pub fn invoice_views(
+    invoices: &[Invoice],
+    allocations: &[SalesInvoiceAllocation],
+) -> Vec<ReceivableInvoiceFactView> {
+    let allocations_by_invoice = allocations_by_invoice_id(allocations);
+    let mut invoices = invoices.iter().collect::<Vec<_>>();
     invoices.sort_by(|left, right| {
         left.invoice_date.cmp(&right.invoice_date).then_with(|| left.base.id.cmp(&right.base.id))
     });
@@ -100,11 +119,11 @@ pub fn invoice_fact_views(snapshot: &ReceivableSnapshot) -> Vec<ReceivableInvoic
 // 输入约定：
 // - `snapshot`：事实快照
 fn allocations_by_receipt_id(
-    snapshot: &ReceivableSnapshot,
-) -> std::collections::HashMap<&str, Vec<&crate::entity::receivable::ReceiptAllocation>> {
+    allocations: &[ReceiptAllocation],
+) -> std::collections::HashMap<&str, Vec<&ReceiptAllocation>> {
     let mut grouped =
         std::collections::HashMap::<&str, Vec<&crate::entity::receivable::ReceiptAllocation>>::new();
-    for allocation in &snapshot.receipt_allocations {
+    for allocation in allocations {
         grouped.entry(allocation.customer_receipt_id.as_ref()).or_default().push(allocation);
     }
     grouped
@@ -116,11 +135,11 @@ fn allocations_by_receipt_id(
 // 输入约定：
 // - `snapshot`：事实快照
 fn allocations_by_invoice_id(
-    snapshot: &ReceivableSnapshot,
-) -> std::collections::HashMap<&str, Vec<&crate::entity::receivable::SalesInvoiceAllocation>> {
+    allocations: &[SalesInvoiceAllocation],
+) -> std::collections::HashMap<&str, Vec<&SalesInvoiceAllocation>> {
     let mut grouped =
         std::collections::HashMap::<&str, Vec<&crate::entity::receivable::SalesInvoiceAllocation>>::new();
-    for allocation in &snapshot.invoice_allocations {
+    for allocation in allocations {
         grouped.entry(allocation.invoice_id.as_ref()).or_default().push(allocation);
     }
     grouped

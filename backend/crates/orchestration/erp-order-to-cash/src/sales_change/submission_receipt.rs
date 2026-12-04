@@ -5,11 +5,11 @@ use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::{sales_order, sales_review};
-use erp_read_sales::sales_center::access::SalesAccess;
 use erp_sales::entity::sales_review::{
     SalesChangeSubmissionCommand, SalesChangeSubmissionFact, SalesChangeSubmissionReceipt,
 };
 use erp_sales::repository::{SalesCommandExt, SalesReviewExt};
+use erp_sales::service::sales_order::access::SalesAccess;
 use mongodb::Database;
 use persistence_core::Executor;
 

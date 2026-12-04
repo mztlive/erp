@@ -12,7 +12,7 @@
 | `orchestration/` | 13 个编排库按业务链路执行跨域命令与事务；依赖必须逐项登记 |
 | `read-models/` | 按业务场景组合多域只读事实，具体归属见[读模型列表](#跨域读模型) |
 | `adapters/` | 具体外部协议和 `erp-contract-recognition` 等技术实现 |
-| `foundation/` | `erp-core`、`erp-permissions`、`application-core`、`persistence-core` |
+| `foundation/` | `erp-core`、`erp-permissions`、`application-core`、`persistence-core`、`erp-query-error` |
 | `platform/` | `bpm`、`storage`、`aliyun-ocr`、`entity-core`、`entity-macros`、`id-generator`、`background-runtime` |
 | `testing/` | `test-support`；仅在允许的 dev-dependency 中接入 |
 
@@ -94,34 +94,34 @@
 
 ### 跨域读模型
 
+业务查询直接依赖底层领域。跨域投影由用例所属读模型完成。不同读模型 crate 禁止相互依赖。
+
 | Crate | 用途 |
 | --- | --- |
-| [erp-read-approval](read-models/erp-read-approval/README.md) | 查询单据审批定义、实例和历史，核对审批绑定升级所需的业务事实。 |
-| [erp-read-catalog](read-models/erp-read-catalog/README.md) | 查询商品、供给、配送覆盖、采购选源和供应商门户目录。 |
+| [erp-read-approval](read-models/erp-read-approval/README.md) | 核对审批绑定升级所需的业务事实与审批管理授权。 |
+| [erp-read-catalog](read-models/erp-read-catalog/README.md) | 查询商品、供给和配送覆盖，校验询价模板的商品选择。 |
 | [erp-read-contract](read-models/erp-read-contract/README.md) | 校验合同权限、修订与附件的关系，返回附件元数据并记录预览审计。 |
-| [erp-read-core](read-models/erp-read-core/README.md) | 提供跨读模型共用的错误类型、分页校验、订单行退货数量计算和工作项授权接口。 |
-| [erp-read-customer](read-models/erp-read-customer/README.md) | 查询客户资料详情、关联合同与销售单摘要、应收汇总。 |
-| [erp-read-finance](read-models/erp-read-finance/README.md) | 查询应收应付、收付款、开票、成本台账和销售单附加费用。 |
-| [erp-read-finance-facts](read-models/erp-read-finance-facts/README.md) | 提供采购费用、付款核销、回单及应收快照事实，供业务查询和财务过账复用。 |
+| [erp-read-customer](read-models/erp-read-customer/README.md) | 查询客户资料详情、关联合同与销售单摘要。 |
+| [erp-read-finance](read-models/erp-read-finance/README.md) | 查询应收应付、客户应收汇总、收付款、开票、成本台账和销售单附加费用。 |
 | [erp-read-fulfillment](read-models/erp-read-fulfillment/README.md) | 查询客户验收资格、履约进度、采购来源和退货占用数量。 |
 | [erp-read-import](read-models/erp-read-import/README.md) | 按导入批次补齐来源系统名称。 |
 | [erp-read-integration](read-models/erp-read-integration/README.md) | 查询集成异常任务和对账差异，补齐责任人和处理证据。 |
 | [erp-read-inventory](read-models/erp-read-inventory/README.md) | 查询库存调整单详情、过账流水和审批进度。 |
 | [erp-read-purchase](read-models/erp-read-purchase/README.md) | 查询采购单及变更、创建依据、采购覆盖、责任规则和来源影响。 |
 | [erp-read-reporting](read-models/erp-read-reporting/README.md) | 查询和导出客户经营质量及非卡券实际经营盈亏。 |
-| [erp-read-return-facts](read-models/erp-read-return-facts/README.md) | 解析销售退货对应的采购来源，计算退货估值和结算覆盖，校验验收冲正对已完成补发的影响。 |
-| [erp-read-returns](read-models/erp-read-returns/README.md) | 查询销售退货、采购退货、退款和冲正的跨域详情。 |
-| [erp-read-sales](read-models/erp-read-sales/README.md) | 查询询价、选品册和销售方案，提供销售访问范围、价格、材料、归属和应收进度事实。 |
-| [erp-read-sales-order](read-models/erp-read-sales-order/README.md) | 查询销售单及变更的列表、详情和审批材料。 |
-| [erp-read-supplier](read-models/erp-read-supplier/README.md) | 查询供应商中心和门户的供给、履约、结算、合作与申请。 |
+| [erp-read-returns](read-models/erp-read-returns/README.md) | 查询销售退货、采购退货、退款及冲正详情，计算退货估值、结算覆盖及已完成补发对冲正的限制。 |
+| [erp-read-sales](read-models/erp-read-sales/README.md) | 查询询价、选品册、销售方案、销售归属和应收进度。 |
+| [erp-read-sales-order](read-models/erp-read-sales-order/README.md) | 查询销售单及变更的列表、详情，并校验采购费用可选的来源销售单。 |
+| [erp-read-supplier](read-models/erp-read-supplier/README.md) | 查询供应商中心和门户的商品目录、供给、履约、结算、合作与申请。 |
 | [erp-read-timeline](read-models/erp-read-timeline/README.md) | 查询销售单的业务事件、审批历史及关联任务动态。 |
-| [erp-read-workbench](read-models/erp-read-workbench/README.md) | 查询工作项事实、审批跟踪和履约责任队列，在写流程中采集任务来源链路和审批快照。 |
+| [erp-read-workbench](read-models/erp-read-workbench/README.md) | 查询工作项、审批资料、审批跟踪和履约责任队列，在写流程中采集任务来源链路和审批快照。 |
 
 ## 共享基础：按复用能力查找
 
 | Crate | 用途 |
 | --- | --- |
 | [erp-core](foundation/erp-core/README.md) | 提供整个 ERP 共用的基础业务值类型，例如金额、数量、税率、业务日期、ID 类型和字段更新方式。 |
+| [erp-query-error](foundation/erp-query-error/README.md) | 定义查询错误分类、审批稳定码与持久化冲突的公开错误合同。 |
 | [erp-permissions](foundation/erp-permissions/README.md) | 提供公共权限值、内置常量、资源标识和展示目录；授权判断由 identity 执行。 |
 | [application-core](foundation/application-core/README.md) | 提供多个业务用例共同使用的应用层约定：分页结果、调用人上下文、命令身份、重试匹配和错误分类。 |
 | [persistence-core](foundation/persistence-core/README.md) | 提供各业务仓储共用的 MongoDB 连接、通用数据操作、分页与事务执行机制。 |
@@ -159,7 +159,7 @@
 ## 依赖与接入要求
 
 1. 业务领域的 normal、build、dev 依赖允许指向 erp-identity 的公开身份与授权服务；其余领域之间及领域到组合层仍禁止直接依赖。erp-identity 禁止反向依赖业务领域、组合层或应用。基础库和通用技术组件不得依赖 identity。其余外域事实通过窄 Port 或输入事实接入。
-2. 编排库只依赖实际消费的领域、读模型和明确下层能力；编排之间仅允许 [crate-layers.json](../scripts/crate-layers.json) 登记的单向依赖。读模型 crate 可依赖多个领域的公开读取接口。应用和编排库直接依赖所用读模型，读模型不得反向依赖编排库。共享基础 crate 不得持有业务实体或依赖业务领域。
+2. 编排库只依赖实际消费的领域、读模型和明确下层能力；编排之间仅允许 [crate-layers.json](../scripts/crate-layers.json) 登记的单向依赖。读模型直接组合各领域的公开读取接口。禁止把一个读模型作为另一个读模型的事实提供方。应用和编排库直接依赖所用读模型，读模型不得反向依赖编排库。共享基础 crate 不得持有业务实体或依赖业务领域。
 3. HTTP、CLI 等应用负责装配具体服务和适配器；CLI 可按需单向复用 `erp_server::wiring`，不挂载 HTTP 或启动 worker 常驻循环；`erp-server` 不得依赖 `cli`，两者均不得直接依赖 `bpm`。test-support 仅作为 dev-dependency 使用。
 4. bpm 只接收调用方提供的模型、人员资格、ID 和时间；ERP 政策与持久化由 erp-workflow 接入。
 5. 不得恢复 entities、database、services 旧三层 crate 或兼容转发层，历史归档不得接入活动 Cargo target。

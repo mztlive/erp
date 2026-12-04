@@ -11,7 +11,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 use rust_decimal::Decimal;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 按稳定销售行汇总原始发货、已确认交付以及当前有效/部分消耗的库存预占数量，补发、重做及失败交付不计入。
 pub async fn load_sales_fulfillment_floor(
@@ -60,7 +60,7 @@ fn sum_by_line(
         let total = totals.entry(line).or_default();
         *total = total
             .checked_add(quantity.to_decimal())
-            .ok_or_else(Error::sales_fulfillment_quantity_overflow)?;
+            .ok_or_else(crate::errors::sales_fulfillment_quantity_overflow)?;
     }
     totals.into_iter().map(|(line, quantity)| Ok((line, Quantity::try_from(quantity)?))).collect()
 }

@@ -15,7 +15,7 @@ use persistence_core::Executor;
 
 use super::display::enrich_payment_allocation_views_batched_with_executor;
 use super::dto::{PayableEntryView, PaymentAllocationView, PaymentRecipientView};
-use crate::{Error, Result};
+use crate::Result;
 
 // 处理应付视图与金额时，读取已授权应付分录的全部来源核销，保留原始来源并补全业务展示字段。
 //
@@ -58,7 +58,7 @@ pub async fn resolve_current_payment_recipient(
         .supplier_accounts()
         .find_by_id(supplier_id.as_ref(), executor)
         .await?
-        .ok_or_else(Error::supplier_not_found)?;
+        .ok_or_else(crate::errors::supplier_not_found)?;
     resolve_current_party_payment_recipient(db, &supplier.party_id, executor).await
 }
 
@@ -80,7 +80,7 @@ pub async fn resolve_current_party_payment_recipient(
 ) -> Result<PartyBankAccount> {
     resolve_optional_party_payment_recipient(db, party_id, executor)
         .await?
-        .ok_or_else(Error::supplier_default_payee_missing)
+        .ok_or_else(crate::errors::supplier_default_payee_missing)
 }
 
 /// 为只读任务/详情投影确定供应商当前默认收款账户。
@@ -123,7 +123,7 @@ async fn resolve_optional_party_payment_recipient(
         db.party_bank_accounts().list_current_on(party_id, BusinessDate::today(), executor).await?;
     PartyBankAccount::resolve_current_default(&accounts)
         .map(|account| account.cloned())
-        .map_err(|_| Error::supplier_default_payee_ambiguous())
+        .map_err(|_| crate::errors::supplier_default_payee_ambiguous())
 }
 
 /// 装配应付视图与金额视图时，生成不含敏感明文的收款账户摘要。

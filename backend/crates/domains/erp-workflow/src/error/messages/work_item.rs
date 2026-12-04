@@ -438,3 +438,11 @@ pub(crate) const WORK_ITEM_UNSUPPORTED_DEPLOYMENT: &str = "工作项授权阶段
 pub(crate) const WRITE_OFF_INVALID: &str = "至少提供一条核销分配";
 
 pub(crate) const WORK_ITEM_AUTHORIZATION_BATCH_LIMIT: &str = "任务授权批次超过 1000 项";
+
+pub(crate) fn purchase_creation_task_fact_unsupported() -> erp_identity::Error {
+    erp_identity::Error::ValidationError("采购创建任务不提供该事实维度".into())
+}
+
+pub(crate) fn purchase_creation_task_source_relation_missing() -> erp_identity::Error {
+    erp_identity::Error::ValidationError("采购创建任务没有来源授权关系".into())
+}

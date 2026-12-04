@@ -14,7 +14,7 @@ mod query_ids;
 pub mod scope_version;
 mod structured_receipt;
 pub use audit_context::AuditContext;
-pub use collections::dedup_ordered;
+pub use collections::{dedup_ordered, dedup_sorted, dedup_trimmed_nonempty};
 pub use command::{CommandFingerprint, CommandIdentity, CommandReceipt};
 pub use context::AuditActor;
 pub use error::{Error, ErrorClass, Result};
@@ -26,7 +26,7 @@ pub use query::{
     page_size_or_default,
 };
 pub use query_ids::{FilterOption, OwnershipPage, QueryIds};
-pub use scope_version::{EmptyScopeVersion, ScopeVersion, ScopeVersionError};
+pub use scope_version::{EmptyScopeVersion, ScopeVersion, ScopeVersionError, ensure_deep_page};
 pub use structured_receipt::{StructuredCommandReceipt, StructuredReceiptMatch};
 
 pub mod directory;

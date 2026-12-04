@@ -24,7 +24,7 @@ use persistence_core::{Executor, Transactional};
 use super::IntegrationCenterReadService;
 use super::display::evidence_label;
 use super::repository::difference as authorized_difference;
-use crate::{Error, Result};
+use crate::Result;
 
 impl IntegrationCenterReadService {
     /// 读取对账差异详情与不可变决定时间线，独立按 detail 动作解析。
@@ -136,7 +136,7 @@ impl IntegrationCenterReadService {
         let items =
             self.db.work_items().find_unique_for_reconciliation_difference(difference_id, executor).await?;
         if items.len() > 1 {
-            return Err(Error::reconciliation_difference_tasks_ambiguous());
+            return Err(crate::errors::reconciliation_difference_tasks_ambiguous());
         }
         Ok(!items.is_empty())
     }
@@ -192,6 +192,7 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
+    use crate::Error;
     use crate::integration_center::testing::service;
 
     #[tokio::test]

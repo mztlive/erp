@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use erp_finance::entity::payable::PurchasePaymentRequestLine;
 use serde_json::Value;
 
-use crate::{Error, Result};
+use crate::Result;
 
 pub(super) fn frozen_previews(
     lines: &[PurchasePaymentRequestLine],
@@ -18,7 +18,7 @@ pub(super) fn frozen_previews(
         if preview.get("purchase_order_id").and_then(Value::as_str) != Some(line.purchase_order_id.as_str())
             || preview.get("revision_id").and_then(Value::as_str) != Some(line.purchase_revision_id.as_str())
         {
-            return Err(Error::payment_frozen_purchase_preview_mismatch());
+            return Err(crate::errors::payment_frozen_purchase_preview_mismatch());
         }
         purchases.push(preview.clone());
 
@@ -29,13 +29,13 @@ pub(super) fn frozen_previews(
                 || source.preview.get("revision_id").and_then(Value::as_str)
                     != Some(source.sales_revision_id.as_str())
             {
-                return Err(Error::payment_frozen_sales_preview_mismatch());
+                return Err(crate::errors::payment_frozen_sales_preview_mismatch());
             }
             let key = (source.sales_order_id.clone(), source.sales_revision_id.clone());
             if let Some(previous) = sales.insert(key, source.preview.clone())
                 && previous != source.preview
             {
-                return Err(Error::payment_duplicate_sales_material_mismatch());
+                return Err(crate::errors::payment_duplicate_sales_material_mismatch());
             }
         }
     }
@@ -49,6 +49,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::Error;
 
     fn line(purchase: &str, revision: &str) -> PurchasePaymentRequestLine {
         PurchasePaymentRequestLine {

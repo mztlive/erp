@@ -15,7 +15,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::{SourceQuery, WholeAccess};
-use crate::{Error, Result};
+use crate::Result;
 
 #[derive(Clone, Copy)]
 pub enum CostReadAction {
@@ -55,13 +55,13 @@ impl CostReadScope {
             CostReadAction::AllocationList => &cost::ALLOCATION_LIST,
         };
         let root = Arc::new(authorization.query(actor, permission, executor).await?);
-        let sales =
-            SourceQuery::new(root.clone(), "sales_source")?.ok_or_else(Error::cost_sales_source_missing)?;
+        let sales = SourceQuery::new(root.clone(), "sales_source")?
+            .ok_or_else(crate::errors::cost_sales_source_missing)?;
         let whole = WholeAccess::new(root.clone());
         root.ensure_current(executor)?;
         whole.ensure_current(executor)?;
         if whole.is_empty() && filter.source_document_id.is_some() {
-            return Err(Error::cost_source_document_filter_unsupported());
+            return Err(crate::errors::cost_source_document_filter_unsupported());
         }
         Ok(Self { root, sales, whole })
     }

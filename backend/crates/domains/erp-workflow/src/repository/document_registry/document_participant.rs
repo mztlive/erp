@@ -103,3 +103,20 @@ impl DocumentParticipantRepositoryExt for Repository<'_, DocumentParticipant> {
             .await
     }
 }
+
+/// 历史参与授权关联当前行的单据 ID。
+pub fn history_participant_filter(
+    context: &erp_identity::entity::authorization::AccessContext,
+) -> erp_identity::ports::QueryFragment {
+    use erp_identity::ports::QueryFragment;
+    use mongodb::Database;
+
+    use crate::repository::DocumentRegistryExt;
+    QueryFragment::Exists {
+        collection: Database::DOCUMENT_PARTICIPANTS.into(),
+        bindings: doc! {"document":"$id"},
+        pipeline: vec![
+            doc! {"$match":{"participant_user_id":context.actor.id(),"deleted_at":0,"$expr":{"$eq":["$document_id","$$document"]}}},
+        ],
+    }
+}

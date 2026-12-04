@@ -1,8 +1,7 @@
 //! 开票审批唯一来源的当前生效销售资料，不改写历史申请快照。
 
 use application_core::AuditActor;
-use erp_read_sales::sales_center::approval_source_sales::{ApprovalSourceSalesOrder, sources};
-use erp_read_sales::sales_center::materials::revision_materials;
+use erp_sales::ports::materials::RevisionMaterialsReader;
 use erp_workflow::WorkflowAuthorizationPort;
 use erp_workflow::entity::approval_integration::ApprovalMaterialFile;
 use erp_workflow::entity::approval_integration::display_snapshot::ApprovalRelatedSalesSnapshot;
@@ -15,8 +14,9 @@ use persistence_core::{Executor, Transactional};
 use serde::Serialize;
 
 use super::source;
+use crate::Result;
 use crate::workbench::approval_materials::related_sales::material_unavailable;
-use crate::{Error, Result};
+use crate::workbench::approval_source_sales::{ApprovalSourceSalesOrder, sources};
 
 /// 当前生效版本的完整单据和受限附件目录，明确独立于提交快照。
 #[derive(Debug, Serialize)]
@@ -37,13 +37,13 @@ fn reference(
     file_id: &str,
 ) -> Result<ApprovalMaterialFile> {
     if source_revision != revision_id {
-        return Err(Error::sales_revision_changed());
+        return Err(crate::errors::sales_revision_changed());
     }
     files
         .iter()
         .find(|file| file.file_asset_id.as_ref() == file_id)
         .cloned()
-        .ok_or_else(Error::sales_revision_attachment_not_found)
+        .ok_or_else(crate::errors::sales_revision_attachment_not_found)
 }
 
 // 读取开票核对时，在冻结提交资料之外补充当前销售依据，业务不可用不影响原资料。
@@ -55,15 +55,16 @@ fn reference(
 //
 // 失败边界：
 // 数据库等基础设施错误继续传播。
-pub async fn optional_sales_basis(
+pub(in crate::workbench) async fn optional_sales_basis(
     db: &Database,
     materials: &ApprovalMaterialsView,
+    revision_materials: RevisionMaterialsReader,
     executor: &mut dyn Executor,
 ) -> Result<(Option<InvoiceSalesBasis>, Option<String>)> {
     if materials.document_type != "sales_invoice_request" {
         return Ok((None, None));
     }
-    match sales_basis(db, materials, executor).await {
+    match sales_basis(db, materials, revision_materials, executor).await {
         Ok(basis) => Ok((Some(basis), None)),
         Err(error) => {
             material_unavailable(error)?;
@@ -83,6 +84,7 @@ pub async fn optional_sales_basis(
 pub(crate) async fn sales_basis(
     db: &Database,
     materials: &ApprovalMaterialsView,
+    revision_materials: RevisionMaterialsReader,
     executor: &mut dyn Executor,
 ) -> Result<InvoiceSalesBasis> {
     let (request, _) = source::bound_request(db, materials, executor).await?;
@@ -91,7 +93,7 @@ pub(crate) async fn sales_basis(
     let sales_order = sources(db, std::slice::from_ref(&source), executor)
         .await?
         .pop()
-        .ok_or_else(Error::source_sales_revision_missing)?;
+        .ok_or_else(crate::errors::source_sales_revision_missing)?;
 
     let (files, unavailable_reason) = match revision_materials(db, &revision, executor).await {
         Ok(materials) => (materials.files, None),
@@ -127,6 +129,7 @@ pub async fn invoice_sales_reference<A: WorkflowAuthorizationPort>(
     instance_id: &str,
     revision_id: &str,
     file_id: &str,
+    revision_materials: RevisionMaterialsReader,
 ) -> Result<ApprovalMaterialFile> {
     let (db, runtime, actor) = (db.clone(), runtime.clone(), actor.clone());
     let (instance_id, revision_id, file_id) =
@@ -136,7 +139,7 @@ pub async fn invoice_sales_reference<A: WorkflowAuthorizationPort>(
         .with_transaction(move |executor| {
             Box::pin(async move {
                 let materials = runtime.materials_with(&actor, &instance_id, executor).await?;
-                let basis = sales_basis(&db, &materials, executor).await?;
+                let basis = sales_basis(&db, &materials, revision_materials, executor).await?;
                 reference(&basis.source.revision_id, &basis.files, &revision_id, &file_id)
             })
         })
@@ -148,6 +151,7 @@ mod tests {
     use erp_core::ids::FileAssetId;
 
     use super::*;
+    use crate::Error;
 
     fn file() -> ApprovalMaterialFile {
         ApprovalMaterialFile {

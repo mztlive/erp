@@ -6,17 +6,17 @@ use std::hash::{Hash, Hasher};
 use application_core::{AuditActor, PageView};
 use async_trait::async_trait;
 use erp_permissions::sales_order as sales_order_permissions;
-use erp_read_sales::sales_center::access::{SalesAccess, SalesReadContext};
-use erp_read_sales::sales_center::customers::keyword_search;
 use erp_sales::dto::sales_order::SalesOrderListParams;
 use erp_sales::repository::sales_order::SalesOrderRow;
 use erp_sales::repository::sales_order::scope::SalesVersion;
 use erp_sales::service::sales_order::SalesOrderService;
+use erp_sales::service::sales_order::access::{SalesAccess, SalesReadContext};
 use persistence_core::{Executor, Transactional};
 use serde::Serialize;
 
 use super::SalesOrderReadService;
 use super::dto::SalesOrderView;
+use crate::sales_center::customers::keyword_search;
 use crate::{Error, Result};
 
 mod export;
@@ -88,7 +88,7 @@ impl SalesOrderReadService {
         params: &SalesListParams,
         actor: &AuditActor,
     ) -> Result<SalesListView> {
-        let service = Self::new(self.db.clone(), self.authorization.clone());
+        let service = self.clone();
         let params = params.clone();
         let actor = actor.clone();
         self.db
@@ -156,7 +156,7 @@ async fn read_list(
     executor: &mut dyn Executor,
 ) -> Result<SalesListView> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::sales_order_list_unavailable());
+        return Err(crate::errors::sales_order_list_unavailable());
     }
 
     let snapshot = reader.load(params, actor, executor).await?;
@@ -202,12 +202,12 @@ async fn requested_business_org_units(
 ) -> Result<Option<Vec<String>>> {
     let Some(org_ids) = &params.org_unit_ids else {
         if params.include_descendants == Some(true) {
-            return Err(Error::organization_required_for_descendants());
+            return Err(erp_identity::query_errors::organization_required_for_descendants());
         }
         return Ok(None);
     };
     if params.include_descendants == Some(true) && org_ids.as_slice().is_empty() {
-        return Err(Error::organization_required_for_descendants());
+        return Err(erp_identity::query_errors::organization_required_for_descendants());
     }
     let expanded = access
         .expand_org_units(org_ids.as_slice(), params.include_descendants.unwrap_or(false), executor)

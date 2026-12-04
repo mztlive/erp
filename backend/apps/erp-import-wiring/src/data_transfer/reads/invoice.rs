@@ -10,7 +10,7 @@ use erp_identity::repository::prelude::*;
 use erp_party::repository::prelude::*;
 use erp_party::{AddressType, PartyAddress, PartyBankAccount, PartyContact, PartyExt, SensitiveDataCodec};
 use erp_permissions::{customer, party, payable};
-use erp_read_core::Error as FundsError;
+use erp_query_error::Error as FundsError;
 use erp_read_finance::finance::funds_scope::ScopedInvoiceRequestRow;
 use erp_sales::repository::SalesOrderExt;
 use erp_workflow::entity::work_item::WorkItemType;

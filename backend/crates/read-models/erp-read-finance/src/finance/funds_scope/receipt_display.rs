@@ -29,7 +29,8 @@ impl FundsAccess {
         let party_ids = rows.iter().filter_map(|row| row.counterparty_party_id.clone()).collect::<Vec<_>>();
         let names = self.party_legal_names(&party_ids, executor).await?;
 
-        let customer_ids = erp_read_core::dedup_sorted(rows.iter().filter_map(|row| row.customer_id.clone()));
+        let customer_ids =
+            application_core::dedup_sorted(rows.iter().filter_map(|row| row.customer_id.clone()));
         let mut customer_names = HashMap::new();
         if !customer_ids.is_empty() {
             let keys = customer_ids.into_iter().map(CustomerAccountId::new).collect::<Vec<_>>();

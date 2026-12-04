@@ -6,9 +6,11 @@ pub mod delivery_coverage;
 pub mod delivery_policy;
 mod errors;
 pub mod field_update;
+pub mod file_reference;
 pub mod identity;
 pub mod ids;
 pub mod money;
+pub mod product_kind;
 pub mod region;
 pub mod validation;
 

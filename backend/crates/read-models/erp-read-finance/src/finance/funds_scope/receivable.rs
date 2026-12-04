@@ -1,15 +1,17 @@
 //! 应收子账范围查询。
 
 use application_core::AuditActor;
-use erp_core::common::time::BusinessDate;
+use erp_core::common::time::{BusinessDate, Instant};
 use erp_core::ids::CustomerAccountId;
 use erp_core::money::Amount;
+use erp_customer::CustomerAccess;
 use erp_finance::dto::receivable::ReceivableAccountListParams;
 use erp_finance::entity::receivable::ReceivableAccount;
 use erp_finance::repository::prelude::*;
 use erp_finance::repository::{CustomerCenterReceivableRow, ReceivableExt};
-use erp_permissions::receivable as receivable_permissions;
+use erp_permissions::{customer as customer_permissions, receivable as receivable_permissions};
 use persistence_core::{Executor, Transactional};
+use serde::Serialize;
 use validator::Validate;
 
 use super::SalesSourceFact;
@@ -22,8 +24,65 @@ mod list;
 
 use list::{receivable_page_rows, receivable_summary};
 
+/// 客户中心应收跨账户汇总。
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct CustomerCenterReceivableView {
+    pub receivable_balance: Amount,
+    pub overdue_amount: Amount,
+    pub open_invoiceable_total: Amount,
+    pub earliest_overdue_date: Option<BusinessDate>,
+    pub projected_at: Instant,
+}
+
 /// M07 应收子账范围查询：负责销售与登记经办人分别查询，同一事务内解析与取数。
 impl FundsAccess {
+    /// 展示客户中心应收指标时，先在同一事务确认客户可读，再按财务来源范围汇总余额、逾期、可开票金额和最早逾期日。
+    ///
+    /// # 参数
+    /// * `customer_id` - 客户 ID
+    /// * `actor` - 同一读取事务内重验客户及应收来源范围的操作人
+    ///
+    /// # 返回
+    /// 返回跨应收账户的余额、逾期金额、可开票合计和最早逾期日。
+    ///
+    /// # 错误
+    /// 客户不存在或聚合读取失败时返回错误。
+    ///
+    /// # 关键业务约束
+    /// 客户对象 `customer:detail` 与应收 `receivable_account:list` 缺一不可；
+    /// 只汇总 FundsAccess 证明属于允许来源的应收子账。
+    pub async fn customer_receivable(
+        &self,
+        customers: CustomerAccess,
+        customer_id: &str,
+        actor: &AuditActor,
+    ) -> Result<CustomerCenterReceivableView> {
+        let this = self.clone();
+        let actor = actor.clone();
+        let customer_id = customer_id.to_string();
+        let row = self
+            .db
+            .client()
+            .clone()
+            .with_transaction(move |executor| {
+                Box::pin(async move {
+                    customers
+                        .require_with(actor.clone(), &customer_permissions::DETAIL, &customer_id, executor)
+                        .await?;
+                    this.customer_receivable_summary(&customer_id, &actor, executor).await
+                })
+            })
+            .await?;
+
+        Ok(CustomerCenterReceivableView {
+            receivable_balance: row.receivable_balance,
+            overdue_amount: row.overdue_amount,
+            open_invoiceable_total: row.open_invoiceable_total,
+            earliest_overdue_date: row.earliest_overdue_date,
+            projected_at: Instant::now(),
+        })
+    }
+
     /// 生成应收子账视图时，在同一事务按正式应收来源范围读取客户汇总。
     ///
     /// # 参数
@@ -132,13 +191,13 @@ impl FundsAccess {
             .find_by_id(id, executor)
             .await
             .map_err(Error::from)?
-            .ok_or_else(Error::receivable_account_not_found)?;
+            .ok_or_else(crate::errors::receivable_account_not_found)?;
 
         let order = authorization
             .sales_scope()?
             .sales_fact(&self.db, account.sales_order_id.as_ref(), executor)
             .await?
-            .ok_or_else(Error::receivable_sales_order_not_accessible)?;
+            .ok_or_else(crate::errors::receivable_sales_order_not_accessible)?;
         let facts = FundsLinkedFacts {
             owner_user_id: Some(order.owner_user_id.clone()),
             business_org_unit_id: Some(order.business_org_unit_id.clone()),

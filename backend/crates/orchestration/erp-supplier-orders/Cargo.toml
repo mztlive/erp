@@ -20,7 +20,7 @@ erp-permissions = { workspace = true }
 erp-integration = { workspace = true }
 erp-party = { workspace = true }
 erp-procurement = { workspace = true }
-erp-read-core = { workspace = true }
+erp-query-error = { workspace = true }
 erp-read-finance = { workspace = true }
 erp-read-purchase = { workspace = true }
 erp-read-supplier = { workspace = true }

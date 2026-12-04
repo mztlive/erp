@@ -14,20 +14,20 @@ use erp_core::ids::{BusinessDocumentId, PurchaseOrderId, ReceivableAccountId};
 use erp_finance::entity::receivable::{InvoiceDirection, InvoiceStatus};
 use erp_finance::repository::ReceivableExt;
 use erp_finance::repository::prelude::*;
+pub use erp_finance::service::payable::purchase_payments::FulfillmentRequestView;
+use erp_finance::service::payable::purchase_payments::payment_records;
 use erp_fulfillment::repository::FulfillmentExt;
-use erp_read_core::ports::work_item_authorization::WorkItemAuthorizationReadPort;
-pub use erp_read_finance_facts::document_files::FinancialFileView;
-use erp_read_finance_facts::document_files::readable_file;
-pub use erp_read_finance_facts::purchase_payments::FulfillmentRequestView;
-use erp_read_finance_facts::purchase_payments::payment_records;
 use erp_support::FileAssetExt;
 use erp_support::repository::prelude::*;
+pub use erp_support::service::file_asset::document_files::FinancialFileView;
+use erp_support::service::file_asset::document_files::{payment_receipt, readable_file};
 use erp_workflow::WorkItemType;
+use erp_workflow::ports::work_item_authorization::WorkItemAuthorizationReadPort;
 pub use fulfillment_payment::FulfillmentPaymentView;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 从已授权业务来源读取财务文件的组合服务。
 #[derive(Clone)]
@@ -153,12 +153,12 @@ impl BusinessFinanceFiles {
         executor: &mut dyn Executor,
     ) -> Result<Vec<FinancialFileView>> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::fulfillment_receipt_unavailable());
+            return Err(crate::errors::fulfillment_receipt_unavailable());
         }
 
         let (task, access) = auth.authorize(task_id, actor, executor).await?;
         if task.work_item_type != WorkItemType::FulfillmentOperation {
-            return Err(Error::purchase_fulfillment_task_not_visible());
+            return Err(crate::errors::purchase_fulfillment_task_not_visible());
         }
 
         let purchase_id =
@@ -176,7 +176,7 @@ impl BusinessFinanceFiles {
         id: &str,
         executor: &mut dyn Executor,
     ) -> Result<PurchaseOrderId> {
-        let missing = || Error::purchase_fulfillment_source_not_found();
+        let missing = || crate::errors::purchase_fulfillment_source_not_found();
         match kind {
             "purchase_receipt" => Ok(self
                 .db
@@ -218,12 +218,21 @@ impl BusinessFinanceFiles {
         executor: &mut dyn Executor,
     ) -> Result<Vec<FinancialFileView>> {
         let mut seen_assets = BTreeSet::new();
-        Ok(payment_records(&self.db, purchase_id, executor)
-            .await?
-            .into_iter()
-            .filter_map(|row| row.receipt)
-            .filter(|file| seen_assets.insert(file.file_asset_id.clone()))
-            .collect())
+        let mut files = Vec::new();
+        for (payment, _) in payment_records(&self.db, purchase_id, executor).await? {
+            let receipt = payment_receipt(
+                &self.db,
+                &payment.base.id,
+                &payment.payment_no,
+                payment.bank_receipt_asset_id.as_ref(),
+                executor,
+            )
+            .await?;
+            if let Some(file) = receipt.filter(|file| seen_assets.insert(file.file_asset_id.clone())) {
+                files.push(file);
+            }
+        }
+        Ok(files)
     }
 }
 
@@ -252,7 +261,7 @@ pub fn matching_file<'a>(
     files
         .iter()
         .find(|file| file.document_id == document_id && asset_id.is_none_or(|id| file.file_asset_id == id))
-        .ok_or_else(Error::financial_file_not_downloadable)
+        .ok_or_else(crate::errors::financial_file_not_downloadable)
 }
 
 #[cfg(test)]
@@ -263,12 +272,13 @@ mod tests {
     use erp_core::AccountKind;
     use erp_identity::CompiledAccess;
     use erp_identity::testing::unavailable_authorization;
-    use erp_read_core::ports::work_item_authorization::AuthorizedTaskFact;
     use erp_support::{FileAsset, SecurityScanStatus};
+    use erp_workflow::ports::work_item_authorization::AuthorizedTaskFact;
     use persistence_core::ReadExecutor;
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
+    use crate::Error;
 
     struct DeniedTask {
         executors: Mutex<Vec<usize>>,

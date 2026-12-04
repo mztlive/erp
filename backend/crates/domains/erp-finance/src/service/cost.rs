@@ -431,3 +431,25 @@ mod tests {
 }
 
 pub mod supplier_settlement;
+
+/// 处理销售附加费用时，读取归属销售单的全部成本事实及分配。
+///
+/// # 参数
+/// * `sales_order_id` - 销售单
+///
+/// # 返回
+/// 返回成本事实及其分配。
+///
+/// # 错误
+/// 仓储读取失败时返回对应错误。
+pub async fn order_costs(
+    db: &Database,
+    sales_order_id: &str,
+    executor: &mut dyn Executor,
+) -> Result<(Vec<CostEntry>, Vec<CostAllocation>)> {
+    let allocations =
+        db.cost_allocations().profit_loss_allocations(&[sales_order_id.to_string()], executor).await?;
+    let ids = allocations.iter().map(|line| line.cost_entry_id.to_string()).collect::<Vec<_>>();
+    let entries = db.cost_entries().profit_loss_entries(&ids, executor).await?;
+    Ok((entries, allocations))
+}

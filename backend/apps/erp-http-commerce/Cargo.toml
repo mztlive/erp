@@ -24,6 +24,7 @@ erp-permissions = { workspace = true }
 erp-procurement = { workspace = true }
 erp-read-catalog = { workspace = true }
 erp-read-customer = { workspace = true }
+erp-read-finance = { workspace = true }
 erp-read-fulfillment = { workspace = true }
 erp-read-reporting = { workspace = true }
 erp-read-sales = { workspace = true }

@@ -2,13 +2,14 @@
 
 use std::collections::HashMap;
 
+use application_core::dedup_trimmed_nonempty;
 use erp_catalog::CatalogExt;
 use erp_catalog::repository::prelude::*;
 use erp_core::ids::{SkuId, SkuRevisionId, SupplierAccountId, SupplierOfferingRevisionId};
 use erp_identity::AccessControlExt;
 use erp_identity::repository::prelude::*;
-use erp_read_catalog::supplier_names::current_legal_names_by_account_ids;
-use erp_read_core::dedup_trimmed_nonempty;
+use erp_party::PartyExt;
+use erp_supplier::SupplierExt;
 use erp_supply::dto::supplier_settlement::{SupplierSettlementItemView, SupplierSettlementStatementView};
 use erp_supply::repository::SupplierFulfillmentExt;
 use persistence_core::{Executor, NoTransaction};
@@ -80,7 +81,9 @@ impl SupplierSettlementReadService {
         let supplier_names = if supplier_ids.is_empty() {
             HashMap::new()
         } else {
-            current_legal_names_by_account_ids(&self.db, &supplier_ids, executor).await?
+            let references =
+                self.db.supplier().supplier_party_ids_by_account_ids(&supplier_ids, executor).await?;
+            self.db.party().current_legal_names_by_refs(references, executor).await?
         };
         let user_names = self.db.accounts().names_by_ids(&user_ids, executor).await?;
         Ok(StatementDisplayFacts { supplier_names, user_names })

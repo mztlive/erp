@@ -1,21 +1,23 @@
 //! 原命令授权事务内的应收子账投影；对外读取入口归 funds_scope。
 use std::collections::HashMap;
 
-use erp_core::ids::ReceivableEntryId;
+use erp_core::ids::{ReceivableAccountId, ReceivableEntryId};
 use erp_core::money::Amount;
 use erp_finance::dto::receivable::ReceivableEntryView;
-use erp_finance::entity::receivable::{EntryDirection, ReceivableEntry};
+use erp_finance::entity::receivable::{EntryDirection, ReceivableAccount, ReceivableEntry};
+use erp_finance::ports::receivable::ReceivableSnapshot;
 use erp_finance::repository::ReceivableExt;
 use erp_finance::repository::prelude::*;
-use erp_read_finance_facts::receivable::snapshot::{
-    invoice_fact_views, load_receivable_snapshot, receipt_fact_views, zero_amount,
-};
+use erp_finance::service::receivable::ReceivableService;
+use erp_finance::service::receivable::mapping::{invoice_fact_views, receipt_fact_views, zero_amount};
+use erp_sales::repository::SalesOrderExt;
+use mongodb::Database;
 use persistence_core::Executor;
 
 use super::ReceivableReadService;
+use crate::Result;
 use crate::finance::command_snapshot;
 use crate::finance::dto::ReceivableAccountView;
-use crate::{Error, Result};
 
 impl ReceivableReadService {
     /// 生成应收子账命令结果视图时，组合应收往来子账详情视图。
@@ -40,7 +42,7 @@ impl ReceivableReadService {
             .receivable_accounts()
             .find_by_id(&id, executor)
             .await?
-            .ok_or_else(Error::receivable_account_not_found)?;
+            .ok_or_else(crate::errors::receivable_account_not_found)?;
 
         let snapshot = load_receivable_snapshot(&self.db, &account, executor).await?;
         let entry_views = self.account_entry_views(&snapshot.entries, executor).await?;
@@ -117,4 +119,47 @@ impl ReceivableReadService {
             .collect();
         Ok(entry_views)
     }
+}
+
+/// 为财务销售快照取数时，读取当前销售版本、账户分录与票款分配。
+///
+/// # 参数
+/// * `account` - 应收子账。
+///
+/// # 返回
+/// 返回当前销售版本、账户分录与票款分配快照。
+///
+/// # 错误
+/// 来源销售单或当前正式版本不存在、销售单缺少当前正式版本、引用的回款或发票数量与事实不符，或仓储读取失败时返回错误。
+async fn load_receivable_snapshot(
+    db: &Database,
+    account: &ReceivableAccount,
+    executor: &mut dyn Executor,
+) -> Result<ReceivableSnapshot> {
+    let sales_order_id = account.sales_order_id.to_string();
+    let sales_order = db
+        .sales_orders()
+        .find_by_id(&sales_order_id, executor)
+        .await?
+        .ok_or_else(crate::errors::receivable_sales_order_not_found)?;
+    let current_sales_order_revision_id = sales_order
+        .stable
+        .current_revision_id
+        .ok_or_else(crate::errors::receivable_source_effective_revision_missing)?;
+    let current_revision = db
+        .sales_order_revisions()
+        .find_by_id(&current_sales_order_revision_id, executor)
+        .await?
+        .ok_or_else(crate::errors::source_sales_current_revision_not_found)?;
+
+    let account_id = ReceivableAccountId::new(account.base.id.clone());
+    let facts = ReceivableService::new(db.clone()).account_records(&account_id, executor).await?;
+    Ok(facts.into_snapshot(
+        current_sales_order_revision_id,
+        sales_order.order_no,
+        current_revision.revision.revision_no,
+        u64::try_from(current_revision.effective_at.unix_secs()).unwrap_or_default(),
+        current_revision.customer_snapshot.customer_name,
+        current_revision.settlement_party_snapshot.map(|snapshot| snapshot.settlement_party_name),
+    ))
 }

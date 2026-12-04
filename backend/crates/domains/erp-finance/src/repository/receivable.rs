@@ -26,7 +26,7 @@ pub use receipt_capacity::ReceiptCapacityRepositoryExt;
 pub mod customer_center;
 
 mod snapshot;
-pub use snapshot::{ReceivableAccountSnapshotExt, ReceivableEntrySnapshotExt};
+pub use snapshot::{ReceivableAccountSnapshotExt, ReceivableEntrySnapshotExt, ReceivableSnapshotFacts};
 
 mod sales_order_summary;
 pub use account::{

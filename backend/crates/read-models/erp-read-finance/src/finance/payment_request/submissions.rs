@@ -11,7 +11,7 @@ use super::previews::frozen_previews;
 use super::{
     PaymentRequestMaterialReference, PurchasePaymentRequestReadService, PurchasePaymentRequestSubmissionView,
 };
-use crate::{Error, Result};
+use crate::Result;
 
 impl PurchasePaymentRequestReadService {
     /// 处理付款申请不可变提交时，给出指定提交版本的完整原审核材料，重新提交不得改变旧结果。
@@ -112,10 +112,10 @@ impl PurchasePaymentRequestReadService {
                         == Some(snapshot.approval_instance_id.as_str())
             })
             .map(|snapshot| snapshot.request)
-            .ok_or_else(Error::payment_submission_not_visible)?;
+            .ok_or_else(crate::errors::payment_submission_not_visible)?;
 
         if !self.readable(&request, &scope, executor).await? {
-            return Err(Error::payment_submission_not_visible());
+            return Err(crate::errors::payment_submission_not_visible());
         }
         Ok((request, scope))
     }
@@ -129,6 +129,7 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
+    use crate::Error;
 
     #[tokio::test]
     async fn historical_submission_authorization_failure_stops_before_frozen_request_reads() {

@@ -1,4 +1,4 @@
-use erp_read_core::Error;
+use erp_query_error::Error;
 
 pub(crate) fn approval_history_limit() -> Error {
     Error::ValidationError("审批历史过多，请按单据查看".into())

@@ -5,10 +5,12 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use erp_catalog::CatalogExt;
-use erp_procurement::entity::procurement_responsibility::ProcurementResponsibilityRuleSet;
+use erp_catalog::repository::catalog::sku_categories::SkuCategoryReader;
+use erp_procurement::entity::procurement_responsibility::{
+    ProcurementResponsibilityRuleSet, ensure_authorized_count, matches_procurement_owner,
+};
 use erp_procurement::repository::ProcurementResponsibilityExt;
 use erp_procurement::repository::prelude::*;
-use erp_read_catalog::catalog_center::{SkuProcurementOwners, ensure_authorized_count};
 use erp_supply::SupplierOfferingExt;
 use erp_supply::repository::supplier_offering::procurement::ProcurementOfferingRepositoryExt;
 use mongodb::Database;
@@ -91,7 +93,7 @@ impl OfferingProcurementOwners for MongoOfferingProcurementOwners {
             .collect::<HashSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
-        let mut matcher = SkuProcurementOwners::load(&self.db, &product_ids, executor).await?;
+        let mut matcher = SkuCategoryReader::load(&self.db, &product_ids, executor).await?;
         let rule_set = ProcurementResponsibilityRuleSet::new(&rules);
         let sku_by_id: HashMap<_, _> = skus.iter().map(|sku| (sku.id.as_str(), sku)).collect();
 
@@ -100,7 +102,9 @@ impl OfferingProcurementOwners for MongoOfferingProcurementOwners {
             let Some(sku) = sku_by_id.get(offering.sku_id.as_str()) else {
                 continue;
             };
-            if matcher.matching_product_id(sku, &rule_set, &wanted).await.is_some() {
+            if let Some((kind, chain)) = matcher.category(sku).await
+                && matches_procurement_owner(kind, &sku.id, chain, &rule_set, &wanted)
+            {
                 matched.insert(offering.id);
             }
         }

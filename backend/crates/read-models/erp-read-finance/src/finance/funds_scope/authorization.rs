@@ -6,14 +6,13 @@ use std::future::Future;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use application_core::{AuditActor, EmptyScopeVersion, ScopeVersion};
+use application_core::{AuditActor, EmptyScopeVersion, ScopeVersion, ensure_deep_page};
 use erp_core::common::time::Instant;
 use erp_core::money::Amount;
 use erp_finance::ports::funds_scope::FundsDataScopePort;
 use erp_finance::service::receivable::mapping::zero_amount;
 use erp_identity::{AuthorizationService, CompiledAccess};
 use erp_permissions::Permission as AccessPermission;
-use erp_read_core::ensure_deep_page;
 use mongodb::Database;
 use persistence_core::Executor;
 use serde::Serialize;
@@ -55,7 +54,7 @@ impl FundsAuthorization {
     //
     // 没有真实根凭证时拒绝。
     pub(crate) fn root_access(&self) -> Result<&CompiledAccess> {
-        self.access.as_deref().ok_or_else(Error::funds_root_access_proof_missing)
+        self.access.as_deref().ok_or_else(crate::errors::funds_root_access_proof_missing)
     }
     // 处理财务来源范围时，读取本次已登记的销售来源固定投影计划。
     //
@@ -63,7 +62,7 @@ impl FundsAuthorization {
     //
     // 当前入口未登记销售来源时拒绝。
     pub(super) fn sales_scope(&self) -> Result<&SourceQuery> {
-        self.sales.as_ref().ok_or_else(Error::payment_source_sales_access_missing)
+        self.sales.as_ref().ok_or_else(crate::errors::payment_source_sales_access_missing)
     }
 }
 
@@ -333,7 +332,7 @@ pub fn summarize_matched_shares(
 /// # 错误
 /// 后续页缺少范围版本或版本为空时返回范围变化冲突错误。
 pub fn ensure_page(page: u64, version: Option<&str>) -> Result<()> {
-    ensure_deep_page(page, version)
+    Ok(ensure_deep_page(page, version)?)
 }
 
 /// 比较资金列表请求携带的范围版本与本次快照版本；失配时提示从第一页刷新。

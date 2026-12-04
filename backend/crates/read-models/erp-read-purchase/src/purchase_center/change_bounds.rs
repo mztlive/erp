@@ -14,6 +14,7 @@ use erp_procurement::entity::purchase_order::{
     ChangeQuantityBound, PurchaseLineType, PurchaseOrder, PurchaseOrderRevisionLine,
     build_change_quantity_bounds, rollup_by_stable_key,
 };
+use erp_procurement::ports::coverage::ProcurementCoveragePort;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
 use erp_sales::repository::SalesOrderExt;
@@ -57,23 +58,26 @@ pub struct ChangeQuantityFacts {
 /// 来源销售或当前版本缺失、覆盖事实不一致或仓储失败时返回错误。
 pub async fn load_change_quantity_facts(
     db: &Database,
+    coverage: &dyn ProcurementCoveragePort,
     order: &PurchaseOrder,
     executor: &mut dyn Executor,
 ) -> Result<ChangeQuantityFacts> {
-    load_quantity_facts(db, order, QuantityBasis::OriginalFulfillment, executor).await
+    load_quantity_facts(db, coverage, order, QuantityBasis::OriginalFulfillment, executor).await
 }
 
 /// 历史采购直退方案的读取与执行复用旧结算数量口径。
 pub(super) async fn load_legacy_quantity_facts(
     db: &Database,
+    coverage: &dyn ProcurementCoveragePort,
     order: &PurchaseOrder,
     executor: &mut dyn Executor,
 ) -> Result<ChangeQuantityFacts> {
-    load_quantity_facts(db, order, QuantityBasis::LegacySettlement, executor).await
+    load_quantity_facts(db, coverage, order, QuantityBasis::LegacySettlement, executor).await
 }
 
 async fn load_quantity_facts(
     db: &Database,
+    coverage: &dyn ProcurementCoveragePort,
     order: &PurchaseOrder,
     basis: QuantityBasis,
     executor: &mut dyn Executor,
@@ -82,17 +86,19 @@ async fn load_quantity_facts(
         .sales_orders()
         .find_by_id(order.sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(Error::source_sales_order_not_found)?;
+        .ok_or_else(erp_sales::query_errors::source_sales_order_not_found)?;
     let state = match basis {
-        QuantityBasis::OriginalFulfillment => load_purchase_source_state(db, &sales, executor).await?,
-        QuantityBasis::LegacySettlement => load_legacy_purchase_source_state(db, &sales, executor).await?,
+        QuantityBasis::OriginalFulfillment => load_purchase_source_state(coverage, &sales, executor).await?,
+        QuantityBasis::LegacySettlement => {
+            load_legacy_purchase_source_state(coverage, &sales, executor).await?
+        },
     };
 
     let current = order
         .stable
         .current_revision_id
         .as_deref()
-        .ok_or_else(Error::purchase_order_not_effective_for_change)?;
+        .ok_or_else(crate::errors::purchase_order_not_effective_for_change)?;
     let base_lines =
         db.purchase_order().list_revision_lines(&PurchaseOrderRevisionId::new(current), executor).await?;
     let mut quantities = load_original_fulfillment(db, order, executor).await?;
@@ -227,7 +233,8 @@ fn sum_by_line(rows: impl IntoIterator<Item = (String, Quantity)>) -> Result<Has
     let mut totals: HashMap<String, Decimal> = HashMap::new();
     for (line, value) in rows {
         let total = totals.entry(line).or_default();
-        *total = total.checked_add(value.to_decimal()).ok_or_else(Error::applied_quantity_overflow)?;
+        *total =
+            total.checked_add(value.to_decimal()).ok_or_else(crate::errors::applied_quantity_overflow)?;
     }
 
     totals

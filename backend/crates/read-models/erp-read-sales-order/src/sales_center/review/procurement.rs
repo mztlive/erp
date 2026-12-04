@@ -5,16 +5,18 @@ use std::collections::HashMap;
 use application_core::AuditActor;
 use erp_identity::AccessControlExt;
 use erp_identity::repository::prelude::*;
+use erp_party::PartyExt;
 use erp_procurement::entity::purchase_order::{
     PurchaseOrder, PurchaseSourceImpact, PurchaseSourceUpdate, PurchaseSourceUpdateStatus,
 };
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::purchase_source_update::list_by_trigger_change;
-use erp_read_purchase::purchase_center::repository::supplier_names::current_legal_names_by_account_ids;
-use erp_read_purchase::purchase_center::source_impact::predict_change_impacts;
+use erp_supplier::SupplierExt;
+mod prediction;
 use erp_sales::entity::sales_review::SalesChangeOrderStatus;
 use erp_sales::repository::SalesOrderExt;
 use persistence_core::Executor;
+use prediction::predict_change_impacts;
 
 use super::{
     SalesChangeOrderDetailView, SalesChangeProcurementItemView, SalesChangeProcurementView,
@@ -80,7 +82,8 @@ impl SalesChangeReadService {
         let Some(order) = self.db.sales_orders().find_by_id(sales_order_id, executor).await? else {
             return Ok(SalesChangeProcurementView::default());
         };
-        let (purchases, impacts) = predict_change_impacts(&self.db, &order, submission_id, executor).await?;
+        let (purchases, impacts) =
+            predict_change_impacts(&self.db, self.coverage.as_ref(), &order, submission_id, executor).await?;
         if !visible {
             return Ok(predicted_view(&impacts, None));
         }
@@ -107,7 +110,9 @@ impl SalesChangeReadService {
         executor: &mut dyn Executor,
     ) -> Result<HashMap<String, PurchaseLabel>> {
         let supplier_ids = purchases.iter().map(|order| order.supplier_id.clone()).collect::<Vec<_>>();
-        let suppliers = current_legal_names_by_account_ids(&self.db, &supplier_ids, executor).await?;
+        let references =
+            self.db.supplier().supplier_party_ids_by_account_ids(&supplier_ids, executor).await?;
+        let suppliers = self.db.party().current_legal_names_by_refs(references, executor).await?;
         let owner_ids = purchases.iter().filter_map(|order| order.owner_user_id.clone()).collect::<Vec<_>>();
         let owners = self.db.accounts().names_by_ids(&owner_ids, executor).await?;
         Ok(purchases

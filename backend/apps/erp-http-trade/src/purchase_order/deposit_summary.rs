@@ -4,7 +4,7 @@ use application_core::AuditActor;
 use erp_app::http::errors::Error;
 use erp_app::http::state::HttpState;
 use erp_permissions::{internal, supplier_deposit};
-use erp_read_core::Error as ReadError;
+use erp_query_error::Error as ReadError;
 use erp_read_purchase::purchase_center::dto::PurchaseOrderCenterView;
 use erp_supplier_orders::supplier_deposits::SupplierDepositReadAccess;
 use persistence_core::NoTransaction;

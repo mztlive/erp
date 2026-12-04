@@ -5,8 +5,8 @@ use erp_finance::entity::supplier_deposit::DepositExecutionFundsSummary;
 use erp_procurement::entity::purchase_order::{
     PurchaseFreightWaiver, PurchaseSourceResolution, SourceImpactReason, SupplyPriceBasis,
 };
-use erp_read_sales::sales_center::prices::SalesLinePrices;
 use erp_sales::entity::sales_order::SalesDeliveryAllocation;
+use erp_sales::service::sales_order::prices::SalesLinePrices;
 
 use super::*;
 use crate::OrderLineReturnQuantityView;

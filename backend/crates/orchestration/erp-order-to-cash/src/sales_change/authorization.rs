@@ -2,8 +2,8 @@
 
 use application_core::AuditActor;
 use erp_permissions::Permission;
-use erp_read_sales::sales_center::access::SalesAccess;
 use erp_sales::entity::sales_order::SalesOrder;
+use erp_sales::service::sales_order::access::SalesAccess;
 use persistence_core::Executor;
 
 use super::SalesChangeProcess;

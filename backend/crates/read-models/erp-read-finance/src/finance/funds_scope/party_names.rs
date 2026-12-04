@@ -24,7 +24,7 @@ impl FundsAccess {
         party_ids: &[String],
         executor: &mut dyn Executor,
     ) -> Result<HashMap<String, String>> {
-        let unique = erp_read_core::dedup_sorted(party_ids.iter().filter(|id| !id.is_empty()).cloned());
+        let unique = application_core::dedup_sorted(party_ids.iter().filter(|id| !id.is_empty()).cloned());
         if unique.is_empty() {
             return Ok(HashMap::new());
         }
@@ -72,7 +72,7 @@ impl FundsAccess {
         supplier_ids: &[String],
         executor: &mut dyn Executor,
     ) -> Result<HashMap<String, String>> {
-        let unique = erp_read_core::dedup_sorted(supplier_ids.iter().filter(|id| !id.is_empty()).cloned());
+        let unique = application_core::dedup_sorted(supplier_ids.iter().filter(|id| !id.is_empty()).cloned());
         if unique.is_empty() {
             return Ok(HashMap::new());
         }

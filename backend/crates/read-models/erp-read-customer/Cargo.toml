@@ -13,9 +13,7 @@ erp-customer = { workspace = true }
 erp-identity = { workspace = true }
 erp-party = { workspace = true }
 erp-permissions = { workspace = true }
-erp-read-core = { workspace = true }
-erp-read-finance = { workspace = true }
-erp-read-sales = { workspace = true }
+erp-query-error = { workspace = true }
 erp-sales = { workspace = true }
 mongodb = { workspace = true }
 persistence-core = { workspace = true }

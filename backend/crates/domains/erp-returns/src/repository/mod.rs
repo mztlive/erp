@@ -43,6 +43,7 @@ pub mod prelude {
         SupplierRefundPostedTotalsExt,
     };
 }
+pub mod procurement_source;
 pub mod purchase_return_quantities;
 pub mod returns;
 mod returns_posted_totals;

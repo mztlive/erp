@@ -16,7 +16,6 @@ mod previews;
 mod query;
 mod review;
 mod review_dto;
-mod source;
 mod submissions;
 
 use std::sync::Arc;
@@ -27,7 +26,6 @@ use erp_finance::ports::funds_scope::FailClosedFundsDataScopePort;
 pub use materials::PaymentRequestMaterialReference;
 use mongodb::Database;
 pub use review_dto::*;
-pub use source::freeze_payment_request_source;
 
 use crate::finance::funds_scope::FundsAccess;
 

@@ -20,7 +20,8 @@ use erp_customer::{
     RevealCustomerSensitiveRequest, SaveCustomerProfileRequest, UpdateCustomerRequest,
 };
 use erp_master_data::delete_customer;
-use erp_read_customer::{CustomerCenterReadService, CustomerCenterReceivableView, CustomerCenterRelatedView};
+use erp_read_customer::{CustomerCenterReadService, CustomerCenterRelatedView};
+use erp_read_finance::finance::funds_scope::CustomerCenterReceivableView;
 
 /// 接收完整客户建档请求并交由主数据 Process 原子写入，而不是从 HTTP 分别保存各部分资料。
 pub async fn customer_profile_create(
@@ -53,7 +54,7 @@ pub async fn customer_profile_detail(
     Ok(ApiResponse::ok_with_data(view))
 }
 
-/// 为客户中心加载近期合同和销售摘要及跨页指标，请求使用同一客户、合同和财务授权组合。
+/// 为客户中心加载近期合同和销售摘要及跨页指标，请求使用同一客户、合同和销售授权组合。
 pub async fn customer_center_related(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
@@ -64,7 +65,6 @@ pub async fn customer_center_related(
         state.application().authorization(),
         contract_access(state.application().db(), state.application().authorization()),
         customer_access(state.application().db(), state.application().authorization()),
-        funds_access(state.application().db(), state.application().authorization()),
     )
     .related(&id, &actor)
     .await?;
@@ -77,15 +77,10 @@ pub async fn customer_center_receivable(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<CustomerCenterReceivableView> {
-    let view = CustomerCenterReadService::new(
-        state.application().db(),
-        state.application().authorization(),
-        contract_access(state.application().db(), state.application().authorization()),
-        customer_access(state.application().db(), state.application().authorization()),
-        funds_access(state.application().db(), state.application().authorization()),
-    )
-    .receivable(&id, &actor)
-    .await?;
+    let app = state.application();
+    let view = funds_access(app.db(), app.authorization())
+        .customer_receivable(customer_access(app.db(), app.authorization()), &id, &actor)
+        .await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 

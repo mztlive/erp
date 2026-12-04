@@ -3,10 +3,9 @@
 use bpm::engine::DefinitionGraph;
 use bpm::model::SubjectRef;
 use erp_procurement::entity::purchase_order::{PurchaseChangeOrderStatus, PurchaseOrderStatus};
-use erp_read_approval::approval_runtime::{load_approval_summary, read_subject_ref};
-use erp_read_core::errors::procurement::PURCHASE_APPROVAL_DEFINITION_MISSING;
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
+use erp_workflow::service::approval::document_runtime::{load_approval_summary, read_subject_ref};
 use erp_workflow::service::approval::read::bound_definition_graph;
 use mongodb::Database;
 use persistence_core::Executor;
@@ -16,6 +15,7 @@ use super::approval::order::{
 };
 use super::dto::DocumentApprovalView;
 use crate::Result;
+use crate::errors::PURCHASE_APPROVAL_DEFINITION_MISSING;
 
 /// 为采购审批详情取数时，读取采购单详情的只读审批结构。
 ///
@@ -112,5 +112,5 @@ async fn load_bound_definition_graph(
 }
 // 处理采购审批详情时，生成采购审批主体，非法身份保持原参数错误。
 fn purchase_order_subject_ref(id: &str) -> Result<SubjectRef> {
-    read_subject_ref(DocumentType::PurchaseOrder, id)
+    read_subject_ref(DocumentType::PurchaseOrder, id).map_err(Into::into)
 }

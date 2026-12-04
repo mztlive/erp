@@ -3,11 +3,10 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use application_core::AuditActor;
-use erp_core::common::time::{BusinessDate, Instant};
+use erp_core::common::time::Instant;
 use erp_core::ids::BusinessDocumentId;
-use erp_identity::{AccessTarget, AuthorizationService};
-use erp_permissions::{internal, sales_inquiry as sales_inquiry_permissions};
-use erp_read_catalog::catalog_supply::CatalogSupplyRepository;
+use erp_identity::AuthorizationService;
+use erp_permissions::sales_inquiry as sales_inquiry_permissions;
 use erp_sales::dto::sales_inquiry::{InquiryProcurementView, InquirySalesView};
 use erp_sales::entity::sales_inquiry::{InquiryStatus, SalesInquiry};
 pub use erp_sales::repository::sales_inquiry::{InquiryDeadlineBucket, InquiryListSort};
@@ -23,7 +22,6 @@ use serde::{Deserialize, Serialize};
 
 mod access;
 mod authorization;
-mod template;
 use self::access::SalesInquiryAccess;
 use crate::{Result, errors};
 
@@ -166,24 +164,6 @@ fn ensure_task_snapshot(inquiry: &SalesInquiry, task: &WorkItem) -> Result<()> {
         _ => false,
     };
     if current { Ok(()) } else { Err(errors::inquiry_scope_changed()) }
-}
-
-/// 仅传入公司 SKU 稳定身份，不接受商品快照或价格。
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct InquiryTemplateProductsRequest {
-    pub sku_ids: Vec<String>,
-}
-
-/// 客户模板商品白名单；不含供给身份、采购价、供应商或内部附件。
-#[derive(Debug, Serialize)]
-pub struct InquiryTemplateProduct {
-    pub sku_id: String,
-    pub sku_code: String,
-    pub product_name: String,
-    pub specification: Option<String>,
-    pub unit: String,
-    pub unit_name: Option<String>,
 }
 
 /// 不缓存对象资格的询价读取用例。
@@ -577,47 +557,6 @@ impl InquiryReadService {
         Ok(())
     }
 
-    /// 依据当前商品选择资格重验模板商品，结果只包含对客字段。
-    ///
-    /// # 参数
-    /// `actor` 为当前销售，`ids` 为至多 1000 个唯一 SKU 稳定身份。
-    ///
-    /// # 返回
-    /// 全部可选商品的客户安全快照，不存在和无权采用统一语义。
-    ///
-    /// # 错误
-    /// 任一商品不可选、权限失效或数量超限时整体拒绝。
-    pub async fn template_products(
-        &self,
-        actor: &AuditActor,
-        ids: &[String],
-    ) -> Result<Vec<InquiryTemplateProduct>> {
-        validate_template_ids(ids)?;
-        let db = self.db.clone();
-        let authorization = self.authorization.clone();
-        let actor = actor.clone();
-        let ids = ids.to_vec();
-        self.db
-            .client()
-            .with_transaction(move |executor| {
-                Box::pin(async move {
-                    authorization
-                        .require(
-                            &actor,
-                            &internal::SALES_INQUIRY_TEMPLATE_PRODUCTS,
-                            AccessTarget::Operation,
-                            executor,
-                        )
-                        .await?;
-                    let rows = CatalogSupplyRepository::new(&db)
-                        .find_sellable_skus_by_ids(&ids, BusinessDate::today(), executor)
-                        .await?;
-                    InquiryTemplateProduct::from_selection(&ids, rows)
-                })
-            })
-            .await
-    }
-
     async fn owned_tasks(
         &self,
         actor: &AuditActor,
@@ -636,17 +575,6 @@ impl InquiryReadService {
             )
             .await?)
     }
-}
-
-fn validate_template_ids(ids: &[String]) -> Result<()> {
-    if ids.is_empty()
-        || ids.len() > 1000
-        || ids.iter().any(|id| id.trim().is_empty())
-        || ids.iter().collect::<BTreeSet<_>>().len() != ids.len()
-    {
-        return Err(errors::inquiry_template_product_selection_invalid());
-    }
-    Ok(())
 }
 
 fn parse_page_size(params: &InquiryListParams) -> Result<u32> {
@@ -826,7 +754,7 @@ mod tests {
         );
     }
     #[test]
-    fn paging_and_template_selection_fail_closed() {
+    fn paging_fails_closed() {
         assert!(validate_page(&InquiryListParams::default(), "v").is_ok());
         assert!(validate_page(&InquiryListParams { page: Some(2), ..Default::default() }, "v").is_err());
         assert!(
@@ -836,10 +764,6 @@ mod tests {
             )
             .is_ok()
         );
-
-        assert!(validate_template_ids(&[]).is_err());
-        assert!(validate_template_ids(&["sku".into(), "sku".into()]).is_err());
-        assert!(validate_template_ids(&["sku".into()]).is_ok());
     }
 
     #[test]

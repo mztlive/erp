@@ -10,7 +10,7 @@ use erp_app::http::extractor::{Json, Query};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
 use erp_approval_runtime::approval_materials::ApprovalMaterialTarget;
-use erp_read_sales_order::sales_center::approval_materials::copy_detail;
+use erp_read_workbench::workbench::document_materials::copy_detail;
 use erp_workflow::repository::approval_copy::CopyListQuery;
 use erp_workflow::service::approval::copies::CopyReadRequest;
 use serde::Deserialize;

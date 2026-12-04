@@ -7,6 +7,7 @@ use persistence_core::testing::SnapshotExecutor;
 
 use super::super::list_tests::presented_row;
 use super::*;
+use crate::Error;
 
 #[derive(Default)]
 struct Reader {

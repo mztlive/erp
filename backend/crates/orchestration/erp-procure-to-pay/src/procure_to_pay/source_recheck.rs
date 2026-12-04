@@ -34,7 +34,9 @@ pub(super) async fn ensure_source_unaffected(
         return Ok(());
     }
 
-    let state = load_purchase_source_state(db, &sales, executor).await?;
+    let state =
+        load_purchase_source_state(&crate::coverage::DatabaseCoverageSource::new(db), &sales, executor)
+            .await?;
     reject_if_affected(&state, order, message)
 }
 

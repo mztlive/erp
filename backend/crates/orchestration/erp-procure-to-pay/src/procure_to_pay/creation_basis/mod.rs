@@ -5,7 +5,7 @@
 //! 履约责任；一次依据命令只创建一张采购单，并在同一事务内提交审批。
 //!
 //! 供给、当前修订、可供投影与供应商结算事实由
-//! `erp_read_catalog::load_creation_basis_facts` 一次批量加载；拆单
+//! `erp_read_purchase::purchase_center::repository::load_creation_basis_facts` 一次批量加载；拆单
 //! 维度、稳定身份、产品类型映射、履约选项、成本选择、最大可创建数量与请求行
 //! 规范化由 `erp_procurement::entity::purchase_order::creation_basis` 领域值对象承担。组合流程
 //! 负责当前指针解析、任务归属与 RBAC、合格性筛选（条款有效期、AVAILABLE、

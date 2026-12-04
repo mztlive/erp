@@ -4,7 +4,7 @@ use erp_inventory::InventoryAction;
 use erp_inventory::repository::inventory::authorization::InventoryMapping;
 use erp_procurement::authorization::PurchaseMapping;
 use erp_read_finance::finance::funds_scope::FundsMapping;
-use erp_read_sales::sales_center::access::SalesMapping;
+use erp_sales::repository::sales_order::authorization::SalesMapping;
 use erp_warehouse::authorization::WarehouseMapping;
 use erp_workflow::authorization::approval_instances;
 use erp_workflow::ports::ApprovalSubjectFactsPort;
@@ -36,7 +36,14 @@ async fn real_financial_sources_get_separate_complete_models_without_widening_ex
     let mut roots: BTreeMap<String, Arc<dyn AccessMapping>> = BTreeMap::new();
     roots.insert(
         "sales_order".into(),
-        Arc::new(SalesMapping::new(db.clone(), "sales_order", "management_sales").unwrap()),
+        Arc::new(
+            SalesMapping::new(
+                erp_workflow::repository::document_registry::history_participant_filter,
+                "sales_order",
+                "management_sales",
+            )
+            .unwrap(),
+        ),
     );
     roots.insert("purchase_order".into(), Arc::new(PurchaseMapping::new("purchase_order").unwrap()));
     roots.insert(
@@ -55,7 +62,7 @@ async fn real_financial_sources_get_separate_complete_models_without_widening_ex
         "purchase_payment_request",
         "sales_invoice_request",
     ] {
-        roots.insert(resource.into(), Arc::new(FundsMapping::new(db.clone(), resource).unwrap()));
+        roots.insert(resource.into(), Arc::new(FundsMapping::new(resource).unwrap()));
     }
 
     let management = ApprovalManagementMapping::new(base, &roots).unwrap();

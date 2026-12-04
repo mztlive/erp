@@ -1,12 +1,14 @@
 use std::slice;
 
+use erp_approval_runtime::sales_materials::revision_materials;
 use erp_audit::AuditLog;
+use erp_party::PartyExt;
 use erp_permissions::{Permission, internal};
 use erp_procurement::entity::purchase_order::PurchaseChangeSubmissionLine;
 use erp_procurement::service::purchase_order::PurchaseOrderService;
 use erp_procurement::service::purchase_order::change::new_change;
-use erp_read_catalog::supplier_names::current_legal_names_by_account_ids;
 use erp_sales::entity::sales_order::SalesOrder;
+use erp_supplier::SupplierExt;
 use mongodb::Database;
 pub(in crate::procure_to_pay) mod recovery;
 
@@ -214,6 +216,8 @@ impl PurchaseOrderProcess {
             self.db.clone(),
             self.authorization.clone(),
             self.ports.scope.clone(),
+            revision_materials,
+            crate::coverage::DatabaseCoverageSource::shared(&self.db),
         );
         let id = change_id.to_owned();
         let actor = actor.clone();
@@ -424,9 +428,12 @@ impl PurchaseOrderProcess {
         order: &PurchaseOrder,
         executor: &mut dyn Executor,
     ) -> Result<String> {
-        let names =
-            current_legal_names_by_account_ids(&self.db, slice::from_ref(&order.supplier_id), executor)
-                .await?;
+        let references = self
+            .db
+            .supplier()
+            .supplier_party_ids_by_account_ids(slice::from_ref(&order.supplier_id), executor)
+            .await?;
+        let names = self.db.party().current_legal_names_by_refs(references, executor).await?;
         Ok(names
             .get(&order.supplier_id.to_string())
             .cloned()

@@ -5,16 +5,18 @@ use std::hash::{Hash, Hasher};
 use application_core::AuditActor;
 use erp_core::ids::PurchaseReturnOrderId;
 use erp_identity::AccessTarget;
+use erp_party::PartyExt;
 use erp_permissions::{internal, purchase_order as purchase_order_permissions};
 use erp_procurement::PurchaseResolvedScope;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
 use erp_procurement::repository::purchase_order::scope::PurchaseReadScope;
-use erp_read_purchase::purchase_center::access::PurchaseAccess;
+use erp_procurement::service::purchase_order::access::PurchaseAccess;
 use erp_returns::entity::returns::{PurchaseReturnLine, PurchaseReturnOrder};
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::prelude::*;
 use erp_returns::repository::returns::{PurchaseReturnOrderRow, PurchaseReturnVersion};
+use erp_supplier::SupplierExt;
 use erp_workflow::DocumentRegistryExt;
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::repository::prelude::*;
@@ -85,9 +87,9 @@ impl ReturnsReadService {
             .purchase_return_orders()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(Error::purchase_return_not_found)?;
+            .ok_or_else(erp_returns::query_errors::purchase_return_not_found)?;
         if order.purchase_order_id.as_ref() != source_id {
-            return Err(Error::purchase_return_result_source_mismatch());
+            return Err(crate::errors::purchase_return_result_source_mismatch());
         }
         purchase_return_order_with_lines(&self.db, order, executor).await
     }
@@ -118,7 +120,7 @@ impl ReturnsReadService {
         actor: &AuditActor,
     ) -> Result<PurchaseReturnListView> {
         let expected = params.scope_version.as_deref();
-        erp_read_core::ensure_deep_page(params.page.unwrap_or(1), expected)?;
+        application_core::ensure_deep_page(params.page.unwrap_or(1), expected)?;
         params.validate()?;
 
         let snapshot = self.purchase_return_list_snapshot(params, actor).await?;
@@ -157,7 +159,7 @@ impl ReturnsReadService {
         let first = self.load_authorized_purchase_return(id, actor).await?;
         let current = self.load_authorized_purchase_return(id, actor).await?;
         if first.1 != current.1 {
-            return Err(Error::purchase_return_scope_or_document_changed());
+            return Err(crate::errors::purchase_return_scope_or_document_changed());
         }
         Ok(first.0)
     }
@@ -308,12 +310,12 @@ async fn purchase_return_detail(
     let (context, scope) = access.resolve(actor, &purchase_order_permissions::DETAIL, executor).await?;
     let (identity, source_id) = authorized_returns::identity(db, id, &scope, executor)
         .await?
-        .ok_or_else(Error::purchase_return_not_visible)?;
+        .ok_or_else(crate::errors::purchase_return_not_visible)?;
     let source = db
         .purchase_orders()
         .find_authorized(&source_id, &scope, executor)
         .await?
-        .ok_or_else(Error::purchase_return_not_visible)?;
+        .ok_or_else(crate::errors::purchase_return_not_visible)?;
 
     let view = purchase_return_order_view(db, identity, executor).await?;
     let version = format!("{}:{}:{}", context.scope_version, source.base.id, source.base.version);
@@ -363,7 +365,7 @@ async fn list_query(
 // 超过 10000 行时返回原有查询上限错误。
 fn list_scope_version(scope_version: &str, versions: &[PurchaseReturnVersion]) -> Result<String> {
     if versions.len() > 10_000 {
-        return Err(Error::purchase_return_query_limit());
+        return Err(crate::errors::purchase_return_query_limit());
     }
     let mut fingerprint = DefaultHasher::new();
     versions.hash(&mut fingerprint);
@@ -452,7 +454,7 @@ async fn purchase_return_order_view(
         .purchase_return_orders()
         .find_by_id(&id, executor)
         .await?
-        .ok_or_else(Error::purchase_return_not_found)?;
+        .ok_or_else(erp_returns::query_errors::purchase_return_not_found)?;
     purchase_return_order_with_lines(db, order, executor).await
 }
 
@@ -521,13 +523,8 @@ pub async fn enrich_purchase_return_order_views(
     }
     supplier_ids.sort_by(|a, b| a.as_ref().cmp(b.as_ref()));
     supplier_ids.dedup();
-    let supplier_names =
-        erp_read_purchase::purchase_center::repository::supplier_names::current_legal_names_by_account_ids(
-            db,
-            &supplier_ids,
-            executor,
-        )
-        .await?;
+    let references = db.supplier().supplier_party_ids_by_account_ids(&supplier_ids, executor).await?;
+    let supplier_names = db.party().current_legal_names_by_refs(references, executor).await?;
     let case_ids: Vec<String> = views
         .iter()
         .filter_map(|v| v.sales_return_case_id.clone())

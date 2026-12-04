@@ -7,7 +7,7 @@ use erp_core::ids::{CustomerRefundId, PaymentReversalId, ReceiptReversalId, Supp
 use erp_finance::repository::{PayableExt, ReceivableExt};
 use erp_identity::entity::authorization::{AccessContext, RelatedObjects};
 use erp_identity::{AccessFactsPort, Error, ResourceTargets, Result};
-use erp_read_core::Error as ReadError;
+use erp_query_error::Error as ReadError;
 use erp_read_workbench::workbench::authority::WorkItemFactsReader;
 use erp_returns::repository::ReturnsExt;
 use erp_workflow::entity::document_registry::DocumentType;

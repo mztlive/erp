@@ -13,7 +13,7 @@ use persistence_core::{Executor, QueryFilter};
 use super::super::{FundsAuthorization, FundsLinkedCondition};
 use super::flow::{self, FlowHeader, FlowPage, FlowVersion, first, lookup};
 use super::{aggregate, linked_condition_document, source_stages};
-use crate::{Error, Result};
+use crate::Result;
 
 // 读取回款列表时，从最终授权与筛选的同一集合取当前页、总数、完整窄版本和份额汇总。
 //
@@ -46,7 +46,7 @@ pub(in crate::finance::funds_scope) async fn page(
             total: vec![],
             summary: vec![],
         });
-        snapshot.count().map_err(|_| Error::customer_receipt_query_limit())?;
+        snapshot.count().map_err(|_| crate::errors::customer_receipt_query_limit())?;
 
         let mut stages = pipeline(query, filter, authorization, condition, false);
         stages.extend(flow::header_stages(sort(query)));

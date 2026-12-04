@@ -174,3 +174,5 @@ mod tests {
         ));
     }
 }
+
+pub use document_participant::history_participant_filter;

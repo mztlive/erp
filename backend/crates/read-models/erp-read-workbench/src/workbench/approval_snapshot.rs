@@ -11,7 +11,7 @@ use persistence_core::Executor;
 
 use super::facts::object_policy;
 use super::{ObjectKind, WorkbenchFactsReader, WorkbenchObjectFactMap, WorkbenchSubjectDisplay};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 生成审批展示快照视图时，在已授权提交的事务内捕获当前业务展示，不读取历史覆盖，也不授予任何权限。
 ///
@@ -32,17 +32,17 @@ pub async fn capture_approval_display(
     executor: &mut dyn Executor,
 ) -> Result<ApprovalDisplaySnapshot> {
     let policy = object_policy(WorkItemType::DocumentApproval, document_type.as_str())
-        .ok_or_else(Error::approval_summary_unsupported)?;
+        .ok_or_else(crate::errors::approval_summary_unsupported)?;
     let key = (policy.object_kind, id.to_owned());
     let reader = WorkbenchFactsReader::new(db);
     let mut facts = reader.load_live_object_facts(&HashSet::from([key.clone()]), executor).await?;
-    let fact = facts.remove(&key).ok_or_else(Error::approval_document_missing)?;
+    let fact = facts.remove(&key).ok_or_else(crate::errors::approval_document_missing)?;
 
     let snapshot = ApprovalDisplaySnapshot {
         root_document_id: fact.display.root_document_id,
         counterparty_label: fact.display.counterparty_label,
         impact_summary: fact.display.impact_summary,
-        source: fact.display.brief_source.ok_or_else(Error::approval_document_summary_missing)?,
+        source: fact.display.brief_source.ok_or_else(crate::errors::approval_document_summary_missing)?,
         invoice_request: None,
         source_sales: Vec::new(),
     };

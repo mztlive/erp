@@ -20,7 +20,7 @@ use super::super::{FundsAuthorization, FundsLinkedCondition};
 use super::invoice_sources::{allocation_lookup, purchase_stages, sales_stages};
 use super::invoice_summary::{InvoiceSummaryHeader, InvoiceSummaryRow, invoice_summary, summary_rows};
 use super::{aggregate, page_only_facet, sort_document};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 一拍数据库结果；完整实体只在当前页，完整金额流只用于汇总。
 #[derive(Debug, Default, Deserialize)]
@@ -108,7 +108,7 @@ impl InvoiceSnapshot {
     /// `versions` 达到 10000 条时返回校验错误，文案为发票查询超过上限。
     pub fn ensure_bounded(&self) -> Result<()> {
         if self.versions.len() >= 10_000 {
-            return Err(Error::invoice_query_limit());
+            return Err(crate::errors::invoice_query_limit());
         }
         Ok(())
     }
@@ -264,7 +264,7 @@ async fn invoice_page(
     let mut result =
         aggregate(db.collection::<Document>(<Database as ReceivableExt>::INVOICES), pipeline, executor)
             .await?;
-    result.pop().ok_or_else(Error::invoice_page_projection_missing)
+    result.pop().ok_or_else(crate::errors::invoice_page_projection_missing)
 }
 
 // 组装发票授权分页的聚合管道时，所有来源存在性、授权和用户条件均先于页、计数和汇总。
@@ -406,6 +406,7 @@ mod tests {
     use std::collections::hash_map::DefaultHasher;
 
     use super::*;
+    use crate::Error;
 
     // 验证发票授权分页：主表登记人筛选与领域已有条件求交，空经办人集合仍为零匹配条件。
     #[test]

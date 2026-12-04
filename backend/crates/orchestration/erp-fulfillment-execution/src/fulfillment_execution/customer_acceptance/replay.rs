@@ -12,7 +12,7 @@ use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::entity::authorization::{FactValue, ObjectFacts};
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::{Permission, fulfillment, internal, sales_order};
-use erp_read_sales::sales_center::access::SalesAccess;
+use erp_sales::service::sales_order::access::SalesAccess;
 use erp_workflow::repository::prelude::*;
 use erp_workflow::{WorkItem, WorkItemExt, WorkItemType};
 use mongodb::Database;

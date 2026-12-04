@@ -40,10 +40,16 @@ impl ApprovalMaterialTarget<'_> {
         }
 
         match self.source_revision_id {
-            Some(revision) => {
-                Ok(invoice_sales_reference(db, runtime, actor, self.instance_id, revision, self.file_id)
-                    .await?)
-            },
+            Some(revision) => Ok(invoice_sales_reference(
+                db,
+                runtime,
+                actor,
+                self.instance_id,
+                revision,
+                self.file_id,
+                crate::sales_materials::revision_materials,
+            )
+            .await?),
             None => Ok(runtime.material_reference(actor, self.instance_id, self.file_id).await?),
         }
     }

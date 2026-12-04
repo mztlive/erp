@@ -28,6 +28,19 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 use crate::errors::{Error, Result};
 
+/// 锁定 SKU 修订的四项参考价；缺失价格或起订量保持为空。
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct SkuReferencePrices {
+    /// 一件代发含税参考价。
+    pub sales_visible_price_gross: Option<Amount>,
+    /// 集采含税参考价。
+    pub bulk_price_gross: Option<Amount>,
+    /// 集采价起订数量。
+    pub bulk_min_quantity: Option<Quantity>,
+    /// 市场含税参考价。
+    pub market_price: Option<Amount>,
+}
+
 /// 金额小数位（人民币元）。
 const AMOUNT_SCALE: u32 = 2;
 

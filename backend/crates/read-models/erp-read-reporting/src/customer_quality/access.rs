@@ -9,8 +9,8 @@ use application_core::AuditActor;
 use erp_customer::CustomerAccess;
 use erp_identity::AuthorizationService;
 use erp_permissions::internal;
-use erp_read_sales::sales_center::access::{SalesAccess, SalesReadContext};
 use erp_sales::repository::sales_order::scope::SalesReadScope;
+use erp_sales::service::sales_order::access::{SalesAccess, SalesReadContext};
 use mongodb::Database;
 use persistence_core::Executor;
 

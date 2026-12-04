@@ -6,7 +6,7 @@ pub mod ports;
 pub mod work_item_links;
 pub mod workbench;
 
-pub use erp_read_core::{Error, Result};
+pub use erp_query_error::{Error, Result};
 pub use fulfillment_queue::{
     FulfillmentQueueFilter, FulfillmentQueueItemRow, FulfillmentQueueMetricRow, FulfillmentQueueRepository,
     FulfillmentQueueRepositoryPage,

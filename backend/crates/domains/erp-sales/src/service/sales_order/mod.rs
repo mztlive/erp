@@ -9,10 +9,12 @@ pub mod inquiry;
 pub mod lifecycle;
 mod list;
 pub mod mapper;
+pub mod materials;
 pub mod procurement;
 pub mod progress;
 mod query;
 mod rejection;
+pub mod revision_decreases;
 pub use rejection::reject_order;
 mod sellable;
 mod working_copy_persistence;
@@ -34,3 +36,7 @@ impl SalesOrderService {
         Self { db }
     }
 }
+
+pub mod access;
+
+pub mod prices;

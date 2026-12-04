@@ -13,7 +13,7 @@ use persistence_core::{Executor, Transactional};
 use serde_json::Value;
 
 use super::{SalesListParams, SalesListView, SalesOrderReadService, read_list};
-use crate::{Error, Result};
+use crate::Result;
 
 #[async_trait]
 trait ExportRead: Sync {
@@ -50,9 +50,9 @@ impl SalesOrderReadService {
         params: &SalesListParams,
         actor: &AuditActor,
     ) -> Result<Value> {
-        erp_read_core::ensure_deep_page(params.page.unwrap_or(1), params.scope_version.as_deref())?;
+        application_core::ensure_deep_page(params.page.unwrap_or(1), params.scope_version.as_deref())?;
         validator::Validate::validate(params)?;
-        let reader = Self::new(self.db.clone(), self.authorization.clone());
+        let reader = self.clone();
         let (params, actor) = (params.clone(), actor.clone());
         self.db
             .client()
@@ -112,7 +112,7 @@ async fn export_page(
     executor: &mut dyn Executor,
 ) -> Result<Value> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::sales_export_unavailable());
+        return Err(crate::errors::sales_export_unavailable());
     }
 
     let initial = reader.page(params, actor, executor).await?;
@@ -128,7 +128,8 @@ async fn export_page(
     let final_page = reader.page(params, actor, executor).await?;
     ensure_same_page(&initial, &final_page)?;
 
-    let mut output = serde_json::to_value(final_page).map_err(|_| Error::sales_export_encoding_failed())?;
+    let mut output =
+        serde_json::to_value(final_page).map_err(|_| crate::errors::sales_export_encoding_failed())?;
     if let Some(rows) = output["items"].as_array_mut() {
         for row in rows {
             if let Some(id) = row["contract_id"].as_str().filter(|id| !id.is_empty()) {
@@ -152,7 +153,7 @@ fn ensure_same_page(initial: &SalesListView, final_page: &SalesListView) -> Resu
         || initial.data.page_size != final_page.data.page_size
         || !same_rows
     {
-        return Err(Error::sales_export_source_changed());
+        return Err(crate::errors::sales_export_source_changed());
     }
     Ok(())
 }

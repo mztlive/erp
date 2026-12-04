@@ -8,17 +8,17 @@ use application_core::{
 };
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::{sales_order as sales_order_permissions, sales_review};
-use erp_read_sales::sales_center::access::{SalesAccess, SalesReadContext};
 use erp_sales::dto::sales_review::{SalesChangeOrderListParams, SalesChangeOrderView};
 use erp_sales::repository::SalesReviewExt;
 use erp_sales::repository::prelude::*;
 use erp_sales::repository::sales_order::scope::SalesReadScope;
 use erp_sales::repository::sales_review::{SalesChangeOrderFilter, SalesChangeOrderRow, SalesChangeVersion};
+use erp_sales::service::sales_order::access::{SalesAccess, SalesReadContext};
 use persistence_core::{Executor, PageResult, Transactional};
 
 use super::SalesChangeReadService;
 use super::query::SalesChangeListView;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SalesChangeReadService {
     // 准备销售变更时，在同一事务读取列表页、总数、来源授权和完整匹配版本。
@@ -133,7 +133,7 @@ fn change_list_filter(params: &SalesChangeOrderListParams) -> Result<SalesChange
 // 沿用对完整有序版本集合的哈希，超过上限整体不接受。
 fn change_scope_version(base: &str, versions: &[SalesChangeVersion]) -> Result<String> {
     if versions.len() > 10_000 {
-        return Err(Error::sales_change_query_limit());
+        return Err(crate::errors::sales_change_query_limit());
     }
     let mut fingerprint = DefaultHasher::new();
     versions.hash(&mut fingerprint);
@@ -176,6 +176,7 @@ mod tests {
     use persistence_core::QueryFilter;
 
     use super::*;
+    use crate::Error;
 
     #[tokio::test]
     async fn entry_facility_failure_stops_before_source_query_or_business_read() {

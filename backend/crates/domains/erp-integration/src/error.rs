@@ -116,6 +116,8 @@ impl From<IdentityError> for Error {
     }
 }
 
+erp_query_error::impl_query_error_conversion!(Error);
+
 #[cfg(test)]
 mod tests {
     use application_core::ErrorClass;

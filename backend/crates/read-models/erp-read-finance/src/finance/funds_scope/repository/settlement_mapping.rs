@@ -52,11 +52,11 @@ impl AccessMapping for SettlementMapping {
             AccessFact::OrganizationIn(ids) => {
                 doc! { "business_org_unit_id": { "$in": ids.iter().collect::<Vec<_>>() } }
             },
-            _ => return Err(erp_read_core::errors::finance::settlement_fact_unsupported()),
+            _ => return Err(crate::errors::settlement_fact_unsupported()),
         }))
     }
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> IdentityResult<RelationMapping> {
-        Err(erp_read_core::errors::finance::settlement_source_descendant_relation_missing())
+        Err(crate::errors::settlement_source_descendant_relation_missing())
     }
 }
 

@@ -7,8 +7,6 @@ use erp_integration::entity::integration_ops::CanonicalEvidenceReference;
 use persistence_core::Executor;
 
 use super::IntegrationCenterReadService;
-use super::error_labels::integration_error_labels;
-use super::repository::object_labels;
 use crate::Result;
 
 impl IntegrationCenterReadService {
@@ -28,13 +26,12 @@ impl IntegrationCenterReadService {
     ) -> Result<()> {
         let ids = items.iter().filter_map(|item| item.owner_user_id.clone()).collect::<Vec<_>>();
         let names = self.db.accounts().names_by_ids(&ids, executor).await?;
-        let mut labels = integration_error_labels(&self.db, items, executor).await?;
+        let mut labels = self.labels.error_labels(items, executor).await?;
 
         for item in items {
-            item.last_attempt_summary = item
-                .last_attempt_summary
-                .as_deref()
-                .map(|summary| crate::errors::integration_attempt_note(item.error_class, summary));
+            item.last_attempt_summary = item.last_attempt_summary.as_deref().map(|summary| {
+                erp_integration::dto::diagnostics::integration_attempt_note(item.error_class, summary)
+            });
             item.owner_user_name = item.owner_user_id.as_ref().and_then(|id| names.get(id).cloned());
             if let Some(labels) = labels.remove(&item.id) {
                 item.message_label = labels.message_label;
@@ -60,7 +57,7 @@ impl IntegrationCenterReadService {
     ) -> Result<()> {
         let ids = items.iter().map(|item| item.owner_user_id.clone()).collect::<Vec<_>>();
         let names = self.db.accounts().names_by_ids(&ids, executor).await?;
-        let labels = object_labels(&self.db, items, executor).await?;
+        let labels = self.labels.difference_labels(items, executor).await?;
 
         for item in items {
             item.owner_user_name = names.get(&item.owner_user_id).cloned();

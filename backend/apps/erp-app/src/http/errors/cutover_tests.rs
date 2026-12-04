@@ -224,7 +224,7 @@ async fn all_nineteen_domain_common_variants_keep_http_contract() {
 async fn orchestration_and_read_model_common_variants_keep_http_contract() {
     for (boundary, cases) in [
         ("wiring", common_cases!(wiring_errors)),
-        ("read_model", common_cases!(erp_read_core)),
+        ("read_model", common_cases!(erp_query_error)),
         ("erp_approval_runtime", common_cases!(erp_approval_runtime)),
         ("erp_demo_data", common_cases!(erp_demo_data)),
         ("erp_file_assets", common_cases!(erp_file_assets)),
@@ -277,14 +277,15 @@ async fn rbac_errors_remain_internal_at_every_real_provider() {
             "erp_supply_settlement",
             Error::from(erp_supply_settlement::Error::Rbac("secret policy details".into())),
         ),
-        ("read_model", Error::from(erp_read_core::Error::Rbac("secret policy details".into()))),
+        ("read_model", Error::from(erp_query_error::Error::Rbac("secret policy details".into()))),
     ] {
         assert_response(label, error, Expected::internal()).await;
     }
 }
 
 /// 审批冻结黄金值，不调用 ErrorCode::class/as_str/retryable 计算预期。
-const APPROVAL_CODES: [(ErrorCode, &str, u16, bool); 21] = [
+const APPROVAL_CODES: [(ErrorCode, &str, u16, bool); 22] = [
+    (ErrorCode::ResourceAuthorizationNotReady, "RESOURCE_AUTHORIZATION_NOT_READY", 409, true),
     (ErrorCode::ApprovalPolicyNotRegistered, "APPROVAL_POLICY_NOT_REGISTERED", 500, false),
     (ErrorCode::ApprovalProcessNotConfigured, "APPROVAL_PROCESS_NOT_CONFIGURED", 409, false),
     (ErrorCode::ApprovalDraftSourceNotAvailable, "APPROVAL_DRAFT_SOURCE_NOT_AVAILABLE", 409, false),
@@ -329,7 +330,7 @@ async fn workflow_codes_keep_the_shared_http_contract_across_providers() {
             ("erp_supplier_catalog", Error::from(erp_supplier_catalog::Error::Coded(code))),
             ("erp_supplier_orders", Error::from(erp_supplier_orders::Error::Coded(code))),
             ("erp_supply_settlement", Error::from(erp_supply_settlement::Error::Coded(code))),
-            ("read_model", Error::from(erp_read_core::Error::Coded(code))),
+            ("read_model", Error::from(erp_query_error::Error::Coded(code))),
         ] {
             assert_response(
                 &format!("{boundary}::{text}"),
@@ -341,7 +342,11 @@ async fn workflow_codes_keep_the_shared_http_contract_across_providers() {
     }
 }
 
-const ACTIVE_INDEXES: [(&str, &str); 14] = [
+const ACTIVE_INDEXES: [(&str, &str); 18] = [
+    ("uk_company_names", "公司全称、简称或导入别名已被其他公司使用，请核对当前资料后再操作"),
+    ("uk_supplier_delivery_templates_supplier_name", "该供应商已有同名配送模板，请核对当前资料后再操作"),
+    ("uk_supplier_delivery_templates_default", "该供应商的默认配送模板已变化，请刷新后重试"),
+    ("uk_finance_responsibility_active_selector", "同一匹配条件只能启用一个负责人池，请编辑现有规则添加人员"),
     ("uk_parties_party_no", "主体编号已存在，请核对当前资料后再操作"),
     ("uk_parties_credit_code", "统一社会信用代码已存在，请核对当前资料后再操作"),
     ("uk_party_bank_accounts_bank_account_no", "银行账户编号已存在，请核对当前资料后再操作"),
@@ -376,13 +381,13 @@ async fn duplicate_indexes_keep_active_messages_and_exact_name_fallbacks() {
     for retired in RETIRED_INDEXES {
         cases.push((Some(retired.to_string()), DUPLICATE_MESSAGE));
     }
-    assert_eq!(cases.len(), 19);
+    assert_eq!(cases.len(), 23);
     for (index, message) in cases {
         let index = index.as_deref();
         for (boundary, error) in [
             ("direct_persistence", Error::from(duplicate(index))),
             ("process_from_persistence", Error::from(wiring_errors::Error::from(duplicate(index)))),
-            ("read_model_from_persistence", Error::from(erp_read_core::Error::from(duplicate(index)))),
+            ("read_model_from_persistence", Error::from(erp_query_error::Error::from(duplicate(index)))),
         ] {
             assert_response(&format!("{boundary}:{index:?}"), error, Expected::conflict(message)).await;
         }
@@ -417,7 +422,7 @@ macro_rules! ordinary_repository_wrappers {
 async fn other_application_repository_wrappers_remain_internal() {
     for (boundary, cases) in [
         ("process", ordinary_repository_wrappers!(wiring_errors)),
-        ("read_model", ordinary_repository_wrappers!(erp_read_core)),
+        ("read_model", ordinary_repository_wrappers!(erp_query_error)),
     ] {
         for (kind, error) in cases {
             assert_response(&format!("{boundary}::RepositoryError({kind})"), error, Expected::internal())
@@ -427,7 +432,7 @@ async fn other_application_repository_wrappers_remain_internal() {
     for retired in RETIRED_INDEXES {
         for (boundary, error) in [
             ("process", Error::from(wiring_errors::Error::RepositoryError(duplicate(Some(retired))))),
-            ("read_model", Error::from(erp_read_core::Error::RepositoryError(duplicate(Some(retired))))),
+            ("read_model", Error::from(erp_query_error::Error::RepositoryError(duplicate(Some(retired))))),
         ] {
             assert_response(&format!("{boundary}::RepositoryError({retired})"), error, Expected::internal())
                 .await;
@@ -468,7 +473,10 @@ async fn validator_fields_survive_domain_and_application_boundaries() {
         ("direct", Error::from(validation_errors())),
         ("customer", Error::from(erp_customer::Error::from(validation_errors()))),
         ("process", Error::from(wiring_errors::Error::from(erp_customer::Error::from(validation_errors())))),
-        ("read_model", Error::from(erp_read_core::Error::from(erp_sales::Error::from(validation_errors())))),
+        (
+            "read_model",
+            Error::from(erp_query_error::Error::from(erp_sales::Error::from(validation_errors()))),
+        ),
     ];
     for (label, error) in sources {
         let mut expected = Expected::new(400, "INVALID_REQUEST", "请修改标记的字段后重新提交", false);

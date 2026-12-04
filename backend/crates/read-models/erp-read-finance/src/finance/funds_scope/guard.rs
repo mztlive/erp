@@ -33,14 +33,14 @@ impl FundsAccess {
             .find_by_id(id, executor)
             .await
             .map_err(Error::from)?
-            .ok_or_else(Error::receivable_account_not_found)?;
+            .ok_or_else(crate::errors::receivable_account_not_found)?;
         if authorization
             .sales_scope()?
             .ids_in(&self.db, &[account.sales_order_id.to_string()], executor)
             .await?
             .is_empty()
         {
-            return Err(Error::receivable_account_not_found());
+            return Err(crate::errors::receivable_account_not_found());
         }
 
         authorization.deliver(executor).await?;

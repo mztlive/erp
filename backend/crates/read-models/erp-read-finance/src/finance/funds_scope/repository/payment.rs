@@ -56,9 +56,9 @@ fn full_read_pipeline(id: &str, authorization: &FundsAuthorization) -> Vec<Docum
 
 // 处理供应商付款的版本事实时，不存在及部分可见保持统一拒绝，完整来源版本变化不能复用旧附件资格。
 fn full_read_version(scope: &str, rows: Vec<FlowVersion>) -> Result<(u64, String)> {
-    let row = rows.first().ok_or_else(Error::supplier_payment_not_found)?;
+    let row = rows.first().ok_or_else(crate::errors::supplier_payment_not_found)?;
     if rows.len() != 1 {
-        return Err(Error::payment_full_read_identity_ambiguous());
+        return Err(crate::errors::payment_full_read_identity_ambiguous());
     }
     Ok((row.version, flow::version(scope, &rows)))
 }
@@ -153,7 +153,7 @@ fn finish_page(
     links: Vec<FinancialSummaryLink>,
 ) -> Result<FlowPage<SupplierPaymentRow>> {
     if u64::try_from(headers.len()).unwrap_or(u64::MAX) != payment_count(&snapshot)? {
-        return Err(Error::payment_scope_count_mismatch());
+        return Err(crate::errors::payment_scope_count_mismatch());
     }
     (snapshot.versions, snapshot.summary) = flow::summaries(headers, links);
     Ok(snapshot)
@@ -162,7 +162,7 @@ fn finish_page(
 // 处理供应商付款时，付款候选上限保留该资源的原校验文案，其他错误原样传播。
 fn payment_count<T>(snapshot: &FlowPage<T>) -> Result<u64> {
     snapshot.count().map_err(|error| match error {
-        Error::ValidationError(_) => Error::supplier_payment_query_limit(),
+        Error::ValidationError(_) => crate::errors::supplier_payment_query_limit(),
         other => other,
     })
 }

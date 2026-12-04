@@ -6,6 +6,7 @@ use erp_inventory::InventoryExt;
 use erp_procurement::entity::purchase_order::{
     BasisGroup, CreationBasisFacts, SalesProcurementCoverage, StockBasisGroup,
 };
+use erp_procurement::ports::coverage::ProcurementCoveragePort;
 use erp_procurement::service::purchase_order::creation_basis::{
     physical_stock_lines, stock_groups_from_facts, zero_quantity,
 };
@@ -15,8 +16,9 @@ use erp_warehouse::WarehouseExt;
 use persistence_core::Executor;
 
 use super::mapping::{sales_order_basis_fact, stock_balance_fact};
-use super::{InquiryBasis, load_creation_basis_facts, load_sales_procurement_coverage};
-use crate::{Error, Result};
+use super::{InquiryBasis, load_creation_basis_facts};
+use crate::Result;
+use crate::purchase_center::source_impact::load_sales_procurement_coverage;
 /// 为采购创建依据来源取数时，读取可作为采购来源的已生效销售单。
 ///
 /// # 参数
@@ -36,9 +38,9 @@ pub async fn load_effective_sales_order(
         .sales_orders()
         .find_by_id(sales_order_id, executor)
         .await?
-        .ok_or_else(Error::sales_order_not_found)?;
+        .ok_or_else(erp_sales::query_errors::sales_order_not_found)?;
     if order.commercial_status != CommercialStatus::Effective {
-        return Err(Error::sales_order_not_effective_for_purchase());
+        return Err(crate::errors::sales_order_not_effective_for_purchase());
     }
     Ok(order)
 }
@@ -59,12 +61,13 @@ pub async fn load_effective_sales_order(
 /// 仅对任务冻结范围内的稳定销售行查询供应商供给；同一依据内供应商、采购类型、
 /// 付款条件和履约责任完全一致。
 pub async fn basis_groups_for_order(
+    coverage_source: &dyn ProcurementCoveragePort,
     db: &mongodb::Database,
     order: &SalesOrder,
     responsibility_scope_ids: &[String],
     executor: &mut dyn Executor,
 ) -> Result<Vec<BasisGroup>> {
-    Ok(basis_groups_and_facts(db, order, responsibility_scope_ids, executor).await?.0)
+    Ok(basis_groups_and_facts(coverage_source, db, order, responsibility_scope_ids, executor).await?.0)
 }
 
 /// 由销售当前版本、当前覆盖和批量供给事实形成精确依据集合，并给出本次事实。
@@ -84,6 +87,7 @@ pub async fn basis_groups_for_order(
 /// # 关键业务约束
 /// 供给事实查询次数与销售行数、供给数无关；非生效销售单直接返回空集合与空事实。
 pub async fn basis_groups_and_facts(
+    coverage_source: &dyn ProcurementCoveragePort,
     db: &mongodb::Database,
     order: &SalesOrder,
     responsibility_scope_ids: &[String],
@@ -93,7 +97,7 @@ pub async fn basis_groups_and_facts(
         return Ok((Vec::new(), CreationBasisFacts::default()));
     }
 
-    let coverage = load_sales_procurement_coverage(db, order, executor).await?;
+    let coverage = load_sales_procurement_coverage(coverage_source, order, executor).await?;
     basis_groups_and_facts_from_coverage(db, order, responsibility_scope_ids, &coverage, executor).await
 }
 
@@ -125,6 +129,7 @@ async fn basis_groups_and_facts_from_coverage(
 ///
 /// 只适用于两份依据之间没有业务写入的读取阶段；guard 后及库存写入后须重新读取。
 pub async fn sourcing_groups_for_order(
+    coverage_source: &dyn ProcurementCoveragePort,
     db: &mongodb::Database,
     order: &SalesOrder,
     responsibility_scope_ids: &[String],
@@ -134,7 +139,7 @@ pub async fn sourcing_groups_for_order(
         return Ok((Vec::new(), Vec::new()));
     }
 
-    let coverage = load_sales_procurement_coverage(db, order, executor).await?;
+    let coverage = load_sales_procurement_coverage(coverage_source, order, executor).await?;
     let (groups, _) =
         basis_groups_and_facts_from_coverage(db, order, responsibility_scope_ids, &coverage, executor)
             .await?;
@@ -187,6 +192,7 @@ async fn creation_basis_facts_for_order(
 /// # 错误
 /// 采购覆盖、可用库存或仓库读取失败时返回对应错误。
 pub async fn stock_basis_groups_for_order(
+    coverage_source: &dyn ProcurementCoveragePort,
     db: &mongodb::Database,
     order: &SalesOrder,
     responsibility_scope_ids: &[String],
@@ -195,12 +201,12 @@ pub async fn stock_basis_groups_for_order(
     if order.commercial_status != CommercialStatus::Effective {
         return Ok(Vec::new());
     }
-    let coverage = load_sales_procurement_coverage(db, order, executor).await?;
+    let coverage = load_sales_procurement_coverage(coverage_source, order, executor).await?;
     stock_groups_from_coverage(db, responsibility_scope_ids, &coverage, executor).await
 }
 
 // 处理采购创建依据来源时，仅从原阶段覆盖补充库存和仓库事实，不重新装载销售与采购覆盖。
-async fn stock_groups_from_coverage(
+pub(in crate::purchase_center) async fn stock_groups_from_coverage(
     db: &mongodb::Database,
     responsibility_scope_ids: &[String],
     coverage: &SalesProcurementCoverage,

@@ -20,8 +20,8 @@ use super::dto::{
 };
 use super::mapping::{payment_recipient_view, zero_amount};
 use super::{PayableReadService, display};
+use crate::Result;
 use crate::finance::command_snapshot;
-use crate::{Error, Result};
 
 impl PayableReadService {
     // -----------------------------------------------------------------------
@@ -62,7 +62,7 @@ impl PayableReadService {
         let mut views =
             map_supplier_payment_views(&ordered, totals, enriched, &suppliers, &receipts, &recipients);
         self.attach_supplier_payment_reversals_with_executor(&mut views, executor).await?;
-        views.pop().ok_or_else(Error::supplier_payment_detail_assembly_failed)
+        views.pop().ok_or_else(crate::errors::supplier_payment_detail_assembly_failed)
     }
 
     async fn supplier_displays_by_ids_with_executor(
@@ -148,7 +148,8 @@ impl PayableReadService {
         let mut views = HashMap::with_capacity(payments.len());
         for payment in payments {
             if let Some(asset_id) = payment.bank_receipt_asset_id.as_ref() {
-                let asset = assets_by_id.get(asset_id.as_ref()).ok_or_else(Error::bank_receipt_not_found)?;
+                let asset =
+                    assets_by_id.get(asset_id.as_ref()).ok_or_else(crate::errors::bank_receipt_not_found)?;
                 views.insert(
                     payment.base.id.clone(),
                     SupplierPaymentBankReceiptView {
@@ -204,7 +205,9 @@ fn ordered_supplier_payments<'a>(
         payments.iter().map(|payment| (payment.base.id.as_str(), payment)).collect();
     payment_ids
         .iter()
-        .map(|id| payments_by_id.get(id.as_ref()).copied().ok_or_else(Error::supplier_payment_not_found))
+        .map(|id| {
+            payments_by_id.get(id.as_ref()).copied().ok_or_else(crate::errors::supplier_payment_not_found)
+        })
         .collect()
 }
 

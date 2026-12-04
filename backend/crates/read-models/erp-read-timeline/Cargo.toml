@@ -14,8 +14,7 @@ erp-fulfillment = { workspace = true }
 erp-identity = { workspace = true }
 erp-permissions = { workspace = true }
 erp-procurement = { workspace = true }
-erp-read-core = { workspace = true }
-erp-read-sales = { workspace = true }
+erp-query-error = { workspace = true }
 erp-returns = { workspace = true }
 erp-sales = { workspace = true }
 erp-workflow = { workspace = true }

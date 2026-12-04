@@ -77,13 +77,7 @@ fn duplicate_index_conflict_message(index_name: Option<&str>) -> String {
 /// 精确命中本域注册索引时返回原提示；未知名称返回 `None`，由调用边界选择通用提示。
 ///
 /// 不匹配子串或前后缀、不规范化索引名称，不拥有其他领域或 HTTP 历史索引的提示。
-pub fn known_duplicate_index_message(index_name: &str) -> Option<&'static str> {
-    match index_name {
-        "uk_customer_accounts_party" => Some("该主体已绑定客户角色"),
-        "uk_customer_accounts_customer_no" => Some("客户编号已存在"),
-        _ => None,
-    }
-}
+pub use erp_query_error::duplicate::customer as known_duplicate_index_message;
 
 impl From<erp_identity::Error> for Error {
     // 保留身份授权的错误类别与原始载荷。
@@ -105,6 +99,8 @@ impl From<erp_identity::Error> for Error {
         }
     }
 }
+
+erp_query_error::impl_query_error_conversion!(Error);
 
 #[cfg(test)]
 mod tests {

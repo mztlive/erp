@@ -25,6 +25,7 @@ mod sellable;
 pub mod sellable_projection;
 mod shared;
 mod sku;
+pub mod sku_categories;
 mod sku_exact;
 mod sku_lookup;
 mod sku_revision;
@@ -59,7 +60,7 @@ pub use sellable_projection::{
     SELLABLE_SKU_PROJECTION_VERSION, SellableSkuProjectionState, SellableSkuProjectionStore,
 };
 pub use sku::{SkuFilter, SkuRepositoryExt, SkuRow};
-pub use sku_revision::{SkuRevisionFilter, SkuRevisionRepositoryExt, SkuRevisionRow};
+pub use sku_revision::{SkuRevisionFilter, SkuRevisionRepositoryExt, SkuRevisionRow, sku_reference_prices};
 pub use voucher::{
     VoucherCategoryProfileRevisionFilter, VoucherCategoryProfileRevisionRepositoryExt,
     VoucherCategoryProfileRevisionRow,
@@ -85,3 +86,5 @@ impl<'a> CatalogRepository<'a> {
 pub use product_row::ProductRow;
 
 mod source_unit;
+
+pub mod sku_product_units;

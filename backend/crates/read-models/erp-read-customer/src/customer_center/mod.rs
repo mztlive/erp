@@ -9,6 +9,6 @@ pub use repository::{
     CustomerCenterSalesOrderRow,
 };
 pub use service::{
-    CustomerCenterContractView, CustomerCenterReadService, CustomerCenterReceivableView,
-    CustomerCenterRelatedView, CustomerCenterSalesOrderView,
+    CustomerCenterContractView, CustomerCenterReadService, CustomerCenterRelatedView,
+    CustomerCenterSalesOrderView,
 };

@@ -15,7 +15,7 @@ mod source;
 
 use application_core::{AuditActor, EmptyScopeVersion, ScopeVersion};
 use dto::{PeriodBasisConfig, PeriodBasisOption, ProfitLossExport, ProfitLossQuery, ProfitLossView};
-use erp_read_sales::sales_center::access::SalesReadContext;
+use erp_sales::service::sales_order::access::SalesReadContext;
 use mongodb::Database;
 use persistence_core::Transactional;
 

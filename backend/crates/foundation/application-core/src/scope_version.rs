@@ -25,6 +25,11 @@ pub enum ScopeVersionError {
     Changed,
 }
 
+/// 续页必须携带非空的范围版本。
+pub fn ensure_deep_page(page: u64, version: Option<&str>) -> Result<(), ScopeVersionError> {
+    ScopeVersion::new(version, EmptyScopeVersion::Missing).require_for_page(page)
+}
+
 impl ScopeVersionError {
     /// 为领域提供跨页错误的刷新提示，区分版本缺失与范围变化；协议错误码由领域决定。
     pub fn detail(self) -> &'static str {

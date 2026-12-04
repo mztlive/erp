@@ -291,7 +291,7 @@ impl FundsAccess {
     ) -> Result<(HashMap<String, LinkedSalesFact>, HashMap<String, String>)> {
         let mut facts = HashMap::new();
         let mut numbers = HashMap::new();
-        let unique = erp_read_core::dedup_sorted(ids.iter().cloned());
+        let unique = application_core::dedup_sorted(ids.iter().cloned());
         for chunk in unique.chunks(500) {
             let keys = chunk.iter().map(SalesOrderId::new).collect::<Vec<_>>();
             for order in self.db.sales_orders().find_orders_by_ids(&keys, executor).await? {
@@ -332,17 +332,17 @@ impl FundsAccess {
             .find_by_id(id, executor)
             .await
             .map_err(Error::from)?
-            .ok_or_else(Error::invoice_request_not_found)?;
+            .ok_or_else(crate::errors::invoice_request_not_found)?;
         self.ensure_request_ready(&row, actor, &authorization, executor).await?;
 
         let order_ids = vec![row.sales_order_id.to_string()];
         let (facts, order_nos) = self.request_sales_context(&order_ids, executor).await?;
         if !facts.contains_key(&row.sales_order_id.to_string()) {
-            return Err(Error::invoice_request_not_found());
+            return Err(crate::errors::invoice_request_not_found());
         }
         let authorized = self.authorized_sales_targets(&authorization, &order_ids, executor).await?;
         if !authorized.contains(&row.sales_order_id.to_string()) {
-            return Err(Error::invoice_request_not_found());
+            return Err(crate::errors::invoice_request_not_found());
         }
 
         Ok((row, authorization, facts, order_nos))
@@ -364,7 +364,9 @@ impl FundsAccess {
     ) -> Result<FundsScopedResult<ScopedInvoiceRequestRow>> {
         let (row, authorization, facts, order_nos) =
             self.authorize_request_detail(id, actor, executor).await?;
-        let fact = facts.get(&row.sales_order_id.to_string()).ok_or_else(Error::invoice_request_not_found)?;
+        let fact = facts
+            .get(&row.sales_order_id.to_string())
+            .ok_or_else(crate::errors::invoice_request_not_found)?;
 
         let handlers = self
             .work_item_handlers(&row.work_item_id.clone().into_iter().collect::<Vec<_>>(), executor)
@@ -505,7 +507,7 @@ struct RequestSnapshot {
 // 准备开票申请候选时，完整候选达到 10001 条时整体拒绝，恰好 10000 条仍完整返回。
 pub(super) fn bounded_request_candidates(rows: Vec<SalesInvoiceRequest>) -> Result<Vec<SalesInvoiceRequest>> {
     if rows.len() > 10_000 {
-        return Err(Error::invoice_request_query_limit());
+        return Err(crate::errors::invoice_request_query_limit());
     }
     Ok(rows)
 }

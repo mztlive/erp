@@ -355,7 +355,7 @@ impl FundsAccess {
     ) -> Result<HashMap<String, LinkedSalesFact>> {
         use erp_core::ids::SalesOrderId;
         let mut map = HashMap::new();
-        let unique = erp_read_core::dedup_sorted(ids.iter().cloned());
+        let unique = application_core::dedup_sorted(ids.iter().cloned());
         for chunk in unique.chunks(500) {
             let keys = chunk.iter().map(|id| SalesOrderId::new(id.clone())).collect::<Vec<_>>();
             for order in self.db.sales_orders().find_orders_by_ids(&keys, executor).await? {
@@ -386,7 +386,7 @@ impl FundsAccess {
         executor: &mut dyn Executor,
     ) -> Result<HashMap<String, LinkedPurchaseFact>> {
         let mut map = HashMap::new();
-        let unique = erp_read_core::dedup_sorted(ids.iter().filter(|id| !id.contains(':')).cloned());
+        let unique = application_core::dedup_sorted(ids.iter().filter(|id| !id.contains(':')).cloned());
         for chunk in unique.chunks(500) {
             let keys = chunk.to_vec();
             for order in self.db.purchase_order().find_orders_by_ids(&keys, executor).await? {
@@ -686,7 +686,7 @@ fn populate_payment_allocation_view(
 
 // 定位财务来源范围关联时，工作项读取键去重并去掉空 ID，空结果不会产生批次或数据库读取。
 fn handler_work_item_ids(ids: &[String]) -> Vec<String> {
-    erp_read_core::dedup_sorted(ids.iter().filter(|id| !id.is_empty()).cloned())
+    application_core::dedup_sorted(ids.iter().filter(|id| !id.is_empty()).cloned())
 }
 
 // 处理财务来源范围时，已装载工作项映射为处理人；负责人优先，缺负责人时使用完成人，不按状态裁剪。

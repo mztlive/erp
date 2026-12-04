@@ -132,12 +132,12 @@ async fn expanded_orgs(
 ) -> Result<Option<Vec<String>>> {
     let Some(ids) = orgs else {
         if include == Some(true) {
-            return Err(Error::organization_required_for_descendants());
+            return Err(erp_identity::query_errors::organization_required_for_descendants());
         }
         return Ok(None);
     };
     if include == Some(true) && ids.is_empty() {
-        return Err(Error::organization_required_for_descendants());
+        return Err(erp_identity::query_errors::organization_required_for_descendants());
     }
     let expanded = access.expand_org_units(ids, include.unwrap_or(false), executor).await?;
     Ok(Some(expanded.into_iter().collect()))

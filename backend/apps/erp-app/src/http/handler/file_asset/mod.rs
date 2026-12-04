@@ -22,7 +22,7 @@ pub use compensation::{
 use erp_approval_runtime::approval_materials::authorize_attachment;
 use erp_core::ids::BusinessDocumentId;
 use erp_permissions::sales_order;
-use erp_read_sales::sales_center::access::SalesAccess;
+use erp_sales::service::sales_order::access::SalesAccess;
 use erp_support::{
     AttachToDocumentRequest, DestroyFileAssetRequest, DocumentAttachmentView, FileAssetListItemView,
     FileAssetListParams, FileAssetView, MarkScanResultRequest, PageView, PendingFileAssetRequest,

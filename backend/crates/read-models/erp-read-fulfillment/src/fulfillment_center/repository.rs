@@ -14,11 +14,10 @@ use erp_sales::entity::sales_order::BusinessType;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use mongodb::Database;
-pub(super) use return_quantities::load_for_sales_order;
-pub use return_quantities::load_sales_returned_quantities;
+pub(super) use return_quantities::{apply_to_acceptance, load_for_sales_order};
 
 use super::acceptance_eligibility::{EligibilityGroupSources, build_line_eligibilities, so_line_ids};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 汇总已审批售后单按 `source_fulfillment_line_id` 释放的未验收数量。
 pub async fn load_exception_released_by_fact(
@@ -68,18 +67,21 @@ pub async fn load_customer_acceptance_progress(
         .sales_orders()
         .find_by_id(sales_order_id.as_ref(), session)
         .await?
-        .ok_or_else(Error::sales_order_not_found)?;
+        .ok_or_else(erp_sales::query_errors::sales_order_not_found)?;
     if order.business_type != BusinessType::GoodsService {
         return Ok(None);
     }
 
-    let revision_id =
-        order.stable.current_revision_id.clone().ok_or_else(Error::sales_order_has_no_effective_revision)?;
+    let revision_id = order
+        .stable
+        .current_revision_id
+        .clone()
+        .ok_or_else(crate::errors::sales_order_has_no_effective_revision)?;
     let revision = db
         .sales_order_revisions()
         .find_by_id(&revision_id, session)
         .await?
-        .ok_or_else(Error::sales_effective_revision_not_found)?;
+        .ok_or_else(crate::errors::sales_effective_revision_not_found)?;
     let revision_lines = db
         .sales_order_revision_lines()
         .list_lines_by_revision(&revision.base.id.clone().into(), session)
@@ -144,6 +146,6 @@ pub async fn load_customer_acceptance_progress(
         service_allocations: &service_allocations,
         exception_released_by_fact: &returned.released_before_acceptance,
     })?;
-    returned.apply_to_acceptance(&mut lines)?;
+    apply_to_acceptance(&returned, &mut lines)?;
     Ok(AcceptanceProgress::derive(&lines))
 }

@@ -11,7 +11,7 @@ use erp_customer::repository::prelude::*;
 use erp_party::PartyExt;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
-use erp_read_fulfillment::fulfillment_center::purchase_source::{
+use erp_procurement::service::purchase_order::source_summary::{
     PurchaseSourceSummary, load_purchase_source_summaries,
 };
 use erp_returns::entity::returns::SalesReturnCase;
@@ -86,7 +86,7 @@ impl WorkbenchFactsReader<'_> {
             lines_by_case.entry(line.sales_return_case_id.to_string()).or_default().push(line);
         }
 
-        let po_ids = erp_read_core::dedup_ordered(
+        let po_ids = application_core::dedup_ordered(
             cases.iter().filter_map(|c| c.source_purchase_order_id().map(ToString::to_string)),
         );
         let purchase_orders: HashMap<String, _> = if po_ids.is_empty() {
@@ -99,7 +99,12 @@ impl WorkbenchFactsReader<'_> {
                 .map(|o| (o.base.id.clone(), o))
                 .collect()
         };
-        let po_summaries = load_purchase_source_summaries(self.db, purchase_orders, executor).await?;
+        let supplier_ids =
+            application_core::dedup_ordered(purchase_orders.values().map(|order| order.supplier_id.clone()));
+        let refs = self.db.supplier().supplier_party_ids_by_account_ids(&supplier_ids, executor).await?;
+        let supplier_names = self.db.party().current_legal_names_by_refs(refs, executor).await?;
+        let po_summaries =
+            load_purchase_source_summaries(self.db, purchase_orders, &supplier_names, executor).await?;
         let batch_counts = load_sales_return_batch_counts(self.db, &cases, executor).await?;
 
         for case in cases {

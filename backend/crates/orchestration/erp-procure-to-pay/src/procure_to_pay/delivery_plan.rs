@@ -6,12 +6,12 @@ use erp_procurement::entity::purchase_order::{
     DeliveryEdit, DeliveryFields, ProcurementCoverageFacts, PurchaseLineInput, PurchaseOrder,
     PurchaseOrderRevisionLine, PurchaseOrderSubmissionLine, RowCheck, delivery_edits,
 };
-use erp_read_purchase::purchase_center::repository::load_procurement_coverage_facts;
 use erp_sales::repository::SalesOrderExt;
 use mongodb::Database;
 use persistence_core::Executor;
 
 use crate::Result;
+use crate::coverage::load_procurement_coverage_facts;
 
 // 用销售当前版本和其他有效采购安排复验本单交付调整。
 //

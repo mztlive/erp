@@ -21,8 +21,8 @@ use serde::Deserialize;
 
 use super::super::{FundsAccess, FundsAuthorization, FundsLinkedCondition};
 use super::{aggregate, linked_condition_document, page_facet, sort_document, source_stages};
+use crate::Result;
 use crate::finance::search::keyword_ids;
-use crate::{Error, Result};
 
 /// 当前页只投影列表字段及一条真实来源责任事实。
 #[derive(Deserialize)]
@@ -98,7 +98,9 @@ impl<T> AccountListSnapshot<T> {
         authorization: &FundsAuthorization,
     ) -> Result<String> {
         if self.versions.len() >= 10_000 {
-            return Err(Error::account_query_limit(authorization.context.resource == "receivable_account"));
+            return Err(crate::errors::account_query_limit(
+                authorization.context.resource == "receivable_account",
+            ));
         }
 
         let mut fingerprint = DefaultHasher::new();
@@ -277,7 +279,7 @@ impl FundsAccess {
             .await?
             .into_iter()
             .next()
-            .ok_or_else(Error::funds_query_snapshot_missing)
+            .ok_or_else(crate::errors::funds_query_snapshot_missing)
     }
 }
 
@@ -370,6 +372,7 @@ mod tests {
 
     use super::super::super::FundsReadContext;
     use super::*;
+    use crate::Error;
 
     // 处理应收与应付子账时，生成已解析上下文；版本测试不访问持久化或静态资格。
     fn authorization() -> FundsAuthorization {

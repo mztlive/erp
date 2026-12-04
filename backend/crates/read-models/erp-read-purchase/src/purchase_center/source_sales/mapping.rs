@@ -9,7 +9,7 @@ use erp_sales::entity::sales_order::{LineType, SalesOrderGoodsServiceLineRevisio
 use erp_workflow::entity::approval_integration::ApprovalMaterialFile;
 
 use super::super::dto::{PurchaseSourceSalesLineView, PurchaseSourceSalesMaterialView};
-use crate::{Error, Result};
+use crate::Result;
 
 // 处理采购关联销售来源的版本事实时，精确证明采购商品行身份及版本；多版本或缺失关系整体拒绝，物流费不产生销售价。
 //
@@ -32,18 +32,18 @@ pub(super) fn source_revision_id(
         let id = purchase
             .sales_order_revision_line_id
             .as_deref()
-            .ok_or_else(Error::purchase_sales_line_mismatch)?;
-        let line = sales.get(id).ok_or_else(Error::purchase_sales_line_mismatch)?;
+            .ok_or_else(crate::errors::purchase_sales_line_mismatch)?;
+        let line = sales.get(id).ok_or_else(crate::errors::purchase_sales_line_mismatch)?;
         if line.line_type != LineType::GoodsService
             || purchase.sales_order_line_id.as_deref() != Some(line.sales_order_line_id.as_ref())
         {
-            return Err(Error::purchase_sales_line_mismatch());
+            return Err(crate::errors::purchase_sales_line_mismatch());
         }
         revisions.insert(line.sales_order_revision_id.to_string());
     }
 
     if revisions.len() > 1 {
-        return Err(Error::purchase_source_revision_ambiguous());
+        return Err(crate::errors::purchase_source_revision_ambiguous());
     }
     Ok(revisions
         .into_iter()
@@ -70,7 +70,8 @@ pub(super) fn sales_line_views(
         .iter()
         .filter(|line| line.line_type == LineType::GoodsService)
         .map(|line| {
-            let goods = goods.get(line.base.id.as_str()).ok_or_else(Error::purchase_sales_line_mismatch)?;
+            let goods =
+                goods.get(line.base.id.as_str()).ok_or_else(crate::errors::purchase_sales_line_mismatch)?;
             Ok(PurchaseSourceSalesLineView {
                 sales_prices: None,
                 sales_order_revision_line_id: line.base.id.clone(),

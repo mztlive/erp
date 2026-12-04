@@ -101,6 +101,8 @@ fn duplicate_index_conflict_message(index_name: Option<&str>) -> String {
     "数据已存在，请勿重复提交".to_string()
 }
 
+erp_query_error::impl_query_error_conversion!(Error);
+
 #[cfg(test)]
 mod tests {
     use application_core::ErrorClass;

@@ -12,7 +12,7 @@ use serde::Deserialize;
 
 use super::super::rows::{FundsSummaryView, build_summary, zero_amount};
 use super::super::whole_amount;
-use crate::{Error, Result};
+use crate::Result;
 
 /// 最终匹配集合的有界规模，额外一条只用于拒绝不完整结果。
 pub(in crate::finance::funds_scope) const FLOW_LIMIT: u64 = 10_000;
@@ -99,7 +99,7 @@ impl<T> FlowPage<T> {
     pub fn count(&self) -> Result<u64> {
         let total = self.total.first().map_or(0, |row| row.count);
         if total >= FLOW_LIMIT {
-            return Err(Error::funds_query_limit());
+            return Err(crate::errors::funds_query_limit());
         }
         Ok(total)
     }
@@ -171,7 +171,7 @@ fn signed(link: &SummaryLink) -> Result<Amount> {
     match link.action.as_str() {
         "apply" => Ok(link.amount),
         "reverse" => Ok(zero_amount().checked_sub(link.amount)),
-        _ => Err(Error::allocation_action_invalid()),
+        _ => Err(crate::errors::allocation_action_invalid()),
     }
 }
 
@@ -371,6 +371,7 @@ pub(super) fn sort(field: &str, ascending: bool) -> Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Error;
 
     // 处理多来源资金单据时，生成首拍逐行轻事实，匹配来源与归属均来自同拍授权关联。
     fn header(id: &str, sources: &[(&str, Option<&str>)]) -> FlowHeader {

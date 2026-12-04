@@ -48,7 +48,6 @@ pub(crate) mod approval_integration {
 
     pub(crate) const ACQUIRE_LEASE_NORMALIZE_REQUIRED_TEXT: &str = "租约持有者不能为空";
     pub(crate) const AMOUNT_REQUIRED: &str = "该单据类型必须冻结金额合计";
-    pub(crate) const APPROVAL_DATA_INVALID: &str = "审批材料元数据无效";
     pub(crate) const APPROVAL_END_INVALID: &str = "前次审批未结束或重新提交版本未递增";
     pub(crate) const APPROVAL_EXCEEDED: &str = "审批材料超过100个";
     pub(crate) const APPROVAL_FILE_INVALID: &str = "同一审批材料存在不同文件版本";

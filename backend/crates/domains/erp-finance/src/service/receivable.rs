@@ -40,3 +40,22 @@ pub mod sales_return_reduction;
 pub mod receipt_reversal;
 
 pub mod customer_refund;
+
+impl ReceivableService {
+    /// 读取应收分配与关联单据。任一引用缺失时拒绝交付不完整的票款记录。
+    pub async fn account_records(
+        &self,
+        account_id: &erp_core::ids::ReceivableAccountId,
+        executor: &mut dyn persistence_core::Executor,
+    ) -> crate::Result<crate::repository::receivable::ReceivableSnapshotFacts> {
+        use crate::repository::ReceivableExt;
+        let facts = self.db.receivable().receivable_snapshot_facts(account_id, executor).await?;
+        if facts.receipts.len() != facts.expected_receipt_count {
+            return Err(crate::error::messages::receivable::referenced_receipt_not_found());
+        }
+        if facts.invoices.len() != facts.expected_invoice_count {
+            return Err(crate::error::messages::receivable::referenced_invoice_not_found());
+        }
+        Ok(facts)
+    }
+}

@@ -317,3 +317,27 @@ pub(crate) const WORKING_COPY_NORMALIZE_REQUIRED_TEXT: &str = "编辑人不能�
 pub(crate) const SALES_ORDER_NON_GOODS_LINE: &str = "实物及服务销售单包含非实物服务行";
 
 pub(crate) const SALES_SUBMISSION_NON_GOODS_LINE: &str = "实物及服务销售提交包含非实物服务行";
+
+pub fn sales_authorization_fact_unsupported() -> erp_identity::Error {
+    erp_identity::Error::ValidationError("销售模型不支持该事实维度".into())
+}
+
+pub fn sales_order_source_relation_missing() -> erp_identity::Error {
+    erp_identity::Error::ValidationError("销售单没有来源关系".into())
+}
+
+pub(crate) fn sales_evidence_inheritance_ambiguous() -> Error {
+    Error::ConflictError("无法确定应沿用哪次销售单的凭证，请联系销售经办人核对历史凭证".into())
+}
+
+pub(crate) fn sales_revision_approval_submission_mismatch() -> Error {
+    Error::ConflictError("销售版本与原审批提交不一致".into())
+}
+
+pub(crate) fn sales_revision_approval_submission_missing() -> Error {
+    Error::ConflictError("销售版本原审批提交不存在".into())
+}
+
+pub(crate) fn sales_revision_change_submission_mismatch() -> Error {
+    Error::ConflictError("销售版本与原变更审批提交不一致".into())
+}

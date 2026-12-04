@@ -15,7 +15,7 @@ use super::{
     PaymentRequestPayeeBankMeta, PaymentRequestReviewLine, PaymentRequestSalesSummaryView,
     PaymentReviewReservation, PaymentReviewSettlement, PurchasePaymentRequestReadService,
 };
-use crate::{Error, Result};
+use crate::Result;
 
 impl PurchasePaymentRequestReadService {
     // 处理付款申请审核时，读取每张已授权采购的核销与其他申请占用，不扩展文件下载范围。
@@ -89,11 +89,11 @@ impl PurchasePaymentRequestReadService {
             let payment = payments
                 .iter()
                 .find(|payment| payment.base.id == id)
-                .ok_or_else(Error::purchase_settlement_payment_missing)?;
+                .ok_or_else(crate::errors::purchase_settlement_payment_missing)?;
             if payment.supplier_id.as_ref() != request.supplier_id
                 || payment.payer_party_id.as_deref() != Some(request.payer_party_id.as_str())
             {
-                return Err(Error::purchase_historical_payment_subject_mismatch());
+                return Err(crate::errors::purchase_historical_payment_subject_mismatch());
             }
             row.document_no = Some(payment.payment_no.clone());
             row.occurred_at = payment.paid_at;

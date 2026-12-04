@@ -8,7 +8,7 @@ use mongodb::{Collection, Database};
 use persistence_core::{Executor, aggregate};
 use serde::de::DeserializeOwned;
 
-use crate::{Error, Result};
+use crate::Result;
 
 // 依据本阶段完整根条件读取指定异常；无权与缺失使用相同错误。
 //
@@ -68,7 +68,7 @@ async fn authorized<T: DeserializeOwned + Send + Sync>(
         || model.id_field != "id"
         || model.output != QueryOutput::Object
     {
-        return Err(Error::integration_detail_authorization_model_mismatch());
+        return Err(crate::errors::integration_detail_authorization_model_mismatch());
     }
 
     let mut stages = vec![doc! {"$match": {"id": id}}];
@@ -77,5 +77,5 @@ async fn authorized<T: DeserializeOwned + Send + Sync>(
     let mut rows = aggregate::rows(&collection, stages, executor).await?;
 
     access.ensure_current(executor)?;
-    rows.pop().ok_or_else(Error::integration_object_not_visible)
+    rows.pop().ok_or_else(crate::errors::integration_object_not_visible)
 }

@@ -9,11 +9,11 @@ use erp_inventory::{
     DocumentApprovalInstanceView, DocumentApprovalNodeView, DocumentApprovalView, StockAdjustment,
     StockAdjustmentState, SubmitStockAdjustmentApprovalTokenView,
 };
-use erp_read_approval::approval_runtime::{invalid_approval_steps, read_subject_ref};
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
 use erp_workflow::entity::work_item::WorkItem;
 use erp_workflow::repository::prelude::*;
+use erp_workflow::service::approval::document_runtime::{invalid_approval_steps, read_subject_ref};
 use erp_workflow::service::approval::execution::authorization::requires_blocked_cancel;
 use erp_workflow::service::approval::execution::{
     RuntimeHistoryItem, history_item_from_execution, history_page_from,
@@ -25,7 +25,7 @@ use persistence_core::Executor;
 
 use super::InventoryAdjustmentReadService;
 use super::projection::{RECENT_HISTORY_LIMIT, document_approval_view_with_history};
-use crate::{Error, Result};
+use crate::Result;
 
 // 查看库存调整单当前审批时，沿已授权单据的原执行器装配流程定义、实例及历史，并按当前操作者计算可用令牌。
 //
@@ -87,7 +87,7 @@ async fn enrich_bound_definition(
             .load_definition_graph(&binding.approval_process_definition_id, executor)
             .await?
             .filter(|graph| graph.definition.definition_version == binding.approval_definition_version)
-            .ok_or_else(Error::stock_adjustment_approval_definition_missing)?;
+            .ok_or_else(crate::errors::stock_adjustment_approval_definition_missing)?;
         definition.name = graph.definition.name.clone();
         definition.nodes = graph
             .ordered_nodes()
@@ -137,7 +137,7 @@ pub(super) async fn load_document_approval_for_instance(
         .bpm_workflow()
         .find_instance_by_id(&ApprovalProcessInstanceId::new(instance_id), executor)
         .await?
-        .ok_or_else(Error::stock_adjustment_signature_approval_missing)?;
+        .ok_or_else(crate::errors::stock_adjustment_signature_approval_missing)?;
     ensure_result_instance(&instance, &adjustment.base.id, instance_id, expected_subject_version)?;
     service.policy.ensure_instance_binding(&instance, require_frozen_binding(binding)?)?;
     project_runtime(service, adjustment, binding, instance, None, ApprovalRead { actor, executor }).await
@@ -155,7 +155,7 @@ fn ensure_result_instance(
         || instance.subject.subject_id() != adjustment_id
         || instance.subject_version != expected_subject_version
     {
-        return Err(Error::stock_adjustment_signature_result_mismatch());
+        return Err(crate::errors::stock_adjustment_signature_result_mismatch());
     }
     Ok(())
 }
@@ -234,7 +234,7 @@ async fn submit_token(
     let expected_subject_version = adjustment
         .approval_subject_version
         .checked_add(1)
-        .ok_or_else(Error::stock_adjustment_resubmit_blocked)?;
+        .ok_or_else(crate::errors::stock_adjustment_resubmit_blocked)?;
     Ok(Some(SubmitStockAdjustmentApprovalTokenView {
         expected_version: adjustment.base.version.to_string(),
         expected_subject_version: expected_subject_version.to_string(),
@@ -313,7 +313,7 @@ fn cancel_task_version(
         || current.round_no != instance.current_round_no
         || instance.current_node_execution_id.as_ref().map(AsRef::as_ref) != Some(current.base.id.as_str())
     {
-        return Err(Error::stock_adjustment_task_progress_mismatch());
+        return Err(crate::errors::stock_adjustment_task_progress_mismatch());
     }
     let version = match instance.status {
         ApprovalProcessInstanceStatus::Running
@@ -347,14 +347,14 @@ async fn cancel_snapshot_org(
         .approval_subject_snapshots()
         .find_by_process_instance_id(&instance.base.id, executor)
         .await?
-        .ok_or_else(Error::stock_adjustment_submission_snapshot_missing)?;
+        .ok_or_else(crate::errors::stock_adjustment_submission_snapshot_missing)?;
     snapshot
         .ensure_matches_runtime_subject(
             DocumentType::StockAdjustment,
             &adjustment.base.id,
             instance.subject_version,
         )
-        .map_err(|_| Error::stock_adjustment_approval_snapshot_mismatch())?;
+        .map_err(|_| crate::errors::stock_adjustment_approval_snapshot_mismatch())?;
     Ok(snapshot.payload.responsible_org_id)
 }
 
@@ -425,12 +425,12 @@ pub async fn load_approval_binding(
         .business_documents()
         .find_by_id(document_id, executor)
         .await?
-        .ok_or_else(Error::stock_adjustment_approval_route_not_found)?;
+        .ok_or_else(crate::errors::stock_adjustment_approval_route_not_found)?;
     Ok(document.approval_binding)
 }
 
 fn require_frozen_binding(binding: Option<&ApprovalDefinitionBinding>) -> Result<&ApprovalDefinitionBinding> {
-    binding.ok_or_else(Error::stock_adjustment_approval_binding_missing)
+    binding.ok_or_else(crate::errors::stock_adjustment_approval_binding_missing)
 }
 
 #[cfg(test)]

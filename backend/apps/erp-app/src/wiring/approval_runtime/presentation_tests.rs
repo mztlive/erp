@@ -1,11 +1,11 @@
-use erp_read_approval::approval_runtime::{
-    DocumentApprovalDefinitionView, DocumentApprovalHistoryPageView, DocumentApprovalNodeView,
-    DocumentApprovalView,
-};
 use erp_read_finance::finance::dto as finance;
 use erp_read_purchase::purchase_center::dto as purchase;
 use erp_read_sales_order::sales_center::order::dto as sales;
 use erp_read_sales_order::sales_center::review;
+use erp_workflow::service::approval::document_runtime::{
+    DocumentApprovalDefinitionView, DocumentApprovalHistoryPageView, DocumentApprovalNodeView,
+    DocumentApprovalView,
+};
 use serde_json::{Value, json, to_value};
 
 fn definition() -> DocumentApprovalDefinitionView {

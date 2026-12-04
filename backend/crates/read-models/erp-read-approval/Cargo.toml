@@ -5,7 +5,6 @@ edition = "2024"
 autotests = false
 
 [dependencies]
-application-core = { workspace = true }
 async-trait = { workspace = true }
 bpm = { workspace = true }
 erp-core = { workspace = true }
@@ -14,12 +13,11 @@ erp-finance = { workspace = true }
 erp-identity = { workspace = true }
 erp-inventory = { workspace = true }
 erp-procurement = { workspace = true }
-erp-read-core = { workspace = true }
+erp-query-error = { workspace = true }
 erp-returns = { workspace = true }
 erp-sales = { workspace = true }
 erp-supplier = { workspace = true }
 erp-workflow = { workspace = true }
 mongodb = { workspace = true }
 persistence-core = { workspace = true }
-serde = { workspace = true }
 tracing = { workspace = true }

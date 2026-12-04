@@ -28,10 +28,10 @@ pub(crate) fn ensure_fresh_subject_identity(
     actual_version: u64,
 ) -> Result<()> {
     if facts.document_id != actual_id {
-        return Err(Error::fresh_subject_id_mismatch());
+        return Err(crate::errors::fresh_subject_id_mismatch());
     }
     if facts.business_object_version != actual_version {
-        return Err(Error::approval_upgrade_subject_changed());
+        return Err(crate::errors::approval_upgrade_subject_changed());
     }
     Ok(())
 }
@@ -47,9 +47,9 @@ pub(crate) fn ensure_fresh_subject_identity(
 // 主键为空、含首尾空白，或主体引用构造失败时返回校验错误。
 pub(crate) fn ensure_exact_document_id(document_type: DocumentType, document_id: &str) -> Result<()> {
     if document_id.is_empty() || document_id.trim() != document_id {
-        return Err(Error::approval_document_id_invalid());
+        return Err(crate::errors::approval_document_id_invalid());
     }
-    crate::approval_runtime::read_subject_ref(document_type, document_id)?;
+    erp_workflow::service::approval::document_runtime::read_subject_ref(document_type, document_id)?;
     Ok(())
 }
 
@@ -65,7 +65,7 @@ pub(crate) fn ensure_exact_document_id(document_type: DocumentType, document_id:
 pub(crate) fn ensure_sales_document_type(requested: DocumentType, actual: BusinessType) -> Result<()> {
     let actual = document_type_of_sales_business(actual);
     if actual != requested {
-        return Err(Error::sales_document_type_mismatch(requested.label(), actual.label()));
+        return Err(crate::errors::sales_document_type_mismatch(requested.label(), actual.label()));
     }
     Ok(())
 }
@@ -81,7 +81,7 @@ pub(crate) fn ensure_sales_document_type(requested: DocumentType, actual: Busine
 pub(crate) fn ensure_known_sales_business_type(actual: BusinessType) -> Result<()> {
     match document_type_of_sales_business(actual) {
         DocumentType::SalesOrder | DocumentType::VoucherSalesOrder => Ok(()),
-        _ => Err(Error::sales_business_type_unmapped()),
+        _ => Err(crate::errors::sales_business_type_unmapped()),
     }
 }
 
@@ -96,7 +96,7 @@ pub(crate) fn ensure_known_sales_business_type(actual: BusinessType) -> Result<(
 // 来源不是实物及服务时返回校验错误。
 pub(crate) fn ensure_goods_service_source(actual: BusinessType, target: DocumentType) -> Result<()> {
     if actual != BusinessType::GoodsService {
-        return Err(Error::purchase_source_requires_goods_or_service_sale(target.label()));
+        return Err(crate::errors::purchase_source_requires_goods_or_service_sale(target.label()));
     }
     Ok(())
 }
@@ -117,7 +117,7 @@ pub(crate) fn ensure_initial_sales_order_state(
         || order.stable.status != CommercialStatus::Draft
         || order.stable.current_revision_id.is_some()
     {
-        return Err(Error::draft_approval_upgrade_blocked(
+        return Err(crate::errors::draft_approval_upgrade_blocked(
             super::sales_subject::document_type_of_sales_business(order.business_type),
         ));
     }
@@ -140,7 +140,7 @@ pub(crate) fn ensure_initial_sales_change_state(
         || change.target_content_hash.is_some()
         || change.effective_revision_id.is_some()
     {
-        return Err(Error::draft_approval_upgrade_blocked(DocumentType::SalesChangeOrder));
+        return Err(crate::errors::draft_approval_upgrade_blocked(DocumentType::SalesChangeOrder));
     }
     Ok(())
 }
@@ -161,7 +161,7 @@ pub(crate) fn ensure_initial_purchase_state(
         || order.current_submission_id.is_some()
         || order.stable.current_revision_id.is_some()
     {
-        return Err(Error::draft_approval_upgrade_blocked(DocumentType::PurchaseOrder));
+        return Err(crate::errors::draft_approval_upgrade_blocked(DocumentType::PurchaseOrder));
     }
     Ok(())
 }
@@ -183,7 +183,7 @@ pub(crate) fn ensure_initial_purchase_change_state(
         || change.target_content_hash.is_some()
         || change.effective_revision_id.is_some()
     {
-        return Err(Error::draft_approval_upgrade_blocked(DocumentType::PurchaseChangeOrder));
+        return Err(crate::errors::draft_approval_upgrade_blocked(DocumentType::PurchaseChangeOrder));
     }
     Ok(())
 }
@@ -214,15 +214,15 @@ pub(crate) fn build_facts(
     source: (&str, &str),
 ) -> Result<ApprovalUpgradeSubjectFacts> {
     if requested_id != actual_id {
-        return Err(Error::business_facts_query_id_mismatch());
+        return Err(crate::errors::business_facts_query_id_mismatch());
     }
     if business_object_version == 0 {
-        return Err(Error::business_facts_version_invalid());
+        return Err(crate::errors::business_facts_version_invalid());
     }
-    ensure_exact_nonempty_fact(responsible_org_id, Error::approval_responsible_org_invalid)?;
-    ensure_exact_nonempty_fact(creator_id, Error::approval_creator_invalid)?;
-    ensure_exact_nonempty_fact(source.0, Error::approval_source_resource_invalid)?;
-    ensure_exact_nonempty_fact(source.1, Error::approval_source_identity_invalid)?;
+    ensure_exact_nonempty_fact(responsible_org_id, crate::errors::approval_responsible_org_invalid)?;
+    ensure_exact_nonempty_fact(creator_id, crate::errors::approval_creator_invalid)?;
+    ensure_exact_nonempty_fact(source.0, crate::errors::approval_source_resource_invalid)?;
+    ensure_exact_nonempty_fact(source.1, crate::errors::approval_source_identity_invalid)?;
 
     Ok(ApprovalUpgradeSubjectFacts {
         document_type,

@@ -1,0 +1,9 @@
+{
+  "packages": [
+    {
+      "name": "erp-read-workbench",
+      "deps": [{ "name": "erp-read-sales", "kind": "dev", "rename": "sales_facts" }]
+    },
+    { "name": "erp-read-sales", "deps": [] }
+  ]
+}

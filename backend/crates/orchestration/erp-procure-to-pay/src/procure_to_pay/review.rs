@@ -28,7 +28,7 @@ use erp_procurement::entity::purchase_order::{
     PurchaseOrderRevisionLine, PurchaseOrderSubmission, PurchaseOrderSubmissionLine, PurchaseType,
 };
 use erp_procurement::repository::PurchaseOrderExt;
-use erp_read_finance_facts::extra_cost::extra_cost_category;
+use erp_read_finance::extra_cost::extra_cost_category;
 use erp_supplier_orders::supplier_api_orders::{create_api_delivery_drafts, enqueue_purchase};
 use erp_workflow::entity::work_item::WorkItemStatus;
 use id_generator::next_id;

@@ -21,7 +21,7 @@ erp-fulfillment-execution = { workspace = true }
 erp-identity = { workspace = true }
 erp-master-data = { workspace = true }
 erp-permissions = { workspace = true }
-erp-read-core = { workspace = true }
+erp-query-error = { workspace = true }
 erp-read-finance = { workspace = true }
 erp-read-supplier = { workspace = true }
 erp-supplier = { workspace = true }

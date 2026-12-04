@@ -12,10 +12,10 @@ erp-finance = { workspace = true }
 erp-identity = { workspace = true }
 erp-permissions = { workspace = true }
 erp-procurement = { workspace = true }
-erp-read-core = { workspace = true }
+erp-query-error = { workspace = true }
 erp-read-finance = { workspace = true }
 erp-read-returns = { workspace = true }
-erp-read-sales = { workspace = true }
+erp-sales = { workspace = true }
 erp-read-timeline = { workspace = true }
 erp-returns = { workspace = true }
 erp-workflow = { workspace = true }

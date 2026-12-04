@@ -5,11 +5,11 @@ use std::sync::Arc;
 use application_core::AuditActor;
 use erp_identity::AuthorizationService;
 use erp_permissions::{sales_order as sales_order_permissions, sales_review as sales_review_permissions};
-use erp_read_approval::approval_runtime::load_document_runtime;
-use erp_read_sales::sales_center::access::SalesAccess;
 use erp_sales::entity::sales_review::{SalesChangeOrder, SalesChangeOrderStatus};
+use erp_sales::service::sales_order::access::SalesAccess;
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
+use erp_workflow::service::approval::document_runtime::load_document_runtime;
 use mongodb::Database;
 use persistence_core::Executor;
 

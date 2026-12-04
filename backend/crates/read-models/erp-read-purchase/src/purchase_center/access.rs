@@ -14,7 +14,7 @@ use erp_procurement::service::purchase_order::access::PurchaseAccess as DomainPu
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 采购对象读取范围；供列表、详情、候选、导出、变更／退货和写命令复用。
 #[derive(Clone)]
@@ -93,7 +93,7 @@ impl PurchaseAccess {
             .purchase_orders()
             .find_authorized(id, &scope, executor)
             .await?
-            .ok_or_else(Error::purchase_order_not_visible)?;
+            .ok_or_else(erp_procurement::query_errors::purchase_order_not_visible)?;
 
         let version = format!("{}:{}:{}", context.scope_version, order.base.id, order.base.version);
         Ok((order, version, scope))

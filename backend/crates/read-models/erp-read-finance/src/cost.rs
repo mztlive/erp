@@ -1,8 +1,8 @@
 //! 成本读取继承销售分配来源；完整及未分配成本另需显式财务整账职责。
 use std::sync::Arc;
 
+use application_core::ensure_deep_page as ensure_page;
 use erp_identity::AuthorizationService;
-use erp_read_core::ensure_deep_page as ensure_page;
 
 use crate::finance::funds_scope::{CostReadAction, CostReadScope};
 mod paging;

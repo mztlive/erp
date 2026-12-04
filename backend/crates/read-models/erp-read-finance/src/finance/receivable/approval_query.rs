@@ -1,17 +1,17 @@
 //! 客户回款完整视图的真实审批实例、版本、最后驳回和首屏历史。
 
 use erp_finance::entity::receivable::CustomerReceipt;
-use erp_read_approval::approval_runtime::{binding_route, load_document_runtime};
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
+use erp_workflow::service::approval::document_runtime::{binding_route, load_document_runtime};
 use mongodb::Database;
 use persistence_core::Executor;
 
 use super::approval_view::document_approval_view;
+use crate::Result;
 use crate::finance::dto::{
     DocumentApprovalHistoryItemView, DocumentApprovalHistoryPageView, DocumentApprovalView,
 };
-use crate::{Error, Result};
 
 // 读取回款审批详情时，与完整回款视图共用原执行器装配运行事实，未提交时保持空实例。
 //
@@ -45,7 +45,7 @@ pub(super) async fn load_receipt_document_approval(
     if runtime.instance.subject_version.as_deref()
         != Some(receipt.approval_subject_version.to_string().as_str())
     {
-        return Err(Error::receipt_approval_submission_mismatch());
+        return Err(crate::errors::receipt_approval_submission_mismatch());
     }
     if !runtime.cancellable {
         view.allowed_actions.retain(|action| action != "CANCEL");

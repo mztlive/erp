@@ -10,7 +10,7 @@ use persistence_core::{Executor, Pagination, QueryFilter, aggregate};
 use serde::Deserialize;
 use validator::Validate;
 
-use crate::{Error, Result};
+use crate::Result;
 
 // 读取客户验收列表时，在同一读取阶段查询完整授权后的验收分页和总数。
 //
@@ -35,7 +35,7 @@ pub(crate) async fn acceptance_list(
     let total = aggregate::count(&collection, doc! {}, prefix, executor).await?;
 
     scope.ensure_current(executor)?;
-    let total = i64::try_from(total).map_err(|_| Error::acceptance_total_limit())?;
+    let total = i64::try_from(total).map_err(|_| crate::errors::acceptance_total_limit())?;
     Ok(PageView {
         items: rows.into_iter().map(acceptance_view).collect(),
         total,
@@ -109,7 +109,7 @@ fn acceptance_prefix(filter: &CustomerAcceptanceFilter, authorization: Vec<Docum
 }
 
 fn page_pipeline(mut prefix: Vec<Document>, filter: &CustomerAcceptanceFilter) -> Result<Vec<Document>> {
-    let skip = i64::try_from(filter.skip()).map_err(|_| Error::acceptance_page_offset_limit())?;
+    let skip = i64::try_from(filter.skip()).map_err(|_| crate::errors::acceptance_page_offset_limit())?;
     prefix.extend([
         doc! { "$sort": { filter.sort_by.as_deref().unwrap_or("created_at"): if filter.sort_ascending {1} else {-1} } },
         doc! { "$skip": skip },
@@ -144,7 +144,8 @@ mod tests {
     use erp_identity::entity::access_control::{ResolvedScope, ScopeClause};
     use erp_identity::testing::fixed_authorization;
     use erp_permissions::sales_order as sales_order_permissions;
-    use erp_read_sales::sales_center::access::{SalesAccess, SalesMapping};
+    use erp_sales::repository::sales_order::authorization::SalesMapping;
+    use erp_sales::service::sales_order::access::SalesAccess;
     use mongodb::bson::{Bson, deserialize_from_document};
     use persistence_core::testing::SnapshotExecutor;
 
@@ -165,7 +166,14 @@ mod tests {
             vec![],
             vec![(
                 sales_order_permissions::DETAIL,
-                Arc::new(SalesMapping::new(db.clone(), "sales_order", "acceptance_sales").unwrap()),
+                Arc::new(
+                    SalesMapping::new(
+                        erp_workflow::repository::document_registry::history_participant_filter,
+                        "sales_order",
+                        "acceptance_sales",
+                    )
+                    .unwrap(),
+                ),
             )],
         )
         .unwrap();

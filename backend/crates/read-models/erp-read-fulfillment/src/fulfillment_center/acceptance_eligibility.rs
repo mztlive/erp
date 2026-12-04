@@ -18,7 +18,7 @@ use super::purchase_source::{
     FulfillmentPurchaseSource, PurchaseSourceSummary, load_purchase_source_summaries,
     resolve_lines_purchase_sources,
 };
-use super::repository::load_for_sales_order;
+use super::repository::{apply_to_acceptance, load_for_sales_order};
 use crate::{Error, Result};
 
 impl FulfillmentReadService {
@@ -67,16 +67,19 @@ impl FulfillmentReadService {
             .sales_orders()
             .find_by_id(sales_order_id, executor)
             .await?
-            .ok_or_else(Error::sales_order_not_found)?;
+            .ok_or_else(erp_sales::query_errors::sales_order_not_found)?;
 
-        let revision_id =
-            so.stable.current_revision_id.clone().ok_or_else(Error::sales_order_has_no_effective_revision)?;
+        let revision_id = so
+            .stable
+            .current_revision_id
+            .clone()
+            .ok_or_else(crate::errors::sales_order_has_no_effective_revision)?;
         let revision = self
             .db
             .sales_order_revisions()
             .find_by_id(&revision_id, executor)
             .await?
-            .ok_or_else(Error::sales_effective_revision_not_found)?;
+            .ok_or_else(crate::errors::sales_effective_revision_not_found)?;
         let revision_lines = self
             .db
             .sales_order_revision_lines()
@@ -154,7 +157,7 @@ impl FulfillmentReadService {
             exception_released_by_fact: &returned.released_before_acceptance,
         };
         let mut lines = build_line_eligibilities(&sources)?;
-        returned.apply_to_acceptance(&mut lines)?;
+        apply_to_acceptance(&returned, &mut lines)?;
         let mut groups = build_eligibility_views(&sources, &lines);
         enrich_purchase_sources(&self.db, &sources, &mut groups, executor).await?;
         for fact in groups.iter_mut().flat_map(|group| &mut group.fulfillment_facts) {
@@ -210,7 +213,7 @@ async fn enrich_purchase_sources(
         let reference = facts
             .get_mut(&view.fulfillment_fact_type)
             .and_then(|by_id| by_id.remove(view.fulfillment_line_id.as_str()))
-            .ok_or_else(Error::acceptance_source_record_missing)?;
+            .ok_or_else(crate::errors::acceptance_source_record_missing)?;
         references.push(reference);
         views.push(view);
     }

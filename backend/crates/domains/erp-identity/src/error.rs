@@ -105,6 +105,8 @@ impl From<JsonError> for Error {
     }
 }
 
+erp_query_error::impl_query_error_conversion!(Error, Rbac);
+
 #[cfg(test)]
 mod tests {
     use mongodb::bson::{deserialize_from_document, doc};

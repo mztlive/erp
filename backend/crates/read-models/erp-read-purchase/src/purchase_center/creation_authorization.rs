@@ -1,5 +1,4 @@
 //! 采购创建任务由固定授权入口核验身份、版本及实际分配。
-mod query;
 use std::sync::Arc;
 
 use application_core::AuditActor;
@@ -8,9 +7,7 @@ use erp_permissions::purchase_order;
 use erp_workflow::entity::work_item::WorkItem;
 use mongodb::Database;
 use persistence_core::Executor;
-pub use query::query_tasks;
 
-pub use super::repository::creation_tasks::CreationTaskFilter;
 use crate::Result;
 
 /// 确定采购创建任务授权的适用条件时，检查当前任务版本及采购创建入口资格。
@@ -40,5 +37,3 @@ pub async fn require_creation_task(
         .await?;
     Ok(())
 }
-
-pub use super::repository::creation_tasks::CreationTaskMapping;
