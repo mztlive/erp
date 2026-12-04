@@ -36,7 +36,7 @@ impl ApprovalUpgradeSubjectFacts {
     /// `expected`：客户端提交的期望版本。
     pub fn ensure_expected_business_object_version(&self, expected: u64) -> crate::error::Result<()> {
         if self.business_object_version != expected {
-            return Err(crate::error::version_conflict(
+            return Err(crate::Error::version_conflict(
                 crate::error::messages::ports::OBJECT_VERSION_CONFLICT,
             ));
         }

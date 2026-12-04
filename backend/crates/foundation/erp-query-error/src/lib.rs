@@ -3,6 +3,7 @@
 mod approval_code;
 pub mod duplicate;
 mod procurement_compat;
+mod workflow_compat;
 use application_core::{ErrorClass, ValidationIssues};
 pub use approval_code::ErrorCode as WorkflowErrorCode;
 
@@ -79,7 +80,12 @@ impl Error {
             | Self::Logic(_)
             | Self::OutcomeUnknown(_)
             | Self::CommittedResultUnavailable(_) => ErrorClass::Internal,
-            Self::RepositoryError(_) => ErrorClass::Internal,
+            Self::RepositoryError(source) => match source {
+                persistence_core::Error::DuplicateKey(_)
+                | persistence_core::Error::OptimisticLockingError
+                | persistence_core::Error::TransientTransactionConflict(_) => ErrorClass::Conflict,
+                _ => ErrorClass::Internal,
+            },
             Self::ConflictError(_) | Self::ReceiptDuplicate(_) | Self::TransientTransaction(_) => {
                 ErrorClass::Conflict
             },

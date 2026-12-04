@@ -7,19 +7,23 @@ pub use erp_query_error::WorkflowErrorCode as ErrorCode;
 pub use erp_query_error::duplicate::workflow as known_duplicate_index_message;
 pub use erp_query_error::{Error, Result};
 
-pub(crate) fn version_conflict(target: impl Into<String>) -> Error {
-    Error::ConflictError(format!("{}版本已变化，请刷新后重试", target.into()))
-}
-
-pub(crate) fn concurrent_modification() -> Error {
-    Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use application_core::ErrorClass;
 
-    use super::{Error, ErrorCode};
+    use crate::{Error, ErrorCode};
+
+    #[test]
+    fn public_conflict_constructors_preserve_variant_and_message() {
+        let version = Error::version_conflict(String::from("任务"));
+        assert!(
+            matches!(version, Error::ConflictError(message) if message == "任务版本已变化，请刷新后重试")
+        );
+        assert!(matches!(
+            Error::concurrent_modification(),
+            Error::ConflictError(message) if message == "当前资料已有更新版本，请刷新核对后再试"
+        ));
+    }
 
     #[test]
     fn from_approval_code_preserves_stable_code() {

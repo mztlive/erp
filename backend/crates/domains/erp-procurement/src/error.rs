@@ -67,20 +67,31 @@ mod tests {
 
     #[test]
     fn persistence_wrappers_delegate_source_classification() {
-        let duplicate = persistence_core::Error::DuplicateKey(MongoError::custom("duplicate key"));
+        use persistence_core::Error as PersistenceError;
+
+        let duplicate = PersistenceError::DuplicateKey(MongoError::custom("duplicate key"));
         assert_eq!(Error::ReceiptDuplicate(duplicate).class(), ErrorClass::Conflict);
 
-        let transient = persistence_core::Error::TransientTransactionConflict(MongoError::custom("t"));
+        let transient = PersistenceError::TransientTransactionConflict(MongoError::custom("t"));
         assert_eq!(Error::TransientTransaction(transient).class(), ErrorClass::Conflict);
 
-        let unknown = persistence_core::Error::CommitOutcomeUnknown(MongoError::custom("u"));
+        let unknown = PersistenceError::CommitOutcomeUnknown(MongoError::custom("u"));
         assert_eq!(Error::OutcomeUnknown(unknown).class(), ErrorClass::Internal);
 
-        let database = persistence_core::Error::DatabaseError(MongoError::custom("db"));
-        assert_eq!(Error::RepositoryError(database).class(), ErrorClass::Internal);
+        for source in [
+            PersistenceError::DuplicateKey(MongoError::custom("duplicate key")),
+            PersistenceError::OptimisticLockingError,
+            PersistenceError::TransientTransactionConflict(MongoError::custom("transient")),
+        ] {
+            assert_eq!(Error::RepositoryError(source).class(), ErrorClass::Conflict);
+        }
 
-        let conflict_source = persistence_core::Error::DuplicateKey(MongoError::custom("duplicate key"));
-        assert_eq!(Error::from(conflict_source).class(), ErrorClass::Conflict);
+        for source in [
+            PersistenceError::DatabaseError(MongoError::custom("db")),
+            PersistenceError::CommitOutcomeUnknown(MongoError::custom("unknown")),
+        ] {
+            assert_eq!(Error::RepositoryError(source).class(), ErrorClass::Internal);
+        }
     }
 
     #[test]

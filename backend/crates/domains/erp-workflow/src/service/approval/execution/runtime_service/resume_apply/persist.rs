@@ -10,7 +10,7 @@ use super::super::require_cas_applied;
 use super::super::tasks::{CreateOpenTasksInput, create_open_tasks};
 use super::prepare::{ClosedTaskGuard, PreparedResume};
 use crate::entity::work_item::WorkItemStatus;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::ports::WorkflowAuditPort;
 use crate::repository::prelude::*;
 use crate::repository::{BpmExt, WorkItemExt};
@@ -87,7 +87,7 @@ async fn verify_closed_resume_task(
             || task.base.version != *expected_version
             || task.approval_node_execution_id.as_ref() != Some(&guard.execution_id)
         {
-            return Err(crate::error::version_conflict(
+            return Err(Error::version_conflict(
                 crate::error::messages::approval::CLOSE_APPROVAL_TASK_VERSION_CONFLICT,
             ));
         }

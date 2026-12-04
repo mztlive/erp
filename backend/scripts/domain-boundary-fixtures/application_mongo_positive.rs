@@ -9,6 +9,10 @@ fn local_collection(db: &domain::Database) {
     let _ = choices.into_iter().find(|value| value.enabled());
 }
 
+fn config_present(config: &std::path::Path, directory: std::path::PathBuf) -> bool {
+    config.exists() && directory.join("config.toml").exists(/* no arguments */)
+}
+
 #[cfg(test)]
 mod tests {
     use mongodb::bson::doc;

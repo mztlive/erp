@@ -104,6 +104,12 @@ SERVICE_MONGO_RULES = {
     "mongo_ops": re.compile(r"\b(?:database::)?mongo_ops\b"),
 }
 
+APPLICATION_MONGO_RULES = {
+    **SERVICE_MONGO_RULES,
+    # Repository::exists takes a filter and executor. Path::exists has no arguments.
+    "exists": re.compile(r"\.\s*exists\s*\((?!\s*\))"),
+}
+
 SERVICE_MONGO_RULE_HINTS: dict[str, tuple[str, ...]] = {
     "mongodb_bson": ("mongodb", "bson"),
     "mongodb_options": ("mongodb", "options"),
@@ -437,7 +443,10 @@ def scan_entity_source(
     return errors
 
 
-def scan_service_mongo(path: str, source: str, *, scope: str = "Service/Process") -> list[str]:
+def scan_service_mongo(
+    path: str, source: str, *, scope: str = "Service/Process",
+    rules: Mapping[str, re.Pattern[str]] = SERVICE_MONGO_RULES,
+) -> list[str]:
     """检查 Service 或 Process 中的原始 MongoDB/BSON 操作，避免应用用例和编排绕过领域仓储。"""
     errors: list[str] = []
     # An inner cfg(test) applies to the entire module; its BSON is unit-test data.
@@ -461,7 +470,7 @@ def scan_service_mongo(path: str, source: str, *, scope: str = "Service/Process"
         )
     else:
         document_source = source
-    for name, pattern in SERVICE_MONGO_RULES.items():
+    for name, pattern in rules.items():
         target = document_source if name == "raw_document" else source
         hints = SERVICE_MONGO_RULE_HINTS[name]
         if any(h in target for h in hints) and pattern.search(target):
@@ -513,7 +522,7 @@ def application_mongo_errors(path: str, source: str, crate_aliases: Mapping[str,
     code, _ = _code_and_literals(source)
     ranges, _ = find_test_ranges(code)
     code = mask_ranges(code, ranges)
-    errors = scan_service_mongo(path, code, scope="应用组合层")
+    errors = scan_service_mongo(path, code, scope="应用组合层", rules=APPLICATION_MONGO_RULES)
 
     # Database is a legal wiring handle. Check its associated operations and collection types
     # by their resolved driver paths, leaving iterator methods and ordinary constructors alone.
@@ -849,6 +858,7 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
         ("aliased_sync_database", "use driver::sync::{Database as Db}; fn load() { Db::collection::<Row>(db, name); }", {"driver": "mongodb"}),
         ("database_type_alias", "use mongodb::Database; type Db = Database; fn load() { Db::aggregate(db, stages); }", {}),
         ("inferred_find_one_and_delete", "fn load() { rows.find_one_and_delete(filter); }", {}),
+        ("repository_exists", "async fn load() { rows.exists(filter, executor).await; }", {}),
         ("spaced_find_one", "fn load() { rows.\nfind_one(filter); }", {}),
         ("spaced_write", "fn store() { rows. /* comment */ insert_one(row); }", {}),
     ):

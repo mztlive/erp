@@ -703,7 +703,7 @@ pub(super) fn map_approval_task_error(error: ApprovalDecisionTaskError) -> Error
     match error {
         ApprovalDecisionTaskError::NotCurrentOwner => crate::error::messages::approval::approval_forbidden(),
         ApprovalDecisionTaskError::VersionConflict => {
-            crate::error::version_conflict(crate::error::messages::approval::TASK_VERSION_CONFLICT)
+            Error::version_conflict(crate::error::messages::approval::TASK_VERSION_CONFLICT)
         },
         ApprovalDecisionTaskError::NotDocumentApproval
         | ApprovalDecisionTaskError::NotOpen
