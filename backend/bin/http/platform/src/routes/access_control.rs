@@ -4,24 +4,25 @@
 //! `/admin/authorization-policies`、`/admin/audit-events` 等；
 //! 每条路由统一走 JWT 认证；业务授权由用例执行，目录由 `permission_route` 提供，权限由显式目录统一定义。
 
-use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post, put};
+use axum::{Extension, Router};
 use erp_http_core::http::permission_route;
 use erp_http_core::http::state::HttpState;
 use erp_permissions as permissions;
+use erp_resource_grants::ResourceGrantRuntime;
 
 use crate::{access_control, organization};
 
 /// 为管理端挂载人员与访问控制接口，按操作登记公共权限目录信息；文件入口保留对应的上传限制。
-pub fn routes() -> Router<HttpState> {
+pub fn routes(resource_grants: ResourceGrantRuntime) -> Router<HttpState> {
     Router::new()
         .merge(organization_routes())
         .merge(person_scope_routes())
         .merge(policy_bundle_routes())
         .merge(inspection_routes())
         .merge(people_routes())
-        .merge(resource_grant_routes())
+        .merge(resource_grant_routes(resource_grants))
 }
 
 // 挂载权限配置文件入口并复用后台认证；应用配置时还需通过角色及范围维护资格校验。
@@ -172,7 +173,7 @@ fn person_scope_routes() -> Router<HttpState> {
 }
 
 // 把指定记录授权挂到范围维护入口；业务服务确认当前人具备全公司管理资格后才执行。
-fn resource_grant_routes() -> Router<HttpState> {
+fn resource_grant_routes(resource_grants: ResourceGrantRuntime) -> Router<HttpState> {
     Router::new()
         .route(
             "/resource-grants",
@@ -210,4 +211,5 @@ fn resource_grant_routes() -> Router<HttpState> {
             ),
         )
         .layer(DefaultBodyLimit::max(256 * 1024))
+        .layer(Extension(resource_grants))
 }

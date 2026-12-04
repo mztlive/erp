@@ -2,9 +2,12 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::common::time::BusinessDate;
 use erp_identity::AccessTarget;
 use erp_permissions::catalog;
+use erp_support::FileAssetExt;
 use id_generator::{DocumentNumberGenerator, DocumentNumberKind, next_id};
 use persistence_core::{Executor, Transactional};
 use validator::Validate;
@@ -146,7 +149,7 @@ impl CatalogService {
             actor.id(),
         )?;
 
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "product_brand.create",
             "product_brand",
@@ -154,7 +157,7 @@ impl CatalogService {
         )?;
         pending_assets.persist(&self.db, executor).await?;
         self.db.product_brands().create(&brand, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(brand.into())
     }
 
@@ -248,7 +251,7 @@ impl CatalogService {
             actor.id(),
         )?;
 
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "product_brand.update",
             "product_brand",
@@ -256,7 +259,7 @@ impl CatalogService {
         )?;
         pending_assets.persist(&self.db, executor).await?;
         self.db.product_brands().update(&mut brand, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(brand.into())
     }
 
@@ -273,7 +276,7 @@ impl CatalogService {
         if pending_assets.contains_id(asset_id) {
             return Ok(());
         }
-        self.file_assets.find_by_id(asset_id, executor).await?.ok_or_else(|| {
+        self.db.file_assets().find_by_id(asset_id.as_ref(), executor).await?.ok_or_else(|| {
             crate::error::Error::NotFound(
                 crate::error::messages::catalog::ENSURE_BRAND_LOGO_EXISTS_FILE_NOT_FOUND.to_string(),
             )
@@ -311,14 +314,14 @@ impl CatalogService {
             .await?;
 
         let mut brand = self.load_brand(id, executor).await?;
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "product_brand.delete",
             "product_brand",
             brand.base.id.clone(),
         )?;
         self.db.product_brands().soft_delete(&mut brand, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(())
     }
 }

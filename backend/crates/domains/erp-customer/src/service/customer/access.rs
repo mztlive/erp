@@ -181,8 +181,8 @@ impl CustomerAccess {
         Ok(self.service.validate(&access.compiled, executor).await?)
     }
 
-    // 在固定客户目录编译本阶段完整查询条件。
-    pub(super) async fn query_context(
+    /// 在固定客户目录编译本阶段完整查询条件。
+    pub async fn query_context(
         &self,
         actor: &AuditActor,
         permission: &Permission,
@@ -323,29 +323,6 @@ pub(super) fn deny_object(permission: &Permission) -> Error {
         crate::error::messages::customer::user_customer_forbidden()
     }
 }
-
-// 拒绝超过查询上限的展开结果。
-//
-// 列表与组织筛选共用同一上限（`scope` 复用本函数，避免各自硬编码 10000）。
-//
-// # 参数
-// * `count` - 已展开数量
-// * `message` - 超限提示
-//
-// 未超限时返回 `Ok`。
-//
-// 超过 10000 时返回校验错误。
-//
-// 不得静默截断授权或筛选身份集合。
-pub(super) fn ensure_limit(count: usize, message: &str) -> Result<()> {
-    if count > QUERY_LIMIT {
-        return Err(Error::ValidationError(crate::error::formatting::customer!(message, message = message)));
-    }
-    Ok(())
-}
-
-/// 授权与筛选集合的查询上限。
-pub(super) const QUERY_LIMIT: usize = 10_000;
 
 #[cfg(test)]
 mod tests {

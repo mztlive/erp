@@ -7,8 +7,10 @@ use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::get;
 use config::XxlJobConfig;
-use erp_app::wiring::Application;
+use erp_app::Application;
+use erp_resource_grants::ResourceGrantRuntime;
 use erp_runtime::Result;
+use erp_supplier_wiring::SupplierWiring;
 use tokio::sync::oneshot;
 use tracing::info;
 
@@ -19,8 +21,11 @@ pub async fn run() -> Result<()> {
     let (_tracing, cfg) = erp_runtime::load("erp-worker").await?;
     let config = cfg.snapshot();
     require_scheduler(config.xxl_job.as_ref())?;
-    let state = erp_runtime::connect(cfg, &config).await?;
-    erp_runtime::serve(state, &config, serve).await
+    let (state, suppliers, resource_grants) = erp_runtime::connect(cfg, &config).await?;
+    erp_runtime::serve(state, &config, async move |state, port| {
+        serve(state, port, suppliers, resource_grants).await
+    })
+    .await
 }
 
 fn require_scheduler(scheduler: Option<&XxlJobConfig>) -> Result<()> {
@@ -28,10 +33,15 @@ fn require_scheduler(scheduler: Option<&XxlJobConfig>) -> Result<()> {
     Ok(())
 }
 
-async fn serve(state: Application, port: u16) -> Result<()> {
+async fn serve(
+    state: Application,
+    port: u16,
+    suppliers: SupplierWiring,
+    resource_grants: ResourceGrantRuntime,
+) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     let readiness = Arc::new(AtomicBool::new(true));
-    let workers = Workers::start(state).await?;
+    let workers = Workers::start(state, suppliers, resource_grants).await?;
     let app = probes(readiness.clone()).merge(workers.scheduler_routes());
     let (stop, receive) = oneshot::channel::<()>();
     let http = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())

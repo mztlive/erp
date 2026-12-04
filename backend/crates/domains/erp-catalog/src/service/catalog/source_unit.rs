@@ -1,5 +1,7 @@
 //! 选品单位的只读解析和确认后的基础资料创建。
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_identity::AccessTarget;
 use erp_permissions::internal;
 use persistence_core::Executor;
@@ -51,13 +53,13 @@ impl CatalogService {
 
         if self.db.unit_of_measures().find_by_id(&unit.base.id, executor).await?.is_none() {
             self.db.unit_of_measures().create(&unit, executor).await?;
-            let audit = self.audit.resource_log(
+            let audit = PreparedBusinessAudit::resource(
                 actor.clone(),
                 "unit_of_measure.create",
                 "unit_of_measure",
                 unit.base.id,
             )?;
-            self.audit.persist(&audit, executor).await?;
+            persist_prepared(&self.db, &audit, executor).await?;
         }
         Ok(())
     }

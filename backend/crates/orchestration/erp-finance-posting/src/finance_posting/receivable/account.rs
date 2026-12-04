@@ -107,7 +107,7 @@ async fn created_account_view(
         .require(actor, &receivable::ACCOUNT_CREATE, AccessTarget::Candidate(candidate), executor)
         .await?;
 
-    Ok(read.receivable_account_view(id.to_owned(), executor).await?)
+    read.receivable_account_view(id.to_owned(), executor).await
 }
 
 // 把已持久化的销售业务类型显式映射为财务消费的稳定事实。

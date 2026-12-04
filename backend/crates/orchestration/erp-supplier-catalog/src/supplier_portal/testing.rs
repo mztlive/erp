@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use application_core::AuditActor;
 use async_trait::async_trait;
-use erp_catalog::{CatalogAccess, CatalogService, EmptyFileAssetFacts, FailClosedAuditPort};
+use erp_catalog::{CatalogAccess, CatalogService};
 use erp_identity::ports::{IdentityAuditPort, PreparedResourceAudit};
 use erp_identity::testing::unavailable_authorization;
 use erp_identity::{RbacService, Result as IdentityResult};
@@ -46,12 +46,7 @@ pub(super) async fn unavailable_process() -> SupplierPortalProcess {
     let catalog_access = CatalogAccess::new(db.clone(), authorization.clone());
     let offering_access = OfferingAccess::new(db.clone(), authorization.clone());
     let services = CatalogServices {
-        catalog: CatalogService::new(
-            db.clone(),
-            Arc::new(FailClosedAuditPort),
-            Arc::new(EmptyFileAssetFacts),
-            catalog_access.clone(),
-        ),
+        catalog: CatalogService::new(db.clone(), catalog_access.clone()),
         catalog_access,
         offerings: SupplierOfferingService::new(db.clone()).with_data_scope(offering_access.clone()),
         offering_access,

@@ -4,8 +4,7 @@
 
 use std::future::Future;
 
-use erp_app::wiring::errors::{Error, Result};
-use erp_audit::execution::AuditFailure;
+use erp_query_error::{Error, Result};
 use erp_support::PendingFileAssetRequest;
 use tracing::error;
 
@@ -59,21 +58,24 @@ pub async fn delete_pending_asset_objects(state: &HttpState, requests: &[Pending
     }
 }
 
-// 在命令失败后根据提交结果分类决定能否清理新上传对象；提交结果未知时不得补偿。
-pub fn should_compensate_pending_assets(error: &impl AuditFailure) -> bool {
-    !error.outcome_unknown()
+// 仅在命令确定未提交时补偿本次上传。
+pub fn should_compensate_pending_assets(error: &Error) -> bool {
+    !matches!(error, Error::OutcomeUnknown(_) | Error::CommittedResultUnavailable(_))
 }
 
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
 
-    use erp_finance_posting::Error as FinanceError;
-    use erp_finance_posting::finance_posting::payable::SupplierPaymentWithAssetsResult;
     use mongodb::error::Error as MongoError;
     use persistence_core::Error as PersistenceError;
 
     use super::{Error, finish_with_cleanup};
+
+    struct PaymentResult {
+        view: Result<(), Error>,
+        assets_committed: bool,
+    }
 
     #[tokio::test]
     async fn committed_success_keeps_upload_and_original_result() {
@@ -139,10 +141,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn committed_result_unavailable_keeps_upload_and_preserves_error() {
+        let cleanup_count = Cell::new(0);
+        let result = finish_with_cleanup::<(), _, _>(
+            Err(Error::CommittedResultUnavailable("详情暂不可读".into())),
+            |_| panic!("失败结果不读取成功值"),
+            || async { cleanup_count.set(cleanup_count.get() + 1) },
+        )
+        .await;
+
+        assert!(matches!(result, Err(Error::CommittedResultUnavailable(_))));
+        assert_eq!(cleanup_count.get(), 0);
+    }
+
+    #[tokio::test]
     async fn committed_payment_with_detail_failure_keeps_upload_and_original_read_error() {
         let cleanup_count = Cell::new(0);
-        let payment = SupplierPaymentWithAssetsResult {
-            view: Err(FinanceError::Internal("付款详情读取失败".to_string())),
+        let payment = PaymentResult {
+            view: Err(Error::Internal("付款详情读取失败".to_string())),
             assets_committed: true,
         };
         let result = finish_with_cleanup(
@@ -155,14 +171,14 @@ mod tests {
 
         assert_eq!(cleanup_count.get(), 0);
         assert!(result.assets_committed);
-        assert!(matches!(result.view, Err(FinanceError::Internal(message)) if message == "付款详情读取失败"));
+        assert!(matches!(result.view, Err(Error::Internal(message)) if message == "付款详情读取失败"));
     }
 
     #[tokio::test]
     async fn replayed_payment_with_detail_failure_cleans_unused_upload_before_returning_read_error() {
         let cleanup_count = Cell::new(0);
-        let payment = SupplierPaymentWithAssetsResult {
-            view: Err(FinanceError::NotFound("原付款详情暂不可读取".to_string())),
+        let payment = PaymentResult {
+            view: Err(Error::NotFound("原付款详情暂不可读取".to_string())),
             assets_committed: false,
         };
         let result = finish_with_cleanup(
@@ -175,9 +191,7 @@ mod tests {
 
         assert_eq!(cleanup_count.get(), 1);
         assert!(!result.assets_committed);
-        assert!(
-            matches!(result.view, Err(FinanceError::NotFound(message)) if message == "原付款详情暂不可读取")
-        );
+        assert!(matches!(result.view, Err(Error::NotFound(message)) if message == "原付款详情暂不可读取"));
     }
 
     #[tokio::test]
@@ -186,10 +200,8 @@ mod tests {
         let original_unknown =
             PersistenceError::CommitOutcomeUnknown(MongoError::custom("original unknown commit result"));
         let original_display = original_unknown.to_string();
-        let payment = SupplierPaymentWithAssetsResult {
-            view: Err(FinanceError::OutcomeUnknown(original_unknown)),
-            assets_committed: true,
-        };
+        let payment =
+            PaymentResult { view: Err(Error::OutcomeUnknown(original_unknown)), assets_committed: true };
         let result = finish_with_cleanup(
             Ok(payment),
             |payment| payment.assets_committed,
@@ -200,7 +212,7 @@ mod tests {
 
         assert_eq!(cleanup_count.get(), 0);
         assert!(result.assets_committed);
-        let Err(FinanceError::OutcomeUnknown(source)) = result.view else {
+        let Err(Error::OutcomeUnknown(source)) = result.view else {
             panic!("详情读取失败必须保留最初的提交未知错误");
         };
         assert_eq!(source.to_string(), original_display);

@@ -562,7 +562,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .as_ref()
-                .map(|receipt| receipt.purchase_invoice_id(command).map_err(Error::from))
+                .map(|receipt| receipt.purchase_invoice_id(command))
                 .transpose()
         }
 

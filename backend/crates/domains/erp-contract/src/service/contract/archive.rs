@@ -197,14 +197,12 @@ pub(crate) fn plan_next_revision(
 }
 
 // 归档前核对客户事实仍存在并启用。缺失映射 `NotFound`，停用映射 `BusinessLogicError`，保留原文案。
-pub(crate) fn customer_eligibility(
-    customer: Option<crate::ports::CustomerAccountFact>,
-) -> Result<crate::ports::CustomerAccountFact> {
-    let customer = customer.ok_or_else(crate::error::messages::contract::customer_not_found)?;
-    if !customer.is_active {
-        return Err(crate::error::messages::contract::customer_contract_blocked());
+pub(crate) fn customer_eligibility(active: Option<bool>) -> Result<()> {
+    match active {
+        Some(true) => Ok(()),
+        Some(false) => Err(crate::error::messages::contract::customer_contract_blocked()),
+        None => Err(crate::error::messages::contract::customer_not_found()),
     }
-    Ok(customer)
 }
 
 // 合同命令用实体的 `matches_version` 比较期望版本后，经此把不匹配统一映射为 `ConflictError`（HTTP 409）。

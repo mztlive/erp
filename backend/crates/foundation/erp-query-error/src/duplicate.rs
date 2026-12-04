@@ -66,7 +66,8 @@ pub fn workflow(index_name: &str) -> Option<&'static str> {
     }
 }
 
-pub(crate) fn message(name: &str) -> Option<&'static str> {
+/// 按完整的索引名称查找已登记的冲突提示。
+pub fn message(name: &str) -> Option<&'static str> {
     party(name)
         .or_else(|| supplier(name))
         .or_else(|| supply(name))
@@ -74,4 +75,9 @@ pub(crate) fn message(name: &str) -> Option<&'static str> {
         .or_else(|| procurement(name))
         .or_else(|| customer(name))
         .or_else(|| workflow(name))
+}
+
+/// 对未命名或未知索引返回通用提示。
+pub fn conflict_message(index_name: Option<&str>) -> &'static str {
+    index_name.and_then(message).unwrap_or("数据已存在，请勿重复提交")
 }

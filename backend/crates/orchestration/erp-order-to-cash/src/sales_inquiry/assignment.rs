@@ -57,7 +57,7 @@ impl SalesInquiryProcess {
         ProcurementResponsibilityProcess::new(self.db.clone(), self.authorization.clone())
             .resolve_inquiry_candidates(&inputs, executor)
             .await
-            .map_err(|error| match Error::from(error) {
+            .map_err(|error| match error {
                 Error::Logic(reason) => Error::BusinessLogicError(crate::errors::formatting::sales_inquiry!(
                     procurement_unavailable,
                     reason = reason

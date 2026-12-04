@@ -2,11 +2,11 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_app::wiring::sales::sales_services;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
 use erp_order_to_cash::order_to_cash::SalesOrderCommandProcess;
+use erp_order_to_cash::wiring::sales_services;
 use erp_sales::dto::sales_order::selection_basis::SelectionOrderBasis;
 
 /// 读取按份采购方案开单内容，不执行写入。

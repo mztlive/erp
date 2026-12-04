@@ -19,7 +19,7 @@ mod workflow_action;
 pub use business_document::{
     ApprovalBindingLookup, BusinessDocumentFilter, BusinessDocumentRepositoryExt, BusinessDocumentRow,
 };
-pub use document_participant::DocumentParticipantRepositoryExt;
+pub use document_participant::{DocumentParticipantRepositoryExt, history_participant_filter};
 pub use document_relation::DocumentRelationRepositoryExt;
 pub use timeline::WorkflowTimelineRepositoryExt;
 pub use workflow_action::{WorkflowActionFilter, WorkflowActionRepositoryExt, WorkflowActionRow};
@@ -174,5 +174,3 @@ mod tests {
         ));
     }
 }
-
-pub use document_participant::history_participant_filter;

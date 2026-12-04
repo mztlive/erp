@@ -5,25 +5,32 @@ edition = "2024"
 autotests = false
 
 [dependencies]
-erp-notification.workspace = true
-erp-permissions.workspace = true
 application-core = { workspace = true }
 async-trait = { workspace = true }
 bpm = { workspace = true }
+entity-core = { workspace = true }
+erp-audit = { workspace = true }
+erp-catalog = { workspace = true }
 erp-contract = { workspace = true }
+erp-core = { workspace = true }
 erp-customer = { workspace = true }
 erp-finance = { workspace = true }
-erp-inventory = { workspace = true }
-erp-procurement = { workspace = true }
-erp-returns = { workspace = true }
-erp-supplier = { workspace = true }
-erp-sales = { workspace = true }
-erp-core = { workspace = true }
-erp-audit = { workspace = true }
+erp-fulfillment = { workspace = true }
 erp-identity = { workspace = true }
+erp-import = { workspace = true }
+erp-integration = { workspace = true }
+erp-inventory = { workspace = true }
+erp-notification.workspace = true
+erp-permissions.workspace = true
+erp-procurement = { workspace = true }
 erp-query-error = { workspace = true }
 erp-read-returns = { workspace = true }
 erp-read-workbench = { workspace = true }
+erp-returns = { workspace = true }
+erp-sales = { workspace = true }
+erp-supplier = { workspace = true }
+erp-supplier-catalog = { workspace = true }
+erp-supply = { workspace = true }
 erp-support = { workspace = true }
 erp-workflow = { workspace = true }
 id-generator = { workspace = true }
@@ -34,4 +41,6 @@ tokio = { workspace = true, features = ["rt", "macros", "time"] }
 validator = { workspace = true }
 
 [dev-dependencies]
+erp-identity = { workspace = true, features = ["test-support"] }
+persistence-core = { workspace = true, features = ["test-support"] }
 serde_json = { workspace = true }

@@ -26,7 +26,7 @@ use crate::entity::approval_integration::{ApprovalSubjectSnapshot, document_type
 use crate::entity::document_registry::DocumentType;
 use crate::entity::work_item::WorkItemStatus;
 use crate::error::{Error, Result};
-use crate::ports::{PreparedWorkflowAudit, WorkflowAuthorizationPort};
+use crate::ports::PreparedWorkflowAudit;
 use crate::repository::bpm::ApprovalInstanceListProjection;
 use crate::repository::prelude::*;
 use crate::repository::{ApprovalIntegrationExt, BpmExt, WorkItemExt};
@@ -69,7 +69,7 @@ pub(super) struct PreparedResume {
     pub(super) document_type_label: String,
 }
 
-impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
+impl ApprovalRuntimeService {
     // 读取原执行并按当前权限准备恢复；此阶段不写入正式事实。
     // 新命令返回冻结的写入计划；规划器要求回放时返回 `None`。
     //
@@ -220,7 +220,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
             &self.authorization,
             &self.db,
             &self.identity,
-            &self.auth,
+            self.auth.as_ref(),
             RevalidateDecisionApproverInput {
                 assignee_id,
                 assignee_name,

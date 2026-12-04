@@ -7,7 +7,7 @@ use erp_finance::ports::funds_scope::FundsDataScopePort;
 use persistence_core::Executor;
 
 use super::rows::{LinkedOrderId, OrderTuple};
-use crate::{Error, Result};
+use crate::Result;
 
 // 应用财务来源范围筛选时，展开已提供的组织条件；未提供时不读取组织事实。
 //
@@ -30,10 +30,8 @@ pub(super) async fn organization_condition(
     let Some(ids) = ids else {
         return Ok(None);
     };
-    let expanded = scope
-        .expand_org_units(ids.as_slice(), include_descendants.unwrap_or(false), executor)
-        .await
-        .map_err(Error::from)?;
+    let expanded =
+        scope.expand_org_units(ids.as_slice(), include_descendants.unwrap_or(false), executor).await?;
     Ok(Some(expanded.into_iter().collect()))
 }
 
@@ -81,6 +79,7 @@ mod tests {
 
     use super::super::rows::{LinkedPurchaseFact, LinkedSalesFact};
     use super::*;
+    use crate::Error;
 
     #[derive(Default)]
     struct OrganizationPort {

@@ -26,6 +26,17 @@ pub enum Error {
     Persistence(#[from] persistence_core::Error),
 }
 
+impl From<Error> for erp_query_error::Error {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::ReceivableNotFound => Self::NotFound(error.to_string()),
+            Error::CapacityInsufficient => Self::ConflictError(error.to_string()),
+            Error::Logic(error) => Self::Logic(error),
+            Error::Persistence(error) => Self::from(error),
+        }
+    }
+}
+
 /// 触发应收可开票额度变化的正式业务事实。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SalesInvoiceTaskChange {

@@ -204,7 +204,6 @@ mod tests {
         use std::sync::Arc;
 
         use erp_catalog::CatalogAccess;
-        use erp_catalog::ports::{EmptyFileAssetFacts, FailClosedAuditPort};
         use erp_core::AccountKind;
         use erp_core::ids::SupplierAccountId;
         use erp_identity::testing::unavailable_authorization;
@@ -221,12 +220,7 @@ mod tests {
             .unwrap()
             .database("callback_commit_authorization");
         let authorization = unavailable_authorization();
-        let catalog = CatalogService::new(
-            db.clone(),
-            Arc::new(FailClosedAuditPort),
-            Arc::new(EmptyFileAssetFacts),
-            CatalogAccess::new(db.clone(), authorization.clone()),
-        );
+        let catalog = CatalogService::new(db.clone(), CatalogAccess::new(db.clone(), authorization.clone()));
         let process = SupplierCatalogCallbackProcess::new(
             db,
             Arc::new(SupplierConnectorRegistry::default()),

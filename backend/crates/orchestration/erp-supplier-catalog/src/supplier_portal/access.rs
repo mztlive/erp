@@ -6,6 +6,7 @@ use erp_identity::{
 };
 use erp_permissions::Permission;
 use erp_supplier::{Error as SupplierError, SupplierAccount, SupplierExt};
+use mongodb::Database;
 use persistence_core::Executor;
 
 use super::SupplierPortalProcess;
@@ -94,20 +95,7 @@ impl SupplierPortalProcess {
     //
     // 不是内部账号时返回 `Forbidden`；账号不存在或已失效时返回 `Unauthenticated`。读取失败时返回对应错误。
     pub(super) async fn internal_actor(&self, actor: &AuditActor, executor: &mut dyn Executor) -> Result<()> {
-        if actor.kind() != AccountKind::Admin {
-            return Err(crate::errors::messages::supplier_portal::supplier_disallowed());
-        }
-
-        let current = AccountDirectoryService::new(self.db.clone())
-            .account(actor.id(), executor)
-            .await?
-            .ok_or_else(crate::errors::messages::supplier_portal::internal_actor_unauthenticated)?;
-        if !current.matches_actor(actor) {
-            return Err(
-                crate::errors::messages::supplier_portal::current_matches_actor_actor_unauthenticated(),
-            );
-        }
-        Ok(())
+        internal_actor(&self.db, actor, executor).await
     }
 
     // 重验原提交人仍绑定同一供应商且具备门户写权限。
@@ -184,4 +172,23 @@ impl SupplierPortalProcess {
         let account = qualified.account();
         Ok(AuditActor::new(account.id.clone(), account.login_account.clone(), account.kind))
     }
+}
+
+pub(super) async fn internal_actor(
+    db: &Database,
+    actor: &AuditActor,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    if actor.kind() != AccountKind::Admin {
+        return Err(crate::errors::messages::supplier_portal::supplier_disallowed());
+    }
+
+    let current = AccountDirectoryService::new(db.clone())
+        .account(actor.id(), executor)
+        .await?
+        .ok_or_else(crate::errors::messages::supplier_portal::internal_actor_unauthenticated)?;
+    if !current.matches_actor(actor) {
+        return Err(crate::errors::messages::supplier_portal::current_matches_actor_actor_unauthenticated());
+    }
+    Ok(())
 }

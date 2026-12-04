@@ -1,4 +1,6 @@
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_identity::AccessTarget;
 use erp_permissions::catalog;
 use persistence_core::{Executor, Transactional};
@@ -119,14 +121,14 @@ impl CatalogService {
             actor.id(),
         )?;
 
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "unit_of_measure.update",
             "unit_of_measure",
             unit.base.id.clone(),
         )?;
         self.db.unit_of_measures().update(&mut unit, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(unit.into())
     }
 
@@ -160,14 +162,14 @@ impl CatalogService {
             .await?;
 
         let mut unit = self.load_unit(id, executor).await?;
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "unit_of_measure.delete",
             "unit_of_measure",
             unit.base.id.clone(),
         )?;
         self.db.unit_of_measures().soft_delete(&mut unit, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(())
     }
 }

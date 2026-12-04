@@ -8,6 +8,7 @@ use axum::Extension;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use erp_core::ids::WarehouseId;
+use erp_fulfillment_execution::InventoryAdjustmentProcess;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
@@ -20,6 +21,7 @@ use erp_inventory::{
     StockBalanceView, StockMovementListParams, StockMovementView, StockReservationListParams,
     StockReservationView, SubmitStockAdjustmentRequest, UpdateStockAdjustmentRequest,
 };
+use erp_read_inventory::inventory_center::{InventoryAdjustmentReadService, InventoryLedgerReadService};
 use serde::Deserialize;
 
 use crate::approval_instance::error::{ApprovalHttpError, parse_optional_version, parse_version};
@@ -168,6 +170,16 @@ impl StockAdjustmentSubmitResultHttpQuery {
     }
 }
 
+fn inventory_adjustments(state: &HttpState) -> InventoryAdjustmentProcess {
+    let application = state.application();
+    InventoryAdjustmentProcess::scoped(application.db(), application.rbac(), application.authorization())
+}
+
+fn ledger(state: &HttpState) -> InventoryLedgerReadService {
+    let application = state.application();
+    InventoryLedgerReadService::new(application.db(), application.authorization())
+}
+
 /// 查询库存余额列表（W10 台账）。
 /// `query` 为分页与筛选参数（`warehouse_id`/`sku_id` 扁平传递）。
 pub async fn stock_balance_list(
@@ -175,7 +187,7 @@ pub async fn stock_balance_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<StockBalanceListParams>,
 ) -> Result<InventoryListPage<StockBalanceView>> {
-    let page = state.application().inventory_service().stock_balance_list(&params, &actor).await?;
+    let page = ledger(&state).stock_balance_list(&params, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -187,7 +199,7 @@ pub async fn stock_balance_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<StockBalanceDetailView> {
-    let view = state.application().inventory_service().stock_balance_detail(&id, &actor).await?;
+    let view = ledger(&state).stock_balance_detail(&id, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -198,7 +210,7 @@ pub async fn stock_movement_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<StockMovementListParams>,
 ) -> Result<InventoryListPage<StockMovementView>> {
-    let page = state.application().inventory_service().stock_movement_list(&params, &actor).await?;
+    let page = ledger(&state).stock_movement_list(&params, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -209,7 +221,7 @@ pub async fn stock_reservation_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<StockReservationListParams>,
 ) -> Result<PageView<StockReservationView>> {
-    let page = state.application().inventory_service().stock_reservation_list(&params, &actor).await?;
+    let page = ledger(&state).stock_reservation_list(&params, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -220,7 +232,7 @@ pub async fn stock_adjustment_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<StockAdjustmentListParams>,
 ) -> Result<InventoryListPage<StockAdjustmentView>> {
-    let page = state.application().inventory_service().stock_adjustment_list(&params, &actor).await?;
+    let page = ledger(&state).stock_adjustment_list(&params, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -232,7 +244,10 @@ pub async fn stock_adjustment_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<StockAdjustmentDetailView> {
-    let view = state.application().inventory_adjustment_read().stock_adjustment_detail(&id, &actor).await?;
+    let application = state.application();
+    let view = InventoryAdjustmentReadService::new(application.db(), application.authorization())
+        .stock_adjustment_detail(&id, &actor)
+        .await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -246,9 +261,7 @@ pub async fn stock_adjustment_create(
     Json(req): Json<CreateStockAdjustmentHttpRequest>,
 ) -> std::result::Result<ApiResponse<StockAdjustmentDetailView>, ApprovalHttpError> {
     let req = req.into_service(&headers)?;
-    let view = state
-        .application()
-        .inventory_adjustment_process()
+    let view = inventory_adjustments(&state)
         .create_stock_adjustment(req, &actor)
         .await
         .map_err(|error| ApprovalHttpError::from_service(error, &headers))?;
@@ -267,9 +280,8 @@ pub async fn stock_adjustment_update(
     Json(req): Json<UpdateStockAdjustmentHttpRequest>,
 ) -> std::result::Result<ApiResponse<StockAdjustmentView>, ApprovalHttpError> {
     let req = req.into_service(&headers)?;
-    let view = state
-        .application()
-        .inventory_service()
+    let application = state.application();
+    let view = erp_inventory::InventoryService::new(application.db(), application.authorization())
         .update_stock_adjustment(&id, req, &actor)
         .await
         .map_err(|error| ApprovalHttpError::from_service(error, &headers))?;
@@ -288,9 +300,7 @@ pub async fn stock_adjustment_submit(
     Json(req): Json<SubmitStockAdjustmentHttpRequest>,
 ) -> std::result::Result<ApiResponse<StockAdjustmentDetailView>, ApprovalHttpError> {
     let req = req.into_service(&headers)?;
-    let view = state
-        .application()
-        .inventory_adjustment_process()
+    let view = inventory_adjustments(&state)
         .submit_stock_adjustment(&id, req, &actor)
         .await
         .map_err(|error| ApprovalHttpError::from_service(error, &headers))?;
@@ -307,9 +317,7 @@ pub async fn stock_adjustment_submit_result(
     Query(query): Query<StockAdjustmentSubmitResultHttpQuery>,
 ) -> std::result::Result<ApiResponse<StockAdjustmentDetailView>, ApprovalHttpError> {
     let query = query.into_service(&headers)?;
-    let view = state
-        .application()
-        .inventory_adjustment_process()
+    let view = inventory_adjustments(&state)
         .stock_adjustment_submit_result(&id, query, &actor)
         .await
         .map_err(|error| ApprovalHttpError::from_service(error, &headers))?;
@@ -330,9 +338,7 @@ pub async fn stock_adjustment_cancel_approval(
     Json(req): Json<CancelStockAdjustmentApprovalHttpRequest>,
 ) -> std::result::Result<ApiResponse<StockAdjustmentView>, ApprovalHttpError> {
     let command = req.into_service(&headers)?;
-    let view = state
-        .application()
-        .inventory_adjustment_process()
+    let view = inventory_adjustments(&state)
         .cancel_stock_adjustment_approval(&id, command, &actor)
         .await
         .map_err(|error| ApprovalHttpError::from_service(error, &headers))?;

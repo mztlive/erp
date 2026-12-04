@@ -86,7 +86,7 @@ impl SupplierDepositService {
         executor: &mut dyn Executor,
     ) -> erp_query_error::Result<SupplierDepositAccount> {
         authorization.require(actor, permission, erp_identity::AccessTarget::record(id)?, executor).await?;
-        Ok(self.account(id, executor).await?)
+        self.account(id, executor).await
     }
 
     pub(super) async fn account(

@@ -4,10 +4,17 @@ version = "0.1.0"
 edition = "2024"
 autotests = false
 
+[features]
+test-support = []
+
 [dependencies]
+erp-runtime-ports = { workspace = true }
+erp-supplier-wiring = { workspace = true }
 config = { workspace = true }
 erp-app = { workspace = true }
+erp-auth-wiring = { workspace = true }
 erp-approval-dispatch = { workspace = true }
+erp-approval-runtime = { workspace = true }
 erp-audit = { workspace = true }
 erp-catalog = { workspace = true }
 erp-contract = { workspace = true }
@@ -23,6 +30,7 @@ erp-inventory = { workspace = true }
 erp-notification = { workspace = true }
 erp-party = { workspace = true }
 erp-procurement = { workspace = true }
+erp-resource-grants = { workspace = true }
 erp-returns = { workspace = true }
 erp-sales = { workspace = true }
 erp-supplier = { workspace = true }

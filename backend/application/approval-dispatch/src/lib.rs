@@ -7,7 +7,6 @@ mod approval_dispatch;
 use std::sync::Arc;
 
 use approval_dispatch::ApprovalActionRegistry;
-use erp_app::wiring::ApprovalActionSource;
 use erp_identity::{AuthorizationService, SharedRbacService};
 use erp_workflow::ApprovalDomainActionPort;
 use mongodb::Database;
@@ -16,9 +15,9 @@ use mongodb::Database;
 #[derive(Debug, Default)]
 pub struct LiveApprovalActions;
 
-impl ApprovalActionSource for LiveApprovalActions {
-    fn build(
-        &self,
+impl LiveApprovalActions {
+    /// 使用已经校验的共享授权服务装配审批动作。
+    pub fn build(
         db: Database,
         rbac: SharedRbacService,
         authorization: Arc<AuthorizationService>,

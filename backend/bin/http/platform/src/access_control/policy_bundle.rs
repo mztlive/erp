@@ -1,8 +1,8 @@
 //! 授权 JSON 配置入口，领域用例负责全部授权与事务。
+use super::scope_configuration;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::State;
-use erp_app::wiring::scope_configuration;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::Json;
 use erp_http_core::http::response::ApiResponse;

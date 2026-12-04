@@ -3,7 +3,7 @@
 //! Handler 只做协议适配：`Validate`（DTO 内联）→ Service 调用 → `ApiResponse`，
 //! 直接复用 `erp_finance::dto::receivable` 的 DTO，禁止重复定义同构类型、禁止直连数据库。
 
-use erp_app::wiring::receivable_posting_ports;
+use erp_finance_posting::wiring::receivable_posting_ports;
 pub mod allocation_source;
 pub mod invoice_files;
 pub mod receipt_files;
@@ -42,9 +42,12 @@ pub async fn receivable_account_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<ReceivableAccountListParams>,
 ) -> Result<FundsScopedPage<ScopedReceivableAccountRow>> {
-    let page = erp_app::wiring::funds_access(state.application().db(), state.application().authorization())
-        .receivable_account_list_scoped(&params, &actor)
-        .await?;
+    let page = erp_finance_posting::wiring::funds_access(
+        state.application().db(),
+        state.application().authorization(),
+    )
+    .receivable_account_list_scoped(&params, &actor)
+    .await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -56,9 +59,12 @@ pub async fn receivable_account_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<FundsScopedResult<ScopedReceivableAccountRow>> {
-    let view = erp_app::wiring::funds_access(state.application().db(), state.application().authorization())
-        .receivable_account_detail_scoped(&id, &actor)
-        .await?;
+    let view = erp_finance_posting::wiring::funds_access(
+        state.application().db(),
+        state.application().authorization(),
+    )
+    .receivable_account_detail_scoped(&id, &actor)
+    .await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -94,9 +100,12 @@ pub async fn customer_receipt_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<CustomerReceiptListParams>,
 ) -> Result<FundsScopedPage<ScopedCustomerReceiptRow>> {
-    let page = erp_app::wiring::funds_access(state.application().db(), state.application().authorization())
-        .customer_receipt_list_scoped(&params, &actor)
-        .await?;
+    let page = erp_finance_posting::wiring::funds_access(
+        state.application().db(),
+        state.application().authorization(),
+    )
+    .customer_receipt_list_scoped(&params, &actor)
+    .await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -108,9 +117,12 @@ pub async fn customer_receipt_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<FundsScopedResult<ScopedCustomerReceiptRow>> {
-    let view = erp_app::wiring::funds_access(state.application().db(), state.application().authorization())
-        .customer_receipt_detail_scoped(&id, &actor)
-        .await?;
+    let view = erp_finance_posting::wiring::funds_access(
+        state.application().db(),
+        state.application().authorization(),
+    )
+    .customer_receipt_detail_scoped(&id, &actor)
+    .await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -227,9 +239,12 @@ pub async fn invoice_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<InvoiceListParams>,
 ) -> Result<FundsScopedPage<ScopedInvoiceRow>> {
-    let page = erp_app::wiring::funds_access(state.application().db(), state.application().authorization())
-        .invoice_list_scoped(&params, &actor)
-        .await?;
+    let page = erp_finance_posting::wiring::funds_access(
+        state.application().db(),
+        state.application().authorization(),
+    )
+    .invoice_list_scoped(&params, &actor)
+    .await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -241,9 +256,12 @@ pub async fn invoice_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<FundsScopedResult<ScopedInvoiceRow>> {
-    let view = erp_app::wiring::funds_access(state.application().db(), state.application().authorization())
-        .invoice_detail_scoped(&id, &actor)
-        .await?;
+    let view = erp_finance_posting::wiring::funds_access(
+        state.application().db(),
+        state.application().authorization(),
+    )
+    .invoice_detail_scoped(&id, &actor)
+    .await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }

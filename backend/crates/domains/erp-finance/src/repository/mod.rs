@@ -7,6 +7,7 @@ pub mod cost;
 pub mod extensions;
 mod fulfillment_facts;
 mod funds_summary;
+pub mod invoice_grants;
 mod invoice_summary_facts;
 mod invoicing;
 /// [`persistence_core::Repository`] 的按集合类型别名。

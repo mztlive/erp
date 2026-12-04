@@ -512,7 +512,7 @@ async fn target_can_read_order(
     {
         Ok(()) => Ok(true),
         Err(ReadModelError::Forbidden(_) | ReadModelError::NotFound(_)) => Ok(false),
-        Err(error) => Err(error.into()),
+        Err(error) => Err(error),
     }
 }
 

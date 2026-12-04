@@ -10,7 +10,6 @@ use crate::entity::approval_integration::display_snapshot::ApprovalDisplaySnapsh
 #[cfg(test)]
 use crate::error::Error;
 use crate::error::Result;
-use crate::ports::WorkflowAuthorizationPort;
 
 /// 对外公开的审批材料引用；版本和内容指纹仅供内部访问重验。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -43,7 +42,7 @@ pub struct ApprovalMaterialsView {
     pub attachments: Vec<ApprovalMaterialView>,
 }
 
-impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
+impl ApprovalRuntimeService {
     /// 在精确实例读取授权后返回冻结展示及允许材料目录。
     /// 返回提交时冻结的版本、展示与材料安全元数据。
     ///

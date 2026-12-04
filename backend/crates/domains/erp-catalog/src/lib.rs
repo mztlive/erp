@@ -39,10 +39,7 @@ pub use entity::catalog::{
     read_specification_signature,
 };
 pub use error::{Error, Result};
-pub use ports::{
-    CatalogAuditPort, CatalogResolvedScope, EmptyFileAssetFacts, EmptyPendingAttachments,
-    FailClosedAuditPort, FileAssetFact, FileAssetFactsPort, PendingAttachmentBatch, PreparedCatalogAudit,
-};
+pub use ports::{CatalogResolvedScope, EmptyPendingAttachments, PendingAttachmentBatch};
 pub use repository::{
     CatalogExt, CatalogReadScope, CatalogRepository, ProductBrandRepository, ProductCategoryRepository,
     ProductFilter, ProductRepository, ProductRow, SellableSkuFilter, SkuRepository, UnitOfMeasureRepository,

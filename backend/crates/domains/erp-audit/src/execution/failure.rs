@@ -28,3 +28,24 @@ impl AuditFailure for Error {
         matches!(self, Self::OutcomeUnknown(_))
     }
 }
+
+impl AuditFailure for erp_query_error::Error {
+    fn audit_attempt_result(&self) -> AuditAttemptResult {
+        match self {
+            Self::OutcomeUnknown(_) => AuditAttemptResult::Unknown,
+            Self::ValidationError(_)
+            | Self::BusinessLogicError(_)
+            | Self::NotFound(_)
+            | Self::Forbidden(_)
+            | Self::Unauthenticated(_) => AuditAttemptResult::Rejected,
+            Self::Coded(code) if code.class() != application_core::ErrorClass::Internal => {
+                AuditAttemptResult::Rejected
+            },
+            _ => AuditAttemptResult::Failed,
+        }
+    }
+
+    fn outcome_unknown(&self) -> bool {
+        matches!(self, Self::OutcomeUnknown(_))
+    }
+}

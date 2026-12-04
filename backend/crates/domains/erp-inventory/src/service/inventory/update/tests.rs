@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_trait::async_trait;
@@ -8,7 +7,6 @@ use persistence_core::testing::SnapshotExecutor;
 use persistence_core::{ExecutionBoundary, NoTransaction};
 
 use super::*;
-use crate::ports::{InventoryAction, InventoryAuthorization};
 
 #[derive(Clone, Copy)]
 enum Rejection {
@@ -43,35 +41,6 @@ impl AuthorizationPort for Authorization {
 
     async fn require_adjustment(&self, _: &AuditActor, _: &str, _: &mut dyn Executor) -> Result<()> {
         panic!("修改命令不得替换为详情资格")
-    }
-
-    async fn authorize(
-        &self,
-        _: &AuditActor,
-        _: InventoryAction,
-        _: &mut dyn Executor,
-    ) -> Result<InventoryAuthorization> {
-        panic!("修改命令不得发起列表授权")
-    }
-
-    async fn require_warehouse(
-        &self,
-        _: &AuditActor,
-        _: InventoryAction,
-        _: &str,
-        _: &mut dyn Executor,
-    ) -> Result<()> {
-        panic!("既有调整单必须按实际对象授权，不得替换为仓库目标")
-    }
-
-    async fn allowed_warehouses(
-        &self,
-        _: &AuditActor,
-        _: InventoryAction,
-        _: &[String],
-        _: &mut dyn Executor,
-    ) -> Result<BTreeSet<String>> {
-        panic!("修改命令不得枚举授权仓库")
     }
 }
 

@@ -1,6 +1,7 @@
 //! 预占订单确认独立于支付通知；未知结果仅查询原目标。
 mod execution;
 
+use crate::errors::SupplierOrderErrorMessage;
 use erp_core::common::time::Instant;
 use erp_core::money::Amount;
 use erp_supply::api_order::{ApiOrderExecution, ApiOrderStage, ConfirmationActionState};

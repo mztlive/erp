@@ -8,7 +8,6 @@ use erp_customer::repository::customer::{
 use erp_customer::{
     AssignmentAction, AssignmentRole, CustomerAssignmentRequest, CustomerExt, SaveCustomerProfileRequest,
 };
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use persistence_core::ReadExecutor;
 
 use super::ensure_dictionary::EnsureOutcome;
@@ -16,7 +15,7 @@ use super::plan::DemoStep;
 use super::{DemoMasterDataProcess, lifecycle, record, spec};
 use crate::{Error, Result};
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     // 按种子键优先恢复原客户命令；无回执时以启用的销售岗位创建客户，并登记客户与主体 ID。
     // 缺少岗位或业务拒绝时返回提示，回执失效、写入或登记失败时停止。
     pub(super) async fn ensure_customer(
@@ -33,7 +32,7 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
         let Some(owner) = self.role_actor(&spec::foundation_spec().customer_owner_account).await? else {
             return Ok(EnsureOutcome::Notice("没有可用的销售账号，未生成客户".to_string()));
         };
-        let view = match self.ports.customers.create(request.clone(), &owner).await.map_err(Error::from) {
+        let view = match self.ports.customers.create(request.clone(), &owner).await {
             Ok(view) => view,
             Err(Error::ValidationError(message) | Error::Forbidden(message)) => {
                 return Ok(EnsureOutcome::Notice(format!("未生成客户：{message}")));

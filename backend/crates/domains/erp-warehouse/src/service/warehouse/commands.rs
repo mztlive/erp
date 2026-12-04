@@ -1,5 +1,7 @@
 //! 仓库命令步骤沿用入口事务，授权先于身份与业务读取。
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::ids::{WarehouseId, WarehouseRevisionId};
 use erp_identity::AccessTarget;
 use erp_permissions::warehouse;
@@ -40,7 +42,7 @@ impl WarehouseService {
                 .with_outbound_handler_user_id(req.outbound_handler_user_id),
             actor.id(),
         )?;
-        let revision = self.revision(
+        let revision = Self::revision(
             id,
             1,
             WarehouseRevisionInput {
@@ -55,13 +57,13 @@ impl WarehouseService {
         )?;
         self.db.warehouse().create_warehouse_with_revision(&mut warehouse, &revision, executor).await?;
 
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "warehouse.create",
             "warehouse",
             warehouse.base.id.clone(),
         )?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(warehouse.into())
     }
 
@@ -94,7 +96,7 @@ impl WarehouseService {
             },
             actor.id(),
         )?;
-        let revision = self.revision(
+        let revision = Self::revision(
             WarehouseId::new(id.to_owned()),
             revision_no,
             WarehouseRevisionInput {
@@ -112,13 +114,13 @@ impl WarehouseService {
         self.db.warehouse_revisions().create(&revision, executor).await?;
         self.db.warehouses().update(&mut warehouse, executor).await?;
 
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "warehouse.update",
             "warehouse",
             warehouse.base.id.clone(),
         )?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(warehouse.into())
     }
 
@@ -158,7 +160,7 @@ impl WarehouseService {
             actor.id(),
         )?;
 
-        let audit = self.audit.resource_log_with_message(
+        let audit = PreparedBusinessAudit::resource_with_message(
             actor.clone(),
             "warehouse.fulfillment_handlers.update",
             "warehouse",
@@ -166,7 +168,7 @@ impl WarehouseService {
             Some(audit_message),
         )?;
         self.db.warehouses().update(&mut warehouse, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(warehouse.into())
     }
 
@@ -202,14 +204,14 @@ impl WarehouseService {
             .await?;
         policy.ensure_no_overlap(&existing).map_err(|error| Error::BusinessLogicError(error.to_string()))?;
 
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "warehouse_sku_policy.update",
             "warehouse_sku_policy",
             policy.base.id.clone(),
         )?;
         self.db.warehouse_sku_policies().update(&mut policy, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(policy.into())
     }
 
@@ -231,14 +233,14 @@ impl WarehouseService {
             .await?
             .ok_or_else(crate::error::messages::warehouse::update_policy_not_found)?;
 
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "warehouse_sku_policy.delete",
             "warehouse_sku_policy",
             policy.base.id.clone(),
         )?;
         self.db.warehouse_sku_policies().soft_delete(&mut policy, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(())
     }
 
@@ -277,19 +279,11 @@ impl WarehouseService {
 
     // 为本次写入分配独立修订 ID，用指定序号和资料建立快照；只构造实体，不访问数据库。
     fn revision(
-        &self,
         id: WarehouseId,
         revision_no: u32,
         input: WarehouseRevisionInput,
     ) -> Result<WarehouseRevision> {
-        build_warehouse_revision(
-            id,
-            WarehouseRevisionId::new(next_id()),
-            revision_no,
-            input,
-            self.fingerprint.as_ref(),
-            self.fingerprint_key,
-        )
+        build_warehouse_revision(id, WarehouseRevisionId::new(next_id()), revision_no, input)
     }
 }
 

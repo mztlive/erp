@@ -36,7 +36,7 @@ impl FundsAccess {
         query: &erp_finance::dto::receivable::InvoiceRequestQuery,
         actor: &AuditActor,
     ) -> Result<FundsScopedPage<ScopedInvoiceRequestRow>> {
-        query.validate_scope_filters().map_err(Error::from)?;
+        query.validate_scope_filters()?;
         let page = query.page.unwrap_or(1).max(1);
         ensure_page(page, query.scope_version.as_deref())?;
 

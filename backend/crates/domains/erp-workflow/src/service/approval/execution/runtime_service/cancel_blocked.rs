@@ -54,7 +54,7 @@ pub(super) struct CancelBlockedTerminalFacts {
     pub(super) task_versions: Vec<u64>,
 }
 
-impl<A: crate::ports::WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
+impl ApprovalRuntimeService {
     /// 对不允许原审批人恢复但允许人工终止的受阻实例提交取消。必须没有开放任务，且冻结快照的单据类型、对象和提交版本须精确匹配。
     ///
     /// 以原写事务核对当前恢复权限、取消原因、期望版本和幂等身份。同命令回放返回持久化结果；资格、状态、快照、版本或写入不满足时拒绝。

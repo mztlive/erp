@@ -1,9 +1,9 @@
 //! 开票申请 HTTP 协议适配；复用拥有领域及读模型 DTO。
-use erp_app::wiring::receivable_posting_ports;
 use erp_finance::dto::receivable::{
     CancelInvoiceRequest, CloseInvoiceRequest, InvoiceRequestAmounts, InvoiceRequestQuery,
     SubmitInvoiceRequest, UpdateInvoiceRequest,
 };
+use erp_finance_posting::wiring::receivable_posting_ports;
 use erp_read_finance::finance::funds_scope::{FundsScopedPage, FundsScopedResult, ScopedInvoiceRequestRow};
 use erp_read_finance::finance::receivable::ReceivableReadService;
 use erp_read_finance::finance::receivable::invoice_request::InvoiceRequestView;
@@ -21,9 +21,12 @@ pub async fn invoice_request_list(
     Query(params): Query<InvoiceRequestQuery>,
 ) -> Result<FundsScopedPage<ScopedInvoiceRequestRow>> {
     Ok(ApiResponse::ok_with_data(
-        erp_app::wiring::funds_access(state.application().db(), state.application().authorization())
-            .request_list_scoped(&params, &actor)
-            .await?,
+        erp_finance_posting::wiring::funds_access(
+            state.application().db(),
+            state.application().authorization(),
+        )
+        .request_list_scoped(&params, &actor)
+        .await?,
     ))
 }
 
@@ -35,9 +38,12 @@ pub async fn invoice_request_detail(
     Path(id): Path<String>,
 ) -> Result<FundsScopedResult<ScopedInvoiceRequestRow>> {
     Ok(ApiResponse::ok_with_data(
-        erp_app::wiring::funds_access(state.application().db(), state.application().authorization())
-            .request_detail_scoped(&id, &actor)
-            .await?,
+        erp_finance_posting::wiring::funds_access(
+            state.application().db(),
+            state.application().authorization(),
+        )
+        .request_detail_scoped(&id, &actor)
+        .await?,
     ))
 }
 

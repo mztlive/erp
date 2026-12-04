@@ -19,12 +19,13 @@ use erp_supplier_orders::supplier_deposits::{
     ReceiveDepositRecharge, ReconcileDepositAccount, RecordDepositDebit, RequestDepositRecharge,
     ReserveDepositExecution, ReturnDepositUsage, SettleDepositUsage, SupplierDepositManagementProcess,
 };
+use erp_supplier_wiring::supplier_payment_tasks;
 fn process(state: &HttpState) -> SupplierDepositManagementProcess {
     SupplierDepositManagementProcess::new(
         state.application().db(),
         state.application().sensitive_data().as_ref().clone(),
         state.application().authorization(),
-        state.application().supplier_payment_tasks(),
+        supplier_payment_tasks(state.application()),
     )
 }
 

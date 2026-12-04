@@ -374,9 +374,8 @@ fn review_snapshot(executor: &mut dyn Executor) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
-    use erp_catalog::{CatalogAccess, CatalogService, EmptyFileAssetFacts, FailClosedAuditPort};
+    use erp_catalog::{CatalogAccess, CatalogService};
     use erp_identity::testing::unavailable_authorization;
     use persistence_core::testing::SnapshotExecutor;
     use persistence_core::{NoTransaction, ReadExecutor};
@@ -388,10 +387,7 @@ mod tests {
     fn catalog(service: &SupplierPortalReadService) -> CatalogPortalService {
         let db = service.db.clone();
         let access = CatalogAccess::new(db.clone(), unavailable_authorization());
-        CatalogPortalService::new(
-            db.clone(),
-            CatalogService::new(db, Arc::new(FailClosedAuditPort), Arc::new(EmptyFileAssetFacts), access),
-        )
+        CatalogPortalService::new(db.clone(), CatalogService::new(db, access))
     }
 
     #[tokio::test]

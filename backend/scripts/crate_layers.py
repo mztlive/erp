@@ -8,6 +8,7 @@ from typing import Any, Mapping
 
 REGISTRY_PATH = Path(__file__).with_name("crate-layers.json")
 LAYERS = {"domains", "orchestration", "read-models", "adapters", "foundation", "platform", "testing", "bin", "application", "configuration"}
+SHARED_CRATE_ALLOWLISTS = {"erp-app", "erp-http-core"}
 
 
 @functools.lru_cache(maxsize=1)
@@ -25,10 +26,10 @@ def load_registry() -> dict[str, dict[str, Any]]:
             not isinstance(path, str) or Path(path).is_absolute() or ".." in Path(path).parts for path in paths
         ):
             raise ValueError(f"crate 层次登记缺少有效相对路径: {name}")
-        if entry["layer"] == "orchestration":
+        if entry["layer"] == "orchestration" or name in SHARED_CRATE_ALLOWLISTS:
             dependencies = entry.get("dependencies")
             if not isinstance(dependencies, list) or any(not isinstance(dep, str) for dep in dependencies):
-                raise ValueError(f"编排 crate 缺少显式直接依赖清单: {name}")
+                raise ValueError(f"crate 缺少显式直接依赖清单: {name}")
     return packages
 
 
@@ -90,10 +91,17 @@ def dependency_errors(edges: Any) -> list[str]:
                 errors.append(f"编排直接依赖未登记: {label}")
             if target_layer in {"adapters", "bin", "application"}:
                 errors.append(f"编排不得依赖具体适配器或应用: {label}")
+        if src in SHARED_CRATE_ALLOWLISTS:
+            if dst not in source["dependencies"]:
+                errors.append(f"共享 crate 直接依赖未登记: {label}")
+            if target_layer in {"read-models", "orchestration", "adapters"}:
+                errors.append(f"共享 crate 不得依赖读模型、业务编排或外部协议适配器: {label}")
         if layer == "domains" and target_layer in {"orchestration", "read-models", "adapters", "bin", "application"}:
             errors.append(f"领域不得依赖编排、读模型、适配器或应用: {label}")
         if layer == "read-models" and target_layer in {"read-models", "orchestration", "adapters", "bin", "application", "configuration"}:
             errors.append(f"读模型的业务依赖须指向领域，禁止同层及上层依赖: {label}")
+        if src == "erp-auth-wiring" and target_layer == "read-models":
+            errors.append(f"全局授权装配不得依赖读模型: {label}")
         if layer == "adapters" and target_layer in {"orchestration", "read-models", "bin", "application"}:
             errors.append(f"适配器不得依赖编排、读模型或应用: {label}")
         if layer in {"foundation", "platform"} and target_layer in upper_layers:

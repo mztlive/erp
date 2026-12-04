@@ -1,4 +1,5 @@
-//! 审批动作分派的本地错误；保留各业务库的原结构直到工作流边界。
+//! 审批动作分派的本地错误；保留业务错误结构直到工作流边界。
+use erp_query_error::Error as BusinessError;
 use erp_workflow::Error as WorkflowError;
 use erp_workflow::service::approval::policy::ApprovalDomainAction;
 
@@ -13,48 +14,9 @@ pub enum DispatchError {
     #[error("权限不足: {0}")]
     Forbidden(String),
     #[error(transparent)]
-    Sales(#[from] erp_order_to_cash::Error),
-    #[error(transparent)]
-    Procurement(#[from] erp_procure_to_pay::Error),
-    #[error(transparent)]
-    Fulfillment(#[from] erp_fulfillment_execution::Error),
-    #[error(transparent)]
-    Finance(#[from] erp_finance_posting::Error),
-    #[error(transparent)]
-    Reverse(#[from] erp_reverse_flow::Error),
+    Business(#[from] BusinessError),
 }
 pub type Result<T> = std::result::Result<T, DispatchError>;
-
-impl From<erp_reverse_flow::reverse_flow::SalesChangeError> for DispatchError {
-    fn from(error: erp_reverse_flow::reverse_flow::SalesChangeError) -> Self {
-        use erp_reverse_flow::reverse_flow::SalesChangeError;
-        match error {
-            SalesChangeError::Sales(error) => Self::Sales(error),
-            SalesChangeError::Returns(error) => Self::Reverse(error),
-        }
-    }
-}
-
-// Preserve the established final workflow classification, while the inter-crate bridge
-// above retains the exact typed source instead of formatting it into an intermediate error.
-macro_rules! workflow_error {
-    ($error:expr, $provider:ident) => {
-        match $error {
-            $provider::Error::ValidationError(value) => WorkflowError::ValidationError(value),
-            $provider::Error::InvalidInput(value) => WorkflowError::InvalidInput(value),
-            $provider::Error::NotFound(value) => WorkflowError::NotFound(value),
-            $provider::Error::BusinessLogicError(value) => WorkflowError::BusinessLogicError(value),
-            $provider::Error::ConflictError(value) => WorkflowError::ConflictError(value),
-            $provider::Error::Forbidden(value) => WorkflowError::Forbidden(value),
-            $provider::Error::Unauthenticated(value) => WorkflowError::Unauthenticated(value),
-            $provider::Error::Internal(value) => WorkflowError::Internal(value),
-            $provider::Error::Logic(value) => WorkflowError::Logic(value),
-            $provider::Error::OutcomeUnknown(value) => WorkflowError::OutcomeUnknown(value),
-            $provider::Error::RepositoryError(value) => WorkflowError::RepositoryError(value),
-            other => WorkflowError::Internal(other.to_string()),
-        }
-    };
-}
 
 pub(super) fn map_service_error(error: DispatchError) -> WorkflowError {
     match error {
@@ -62,11 +24,20 @@ pub(super) fn map_service_error(error: DispatchError) -> WorkflowError {
         DispatchError::BusinessLogicError(value) => WorkflowError::BusinessLogicError(value),
         DispatchError::ConflictError(value) => WorkflowError::ConflictError(value),
         DispatchError::Forbidden(value) => WorkflowError::Forbidden(value),
-        DispatchError::Sales(error) => workflow_error!(error, erp_order_to_cash),
-        DispatchError::Procurement(error) => workflow_error!(error, erp_procure_to_pay),
-        DispatchError::Fulfillment(error) => workflow_error!(error, erp_fulfillment_execution),
-        DispatchError::Finance(error) => workflow_error!(error, erp_finance_posting),
-        DispatchError::Reverse(error) => workflow_error!(error, erp_reverse_flow),
+        DispatchError::Business(error) => match error {
+            BusinessError::ValidationError(value) => WorkflowError::ValidationError(value),
+            BusinessError::InvalidInput(value) => WorkflowError::InvalidInput(value),
+            BusinessError::NotFound(value) => WorkflowError::NotFound(value),
+            BusinessError::BusinessLogicError(value) => WorkflowError::BusinessLogicError(value),
+            BusinessError::ConflictError(value) => WorkflowError::ConflictError(value),
+            BusinessError::Forbidden(value) => WorkflowError::Forbidden(value),
+            BusinessError::Unauthenticated(value) => WorkflowError::Unauthenticated(value),
+            BusinessError::Internal(value) => WorkflowError::Internal(value),
+            BusinessError::Logic(value) => WorkflowError::Logic(value),
+            BusinessError::OutcomeUnknown(value) => WorkflowError::OutcomeUnknown(value),
+            BusinessError::RepositoryError(value) => WorkflowError::RepositoryError(value),
+            other => WorkflowError::Internal(other.to_string()),
+        },
     }
 }
 
@@ -101,24 +72,23 @@ impl DispatchError {
 
 #[cfg(test)]
 mod tests {
-    use erp_finance_posting::Error as PostingError;
     use erp_workflow::ErrorCode;
     use persistence_core::Error as PersistenceError;
 
     use super::*;
     #[test]
     fn dispatch_preserves_workflow_error_class_and_legacy_fallback_message() {
-        let converted = map_service_error(PostingError::Forbidden("actor".into()).into());
+        let converted = map_service_error(BusinessError::Forbidden("actor".into()).into());
         assert!(matches!(converted, WorkflowError::Forbidden(value) if value == "actor"));
         let source = PersistenceError::EntityMetadataOutOfRange("receipt");
-        let converted = map_service_error(PostingError::ReceiptDuplicate(source).into());
+        let converted = map_service_error(BusinessError::ReceiptDuplicate(source).into());
         assert!(
             matches!(converted, WorkflowError::Internal(value) if value == "数据冲突: 数据已存在，请勿重复提交")
         );
         let code = ErrorCode::ApprovalTaskVersionConflict;
-        let expected = PostingError::Coded(code).to_string();
+        let expected = BusinessError::Coded(code).to_string();
         assert!(
-            matches!(map_service_error(PostingError::Coded(code).into()), WorkflowError::Internal(value) if value == expected)
+            matches!(map_service_error(BusinessError::Coded(code).into()), WorkflowError::Internal(value) if value == expected)
         );
     }
 }

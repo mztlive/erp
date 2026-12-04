@@ -1,6 +1,5 @@
 //! 开票审批唯一来源的当前生效销售资料，不改写历史申请快照。
 use application_core::AuditActor;
-use erp_workflow::WorkflowAuthorizationPort;
 use erp_workflow::entity::approval_integration::ApprovalMaterialFile;
 use erp_workflow::entity::approval_integration::display_snapshot::ApprovalRelatedSalesSnapshot;
 use erp_workflow::service::approval::execution::ApprovalRuntimeService;
@@ -119,9 +118,9 @@ pub(crate) async fn sales_basis(
 ///
 /// # 错误
 /// 未授权、来源变更、非开票审批或文件不在来源清单时拒绝。
-pub async fn invoice_sales_reference<A: WorkflowAuthorizationPort>(
+pub async fn invoice_sales_reference(
     db: &Database,
-    runtime: &ApprovalRuntimeService<A>,
+    runtime: &ApprovalRuntimeService,
     actor: &AuditActor,
     instance_id: &str,
     revision_id: &str,

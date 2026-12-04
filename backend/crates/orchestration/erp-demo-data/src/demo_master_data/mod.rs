@@ -40,9 +40,9 @@ pub use service::{ApplyDemoMasterDataRequest, DemoChunkReport, DemoStatus};
 use storage::S3Storage;
 
 /// 演示主数据生成与删除。
-pub struct DemoMasterDataProcess<A> {
+pub struct DemoMasterDataProcess {
     pub(super) db: mongodb::Database,
-    ports: crate::runtime_ports::DemoRuntimePorts<A>,
+    ports: crate::runtime_ports::DemoRuntimePorts,
     pub(super) identity: SharedRbacService,
     pub(super) authorization: Arc<AuthorizationService>,
     enabled: bool,

@@ -1,4 +1,5 @@
 //! 执行资料的对象资格、进度补齐和成本展示共用原快照。
+use crate::errors::SupplierOrderErrorMessage;
 use application_core::AuditActor;
 use erp_identity::AccessTarget;
 use erp_permissions::{Permission, internal, supplier_fulfillment};

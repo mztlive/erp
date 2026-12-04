@@ -47,7 +47,7 @@ impl FinancePreparation for Finance {
         actor_id: &str,
         at: Instant,
     ) -> Result<(PayableAccount, PayableEntry)> {
-        Ok(build_settlement_payable(source, amount, actor_id, at)?)
+        build_settlement_payable(source, amount, actor_id, at)
     }
     fn cost(&mut self, delta: &SettlementCostDeltaFact) -> Result<Vec<CostEntry>> {
         prepare_cost_delta(delta)
@@ -58,7 +58,7 @@ fn prepare_cost_delta(delta: &SettlementCostDeltaFact) -> Result<Vec<CostEntry>>
         erp_finance::Error::BusinessLogicError(_) => {
             crate::errors::messages::supply_settlement::settlement_tax_rate_unavailable()
         },
-        other => other.into(),
+        other => other,
     })
 }
 

@@ -10,3 +10,5 @@ pub mod workflow;
 pub use attachments::{confirm_electronic_delivery_with_assets, confirm_service_fulfillment_with_assets};
 pub use errors::{Error, Result};
 pub use inventory_adjustment::InventoryAdjustmentProcess;
+
+pub mod wiring;

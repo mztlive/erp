@@ -2,14 +2,16 @@ use std::future::Future;
 
 use application_core::AuditActor;
 use erp_inventory::{
-    DocumentApprovalView, InventoryService, Result as InventoryResult, StockAdjustment,
-    StockAdjustmentDetailView, StockAdjustmentLineView, StockAdjustmentView,
+    DocumentApprovalView, Result as InventoryResult, StockAdjustment, StockAdjustmentDetailView,
+    StockAdjustmentLineView, StockAdjustmentView,
 };
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
 use erp_workflow::service::approval::stock_adjustment::load_approval_binding;
 use persistence_core::{Executor, Transactional};
 
-use super::{InventoryAdjustmentReadService, approval};
+use super::{
+    InventoryAdjustmentReadService, InventoryLedgerReadService, adjustment_list::apply_people, approval,
+};
 use crate::Result;
 
 impl InventoryAdjustmentReadService {
@@ -108,9 +110,10 @@ impl InventoryAdjustmentReadService {
         let approval = self.approval_view(&adjustment, binding, actor, approval_instance, executor).await?;
 
         let mut adjustment_view = StockAdjustmentView::from(adjustment);
-        if let Some(fact) = inventory.adjustment_people_by_ids(&[id.to_string()], executor).await?.remove(id)
+        if let Some(fact) =
+            self.ledger.adjustment_people_by_ids(&[id.to_string()], executor).await?.remove(id)
         {
-            adjustment_view.apply_people(&fact);
+            apply_people(&mut adjustment_view, &fact);
         }
 
         let lines = lines.into_iter().map(Into::into).collect::<Vec<StockAdjustmentLineView>>();
@@ -121,7 +124,7 @@ impl InventoryAdjustmentReadService {
             posted_movements: movements.into_iter().map(Into::into).collect(),
         };
 
-        enrich_display_names(inventory, &mut view.adjustment, &mut view.lines, actor, executor).await;
+        enrich_display_names(&self.ledger, &mut view.adjustment, &mut view.lines, actor, executor).await;
         Ok(view)
     }
 
@@ -153,7 +156,7 @@ impl InventoryAdjustmentReadService {
 
 // 库存调整详情的必要事实装配成功后，沿原执行器补充人员姓名与 SKU 名称；展示读取可降级，数据库事务失败不能吞掉。
 async fn enrich_display_names(
-    inventory: &InventoryService,
+    inventory: &InventoryLedgerReadService,
     adjustment: &mut StockAdjustmentView,
     lines: &mut [StockAdjustmentLineView],
     actor: &AuditActor,
@@ -193,13 +196,16 @@ mod tests {
     use std::future::ready;
     use std::sync::{Arc, Mutex};
 
+    use super::super::facts::{
+        CatalogFactsPort, FailClosedFulfillmentFacts, FailClosedWarehouseFacts, InventoryLedgerAuthorization,
+        SkuFact, SkuRevisionFact,
+    };
+    use super::super::people_facts::{AdjustmentPeopleFact, AdjustmentPeopleFactsPort};
     use async_trait::async_trait;
     use erp_core::AccountKind;
     use erp_inventory::{
-        AdjustmentPeopleFact, AdjustmentPeopleFactsPort, AdjustmentReasonType, AuthorizationPort,
-        CatalogFactsPort, Error as InventoryError, FailClosedAuditPort, FailClosedFulfillmentFacts,
-        FailClosedWarehouseFacts, InventoryAction, InventoryAuthorization, MovementDirection, SkuFact,
-        SkuRevisionFact, StockAdjustmentState,
+        AdjustmentReasonType, Error as InventoryError, InventoryAction, InventoryAuthorization,
+        MovementDirection, StockAdjustmentState,
     };
     use mongodb::Client;
     use mongodb::error::Error as MongoError;
@@ -240,24 +246,7 @@ mod tests {
     }
 
     #[async_trait]
-    impl AuthorizationPort for DisplayFacts {
-        async fn require_adjustment_update(
-            &self,
-            _: &AuditActor,
-            _: &str,
-            _: &mut dyn Executor,
-        ) -> InventoryResult<()> {
-            panic!("展示补齐不得检查修改资格")
-        }
-
-        async fn require_adjustment(
-            &self,
-            _: &AuditActor,
-            _: &str,
-            _: &mut dyn Executor,
-        ) -> InventoryResult<()> {
-            panic!("展示补齐不得重新授权")
-        }
+    impl InventoryLedgerAuthorization for DisplayFacts {
         async fn authorize(
             &self,
             _: &AuditActor,
@@ -370,15 +359,14 @@ mod tests {
                 fail_people,
                 calls: Mutex::new(vec![]),
             });
-            let inventory = InventoryService::new(
-                db.clone(),
-                facts.clone(),
-                Arc::new(FailClosedWarehouseFacts),
-                facts.clone(),
-                Arc::new(FailClosedFulfillmentFacts),
-                Arc::new(FailClosedAuditPort),
-                facts.clone(),
-            );
+            let inventory = InventoryLedgerReadService {
+                db: db.clone(),
+                authorization: facts.clone(),
+                warehouse_facts: Arc::new(FailClosedWarehouseFacts),
+                catalog_facts: facts.clone(),
+                fulfillment_facts: Arc::new(FailClosedFulfillmentFacts),
+                people_facts: facts.clone(),
+            };
 
             let mut adjustment = StockAdjustmentView {
                 id: "adjustment".into(),

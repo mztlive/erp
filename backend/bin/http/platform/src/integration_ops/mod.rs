@@ -5,13 +5,17 @@
 //! 权限键 `resource` 用域内对象单数名；人工动作只暴露 W29 强命令，责任迁移和
 //! 关闭由 W02 责任 API 承担。
 
+use std::sync::Arc;
+
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
+use erp_approval_runtime::workflow::work_item_service;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
+use erp_integration::IntegrationAccess;
 use erp_integration::dto::{
     CreateDifferenceRequest, CreateErrorTaskRequest, DifferenceDetailView, DifferenceListParams,
     DifferenceListView, DifferenceView, DirectReconciliationCommand, DirectReconciliationResult,
@@ -20,7 +24,27 @@ use erp_integration::dto::{
     IntegrationTaskCompletionCommand, IntegrationTaskCompletionResult, PageView, RegisterInboxMessageRequest,
     WriteBackInboxResultRequest,
 };
-use erp_read_integration::integration_center::IntegrationErrorDetailView;
+use erp_read_integration::integration_center::{IntegrationCenterReadService, IntegrationErrorDetailView};
+
+use erp_supplier_catalog::integration_resolution::IntegrationResolutionProcess;
+
+fn resolution_process(state: &HttpState) -> IntegrationResolutionProcess {
+    let app = state.application();
+    let db = app.db();
+    let rbac = app.rbac();
+    let authorization = app.authorization();
+    IntegrationResolutionProcess::scoped(
+        db.clone(),
+        authorization.clone(),
+        Arc::new(move || Arc::new(work_item_service(db.clone(), rbac.clone(), authorization.clone()))),
+    )
+}
+
+fn read_service(state: &HttpState) -> IntegrationCenterReadService {
+    let app = state.application();
+    let db = app.db();
+    IntegrationCenterReadService::new(db.clone(), IntegrationAccess::new(db, app.authorization()))
+}
 
 /// 按请求条件查询入站消息列表。
 pub async fn inbox_message_list(
@@ -28,12 +52,7 @@ pub async fn inbox_message_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<InboxMessageListParams>,
 ) -> Result<PageView<InboxMessageListView>> {
-    let page = erp_app::wiring::scoped_integration_ops_service(
-        state.application().db(),
-        state.application().authorization(),
-    )
-    .inbox_message_list(&params, &actor)
-    .await?;
+    let page = integration_service(&state).inbox_message_list(&params, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -45,12 +64,7 @@ pub async fn inbox_message_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<InboxMessageView> {
-    let view = erp_app::wiring::scoped_integration_ops_service(
-        state.application().db(),
-        state.application().authorization(),
-    )
-    .inbox_message_detail(&id, &actor)
-    .await?;
+    let view = integration_service(&state).inbox_message_detail(&id, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -62,7 +76,7 @@ pub async fn inbox_message_register(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<RegisterInboxMessageRequest>,
 ) -> Result<InboxMessageView> {
-    let view = state.application().integration_resolution().register_inbox_message(req, &actor).await?;
+    let view = resolution_process(&state).register_inbox_message(req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -76,7 +90,7 @@ pub async fn inbox_message_write_back(
     Path(id): Path<String>,
     Json(req): Json<WriteBackInboxResultRequest>,
 ) -> Result<InboxMessageView> {
-    let view = state.application().integration_resolution().write_back_inbox_result(&id, req, &actor).await?;
+    let view = resolution_process(&state).write_back_inbox_result(&id, req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -87,7 +101,7 @@ pub async fn error_task_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<ErrorTaskListParams>,
 ) -> Result<ErrorTaskListView> {
-    let page = state.application().integration_center().error_task_list(&params, &actor).await?;
+    let page = read_service(&state).error_task_list(&params, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -99,7 +113,7 @@ pub async fn error_task_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<IntegrationErrorDetailView> {
-    let view = state.application().integration_center().error_task_detail(&id, &actor).await?;
+    let view = read_service(&state).error_task_detail(&id, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -111,7 +125,7 @@ pub async fn error_task_create(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<CreateErrorTaskRequest>,
 ) -> Result<ErrorTaskView> {
-    let view = state.application().integration_resolution().create_error_task(req, &actor).await?;
+    let view = resolution_process(&state).create_error_task(req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -122,7 +136,7 @@ pub async fn integration_task_action(
     Extension(actor): Extension<AuditActor>,
     Json(command): Json<IntegrationTaskActionCommand>,
 ) -> Result<IntegrationTaskActionResult> {
-    let result = state.application().integration_resolution().apply_task_action(command, &actor).await?;
+    let result = resolution_process(&state).apply_task_action(command, &actor).await?;
     Ok(ApiResponse::ok_with_data(result))
 }
 
@@ -132,7 +146,7 @@ pub async fn integration_task_completion(
     Extension(actor): Extension<AuditActor>,
     Json(command): Json<IntegrationTaskCompletionCommand>,
 ) -> Result<IntegrationTaskCompletionResult> {
-    let result = state.application().integration_resolution().complete_task(command, &actor).await?;
+    let result = resolution_process(&state).complete_task(command, &actor).await?;
     Ok(ApiResponse::ok_with_data(result))
 }
 
@@ -142,7 +156,7 @@ pub async fn difference_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<DifferenceListParams>,
 ) -> Result<DifferenceListView> {
-    let page = state.application().integration_center().difference_list(&params, &actor).await?;
+    let page = read_service(&state).difference_list(&params, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -154,7 +168,7 @@ pub async fn difference_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<DifferenceDetailView> {
-    let view = state.application().integration_center().difference_detail(&id, &actor).await?;
+    let view = read_service(&state).difference_detail(&id, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -166,7 +180,7 @@ pub async fn difference_create(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<CreateDifferenceRequest>,
 ) -> Result<DifferenceView> {
-    let view = state.application().integration_resolution().create_difference(req, &actor).await?;
+    let view = resolution_process(&state).create_difference(req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -178,6 +192,12 @@ pub async fn difference_decision(
     Path(id): Path<String>,
     Json(command): Json<DirectReconciliationCommand>,
 ) -> Result<DirectReconciliationResult> {
-    let result = state.application().integration_resolution().decide_difference(&id, command, &actor).await?;
+    let result = resolution_process(&state).decide_difference(&id, command, &actor).await?;
     Ok(ApiResponse::ok_with_data(result))
+}
+
+fn integration_service(state: &HttpState) -> erp_integration::IntegrationOpsService {
+    let app = state.application();
+    let db = app.db();
+    erp_integration::IntegrationOpsService::new(db.clone(), IntegrationAccess::new(db, app.authorization()))
 }

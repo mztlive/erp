@@ -16,6 +16,8 @@ members = [
   "application/core",
   "application/runtime",
   "application/approval-dispatch",
+  "application/auth-wiring",
+  "application/supplier-wiring",
   "application/flow",
   "application/import",
   "application/timeline-access",
@@ -80,6 +82,7 @@ members = [
   # 基础合同
   "crates/foundation/application-core",
   "crates/foundation/erp-query-error",
+  "crates/foundation/erp-runtime-ports",
   "crates/foundation/erp-core",
   "crates/foundation/erp-permissions",
   "crates/foundation/persistence-core",
@@ -170,6 +173,7 @@ erp-contract-recognition = { path = "crates/adapters/erp-contract-recognition" }
 # 基础合同
 application-core = { path = "crates/foundation/application-core" }
 erp-query-error = { path = "crates/foundation/erp-query-error" }
+erp-runtime-ports = { path = "crates/foundation/erp-runtime-ports" }
 erp-core = { path = "crates/foundation/erp-core" }
 erp-permissions = { path = "crates/foundation/erp-permissions" }
 persistence-core = { path = "crates/foundation/persistence-core" }
@@ -187,6 +191,8 @@ test-support = { path = "crates/testing/test-support" }
 config = { path = "config" }
 # 应用装配
 erp-app = { path = "application/core" }
+erp-auth-wiring = { path = "application/auth-wiring" }
+erp-supplier-wiring = { path = "application/supplier-wiring" }
 erp-runtime = { path = "application/runtime" }
 erp-approval-dispatch = { path = "application/approval-dispatch" }
 erp-flow-wiring = { path = "application/flow" }

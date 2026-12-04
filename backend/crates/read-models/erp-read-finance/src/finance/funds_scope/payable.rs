@@ -20,7 +20,7 @@ use super::linked::organization_condition;
 use super::repository::accounts::{AccountPageRow, AccountSummaryRow};
 use super::repository::payable_source::source_key;
 use super::rows::*;
-use crate::{Error, Result};
+use crate::Result;
 
 impl FundsAccess {
     /// 处理应付子账时，分页查询应付往来子账范围行：来源采购单当前采购负责人查询。
@@ -39,7 +39,7 @@ impl FundsAccess {
         actor: &AuditActor,
     ) -> Result<FundsScopedPage<ScopedPayableAccountRow>> {
         params.validate()?;
-        let query = params.normalized().map_err(Error::from)?;
+        let query = params.normalized()?;
         ensure_page(query.paging.page, params.scope_version.as_deref())?;
 
         let snapshot =

@@ -25,7 +25,7 @@ pub async fn import_quotes(
     Json(request): Json<ImportInquiryQuotesCommand>,
 ) -> Result<InquiryMutationView> {
     Ok(ApiResponse::ok_with_data(
-        state.application().sales_inquiry_process().import_internal_quotes(&actor, &id, request).await?,
+        super::inquiry_process(&state).import_internal_quotes(&actor, &id, request).await?,
     ))
 }
 
@@ -40,7 +40,7 @@ pub async fn save_quote(
     Json(request): Json<SaveInquiryQuoteCommand>,
 ) -> Result<InquiryMutationView> {
     Ok(ApiResponse::ok_with_data(
-        state.application().sales_inquiry_process().save_internal_quote(&actor, &id, request).await?,
+        super::inquiry_process(&state).save_internal_quote(&actor, &id, request).await?,
     ))
 }
 
@@ -54,9 +54,7 @@ pub async fn save_fee_basis(
     Path(id): Path<String>,
     Json(request): Json<SaveInquiryFeeBasisCommand>,
 ) -> Result<InquiryMutationView> {
-    Ok(ApiResponse::ok_with_data(
-        state.application().sales_inquiry_process().save_fee_basis(&actor, &id, request).await?,
-    ))
+    Ok(ApiResponse::ok_with_data(super::inquiry_process(&state).save_fee_basis(&actor, &id, request).await?))
 }
 
 /// 读取当前责任范围内明确轮次的内部费用依据。

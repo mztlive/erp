@@ -5,7 +5,6 @@ use std::sync::Arc;
 mod adapter;
 mod authorization;
 pub mod eligibility;
-pub mod fulfillment;
 mod preview;
 mod resolver;
 mod service;

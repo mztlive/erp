@@ -12,8 +12,8 @@ use erp_sales::service::sales_review::EffectiveChangeWrite;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::services::SalesServices;
-use crate::{Error, Result};
 
 /// 生效写入移交前取得的变更身份。
 #[derive(Debug, Clone)]
@@ -75,6 +75,5 @@ impl EffectiveChangeIdentity {
             executor,
         )
         .await
-        .map_err(Error::from)
     }
 }

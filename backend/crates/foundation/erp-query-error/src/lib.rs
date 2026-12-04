@@ -1,12 +1,12 @@
-//! 查询错误类型、稳定码和持久化错误映射合同。
+//! 应用错误类型、稳定码和持久化错误映射合同。
 
 mod approval_code;
 mod domain;
 pub mod duplicate;
-use application_core::ValidationIssues;
+use application_core::{ErrorClass, ValidationIssues};
 pub use approval_code::ErrorCode as WorkflowErrorCode;
 
-/// 跨域查询交付给调用方的结果。
+/// 用例交付给调用方的结果。
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
@@ -51,6 +51,10 @@ pub enum Error {
     #[error("操作结果暂无法确认，请查询当前状态后再决定是否重试")]
     OutcomeUnknown(#[source] persistence_core::Error),
 
+    /// 业务提交已完成，返回结果暂不可读取。
+    #[error("操作已提交，但当前无法读取结果，请稍后查询处理状态")]
+    CommittedResultUnavailable(String),
+
     #[error("数据库错误：{0}")]
     RepositoryError(persistence_core::Error),
 
@@ -62,19 +66,49 @@ application_core::impl_application_error_conversions!(Error);
 persistence_core::impl_repository_error!(
     Error,
     duplicate = |error| {
-        let message =
-            error.duplicate_index_name().and_then(duplicate::message).unwrap_or("数据已存在，请勿重复提交");
-        Error::ConflictError(message.to_owned())
+        Error::ConflictError(duplicate::conflict_message(error.duplicate_index_name()).to_owned())
     }
 );
 
 impl Error {
+    /// 按类型返回业务失败分类。
+    pub const fn class(&self) -> ErrorClass {
+        match self {
+            Self::Internal(_)
+            | Self::Rbac(_)
+            | Self::Logic(_)
+            | Self::RepositoryError(_)
+            | Self::OutcomeUnknown(_)
+            | Self::CommittedResultUnavailable(_) => ErrorClass::Internal,
+            Self::ConflictError(_) | Self::ReceiptDuplicate(_) | Self::TransientTransaction(_) => {
+                ErrorClass::Conflict
+            },
+            Self::BusinessLogicError(_)
+            | Self::ValidationError(_)
+            | Self::InvalidInput(_)
+            | Self::NotFound(_) => ErrorClass::BusinessRule,
+            Self::Forbidden(_) | Self::Unauthenticated(_) => ErrorClass::Forbidden,
+            Self::Coded(code) => code.class(),
+        }
+    }
+
+    /// 调用方可使用已有的幂等回执恢复结果。
+    pub const fn command_may_have_committed(&self) -> bool {
+        matches!(
+            self,
+            Self::CommittedResultUnavailable(_)
+                | Self::OutcomeUnknown(_)
+                | Self::ReceiptDuplicate(_)
+                | Self::TransientTransaction(_)
+        )
+    }
+
     /// 保留审批的稳定错误码供协议层分类。
     pub const fn from_approval_code(code: WorkflowErrorCode) -> Self {
         Self::Coded(code)
     }
 
-    /// 上层需要按机器可读分类处理失败时，返回读模型错误对应的稳定应用错误码。
+    /// 上层需要按机器可读分类处理失败时，返回对应的稳定应用错误码。
     ///
     /// # 返回
     /// 仅结构化错误返回稳定码；普通业务文案不得被反向解析。`Coded` 为 `Some`，其余变体为 `None`。
@@ -104,6 +138,30 @@ impl From<application_core::ScopeVersionError> for Error {
     }
 }
 
+impl From<erp_permissions::ParsePermissionError> for Error {
+    fn from(error: erp_permissions::ParsePermissionError) -> Self {
+        Self::ValidationError(error.to_string())
+    }
+}
+
+impl From<String> for Error {
+    fn from(message: String) -> Self {
+        Self::Internal(message)
+    }
+}
+
+impl From<&str> for Error {
+    fn from(message: &str) -> Self {
+        Self::Internal(message.to_owned())
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(error: std::io::Error) -> Self {
+        Self::Internal(error.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use mongodb::error::Error as MongoError;
@@ -120,6 +178,33 @@ mod tests {
         }))
         .expect("Mongo write error fixture");
         persistence_core::Error::from(MongoError::from(ErrorKind::Write(WriteFailure::WriteError(write))))
+    }
+
+    #[test]
+    fn command_recovery_preserves_the_failure_category_and_private_detail() {
+        let committed = Error::CommittedResultUnavailable("private read failure".into());
+        assert!(committed.command_may_have_committed());
+        assert_eq!(committed.to_string(), "操作已提交，但当前无法读取结果，请稍后查询处理状态");
+        assert!(
+            matches!(committed, Error::CommittedResultUnavailable(detail) if detail == "private read failure")
+        );
+
+        let receipt = Error::ReceiptDuplicate(named_duplicate("receipt-index"));
+        assert!(receipt.command_may_have_committed());
+        assert!(
+            matches!(receipt, Error::ReceiptDuplicate(source) if source.duplicate_index_name() == Some("receipt-index"))
+        );
+
+        for source in [
+            persistence_core::Error::CommitOutcomeUnknown(MongoError::custom("unknown commit")),
+            persistence_core::Error::TransientTransactionConflict(MongoError::custom("transient conflict")),
+        ] {
+            let error = Error::from(source);
+            assert!(error.command_may_have_committed());
+            assert!(std::error::Error::source(&error).is_some());
+        }
+
+        assert!(!Error::from(named_duplicate("unknown_index")).command_may_have_committed());
     }
 
     #[test]

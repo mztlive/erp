@@ -195,9 +195,7 @@ pub async fn upgrade_binding(
 }
 
 // 从组合根取出共享审批运行时，供 Handler 执行实例查询与审批命令，不在 HTTP 层重建审批行为。
-fn runtime_service(
-    state: &HttpState,
-) -> std::sync::Arc<ApprovalRuntimeService<erp_app::wiring::workflow::WorkflowAuth>> {
+fn runtime_service(state: &HttpState) -> std::sync::Arc<ApprovalRuntimeService> {
     state.application().approval_runtime_service()
 }
 
@@ -205,7 +203,7 @@ fn runtime_service(
 fn ok_json<T: serde::Serialize>(data: T) -> ApprovalResult<serde_json::Value> {
     serde_json::to_value(data)
         .map(ApiResponse::ok_with_data)
-        .map_err(|error| ApprovalHttpError::from(erp_app::wiring::errors::Error::Internal(error.to_string())))
+        .map_err(|error| ApprovalHttpError::from(erp_query_error::Error::Internal(error.to_string())))
 }
 
 /// 协议层已注入 actor 的决定命令。
@@ -466,3 +464,6 @@ mod tests {
 }
 
 pub mod timeline;
+
+#[cfg(test)]
+mod presentation_tests;

@@ -70,8 +70,8 @@ mod tests {
         let results = [
             Ok(None),
             Err(Error::Internal("查询不可用".into())),
-            damaged.resource_id(&command).map(Some).map_err(Error::from),
-            receipt.resource_id(&self::command(20)).map(Some).map_err(Error::from),
+            damaged.resource_id(&command).map(Some),
+            receipt.resource_id(&self::command(20)).map(Some),
         ];
 
         for result in results {

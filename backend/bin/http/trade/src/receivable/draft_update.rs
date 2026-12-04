@@ -3,9 +3,9 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_app::wiring::receivable_posting_ports;
 use erp_finance::dto::receivable::{SaveCustomerReceiptDraftRequest, UpdateCustomerReceiptRequest};
 use erp_finance_posting::finance_posting::receivable::ReceivableProcess;
+use erp_finance_posting::wiring::receivable_posting_ports;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::Json;
 use erp_http_core::http::response::ApiResponse;

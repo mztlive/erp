@@ -42,7 +42,7 @@ mod tests {
 
     use super::*;
     use crate::Error;
-    use crate::ports::{FailClosedAuditPort, FailClosedBusinessDocumentPort};
+    use crate::ports::FailClosedBusinessDocumentPort;
 
     fn service(permissions: &[Permission]) -> FileAssetService {
         let client = mongodb::Client::with_options(Default::default()).unwrap();
@@ -55,7 +55,6 @@ mod tests {
         .unwrap();
         FileAssetService::new(
             client.database("file_upload_preflight"),
-            Arc::new(FailClosedAuditPort),
             Arc::new(FailClosedBusinessDocumentPort),
             authorization,
         )

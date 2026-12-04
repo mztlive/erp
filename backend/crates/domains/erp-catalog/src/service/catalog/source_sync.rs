@@ -4,10 +4,14 @@ use std::collections::BTreeSet;
 use application_core::AuditActor;
 use async_trait::async_trait;
 use entity_core::BaseModel;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
+use erp_core::common::time::Instant;
 use erp_core::ids::{
     FileAssetId, ProductId, ProductRevisionId, ProductRevisionMediaId, SkuId, SkuRevisionId,
 };
 use erp_permissions::catalog as catalog_permissions;
+use erp_support::FileAssetExt;
 use id_generator::next_id;
 use persistence_core::{Executor, Transactional};
 
@@ -297,12 +301,13 @@ impl CatalogService {
             .filter(|s| !s.is_empty())
             .ok_or_else(crate::error::messages::catalog::supplier_image_blocked)?;
         let asset = FileAssetId::new(id);
-        let fact = self
-            .file_assets
-            .find_by_id(&asset, executor)
+        let file = self
+            .db
+            .file_assets()
+            .find_by_id(asset.as_ref(), executor)
             .await?
             .ok_or_else(crate::error::messages::catalog::image_file_not_found)?;
-        if !SourceImage::accepts_asset(&fact) {
+        if !SourceImage::accepts_asset(&file.content_type, file.is_usable_at(Instant::now())) {
             return Err(crate::error::messages::catalog::image_file_unavailable());
         }
         Ok(asset)
@@ -441,13 +446,13 @@ impl ResolutionStore for MongoResolutionStore<'_> {
                 self.service.write_source_content(self.id, &changes, self.actor.id(), self.executor).await?
             };
         self.service.db.product_sources().update(&mut source, self.executor).await?;
-        let audit = self.service.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             self.actor.clone(),
             "product.source_diff.resolve",
             "product",
             self.id.to_owned(),
         )?;
-        self.service.audit.persist(&audit, self.executor).await?;
+        persist_prepared(&self.service.db, &audit, self.executor).await?;
 
         let mut result = source.view(version);
         let current = self.service.source_company_content(self.id, self.executor).await?;

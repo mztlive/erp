@@ -311,7 +311,7 @@ mod tests {
             if self.fail_read {
                 return Err(Error::Internal("回执读取不可用".into()));
             }
-            self.receipt.as_ref().map(|receipt| receipt.resource_id(command).map_err(Error::from)).transpose()
+            self.receipt.as_ref().map(|receipt| receipt.resource_id(command)).transpose()
         }
 
         async fn current_result(&self, id: &str, executor: &mut dyn Executor) -> Result<u32> {

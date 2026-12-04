@@ -22,7 +22,7 @@ pub async fn sales_create(
     Extension(actor): Extension<AuditActor>,
     Json(request): Json<CreateInquiryCommand>,
 ) -> Result<InquiryMutationView> {
-    let result = state.application().sales_inquiry_process().create(&actor, request).await?;
+    let result = super::inquiry_process(&state).create(&actor, request).await?;
     Ok(ApiResponse::ok_with_data(result))
 }
 
@@ -36,7 +36,7 @@ pub async fn sales_save(
     Path(id): Path<String>,
     Json(request): Json<SaveInquiryCommand>,
 ) -> Result<InquiryMutationView> {
-    let result = state.application().sales_inquiry_process().save(&actor, &id, request).await?;
+    let result = super::inquiry_process(&state).save(&actor, &id, request).await?;
     Ok(ApiResponse::ok_with_data(result))
 }
 
@@ -50,7 +50,7 @@ pub async fn sales_submit(
     Path(id): Path<String>,
     Json(request): Json<SubmitInquiryCommand>,
 ) -> Result<InquiryMutationView> {
-    let result = state.application().sales_inquiry_process().submit(&actor, &id, request).await?;
+    let result = super::inquiry_process(&state).submit(&actor, &id, request).await?;
     Ok(ApiResponse::ok_with_data(result))
 }
 
@@ -64,7 +64,7 @@ pub async fn sales_accept(
     Path(id): Path<String>,
     Json(request): Json<AcceptInquiryCommand>,
 ) -> Result<InquiryMutationView> {
-    let result = state.application().sales_inquiry_process().accept(&actor, &id, request).await?;
+    let result = super::inquiry_process(&state).accept(&actor, &id, request).await?;
     Ok(ApiResponse::ok_with_data(result))
 }
 
@@ -78,7 +78,7 @@ pub async fn sales_reinquire(
     Path(id): Path<String>,
     Json(request): Json<ReinquireInquiryCommand>,
 ) -> Result<InquiryMutationView> {
-    let result = state.application().sales_inquiry_process().reinquire(&actor, &id, request).await?;
+    let result = super::inquiry_process(&state).reinquire(&actor, &id, request).await?;
     Ok(ApiResponse::ok_with_data(result))
 }
 
@@ -92,7 +92,7 @@ pub async fn sales_close(
     Path(id): Path<String>,
     Json(request): Json<InquiryReasonCommand>,
 ) -> Result<InquiryMutationView> {
-    let result = state.application().sales_inquiry_process().close(&actor, &id, request).await?;
+    let result = super::inquiry_process(&state).close(&actor, &id, request).await?;
     Ok(ApiResponse::ok_with_data(result))
 }
 
@@ -106,7 +106,7 @@ pub async fn procurement_supplement(
     Path(id): Path<String>,
     Json(request): Json<InquiryTaskReasonCommand>,
 ) -> Result<InquiryMutationView> {
-    let result = state.application().sales_inquiry_process().request_supplement(&actor, &id, request).await?;
+    let result = super::inquiry_process(&state).request_supplement(&actor, &id, request).await?;
     Ok(ApiResponse::ok_with_data(result))
 }
 
@@ -120,7 +120,7 @@ pub async fn procurement_reassign(
     Path(id): Path<String>,
     Json(request): Json<ReassignInquiryCommand>,
 ) -> Result<InquiryMutationView> {
-    let result = state.application().sales_inquiry_process().reassign(&actor, &id, request).await?;
+    let result = super::inquiry_process(&state).reassign(&actor, &id, request).await?;
     Ok(ApiResponse::ok_with_data(result))
 }
 
@@ -134,7 +134,7 @@ pub async fn procurement_save_feedback(
     Path(id): Path<String>,
     Json(request): Json<SaveInquiryFeedbackCommand>,
 ) -> Result<InquiryMutationView> {
-    let result = state.application().sales_inquiry_process().save_feedback(&actor, &id, request).await?;
+    let result = super::inquiry_process(&state).save_feedback(&actor, &id, request).await?;
     Ok(ApiResponse::ok_with_data(result))
 }
 
@@ -148,7 +148,7 @@ pub async fn procurement_publish(
     Path(id): Path<String>,
     Json(request): Json<PublishInquiryCommand>,
 ) -> Result<InquiryMutationView> {
-    let result = state.application().sales_inquiry_process().publish(&actor, &id, request).await?;
+    let result = super::inquiry_process(&state).publish(&actor, &id, request).await?;
     Ok(ApiResponse::ok_with_data(result))
 }
 
@@ -162,9 +162,7 @@ pub async fn procurement_renew(
     Path(id): Path<String>,
     Json(request): Json<InquiryTaskReasonCommand>,
 ) -> Result<InquiryMutationView> {
-    Ok(ApiResponse::ok_with_data(
-        state.application().sales_inquiry_process().renew(&actor, &id, request).await?,
-    ))
+    Ok(ApiResponse::ok_with_data(super::inquiry_process(&state).renew(&actor, &id, request).await?))
 }
 
 #[cfg(test)]

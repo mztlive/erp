@@ -5,9 +5,7 @@ use crate::Error;
 mod authorization {
     use async_trait::async_trait;
     use erp_contract::Result as ContractResult;
-    use erp_contract::ports::{
-        ContractCreationPort, EmptyCustomers, FailClosedAuditPort, SigningCompanyFact, SigningCompanyPort,
-    };
+    use erp_contract::ports::{ContractCreationPort, EmptyCustomers, SigningCompanyFact, SigningCompanyPort};
     use erp_core::AccountKind;
     use erp_identity::entity::authorization::ObjectFacts;
     use erp_identity::testing::unavailable_authorization;
@@ -42,13 +40,8 @@ mod authorization {
         let db = Client::with_uri_str("mongodb://127.0.0.1:1").await.unwrap().database("import_access");
         let authorization = unavailable_authorization();
         let access = ContractAccess::new(db.clone(), authorization.clone(), Arc::new(UnusedFacts));
-        let contracts = ContractService::new(
-            db.clone(),
-            Arc::new(FailClosedAuditPort),
-            Arc::new(EmptyCustomers),
-            Arc::new(UnusedFacts),
-            access.clone(),
-        );
+        let contracts =
+            ContractService::new(db.clone(), Arc::new(EmptyCustomers), Arc::new(UnusedFacts), access.clone());
         let process = ContractImportProcess::new(
             db.clone(),
             ContractImportServices {

@@ -40,7 +40,7 @@ fn ensure_runtime_result_limit(total: u64) -> Result<()> {
     Ok(())
 }
 
-impl<A: crate::ports::WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
+impl ApprovalRuntimeService {
     // 返回由开放审批任务映射的运行实例列表页。
     // 任务类型、开放状态、责任人与可选单据类型全部由 Repository 固定查询封装。
     //

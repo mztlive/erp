@@ -246,7 +246,7 @@ async fn read_order(
     id: &str,
     actor: &AuditActor,
 ) -> Result<PurchaseOrderCenterView> {
-    Ok(PurchaseOrderReadService::new(db.clone(), rbac, scope).purchase_order_detail(id, Some(actor)).await?)
+    PurchaseOrderReadService::new(db.clone(), rbac, scope).purchase_order_detail(id, Some(actor)).await
 }
 fn digest(value: &impl Serialize) -> Result<String> {
     Ok(hex::encode(Sha256::digest(serde_json::to_vec(value).map_err(|_| {

@@ -3,7 +3,6 @@
 use std::slice;
 
 use application_core::AuditActor;
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use erp_workflow::service::approval::approval_participant_permissions_with_executor;
 use erp_workflow::service::approval::business_adapter::ensure_separation_of_duties;
 use erp_workflow::service::approval::definition::ApprovalDefinitionService;
@@ -19,7 +18,7 @@ use super::spec::{self, ApprovalSpec};
 use super::{DemoFoundationReport, DemoMasterDataProcess};
 use crate::{Error, Result};
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     // 先校验演示审批人资格，再用正式工作流入口发布缺失定义。已有发布版只核对并报告差异，不覆盖人工配置；权限、定义操作或发布失败时停止。
     pub(super) async fn ensure_approvals(
         &self,

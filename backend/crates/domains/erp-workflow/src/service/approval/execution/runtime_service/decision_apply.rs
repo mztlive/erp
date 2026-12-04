@@ -72,14 +72,14 @@ struct RuntimeDecisionOutcome {
 }
 
 /// 决定取证共用的数据库、账号目录、统一授权与业务来源读取端口。
-struct DecisionServices<'a, A> {
+struct DecisionServices<'a> {
     authorization: &'a AuthorizationService,
     identity_service: &'a SharedRbacService,
     db: &'a Database,
-    rbac: &'a A,
+    rbac: &'a dyn WorkflowAuthorizationPort,
 }
 
-impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
+impl ApprovalRuntimeService {
     /// 提交当前开放审批任务的 `APPROVE` 或 `REJECT`。按期望任务版本和幂等键识别命令；原因空白按未提供处理。
     ///
     /// 新决定在同一事务核对任务、执行和冻结实例的责任链及当前资格，应用引擎计划。
@@ -144,7 +144,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
                         &authorization,
                         &identity_service,
                         &db,
-                        &rbac,
+                        rbac.as_ref(),
                         action_port.as_ref(),
                         audit_port.as_ref(),
                         &actor,
@@ -180,7 +180,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
                             &authorization,
                             &identity_service,
                             &db,
-                            &rbac,
+                            rbac.as_ref(),
                             &actor,
                             &command,
                             executor,
@@ -227,7 +227,7 @@ async fn replay_decision(
     authorization: &AuthorizationService,
     identity_service: &SharedRbacService,
     db: &Database,
-    rbac: &impl WorkflowAuthorizationPort,
+    rbac: &dyn WorkflowAuthorizationPort,
     actor: &AuditActor,
     command: &RuntimeDecisionCommand,
     executor: &mut dyn Executor,
@@ -331,7 +331,7 @@ async fn submit_decision_apply(
     authorization: &AuthorizationService,
     identity_service: &SharedRbacService,
     db: &Database,
-    rbac: &impl WorkflowAuthorizationPort,
+    rbac: &dyn WorkflowAuthorizationPort,
     action_port: &dyn ApprovalDomainActionPort,
     audit_port: &dyn crate::ports::WorkflowAuditPort,
     actor: &AuditActor,
@@ -379,7 +379,7 @@ async fn submit_decision_apply(
 
 // 新决定由唯一收据先仲裁；领域动作、审批实例推进、指派授权及抄送在同一事务应用，不允许回放重复写入。
 async fn persist_open_decision(
-    services: &DecisionServices<'_, impl WorkflowAuthorizationPort>,
+    services: &DecisionServices<'_>,
     ports: (&dyn ApprovalDomainActionPort, &dyn crate::ports::WorkflowAuditPort),
     actor: &AuditActor,
     command: &RuntimeDecisionCommand,
@@ -603,7 +603,7 @@ pub(super) fn terminal_task_subject_matches(
 
 // 终态回放使用冻结运行事实证明实际决定人仍有动作权限，收据内容和任务当前 owner 投影都不能替代原决定身份。
 async fn authorize_decision_terminal_replay(
-    services: &DecisionServices<'_, impl WorkflowAuthorizationPort>,
+    services: &DecisionServices<'_>,
     actor: &AuditActor,
     item: &WorkItem,
     execution: &ApprovalNodeExecution,
@@ -729,7 +729,7 @@ pub(super) fn map_runtime_graph_error(error: bpm::engine::EngineError) -> Error 
 
 // 只有当前真实审批来源的正式分配尚未生效才转成可重试状态；保留中央对象授权，不能因此放行任务。
 async fn decision_source_readiness(
-    port: &impl WorkflowAuthorizationPort,
+    port: &dyn WorkflowAuthorizationPort,
     actor: &AuditActor,
     snapshot: &ApprovalSubjectSnapshot,
     executor: &mut dyn Executor,

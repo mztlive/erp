@@ -1,4 +1,4 @@
-use erp_workflow::ErrorCode;
+use erp_query_error::WorkflowErrorCode as ErrorCode;
 
 // 将审批稳定码转换为各 HTTP 入口共用的公开说明。
 // `code` 为工作流领域声明的稳定码。

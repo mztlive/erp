@@ -29,7 +29,7 @@
 
 ### 运行时授权
 
-[管理端路由](../../../bin/http/src/http/routes/admin.rs) 统一做 JWT 认证。[`permission_route`](../../../bin/http/core/src/http/mod.rs) 原样返回路由，不安装中间件、不执行 RBAC，也不把目录项当成授权结果。[应用装配入口](../../../application/core/src/wiring/authorization/mod.rs) 在启动时按资源绑定业务事实读取器（Facts），按权限绑定查询映射（Mapping），为 HTTP 与 worker 按同一方式构造 [`AuthorizationService`](../../domains/erp-identity/src/service/authorization/mod.rs)；装配不定义授权政策。
+[管理端路由](../../../bin/http/src/http/routes/admin.rs) 统一做 JWT 认证。[`permission_route`](../../../bin/http/core/src/http/mod.rs) 原样返回路由，不安装中间件、不执行 RBAC，也不把目录项当成授权结果。[应用装配入口](../../../application/auth-wiring/src/lib.rs) 在启动时按资源绑定业务事实读取器（Facts），按权限绑定查询映射（Mapping），为 HTTP 与 worker 按同一方式构造 [`AuthorizationService`](../../domains/erp-identity/src/service/authorization/mod.rs)；装配不定义授权政策。
 
 受保护的业务用例显式调用 identity 执行固定规则。例如，[保存询价用例](../../orchestration/erp-order-to-cash/src/sales_inquiry/execution/apply.rs) 用同一个 `COMMANDS_SALES_SAVE`，[按实际询价记录调用 `require`](../../orchestration/erp-order-to-cash/src/sales_inquiry/authorization.rs)，在写入事务内检查资格和对象范围。列表、统计等通过 `query` 编译完整授权条件，仓储在分页或聚合前应用条件，用例在交付前通过 `validate` 复验凭证。`has_permission` 只检查功能资格，可用于按钮或可选字段，不可替代完整授权。
 

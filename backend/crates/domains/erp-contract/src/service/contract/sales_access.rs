@@ -1,6 +1,8 @@
 //! 合同明确共享只影响本合同读取与选用，不交接客户、销售单或历史业绩。
 
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_identity::{AccessTarget, AccountDirectoryService};
 use erp_permissions::internal;
 use persistence_core::{Executor, Transactional};
@@ -66,9 +68,10 @@ impl ContractService {
         contract.stable.updated_by = actor.id().to_owned();
         require_active_sales(&self.accounts, &contract.shared_sales_user_ids, executor).await?;
 
-        let audit = self.audit.resource_log(actor.clone(), "contract.share", "contract", id.to_owned())?;
+        let audit =
+            PreparedBusinessAudit::resource(actor.clone(), "contract.share", "contract", id.to_owned())?;
         self.db.contracts().update(&mut contract, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
 
         self.detail_view(contract, executor).await
     }
@@ -105,8 +108,7 @@ mod tests {
     use super::*;
     use crate::authorization::ContractAccess;
     use crate::ports::{
-        ContractCreationPort, FailClosedAuditPort, FailClosedCustomerFactsPort, SigningCompanyFact,
-        SigningCompanyPort,
+        ContractCreationPort, FailClosedCustomerFactsPort, SigningCompanyFact, SigningCompanyPort,
     };
 
     struct NoExternalFacts;
@@ -133,7 +135,6 @@ mod tests {
             .database("contract_sharing_authorization");
         let service = ContractService::new(
             db.clone(),
-            Arc::new(FailClosedAuditPort),
             Arc::new(FailClosedCustomerFactsPort),
             Arc::new(NoExternalFacts),
             ContractAccess::new(db, unavailable_authorization(), Arc::new(NoExternalFacts)),

@@ -84,10 +84,7 @@ impl SalesChangeProcess {
             })
             .await?;
 
-        self.read_model()
-            .command_detail(&change_id, actor, &sales_review::SALES_CHANGE_ORDER_CREATE)
-            .await
-            .map_err(crate::Error::from)
+        self.read_model().command_detail(&change_id, actor, &sales_review::SALES_CHANGE_ORDER_CREATE).await
     }
 
     // 在授权、准备和写入共用的快照中创建销售变更。
@@ -163,10 +160,7 @@ impl SalesChangeProcess {
             self.recover_sales_change_start(&command, actor, error).await?;
         }
 
-        self.read_model()
-            .command_detail(id, actor, &sales_review::SALES_CHANGE_DRAFT)
-            .await
-            .map_err(Error::from)
+        self.read_model().command_detail(id, actor, &sales_review::SALES_CHANGE_DRAFT).await
     }
 
     async fn submit_change_stage(
@@ -213,10 +207,7 @@ impl SalesChangeProcess {
             })
             .await?;
 
-        self.read_model()
-            .command_detail(id, actor, &sales_review::SALES_CHANGE_ORDER_VOID)
-            .await
-            .map_err(crate::Error::from)
+        self.read_model().command_detail(id, actor, &sales_review::SALES_CHANGE_ORDER_VOID).await
     }
 
     /// 撤回审批中的销售变更单，回到可修正草稿且 `subject_version` 不回退。
@@ -239,10 +230,7 @@ impl SalesChangeProcess {
             })
             .await?;
 
-        self.read_model()
-            .command_detail(id, actor, &sales_review::SALES_CHANGE_DRAFT)
-            .await
-            .map_err(Error::from)
+        self.read_model().command_detail(id, actor, &sales_review::SALES_CHANGE_DRAFT).await
     }
 
     async fn cancel_change_stage(

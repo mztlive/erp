@@ -14,7 +14,6 @@
 //! 资金/状态机入口一律幂等：创建键为 `statement_no`，确认/提交复核/作废重复提交
 //! 返回原结算单当前视图（不重复形成应付、不重复推进状态）；差异处理以版本 CAS
 //! 防并发覆盖。
-use erp_workflow::ports::WorkflowAuthorizationPort;
 mod difference;
 mod draft;
 mod evidence;
@@ -42,21 +41,21 @@ use mongodb::Database;
 use shared::*;
 /// 供应商结算跨工作流、审计与财务的唯一命令入口。
 #[derive(Clone)]
-pub struct SupplierSettlementProcess<A: WorkflowAuthorizationPort> {
+pub struct SupplierSettlementProcess {
     db: Database,
     data_scope: SettlementAccess,
     rbac: SharedRbacService,
     authorization: Arc<AuthorizationService>,
-    work_items: WorkItemService<A>,
+    work_items: WorkItemService,
 }
-impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
+impl SupplierSettlementProcess {
     /// 绑定数据库、结算数据范围、共享授权和工作项服务，供应用使用同一权限来源编排供应商结算及财务复核。
     pub fn new(
         db: Database,
         data_scope: SettlementAccess,
         rbac: SharedRbacService,
         authorization: Arc<AuthorizationService>,
-        work_items: WorkItemService<A>,
+        work_items: WorkItemService,
     ) -> Self {
         Self { db, data_scope, rbac, authorization, work_items }
     }

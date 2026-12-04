@@ -1,8 +1,8 @@
 //! 人员唯一业务范围接口。
+use super::scope_configuration;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_app::wiring::scope_configuration;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::Json;
 use erp_http_core::http::response::ApiResponse;

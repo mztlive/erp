@@ -10,6 +10,7 @@ use erp_http_core::http::state::HttpState;
 use erp_supplier_catalog::supplier_catalog_adoption::{
     AdoptionBatchResult, AdoptionPreviewView, AdoptionResolution,
 };
+use erp_supplier_wiring::SupplierWiring;
 use erp_supply::catalog_adoption::{ConfirmAdoptionRequest, PreviewAdoptionRequest, ResolveAdoptionRequest};
 
 /// 冻结本次采购明确勾选或完整筛选的来源规格。
@@ -17,12 +18,17 @@ use erp_supply::catalog_adoption::{ConfirmAdoptionRequest, PreviewAdoptionReques
 /// 无权限、来源不存在、选择重复或超限时拒绝。
 pub async fn preview(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
     Json(request): Json<PreviewAdoptionRequest>,
 ) -> Result<AdoptionPreviewView> {
     Ok(ApiResponse::ok_with_data(
-        state.application().supplier_catalog_adoption_process()?.preview(&id, request, &actor).await?,
+        suppliers
+            .services(state.application())
+            .supplier_catalog_adoption_process()?
+            .preview(&id, request, &actor)
+            .await?,
     ))
 }
 
@@ -32,13 +38,14 @@ pub async fn preview(
 /// 越权、过期、异载荷或请求不属于冻结范围时整体拒绝。
 pub async fn confirm(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path((id, preview)): Path<(String, String)>,
     Json(request): Json<ConfirmAdoptionRequest>,
 ) -> Result<AdoptionBatchResult> {
     Ok(ApiResponse::ok_with_data(
-        state
-            .application()
+        suppliers
+            .services(state.application())
             .supplier_catalog_adoption_process()?
             .confirm(&id, &preview, request, &actor)
             .await?,
@@ -50,13 +57,14 @@ pub async fn confirm(
 /// 越权、过期、重复候选或身份冲突时拒绝。
 pub async fn resolve(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path((id, preview)): Path<(String, String)>,
     Json(request): Json<ResolveAdoptionRequest>,
 ) -> Result<AdoptionResolution> {
     Ok(ApiResponse::ok_with_data(
-        state
-            .application()
+        suppliers
+            .services(state.application())
             .supplier_catalog_adoption_process()?
             .resolve(&id, &preview, request, &actor)
             .await?,

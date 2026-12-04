@@ -30,13 +30,9 @@ pub async fn legacy_import_batch_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<LegacyImportBatchListParams>,
 ) -> Result<PageView<LegacyImportBatchListItem>> {
-    let page = import_center::batch_list(
-        &state.application().db(),
-        &state.application().legacy_import_service(),
-        &params,
-        &actor,
-    )
-    .await?;
+    let page =
+        import_center::batch_list(&state.application().db(), &legacy_import_service(&state), &params, &actor)
+            .await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -63,13 +59,9 @@ pub async fn legacy_import_batch_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<LegacyImportBatchView> {
-    let view = import_center::batch_detail(
-        &state.application().db(),
-        &state.application().legacy_import_service(),
-        &id,
-        &actor,
-    )
-    .await?;
+    let view =
+        import_center::batch_detail(&state.application().db(), &legacy_import_service(&state), &id, &actor)
+            .await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -113,7 +105,7 @@ pub async fn legacy_import_row_list(
     Path(id): Path<String>,
     Query(params): Query<LegacyImportRowListParams>,
 ) -> Result<PageView<LegacyImportRowView>> {
-    let page = state.application().legacy_import_service().row_list(&id, &params, &actor).await?;
+    let page = legacy_import_service(&state).row_list(&id, &params, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -162,4 +154,9 @@ pub async fn legacy_import_confirmation_complete(
         .map_err(http_error)?;
 
     Ok(ApiResponse::ok_with_data(view))
+}
+
+fn legacy_import_service(state: &HttpState) -> erp_import::LegacyImportService {
+    let app = state.application();
+    erp_import::LegacyImportService::scoped(app.db(), app.authorization())
 }

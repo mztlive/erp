@@ -18,9 +18,15 @@ use erp_http_core::http::errors::{Error, Result};
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
+use erp_master_data::contract_wiring::contract_template_service;
 use tracing::error;
 
 use super::template_upload;
+
+fn service(state: &HttpState) -> ContractTemplateService {
+    let app = state.application();
+    contract_template_service(app.db(), app.authorization())
+}
 
 /// 按请求条件查询模板目录。
 /// 模板公开视图。
@@ -29,9 +35,7 @@ pub async fn list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<TemplateListParams>,
 ) -> Result<PageView<TemplateView>> {
-    Ok(ApiResponse::ok_with_data(
-        state.application().contract_template_service().templates(&actor, &params).await?,
-    ))
+    Ok(ApiResponse::ok_with_data(service(&state).templates(&actor, &params).await?))
 }
 
 /// 上传不可变 Word 模板，处理及对象写入位于数据库事务外。
@@ -46,7 +50,7 @@ pub async fn create(
     // 上传时执行真实编号处理，保证领号后文件可处理；SAMPLE 不占流水。
     ContractTemplateService::render(file.bytes.clone(), format!("{}-S-SAMPLE", request.group.prefix()))
         .await?;
-    let service = state.application().contract_template_service();
+    let service = service(&state);
     let planned = service.prepare(request, &file.name, &actor).await?;
     let object_key = planned.object_key();
     state
@@ -75,9 +79,7 @@ pub async fn status(
     Path(id): Path<String>,
     Json(request): Json<TemplateStatusRequest>,
 ) -> Result<TemplateView> {
-    Ok(ApiResponse::ok_with_data(
-        state.application().contract_template_service().set_status(&id, request, &actor).await?,
-    ))
+    Ok(ApiResponse::ok_with_data(service(&state).set_status(&id, request, &actor).await?))
 }
 
 /// 读取本年度流水。
@@ -86,7 +88,7 @@ pub async fn counters(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
 ) -> Result<Vec<CounterView>> {
-    Ok(ApiResponse::ok_with_data(state.application().contract_template_service().counters(&actor).await?))
+    Ok(ApiResponse::ok_with_data(service(&state).counters(&actor).await?))
 }
 
 /// 只向前校准流水。
@@ -98,9 +100,7 @@ pub async fn configure(
     Extension(actor): Extension<AuditActor>,
     Json(request): Json<ConfigureCounterRequest>,
 ) -> Result<CounterView> {
-    Ok(ApiResponse::ok_with_data(
-        state.application().contract_template_service().configure_counter(request, &actor).await?,
-    ))
+    Ok(ApiResponse::ok_with_data(service(&state).configure_counter(request, &actor).await?))
 }
 
 /// 查询本人记录。
@@ -110,9 +110,7 @@ pub async fn applications(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<TemplateListParams>,
 ) -> Result<PageView<ApplicationView>> {
-    Ok(ApiResponse::ok_with_data(
-        state.application().contract_template_service().applications(&params, &actor).await?,
-    ))
+    Ok(ApiResponse::ok_with_data(service(&state).applications(&params, &actor).await?))
 }
 
 /// 从启用模板领号。
@@ -123,9 +121,7 @@ pub async fn apply(
     Extension(actor): Extension<AuditActor>,
     Json(request): Json<ApplyTemplateRequest>,
 ) -> Result<ApplicationView> {
-    Ok(ApiResponse::ok_with_data(
-        state.application().contract_template_service().apply(request, &actor).await?,
-    ))
+    Ok(ApiResponse::ok_with_data(service(&state).apply(request, &actor).await?))
 }
 
 /// 独立授权后返回带原编号的 DOCX。
@@ -136,7 +132,7 @@ pub async fn download(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> std::result::Result<Response, Error> {
-    let source = state.application().contract_template_service().download_source(&id, &actor).await?;
+    let source = service(&state).download_source(&id, &actor).await?;
     word_response(&state, source).await
 }
 
@@ -148,7 +144,7 @@ pub async fn sample(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> std::result::Result<Response, Error> {
-    let source = state.application().contract_template_service().sample_source(&id, &actor).await?;
+    let source = service(&state).sample_source(&id, &actor).await?;
     word_response(&state, source).await
 }
 

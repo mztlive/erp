@@ -10,7 +10,6 @@ use axum::extract::{DefaultBodyLimit, Multipart, Request, State};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::MethodRouter;
-use erp_catalog::MAX_PRODUCT_IMPORT_FILE_BYTES;
 use erp_identity::PortalActor;
 pub use portal_asset::ValidatedPortalAsset;
 use tracing::{error, warn};
@@ -36,12 +35,6 @@ pub const MAX_CONTRACT_MULTIPART_REQUEST_BYTES: usize = MAX_CONTRACT_PDF_BYTES +
 
 /// 多文件业务命令的累计请求上限；单文件仍受 5 MiB 限制。
 pub const MAX_BATCH_MULTIPART_REQUEST_BYTES: usize = 32 * 1024 * 1024;
-
-/// 产品报价表 xlsx 允许的最大字节数（含内嵌图片），以领域层常量为准。
-pub const MAX_PRODUCT_IMPORT_XLSX_BYTES: usize = MAX_PRODUCT_IMPORT_FILE_BYTES as usize;
-
-/// 产品报价表 multipart 请求总上限。
-pub const MAX_PRODUCT_IMPORT_MULTIPART_REQUEST_BYTES: usize = MAX_PRODUCT_IMPORT_XLSX_BYTES + 1024 * 1024;
 
 const MAX_UPLOADS_PER_WINDOW: usize = 10;
 const MAX_GLOBAL_UPLOADS_PER_WINDOW: usize = 100;

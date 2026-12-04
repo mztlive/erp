@@ -12,6 +12,7 @@ use crate::repository::PurchaseOrderExt;
 /// 采购当前责任字段映射。
 pub struct PurchaseMapping {
     model: QueryModel,
+    history: Option<fn(&AccessContext) -> QueryFragment>,
 }
 
 impl PurchaseMapping {
@@ -30,7 +31,15 @@ impl PurchaseMapping {
             facts: [FactKind::Owner, FactKind::Organization, FactKind::Warehouse].into(),
         };
         model.validate()?;
-        Ok(Self { model })
+        Ok(Self { model, history: None })
+    }
+
+    /// 为采购单增加工作流提供的历史参与查询片段。
+    pub fn with_history(history: fn(&AccessContext) -> QueryFragment) -> Result<Self> {
+        let mut mapping = Self::new("purchase_order")?;
+        mapping.model.facts.extend([FactKind::HistoryParticipants, FactKind::Collaborators]);
+        mapping.history = Some(history);
+        Ok(mapping)
     }
 }
 
@@ -56,6 +65,10 @@ impl AccessMapping for PurchaseMapping {
             AccessFact::WarehouseIn(ids) => {
                 doc! { "target_warehouse_id": { "$in": ids.iter().cloned().collect::<Vec<_>>() } }
             },
+            AccessFact::HistoryParticipant if let Some(history) = self.history => {
+                return Ok(history(context));
+            },
+            AccessFact::Collaborating if self.history.is_some() => doc! { "$expr": false },
             _ => {
                 return Err(Error::ValidationError(
                     crate::error::messages::authorization::PROCUREMENT_PERMISSION_MISSING.into(),

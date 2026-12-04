@@ -63,22 +63,6 @@ pub(super) fn conceal_missing(error: ProcessError) -> ProcessError {
     }
 }
 
-impl From<ProcessError> for AuthorizationError {
-    // 将内部授权失败转为固定脱敏分类，不把设施失败伪装成无权。
-    fn from(error: ProcessError) -> Self {
-        match error {
-            ProcessError::Forbidden(_) | ProcessError::NotFound(_) | ProcessError::Unauthenticated(_) => {
-                Self::Forbidden
-            },
-            ProcessError::ConflictError(_)
-            | ProcessError::ReceiptDuplicate(_)
-            | ProcessError::TransientTransaction(_) => Self::Conflict,
-            ProcessError::OutcomeUnknown(_) => Self::Unknown,
-            _ => Self::Unavailable,
-        }
-    }
-}
-
 fn connection_permission(action: &str) -> ProcessResult<Permission> {
     match action {
         "detail" => Ok(supplier_api::CONNECTION_DETAIL),

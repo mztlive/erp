@@ -8,7 +8,6 @@ use erp_core::common::time::Instant;
 use erp_identity::entity::organization::{OrgMembership, OrgUnit, OrgUnitKind};
 use erp_identity::entity::organization_change::{OrganizationChangeRequest, OrganizationOperation};
 use erp_identity::{AccessControlExt, AccountCoreRepositoryExt};
-use erp_workflow::ports::WorkflowAuthorizationPort;
 
 use super::DemoMasterDataProcess;
 use super::spec::{self, DepartmentSpec};
@@ -20,7 +19,7 @@ struct OrgSnap {
     memberships: Vec<OrgMembership>,
 }
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     // 按演示配置补齐部门并把岗位账号安排到对应部门。账号已在其他部门时迁入目标部门，发生调整才追加提示。
     // 显式返回 `Send` 的 Future，供外层演示数据流程组合；组织读取、规格校验或写入失败时返回错误。
     #[expect(

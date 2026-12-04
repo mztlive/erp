@@ -535,7 +535,6 @@ mod tests {
     use super::*;
     use crate::CatalogService;
     use crate::authorization::bindings;
-    use crate::ports::{EmptyFileAssetFacts, FailClosedAuditPort};
 
     #[derive(Default)]
     struct Reader {
@@ -612,12 +611,7 @@ mod tests {
 
     async fn portal(authorization: Arc<AuthorizationService>) -> CatalogPortalService {
         let db = database().await;
-        let catalog = CatalogService::new(
-            db.clone(),
-            Arc::new(FailClosedAuditPort),
-            Arc::new(EmptyFileAssetFacts),
-            CatalogAccess::new(db.clone(), authorization),
-        );
+        let catalog = CatalogService::new(db.clone(), CatalogAccess::new(db.clone(), authorization));
         CatalogPortalService::new(db, catalog)
     }
 

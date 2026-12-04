@@ -1,4 +1,6 @@
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_identity::AccessTarget;
 use erp_permissions::catalog;
 use persistence_core::{Executor, Transactional};
@@ -115,14 +117,14 @@ impl CatalogService {
             actor.id(),
         )?;
 
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "sku_attribute.update",
             "sku_attribute",
             attribute.base.id.clone(),
         )?;
         self.db.sku_attributes().update(&mut attribute, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(attribute.into())
     }
 
@@ -156,14 +158,14 @@ impl CatalogService {
             .await?;
 
         let mut attribute = self.load_attribute(id, executor).await?;
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "sku_attribute.delete",
             "sku_attribute",
             attribute.base.id.clone(),
         )?;
         self.db.sku_attributes().soft_delete(&mut attribute, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(())
     }
 
@@ -273,14 +275,14 @@ impl CatalogService {
             actor.id(),
         )?;
 
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "sku_attribute_value.update",
             "sku_attribute_value",
             value.base.id.clone(),
         )?;
         self.db.sku_attribute_values().update(&mut value, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(value.into())
     }
 
@@ -314,14 +316,14 @@ impl CatalogService {
             .await?;
 
         let mut value = self.load_attribute_value(id, executor).await?;
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "sku_attribute_value.delete",
             "sku_attribute_value",
             value.base.id.clone(),
         )?;
         self.db.sku_attribute_values().soft_delete(&mut value, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(())
     }
 

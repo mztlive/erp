@@ -4,7 +4,7 @@ use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_workflow::entity::work_item::WorkItem;
 use erp_workflow::service::work_item::AuthorizedWorkItem;
-use erp_workflow::{Result as WorkflowResult, WorkItemService, WorkflowAuthorizationPort};
+use erp_workflow::{Result as WorkflowResult, WorkItemService};
 use persistence_core::Executor;
 
 /// 查询和决定导入确认时，沿用应用已经装配的责任与对象授权规则。
@@ -54,10 +54,7 @@ pub trait ImportWorkItems: Send + Sync {
 }
 
 #[async_trait]
-impl<A> ImportWorkItems for WorkItemService<A>
-where
-    A: WorkflowAuthorizationPort + Send + Sync + 'static,
-{
+impl ImportWorkItems for WorkItemService {
     async fn authorize_work_item(
         &self,
         id: &str,

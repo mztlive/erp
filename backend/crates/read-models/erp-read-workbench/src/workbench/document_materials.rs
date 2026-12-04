@@ -15,7 +15,6 @@ use erp_sales::service::sales_order::mapper::submission_view;
 use erp_sales::service::sales_order::prices::{
     apply_reference_prices, enrich_inquiry_prices, sku_revision_ids,
 };
-use erp_workflow::WorkflowAuthorizationPort;
 use erp_workflow::entity::approval_copy::ApprovalCopyReceipt;
 use erp_workflow::service::approval::execution::runtime_service::ApprovalMaterialsView;
 use erp_workflow::service::approval::execution::{ApprovalRuntimeService, RuntimeHistoryPage};
@@ -61,9 +60,9 @@ pub struct ApprovalDocumentMaterials {
 ///
 /// # 错误
 /// 实例未授权、原资料缺失、销售提交缺失或身份及明细不匹配时拒绝。
-pub async fn materials<A: WorkflowAuthorizationPort>(
+pub async fn materials(
     db: &Database,
-    runtime: &ApprovalRuntimeService<A>,
+    runtime: &ApprovalRuntimeService,
     actor: &AuditActor,
     instance_id: &str,
 ) -> Result<ApprovalDocumentMaterials> {
@@ -78,9 +77,9 @@ pub async fn materials<A: WorkflowAuthorizationPort>(
 }
 
 // 处理销售审批材料时，授权、冻结版本和当前核对资料均在同一调用方快照内完成。
-async fn materials_read<A: WorkflowAuthorizationPort>(
+async fn materials_read(
     db: &Database,
-    runtime: &ApprovalRuntimeService<A>,
+    runtime: &ApprovalRuntimeService,
     actor: &AuditActor,
     instance_id: &str,
     executor: &mut dyn Executor,
@@ -138,9 +137,9 @@ pub struct CopyDocumentDetail {
 ///
 /// # 错误
 /// 来源版本不匹配、账号撤权或数据读取失败。
-pub async fn copy_detail<A: WorkflowAuthorizationPort>(
+pub async fn copy_detail(
     db: &Database,
-    runtime: &ApprovalRuntimeService<A>,
+    runtime: &ApprovalRuntimeService,
     actor: &AuditActor,
     id: &str,
     after: Option<u32>,
@@ -155,9 +154,9 @@ pub async fn copy_detail<A: WorkflowAuthorizationPort>(
 }
 
 // 处理销售审批材料时，抄送的完整业务补齐结束后，验证本次读取的原收件凭证。
-async fn copy_read<A: WorkflowAuthorizationPort>(
+async fn copy_read(
     db: &Database,
-    runtime: &ApprovalRuntimeService<A>,
+    runtime: &ApprovalRuntimeService,
     actor: &AuditActor,
     id: &str,
     after: Option<u32>,
@@ -293,6 +292,7 @@ fn validate_submission(
 
 #[cfg(test)]
 mod tests {
+    use erp_workflow::WorkflowAuthorizationPort;
     use std::sync::Arc;
 
     use async_trait::async_trait;

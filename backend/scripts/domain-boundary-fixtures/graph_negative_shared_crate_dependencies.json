@@ -1,0 +1,24 @@
+{
+  "packages": [
+    {
+      "name": "erp-app",
+      "deps": [
+        { "name": "erp-read-inventory", "kind": "normal" },
+        { "name": "erp-order-to-cash", "kind": "build" },
+        { "name": "erp-connector-jd-vop", "kind": "dev", "rename": "supplier_api" }
+      ]
+    },
+    {
+      "name": "erp-http-core",
+      "deps": [
+        { "name": "erp-sales", "kind": "normal" },
+        { "name": "erp-order-to-cash", "kind": "build" },
+        { "name": "erp-read-inventory", "kind": "dev" }
+      ]
+    },
+    { "name": "erp-read-inventory", "deps": [] },
+    { "name": "erp-order-to-cash", "deps": [] },
+    { "name": "erp-connector-jd-vop", "deps": [] },
+    { "name": "erp-sales", "deps": [] }
+  ]
+}

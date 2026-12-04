@@ -1,4 +1,6 @@
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::common::time::BusinessDate;
 use erp_identity::AccessTarget;
 use erp_permissions::catalog;
@@ -472,7 +474,7 @@ impl CatalogService {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<VoucherCategoryProfileRevision> {
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "voucher_category.create",
             "voucher_category_profile",
@@ -492,7 +494,7 @@ impl CatalogService {
         self.db.catalog().create_product_revision_with_media(&revision, &[], executor).await?;
         self.db.catalog().create_sku_with_revision(&sku_item.sku, &sku_item.revision, &[], executor).await?;
         self.db.voucher_category_profile_revisions().create(&voucher_revision, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(voucher_revision)
     }
 
@@ -676,7 +678,7 @@ impl CatalogService {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<VoucherCategoryProfileRevision> {
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "voucher_category.update",
             "voucher_category_profile",
@@ -700,7 +702,7 @@ impl CatalogService {
         self.db.skus().update(&mut sku, executor).await?;
         self.db.catalog().create_sku_revision(&sku_revision, executor).await?;
         self.db.voucher_category_profile_revisions().create(&voucher_revision, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(voucher_revision)
     }
 }

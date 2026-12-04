@@ -2,7 +2,7 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_app::wiring::funds_access;
+use erp_finance_posting::wiring::funds_access;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;

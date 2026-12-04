@@ -232,7 +232,6 @@ pub async fn create_sku_attribute_value(
 mod tests {
     use erp_catalog::CatalogAccess;
     use erp_catalog::entity::catalog::ProductKind;
-    use erp_catalog::ports::{EmptyFileAssetFacts, FailClosedAuditPort};
     use erp_core::AccountKind;
     use erp_identity::testing::unavailable_authorization;
     use mongodb::Client;
@@ -244,12 +243,7 @@ mod tests {
     async fn category_creation_rejects_authorization_failure_before_parent_reads_or_number_allocation() {
         let db = Client::with_uri_str("mongodb://127.0.0.1:1").await.unwrap().database("category_guard");
         let authorization = unavailable_authorization();
-        let service = CatalogService::new(
-            db.clone(),
-            Arc::new(FailClosedAuditPort),
-            Arc::new(EmptyFileAssetFacts),
-            CatalogAccess::new(db.clone(), authorization.clone()),
-        );
+        let service = CatalogService::new(db.clone(), CatalogAccess::new(db.clone(), authorization.clone()));
         let actor = AuditActor::new("operator".into(), "operator".into(), AccountKind::Admin);
         let request = CreateProductCategoryRequest {
             category_code: String::new(),

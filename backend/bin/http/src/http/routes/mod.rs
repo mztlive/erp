@@ -4,7 +4,9 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::http::header::HeaderName;
 use axum::routing::get;
-use axum::{Router, middleware};
+use axum::{Extension, Router, middleware};
+use erp_resource_grants::ResourceGrantRuntime;
+use erp_supplier_wiring::SupplierWiring;
 use tower::ServiceBuilder;
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::timeout::TimeoutLayer;
@@ -13,7 +15,7 @@ use crate::http::errors::Result;
 use crate::http::response::ApiResponse;
 use crate::http::state::HttpState;
 use crate::http::tracing::trace_middleware;
-use crate::wiring::ExternalConnectorReadiness;
+use erp_app::ExternalConnectorReadiness;
 
 mod account;
 mod admin;
@@ -28,7 +30,11 @@ pub use erp_http_core::http::permission_route;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// 为 Web API 组装探针、公开接口、门户、账号和管理端路由，并安装公共追踪、超时和 CORS 层。
-pub fn create(app_state: HttpState) -> Router {
+pub fn create(
+    app_state: HttpState,
+    suppliers: SupplierWiring,
+    resource_grants: ResourceGrantRuntime,
+) -> Router {
     let api_routes = Router::new()
         .route("/health", get(health))
         .route("/ready", get(readiness))
@@ -36,9 +42,9 @@ pub fn create(app_state: HttpState) -> Router {
         .merge(erp_http_supply::supplier_callbacks_routes())
         .nest("/account", account::routes(app_state.clone()))
         .nest("/supplier-portal", erp_http_supply::supplier_portal_routes(app_state.clone()))
-        .nest("/admin", admin::routes(app_state.clone()));
+        .nest("/admin", admin::routes(app_state.clone(), resource_grants));
 
-    Router::new().merge(api_routes).with_state(app_state).layer(
+    Router::new().merge(api_routes).with_state(app_state).layer(Extension(suppliers)).layer(
         ServiceBuilder::new()
             .layer(middleware::from_fn(trace_middleware))
             .layer(TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, REQUEST_TIMEOUT))

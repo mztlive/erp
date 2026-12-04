@@ -1,11 +1,11 @@
 //! 工作台审批列表消费的运行读取接口，保留运行服务拥有的授权与快照边界。
 
 use application_core::AuditActor;
+use erp_workflow::Result;
 use erp_workflow::service::approval::execution::runtime_service::{
     ApprovalRuntimeService, RuntimeInstanceListCursor, RuntimeInstanceListItem, RuntimeInstanceListPage,
     RuntimeInstanceListQuery,
 };
-use erp_workflow::{Result, WorkflowAuthorizationPort};
 use futures_util::future::BoxFuture;
 use persistence_core::Executor;
 
@@ -54,7 +54,7 @@ pub trait ApprovalInstanceReadPort: Send + Sync {
     ) -> BoxFuture<'a, Result<(Vec<RuntimeInstanceListItem>, Option<RuntimeInstanceListCursor>)>>;
 }
 
-impl<A: WorkflowAuthorizationPort> ApprovalInstanceReadPort for ApprovalRuntimeService<A> {
+impl ApprovalInstanceReadPort for ApprovalRuntimeService {
     fn instance_list<'a>(
         &'a self,
         actor: &'a AuditActor,

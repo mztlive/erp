@@ -465,7 +465,7 @@ async fn apply_customer_refund_posting(
     } else {
         None
     };
-    Ok(erp_finance::service::receivable::customer_refund::persist_refund_offsets_and_reversals(
+    erp_finance::service::receivable::customer_refund::persist_refund_offsets_and_reversals(
         db,
         &erp_finance::service::receivable::customer_refund::CustomerRefundPosting {
             refund_id: refund.base.id.clone(),
@@ -477,7 +477,7 @@ async fn apply_customer_refund_posting(
         actor_id,
         executor,
     )
-    .await?)
+    .await
 }
 
 // 在原读取位置解释财务实体，仅投影退款消费的版本/金额/客户/状态事实。

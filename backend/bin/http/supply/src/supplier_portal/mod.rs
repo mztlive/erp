@@ -1,12 +1,14 @@
 //! 门户 HTTP 仅适配协议，供应商身份和跨域事务由独立入口提供。
+
+use erp_approval_runtime::supplier_catalog::catalog_services;
 pub mod admin;
 mod asset_pdf;
 pub mod assets;
 pub mod auth;
+pub(crate) mod authentication;
 pub mod read;
 pub mod write;
 
-use erp_app::wiring::catalog_services;
 use erp_http_core::http::state::HttpState;
 use erp_supplier_catalog::supplier_portal::SupplierPortalProcess;
 

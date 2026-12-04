@@ -69,8 +69,6 @@ impl CatalogService {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use erp_core::AccountKind;
     use erp_identity::entity::access_control::ResolvedScope;
     use erp_identity::testing::fixed_authorization;
@@ -79,7 +77,6 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
-    use crate::ports::{EmptyFileAssetFacts, FailClosedAuditPort};
     use crate::{CatalogAccess, Error};
 
     fn service(permissions: &[Permission]) -> CatalogService {
@@ -92,12 +89,7 @@ mod tests {
             vec![],
         )
         .unwrap();
-        CatalogService::new(
-            db.clone(),
-            Arc::new(FailClosedAuditPort),
-            Arc::new(EmptyFileAssetFacts),
-            CatalogAccess::new(db, authorization),
-        )
+        CatalogService::new(db.clone(), CatalogAccess::new(db, authorization))
     }
 
     #[tokio::test]

@@ -11,8 +11,8 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::SupplierPortalProcess;
+use super::access::internal_actor;
 use super::request_access::{RequestAction, RequestTarget, require_request};
-use crate::wiring::CatalogServices;
 use crate::{Error, Result};
 
 impl SupplierPortalProcess {
@@ -23,12 +23,7 @@ impl SupplierPortalProcess {
         target: RequestTarget,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        let result =
-            require_request(&self.authorization, actor, target, RequestAction::Review, executor).await;
-        if matches!(&result, Err(Error::Forbidden(_))) {
-            self.internal_actor(actor, executor).await?;
-        }
-        result
+        require_request_review(&self.db, &self.authorization, actor, target, executor).await
     }
 
     // 用申请维护人充当批量供给审核人，并重验其审核与查看权限。
@@ -129,16 +124,28 @@ impl SupplierPortalProcess {
 pub async fn request_reviewable(
     db: &Database,
     authorization: &Arc<AuthorizationService>,
-    services: Arc<CatalogServices>,
     actor: &AuditActor,
     id: &str,
     executor: &mut dyn Executor,
 ) -> Result<bool> {
-    let process = SupplierPortalProcess::new(db.clone(), authorization.clone(), services);
     let Some(target) = RequestTarget::load(db, id, executor).await? else {
         return Ok(false);
     };
-    decision_access_result(process.require_request_review(actor, target, executor).await)
+    decision_access_result(require_request_review(db, authorization, actor, target, executor).await)
+}
+
+async fn require_request_review(
+    db: &Database,
+    authorization: &AuthorizationService,
+    actor: &AuditActor,
+    target: RequestTarget,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let result = require_request(authorization, actor, target, RequestAction::Review, executor).await;
+    if matches!(&result, Err(Error::Forbidden(_))) {
+        internal_actor(db, actor, executor).await?;
+    }
+    result
 }
 
 fn decision_access_result(result: Result<()>) -> Result<bool> {

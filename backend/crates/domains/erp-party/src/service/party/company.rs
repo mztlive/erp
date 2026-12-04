@@ -286,7 +286,7 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
-    use crate::ports::{FailClosedAuditPort, FailClosedSupplierRolePort};
+    use crate::ports::FailClosedSupplierRolePort;
 
     // 只构造惰性数据库句柄，授权失败不得尝试公司读取。
     async fn service() -> PartyService {
@@ -294,12 +294,7 @@ mod tests {
             .await
             .unwrap()
             .database("company_authorization");
-        PartyService::new(
-            db,
-            Arc::new(FailClosedAuditPort),
-            Arc::new(FailClosedSupplierRolePort),
-            unavailable_authorization(),
-        )
+        PartyService::new(db, Arc::new(FailClosedSupplierRolePort), unavailable_authorization())
     }
 
     fn request() -> SaveCompanyRequest {

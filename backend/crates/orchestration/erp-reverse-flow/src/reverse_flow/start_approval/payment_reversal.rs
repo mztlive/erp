@@ -249,5 +249,5 @@ pub async fn persist_payment_reversal_runtime(
     .await?;
     rbac.runtime.persist_start_snapshot(db, snapshot, executor).await?;
 
-    persist_start_tasks(db, writes, context, executor).await.map(|_| ()).map_err(Into::into)
+    persist_start_tasks(db, writes, context, executor).await.map(|_| ())
 }

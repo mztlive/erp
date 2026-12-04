@@ -9,7 +9,6 @@ use erp_identity::AccessControlExt;
 use erp_identity::repository::prelude::*;
 use erp_party::service::party::identity::tax_identity;
 use erp_sales::entity::sales_order::CommercialStatus;
-use erp_workflow::WorkflowAuthorizationPort;
 use erp_workflow::entity::approval_integration::display_snapshot::ApprovalRelatedSalesSnapshot;
 use erp_workflow::service::approval::execution::ApprovalRuntimeService;
 use mongodb::Database;
@@ -64,9 +63,9 @@ pub struct RelatedInvoiceRequest {
 ///
 /// # 错误
 /// 未授权、非开票审批、申请已重提或来源不一致时拒绝。
-pub async fn invoice_approval_review<A: WorkflowAuthorizationPort>(
+pub async fn invoice_approval_review(
     db: &Database,
-    runtime: &ApprovalRuntimeService<A>,
+    runtime: &ApprovalRuntimeService,
     actor: &AuditActor,
     instance_id: &str,
 ) -> Result<InvoiceApprovalReview> {
@@ -81,9 +80,9 @@ pub async fn invoice_approval_review<A: WorkflowAuthorizationPort>(
 }
 
 // 处理开票核对时，实例资格和完整当前票款在原快照读取，不以新授权认可先前结果。
-async fn review_read<A: WorkflowAuthorizationPort>(
+async fn review_read(
     db: &Database,
-    runtime: &ApprovalRuntimeService<A>,
+    runtime: &ApprovalRuntimeService,
     actor: &AuditActor,
     instance_id: &str,
     executor: &mut dyn Executor,

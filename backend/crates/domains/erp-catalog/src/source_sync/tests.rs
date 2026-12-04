@@ -564,14 +564,9 @@ fn initial_explicit_company_override_is_a_handled_baseline_including_cleared_des
 
 #[test]
 fn source_image_requires_a_usable_asset_in_a_supported_format() {
-    let mut asset = crate::FileAssetFact { id: "file".into(), usable: true, content_type: String::new() };
     for mime in ["image/jpeg", "image/png", "image/webp", "image/gif"] {
-        asset.content_type = mime.into();
-        assert!(super::SourceImage::accepts_asset(&asset));
+        assert!(super::SourceImage::accepts_asset(mime, true));
+        assert!(!super::SourceImage::accepts_asset(mime, false));
     }
-    asset.usable = false;
-    assert!(!super::SourceImage::accepts_asset(&asset));
-    asset.usable = true;
-    asset.content_type = "image/svg+xml".into();
-    assert!(!super::SourceImage::accepts_asset(&asset));
+    assert!(!super::SourceImage::accepts_asset("image/svg+xml", true));
 }

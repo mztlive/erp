@@ -1,2 +1,7 @@
-//! 为应用入口装配领域服务、外部适配器和共享资源。
-pub mod wiring;
+//! Web API 与 Worker 共享的应用状态。
+mod connectors;
+mod services;
+mod state;
+
+pub use connectors::{ConnectorMode, ExternalConnectorReadiness};
+pub use state::{Application, ApplicationApproval, ApplicationAuthorization};

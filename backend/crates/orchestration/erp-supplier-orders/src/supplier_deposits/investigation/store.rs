@@ -74,11 +74,9 @@ impl MongoFundsInvestigationStore {
             .clone()
             .with_transaction(move |executor| {
                 Box::pin(async move {
-                    Ok::<_, Error>(
-                        SupplierDepositService::new(lease_db)
-                            .claim_funds_lease(&lease_account, &owner, Instant::now(), 300, executor)
-                            .await?,
-                    )
+                    SupplierDepositService::new(lease_db)
+                        .claim_funds_lease(&lease_account, &owner, Instant::now(), 300, executor)
+                        .await
                 })
             })
             .await?;
@@ -204,11 +202,9 @@ impl FundsInvestigationStore for MongoFundsInvestigationStore {
                         .ok_or_else(crate::errors::messages::supplier_deposits::account_not_found)?;
                     let window = next_window(latest.as_ref(), account.base.created_at, now)?;
                     let key = format!("{}:{}", window.since.unix_secs(), window.through.unix_secs());
-                    Ok::<_, Error>(
-                        SupplierDepositService::new(store.db.clone())
-                            .begin_funds_scan(&store.account_id, &key, window, executor)
-                            .await?,
-                    )
+                    SupplierDepositService::new(store.db.clone())
+                        .begin_funds_scan(&store.account_id, &key, window, executor)
+                        .await
                 })
             })
             .await?;

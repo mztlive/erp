@@ -46,6 +46,16 @@ pub struct SupplierProfileWithAssetsResult {
 }
 
 impl SupplierProfileProcess {
+    /// 使用进程共享授权构造档案命令入口。
+    pub fn scoped(
+        db: Database,
+        sensitive_data: Arc<SensitiveDataCodec>,
+        authorization: Arc<AuthorizationService>,
+    ) -> Self {
+        let access = SupplierAccess::new(db.clone(), authorization.clone());
+        Self::new(db, sensitive_data, authorization, access)
+    }
+
     /// 创建具备完整授权能力的供应商资料服务。
     ///
     /// db 为业务数据库，sensitive_data 为敏感数据编解码器；rbac 与 access 为同次装配的身份及供应商授权能力。

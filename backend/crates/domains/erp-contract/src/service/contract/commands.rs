@@ -1,5 +1,7 @@
 //! 合同后续归档与终止；授权、原对象、版本、写入及回包共用原事务。
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_permissions::{Permission, contract};
 use persistence_core::{Executor, Transactional};
 use validator::Validate;
@@ -49,13 +51,17 @@ impl ContractService {
             .await?;
         let mut planned = plan_next_revision(contract, req, revision_no.unwrap_or(0))?;
 
-        let audit =
-            self.audit.resource_log(actor.clone(), "contract.archive_revision", "contract", id.into())?;
+        let audit = PreparedBusinessAudit::resource(
+            actor.clone(),
+            "contract.archive_revision",
+            "contract",
+            id.into(),
+        )?;
         self.db
             .contract()
             .archive_contract_revision(&mut planned.contract, &planned.revision, executor)
             .await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
 
         self.detail_view(planned.contract, executor).await
     }
@@ -91,9 +97,10 @@ impl ContractService {
         conflict_if_stale_version(contract.matches_version(req.version))?;
         contract.terminate(actor.id())?;
 
-        let audit = self.audit.resource_log(actor.clone(), "contract.terminate", "contract", id.into())?;
+        let audit =
+            PreparedBusinessAudit::resource(actor.clone(), "contract.terminate", "contract", id.into())?;
         self.db.contracts().update(&mut contract, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
 
         self.detail_view(contract, executor).await
     }

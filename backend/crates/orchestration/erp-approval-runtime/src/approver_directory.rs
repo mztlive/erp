@@ -62,7 +62,7 @@ impl ApproverDirectory for RuntimeApprovers<'_> {
                 }
                 let procurement = resolve_sales_return_procurement_source(self.db, context.subject_id, ex)
                     .await
-                    .map_err(|error| map_service(Error::from(error)));
+                    .map_err(map_service);
                 return resolve_procurement_approver(context, at, procurement, move |user_id| {
                     self.approver_account(user_id, ex)
                 })

@@ -497,7 +497,7 @@ pub(super) async fn receipt_command_result(
         return Err(crate::errors::messages::finance_posting::result_status_failed());
     }
     authorization.require(actor, permission, target, executor).await?;
-    Ok(ReceivableReadService::new(db.clone()).customer_receipt_view_with_executor(id, executor).await?)
+    ReceivableReadService::new(db.clone()).customer_receipt_view_with_executor(id, executor).await
 }
 
 #[cfg(test)]

@@ -29,7 +29,7 @@
 | [src/entity/mod.rs](src/entity/mod.rs)、[合同实体](src/entity/contract/entity.rs)、[修订](src/entity/contract/contract_revision.rs)、[快照](src/entity/contract/snapshot.rs) | 稳定身份、状态、不可变修订与结构化快照。 |
 | [src/entity/recognition/mod.rs](src/entity/recognition/mod.rs)、[任务](src/entity/recognition/task.rs)、[预填与确认](src/entity/recognition/draft.rs)、[PDF 校验](src/entity/recognition/pdf.rs) | 页数和证据校验、任务状态与重放契约、可编辑预填及确认字段规则。 |
 | [模板实体](src/entity/template.rs)、[DOCX 处理](src/entity/template_docx.rs)、[src/service/template/mod.rs](src/service/template/mod.rs) | 模板不可覆盖、公司编号组、流水、申请和首页页眉编号。 |
-| [src/service/contract/mod.rs](src/service/contract/mod.rs)、[归档计划](src/service/contract/archive.rs)、[DTO 入口](src/dto/mod.rs) | 合同查询与命令，首次归档和上传归档计划，对外请求及视图。 |
+| [src/service/contract/mod.rs](src/service/contract/mod.rs)、[归档计划](src/service/contract/archive.rs)、[DTO 入口](src/dto/mod.rs) | 合同详情与命令、首次归档和上传归档计划，以及对外请求和视图。带客户编号的合同列表由 [erp-read-contract](../../read-models/erp-read-contract/README.md) 提供。 |
 | [src/ports/mod.rs](src/ports/mod.rs)、[src/authorization.rs](src/authorization.rs)、[责任 Facts 与 Mapping](src/repository/authorization.rs) | 本域消费的事实和能力、授权入口及固定责任事实。 |
 | [src/repository/mod.rs](src/repository/mod.rs)、[任务仓储](src/repository/recognition.rs)、[src/indexes/mod.rs](src/indexes/mod.rs) | 本域 MongoDB 仓储和索引，含合同、修订、识别任务、模板、主体编号绑定、年度流水与申请。 |
 
@@ -37,13 +37,13 @@
 
 ### 依赖与协作边界
 
-本领域定义所需的最小事实和能力，由组合层或应用接入实际提供方。账号资格与姓名直接使用 `erp-identity::AccountDirectoryService`，组织事实使用身份域公开目录；权限判定只由 `erp-identity::AuthorizationService` 执行，权限常量归 `erp-permissions`。除 `erp-identity` 公开 API 外，常规、构建和测试依赖均不得指向其他业务领域，也不得反向依赖 Process、ReadModel、应用或识别适配器。术语见[后端 crate 总索引](../../README.md#代码中常见名称的含义)。
+本领域定义所需的最小事实和能力，由组合层或应用接入实际提供方。账号资格与姓名直接使用 `erp-identity::AccountDirectoryService`，组织事实使用身份域公开目录。`erp-identity::AuthorizationService` 执行权限判定，权限常量归 `erp-permissions`。成功审计由 `erp-audit` 在原事务中保存。跨交易域协作通过消费方 Port 接入。术语见[后端 crate 总索引](../../README.md#代码中常见名称的含义)。
 
 | 消费方 Port | 生产接线与边界 |
 | --- | --- |
-| `CustomerFactsPort`、`ContractCreationPort` | [合同服务装配](../../../application/core/src/wiring/contract.rs)读取客户是否启用、客户编号等事实；[创建候选](src/repository/authorization/creation.rs)由组合根注入真实客户事实，按当前负责人和组织建立候选，不能用合同负责人或请求填报代替来源。 |
-| `SigningCompanyPort`、`ContractAuditPort` | [公司事实装配](../../../application/core/src/wiring/contract_template.rs)从 `erp-party` 读取公司资格；[审计装配](../../../application/core/src/wiring/contract.rs)接入 `erp-audit`，使用原写入执行器。 |
-| `ContractParticipantPort` | [授权装配](../../../application/core/src/wiring/authorization/master/contract.rs)接入 `erp-workflow` 的历史参与事实，只补充读取，不提供写入责任。 |
+| `CustomerFactsPort`、`ContractCreationPort` | [合同服务装配](../../orchestration/erp-master-data/src/contract_wiring.rs)在原事务读取客户是否启用；[创建候选](src/repository/authorization/creation.rs)由组合根注入真实客户事实，按当前负责人和组织建立候选，不能用合同负责人或请求填报代替来源。 |
+| `SigningCompanyPort`、成功审计 | [公司事实装配](../../orchestration/erp-master-data/src/contract_wiring.rs)从 `erp-party` 读取公司资格。合同事务通过 `erp-audit` 保存成功事件，沿用原写入执行器。 |
+| `ContractParticipantPort` | [授权装配](../../../application/auth-wiring/src/master/contract.rs)接入 `erp-workflow` 的历史参与事实，只补充读取，不提供写入责任。 |
 | `FileAssetFactsPort` | 本域公开的只读资产存在性接口，不负责上传、登记或读取字节。当前导入 Process 直接核验 `erp-support` 的源资产；正式合同附件由[附件读模型](../../read-models/erp-read-contract/src/contract_attachment/mod.rs)核对合同权限、修订关联和资产后交付元数据，不经此 Port。 |
 | [`ContractOcr`、`ContractExtractor`](src/ports/recognition.rs) | OCR 接受 PDF 与独立校验的页数，按原顺序返回页面并保留空白页信息；缺页或不可读页不能当作成功。字段提取读取完整 OCR，输出带页码、引文的类型化字段及冲突，不匹配 ERP 身份，不访问主数据或写库。 |
 

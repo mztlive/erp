@@ -154,7 +154,8 @@ mod tests {
             "http://127.0.0.1:1",
         ))
         .unwrap();
-        crate::http::state::HttpState::new(db, SafeConfig::new(config), storage)
+        let (app, _) = erp_runtime::assemble_fail_closed(db, SafeConfig::new(config), storage).unwrap();
+        crate::http::state::HttpState::from_application(app)
     }
 
     #[tokio::test]

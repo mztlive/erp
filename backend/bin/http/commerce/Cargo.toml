@@ -5,9 +5,12 @@ edition = "2024"
 autotests = false
 
 [dependencies]
+erp-finance-posting = { workspace = true }
+erp-read-contract = { workspace = true }
 application-core = { workspace = true }
 axum = { workspace = true, features = ["macros"] }
 erp-app = { workspace = true }
+erp-approval-runtime = { workspace = true }
 erp-http-core = { workspace = true }
 erp-flow-wiring = { workspace = true }
 erp-timeline-access = { workspace = true }

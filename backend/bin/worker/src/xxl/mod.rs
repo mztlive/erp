@@ -12,10 +12,11 @@ use axum::Router;
 use background_runtime::periodic;
 use chrono::Utc;
 use config::XxlJobConfig;
-use erp_app::wiring::Application;
+use erp_app::Application;
 use erp_runtime::Result;
 use erp_supplier_catalog::background::SupplierCatalogTaskAdapter;
 use erp_supplier_orders::supplier_order_tracking::SupplierOrderTrackingProcess;
+use erp_supplier_wiring::SupplierServices;
 use erp_support::entity::scheduled_run::ScheduledHandler;
 use erp_support::repository::scheduled_runs::ScheduledRunExt;
 use erp_support::service::scheduled_execution::{ScheduledExecutionProcess, ScheduledWork};
@@ -38,10 +39,11 @@ impl XxlExecutor {
     // 能力未装配、HTTP 客户端或持久化恢复失败时拒绝启动。
     pub(crate) async fn new(
         state: &Application,
+        supplier_services: &SupplierServices<'_>,
         config: XxlJobConfig,
         catalog: Arc<SupplierCatalogTaskAdapter>,
     ) -> Result<Arc<Self>> {
-        let tracking = state
+        let tracking = supplier_services
             .supplier_order_tracking_process()
             .ok_or(runtime_errors::SUPPLIER_TRACKING_NOT_CONFIGURED)?;
         let admin = Arc::new(XxlAdmin::new(config.clone())?);

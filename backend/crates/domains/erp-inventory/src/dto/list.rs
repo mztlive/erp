@@ -58,7 +58,7 @@ pub struct StockBalanceListParams {
 
 /// 归一化后的库存余额列表查询参数。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StockBalanceListQuery {
+pub struct StockBalanceListQuery {
     /// SKU 编码、当前名称或规格的字面量关键词。
     pub q: Option<String>,
     /// 精确定位余额。
@@ -80,7 +80,7 @@ impl StockBalanceListParams {
     // 查询库存余额列表前校验并规范化筛选和分页输入，返回独立于仓储的查询参数。
     // 分页取默认值、排序字段过白名单校验。
     // 排序字段不在白名单或排序方向非法时返回 `ValidationError`。`scope_version` 超长时同样返回 `ValidationError`。
-    pub(crate) fn normalized(&self) -> Result<StockBalanceListQuery> {
+    pub fn normalized(&self) -> Result<StockBalanceListQuery> {
         Ok(StockBalanceListQuery {
             q: application_core::normalized_text(self.q.as_deref()),
             balance_id: application_core::normalized_text(self.balance_id.as_deref()),
@@ -137,7 +137,7 @@ pub struct StockMovementListParams {
 
 /// 归一化后的库存流水列表查询参数。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StockMovementListQuery {
+pub struct StockMovementListQuery {
     /// SKU 编码、当前名称或规格的字面量关键词。
     pub q: Option<String>,
 
@@ -165,7 +165,7 @@ impl StockMovementListParams {
     // 查询库存流水列表前校验并规范化筛选和分页输入，返回独立于仓储的查询参数。
     // 时间区间校验（下界不晚于上界）、分页取默认值、排序字段过白名单校验。
     // 时间区间倒挂、排序字段不在白名单或排序方向非法时返回 `ValidationError`。经办人筛选含 `me`，或 `scope_version` 超长时，同样返回 `ValidationError`。
-    pub(crate) fn normalized(&self) -> Result<StockMovementListQuery> {
+    pub fn normalized(&self) -> Result<StockMovementListQuery> {
         if let (Some(from), Some(to)) = (self.occurred_from, self.occurred_to)
             && from > to
         {
@@ -223,7 +223,7 @@ pub struct StockReservationListParams {
 
 /// 归一化后的库存预占列表查询参数。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StockReservationListQuery {
+pub struct StockReservationListQuery {
     /// SKU 编码、当前名称或规格的字面量关键词。
     pub q: Option<String>,
 
@@ -243,7 +243,7 @@ impl StockReservationListParams {
     // 查询库存预占列表前校验并规范化筛选和分页输入，返回独立于仓储的查询参数。
     // 分页取默认值、排序字段过白名单校验。
     // 排序字段不在白名单或排序方向非法时返回 `ValidationError`。
-    pub(crate) fn normalized(&self) -> Result<StockReservationListQuery> {
+    pub fn normalized(&self) -> Result<StockReservationListQuery> {
         Ok(StockReservationListQuery {
             q: application_core::normalized_text(self.q.as_deref()),
             warehouse_id: self.warehouse_id.clone(),
@@ -299,7 +299,7 @@ pub struct StockAdjustmentListParams {
 
 /// 归一化后的库存调整单列表查询参数。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct StockAdjustmentListQuery {
+pub struct StockAdjustmentListQuery {
     /// SKU 编码、当前名称或规格的字面量关键词。
     pub q: Option<String>,
     /// 精确定位调整单。
@@ -327,7 +327,7 @@ impl StockAdjustmentListParams {
     // 查询库存调整单列表前校验并规范化筛选和分页输入，返回独立于仓储的查询参数。
     // 分页取默认值、排序字段过白名单校验。
     // 排序字段不在白名单或排序方向非法时返回 `ValidationError`。人员筛选含 `me`，或 `scope_version` 超长时，同样返回 `ValidationError`。
-    pub(crate) fn normalized(&self) -> Result<StockAdjustmentListQuery> {
+    pub fn normalized(&self) -> Result<StockAdjustmentListQuery> {
         Ok(StockAdjustmentListQuery {
             q: application_core::normalized_text(self.q.as_deref()),
             adjustment_id: application_core::normalized_text(self.adjustment_id.as_deref()),

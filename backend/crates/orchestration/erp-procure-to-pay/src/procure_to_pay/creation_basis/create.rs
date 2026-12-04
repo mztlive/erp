@@ -590,9 +590,7 @@ async fn ensure_initial_purchase_order_owner(
         executor,
     )
     .await
-    .map_err(|error| {
-        contextualize_fulfillment_owner_error(Error::from(error), PURCHASE_OWNER_AUTHORIZATION_MISSING)
-    })
+    .map_err(|error| contextualize_fulfillment_owner_error(error, PURCHASE_OWNER_AUTHORIZATION_MISSING))
 }
 
 // 校验并解析采购单目标收货仓。
@@ -635,10 +633,7 @@ async fn resolve_target_warehouse(
             )
             .await
             .map_err(|error| {
-                contextualize_fulfillment_owner_error(
-                    Error::from(error),
-                    WAREHOUSE_RECEIVING_OWNER_AUTHORIZATION_MISSING,
-                )
+                contextualize_fulfillment_owner_error(error, WAREHOUSE_RECEIVING_OWNER_AUTHORIZATION_MISSING)
             })?;
             Ok(Some(id))
         },

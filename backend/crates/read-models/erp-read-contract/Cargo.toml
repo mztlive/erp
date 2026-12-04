@@ -9,12 +9,17 @@ application-core = { workspace = true }
 async-trait = { workspace = true }
 erp-contract = { workspace = true }
 erp-core = { workspace = true }
+erp-customer = { workspace = true }
+erp-identity = { workspace = true }
 erp-permissions = { workspace = true }
 erp-query-error = { workspace = true }
 erp-support = { workspace = true }
 mongodb = { workspace = true }
 persistence-core = { workspace = true }
+serde_json = { workspace = true }
+validator = { workspace = true }
 
 [dev-dependencies]
+erp-identity = { workspace = true, features = ["test-support"] }
 persistence-core = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["rt", "macros"] }

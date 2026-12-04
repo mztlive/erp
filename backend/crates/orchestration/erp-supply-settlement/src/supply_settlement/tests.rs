@@ -11,6 +11,7 @@ use erp_supply::command_receipt::{
     DifferenceDecisionReceipt, ReviewDecisionReceipt, ReviewSubmissionReceipt, SupplyCommandResult,
 };
 use erp_supply::entity::supplier_settlement::{SupplierSettlementStatement, SupplierSettlementStatementData};
+use erp_workflow::WorkflowAuthorizationPort;
 use erp_workflow::entity::work_item::{
     AssignmentSource, WorkItem, WorkItemData, WorkItemPriority, WorkItemStatus, WorkItemType,
 };
@@ -44,7 +45,7 @@ pub(super) struct NoWorkflowAuthorization;
 
 impl WorkflowAuthorizationPort for NoWorkflowAuthorization {}
 
-pub(super) async fn unwired_process() -> SupplierSettlementProcess<NoWorkflowAuthorization> {
+pub(super) async fn unwired_process() -> SupplierSettlementProcess {
     let db = Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1")
         .await
         .unwrap()

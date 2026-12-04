@@ -20,9 +20,7 @@ pub async fn supplier_import(
     Extension(actor): Extension<AuditActor>,
     Json(request): Json<SupplierImportRequest>,
 ) -> Result<Vec<SupplierImportResult>> {
-    Ok(ApiResponse::ok_with_data(
-        state.application().supplier_profile_process().import(request, &actor).await?,
-    ))
+    Ok(ApiResponse::ok_with_data(super::profile_process(&state).import(request, &actor).await?))
 }
 
 /// 登记供应商文件导入并返回持久化任务，供后台继续处理；参数、重用命令身份但载荷不同、存储或数据库失败返回统一错误。

@@ -10,7 +10,6 @@ use erp_permissions::{
     access_control as access_control_permissions, admin as admin_permissions,
     purchase_payment_request as purchase_payment_request_permissions,
 };
-use erp_workflow::ports::WorkflowAuthorizationPort;
 
 use super::spec::{AccountSpec, FoundationFile};
 use super::{DemoFoundationReport, DemoMasterDataProcess, spec};
@@ -66,7 +65,7 @@ impl DemoRole {
     }
 }
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     // 用当前管理员权限准备缺失岗位及演示专用角色，供账号步骤绑定并复验。身份冲突、角色失效、越权或写入失败时停止，已完成步骤可重试。
     pub(super) async fn ensure_demo_roles(
         &self,

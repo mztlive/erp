@@ -16,9 +16,7 @@ use super::{
 use crate::dto::work_item::ViewAccess;
 use crate::entity::work_item::WorkItem;
 use crate::error::{Error, Result};
-use crate::ports::{
-    PreparedWorkflowAudit, WorkflowAuditAttemptResult, WorkflowAuditPort, WorkflowAuthorizationPort,
-};
+use crate::ports::{PreparedWorkflowAudit, WorkflowAuditAttemptResult, WorkflowAuditPort};
 use crate::repository::{
     WorkItemCommandExt, WorkItemCommandRepositoryExt, WorkItemExt, WorkItemRepositoryExt,
 };
@@ -97,7 +95,7 @@ pub(super) fn recover_command_error<T>(original: Error, recovery: Result<Option<
     }
 }
 
-impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
+impl WorkItemService {
     // 读取已完成的同一幂等命令，并拒绝相同键混用不同请求。
     // 没有已提交收据时返回 `None`；同载荷且任务仍可管理时返回该任务。
     //

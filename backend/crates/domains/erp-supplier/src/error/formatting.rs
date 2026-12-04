@@ -20,9 +20,6 @@ macro_rules! supplier {
     (create_supplier_required, $($args:tt)*) => {
         ::std::format!("创建供应商时{field}不能为空", $($args)*)
     };
-    (data_scope_changed_detail, $($args:tt)*) => {
-        ::std::format!("DATA_SCOPE_CHANGED：{detail}", $($args)*)
-    };
     (normalize_code_list_invalid, $($args:tt)*) => {
         ::std::format!("不支持所选的{field}，请重新选择", $($args)*)
     };

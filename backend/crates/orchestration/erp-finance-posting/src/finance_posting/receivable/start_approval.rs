@@ -362,7 +362,6 @@ pub(crate) async fn persist_runtime_writes(
     )
     .await
     .map(|_| ())
-    .map_err(Into::into)
 }
 
 #[cfg(test)]

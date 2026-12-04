@@ -323,9 +323,9 @@ impl ReturnsProcess {
         req: &BatchCreateSalesReturnCasesRequest,
         executor: &mut dyn Executor,
     ) -> Result<BatchCreateSalesReturnCasesView> {
-        Ok(ReturnsReadService::new(self.db.clone(), self.rbac.identity.clone())
+        ReturnsReadService::new(self.db.clone(), self.rbac.identity.clone())
             .load_sales_return_batch_approval_view(result, &req.sales_order_id, executor)
-            .await?)
+            .await
     }
 }
 

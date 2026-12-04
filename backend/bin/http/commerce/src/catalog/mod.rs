@@ -43,7 +43,7 @@ pub async fn product_category_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<ProductCategoryListParams>,
 ) -> Result<PageView<ProductCategoryView>> {
-    let page = state.application().catalog_service().product_category_list(&actor, &params).await?;
+    let page = crate::catalog::catalog_service(&state).product_category_list(&actor, &params).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -60,7 +60,7 @@ pub async fn product_category_create(
     let view = create_product_category(
         state.application().db(),
         state.application().authorization(),
-        state.application().catalog_service(),
+        crate::catalog::catalog_service(&state),
         req,
         actor,
     )
@@ -78,7 +78,7 @@ pub async fn product_category_update(
     Path(id): Path<String>,
     Json(req): Json<UpdateProductCategoryRequest>,
 ) -> Result<ProductCategoryView> {
-    let view = state.application().catalog_service().product_category_update(&id, req, &actor).await?;
+    let view = crate::catalog::catalog_service(&state).product_category_update(&id, req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -92,7 +92,7 @@ pub async fn product_category_move(
     Path(id): Path<String>,
     Json(req): Json<MoveProductCategoryRequest>,
 ) -> Result<ProductCategoryView> {
-    let view = state.application().catalog_service().product_category_move(&id, req, &actor).await?;
+    let view = crate::catalog::catalog_service(&state).product_category_move(&id, req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -104,7 +104,7 @@ pub async fn product_category_delete(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<()> {
-    state.application().catalog_service().product_category_delete(&id, &actor).await?;
+    crate::catalog::catalog_service(&state).product_category_delete(&id, &actor).await?;
 
     Ok(ApiResponse::ok())
 }
@@ -116,7 +116,7 @@ pub async fn product_brand_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<ProductBrandListParams>,
 ) -> Result<PageView<ProductBrandView>> {
-    let page = state.application().catalog_service().product_brand_list(&actor, &params).await?;
+    let page = crate::catalog::catalog_service(&state).product_brand_list(&actor, &params).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -129,7 +129,7 @@ pub async fn product_brand_create(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<CreateProductBrandRequest>,
 ) -> Result<ProductBrandView> {
-    let view = state.application().catalog_service().product_brand_create(req, &actor).await?;
+    let view = crate::catalog::catalog_service(&state).product_brand_create(req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -142,11 +142,11 @@ pub async fn product_brand_create_with_assets(
     Extension(actor): Extension<AuditActor>,
     mut multipart: Multipart,
 ) -> Result<ProductBrandView> {
-    state.application().catalog_service().prepare_brand_create_attachment_upload(&actor).await?;
+    crate::catalog::catalog_service(&state).prepare_brand_create_attachment_upload(&actor).await?;
     let (req, files) = extract_command_with_asset_files::<CreateProductBrandRequest>(&mut multipart).await?;
     let pending = store_pending_asset_files(&state, files, |_| SensitivityClass::General).await?;
     let result =
-        create_brand_with_assets(state.application().catalog_service(), req, pending.clone(), actor).await;
+        create_brand_with_assets(crate::catalog::catalog_service(&state), req, pending.clone(), actor).await;
     let view = finish_asset_command(&state, &pending, result, |_| true).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -160,7 +160,7 @@ pub async fn product_brand_update(
     Path(id): Path<String>,
     Json(req): Json<UpdateProductBrandRequest>,
 ) -> Result<ProductBrandView> {
-    let view = state.application().catalog_service().product_brand_update(&id, req, &actor).await?;
+    let view = crate::catalog::catalog_service(&state).product_brand_update(&id, req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -174,11 +174,11 @@ pub async fn product_brand_update_with_assets(
     Path(id): Path<String>,
     mut multipart: Multipart,
 ) -> Result<ProductBrandView> {
-    state.application().catalog_service().prepare_brand_update_attachment_upload(&actor).await?;
+    crate::catalog::catalog_service(&state).prepare_brand_update_attachment_upload(&actor).await?;
     let (req, files) = extract_command_with_asset_files::<UpdateProductBrandRequest>(&mut multipart).await?;
     let pending = store_pending_asset_files(&state, files, |_| SensitivityClass::General).await?;
     let result =
-        update_brand_with_assets(state.application().catalog_service(), id, req, pending.clone(), actor)
+        update_brand_with_assets(crate::catalog::catalog_service(&state), id, req, pending.clone(), actor)
             .await;
     let view = finish_asset_command(&state, &pending, result, |_| true).await?;
     Ok(ApiResponse::ok_with_data(view))
@@ -191,7 +191,7 @@ pub async fn product_brand_delete(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<()> {
-    state.application().catalog_service().product_brand_delete(&id, &actor).await?;
+    crate::catalog::catalog_service(&state).product_brand_delete(&id, &actor).await?;
 
     Ok(ApiResponse::ok())
 }
@@ -203,7 +203,7 @@ pub async fn unit_of_measure_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<UnitOfMeasureListParams>,
 ) -> Result<PageView<UnitOfMeasureView>> {
-    let page = state.application().catalog_service().unit_of_measure_list(&actor, &params).await?;
+    let page = crate::catalog::catalog_service(&state).unit_of_measure_list(&actor, &params).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -232,7 +232,7 @@ pub async fn unit_of_measure_update(
     Path(id): Path<String>,
     Json(req): Json<UpdateUnitOfMeasureRequest>,
 ) -> Result<UnitOfMeasureView> {
-    let view = state.application().catalog_service().unit_of_measure_update(&id, req, &actor).await?;
+    let view = crate::catalog::catalog_service(&state).unit_of_measure_update(&id, req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -244,7 +244,7 @@ pub async fn unit_of_measure_delete(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<()> {
-    state.application().catalog_service().unit_of_measure_delete(&id, &actor).await?;
+    crate::catalog::catalog_service(&state).unit_of_measure_delete(&id, &actor).await?;
 
     Ok(ApiResponse::ok())
 }
@@ -256,7 +256,7 @@ pub async fn sku_attribute_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<SkuAttributeListParams>,
 ) -> Result<PageView<SkuAttributeView>> {
-    let page = state.application().catalog_service().sku_attribute_list(&actor, &params).await?;
+    let page = crate::catalog::catalog_service(&state).sku_attribute_list(&actor, &params).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -285,7 +285,7 @@ pub async fn sku_attribute_update(
     Path(id): Path<String>,
     Json(req): Json<UpdateSkuAttributeRequest>,
 ) -> Result<SkuAttributeView> {
-    let view = state.application().catalog_service().sku_attribute_update(&id, req, &actor).await?;
+    let view = crate::catalog::catalog_service(&state).sku_attribute_update(&id, req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -297,7 +297,7 @@ pub async fn sku_attribute_delete(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<()> {
-    state.application().catalog_service().sku_attribute_delete(&id, &actor).await?;
+    crate::catalog::catalog_service(&state).sku_attribute_delete(&id, &actor).await?;
 
     Ok(ApiResponse::ok())
 }
@@ -309,7 +309,7 @@ pub async fn sku_attribute_value_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<SkuAttributeValueListParams>,
 ) -> Result<PageView<SkuAttributeValueView>> {
-    let page = state.application().catalog_service().sku_attribute_value_list(&actor, &params).await?;
+    let page = crate::catalog::catalog_service(&state).sku_attribute_value_list(&actor, &params).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -325,7 +325,7 @@ pub async fn sku_attribute_value_create(
     let view = create_sku_attribute_value(
         state.application().db(),
         state.application().authorization(),
-        state.application().catalog_service(),
+        crate::catalog::catalog_service(&state),
         req,
         actor,
     )
@@ -343,7 +343,7 @@ pub async fn sku_attribute_value_update(
     Path(id): Path<String>,
     Json(req): Json<UpdateSkuAttributeValueRequest>,
 ) -> Result<SkuAttributeValueView> {
-    let view = state.application().catalog_service().sku_attribute_value_update(&id, req, &actor).await?;
+    let view = crate::catalog::catalog_service(&state).sku_attribute_value_update(&id, req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -355,7 +355,12 @@ pub async fn sku_attribute_value_delete(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<()> {
-    state.application().catalog_service().sku_attribute_value_delete(&id, &actor).await?;
+    crate::catalog::catalog_service(&state).sku_attribute_value_delete(&id, &actor).await?;
 
     Ok(ApiResponse::ok())
+}
+
+fn catalog_service(state: &HttpState) -> erp_catalog::CatalogService {
+    let app = state.application();
+    erp_catalog::CatalogService::scoped(app.db(), app.authorization())
 }

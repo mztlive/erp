@@ -31,8 +31,8 @@ impl<'a> CooperationRepository<'a> {
         &self,
         id: &str,
         executor: &mut dyn Executor,
-    ) -> Result<Option<CooperationApplication>> {
-        Ok(Repository::new(self.db, COOPERATION_APPLICATIONS).find_by_id(id, executor).await?)
+    ) -> persistence_core::Result<Option<CooperationApplication>> {
+        Repository::new(self.db, COOPERATION_APPLICATIONS).find_by_id(id, executor).await
     }
 
     /// 统计当前供应商的同一筛选范围。

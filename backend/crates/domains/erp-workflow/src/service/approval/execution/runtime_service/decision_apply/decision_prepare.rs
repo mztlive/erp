@@ -291,7 +291,7 @@ fn ensure_or_sign_tasks(
 // `services`：共用数据库、账号目录、统一授权与来源读取端口；`actor`：当前决定人。
 // `loaded`：已加载的开放运行时。
 pub(super) async fn prepare_open_decision(
-    services: &DecisionServices<'_, impl crate::ports::WorkflowAuthorizationPort>,
+    services: &DecisionServices<'_>,
     actor: &AuditActor,
     command: &RuntimeDecisionCommand,
     loaded: &OpenDecisionRuntime,
@@ -311,7 +311,7 @@ pub(super) async fn prepare_open_decision(
 
 // 应用决定计划之前重验当前审批人与下一节点审批人的资格。无法找到定义或目标节点时不继续推进。
 async fn revalidate_decision_eligibilities(
-    services: &DecisionServices<'_, impl crate::ports::WorkflowAuthorizationPort>,
+    services: &DecisionServices<'_>,
     actor: &AuditActor,
     command: &RuntimeDecisionCommand,
     loaded: &OpenDecisionRuntime,
@@ -385,7 +385,7 @@ async fn revalidate_next_decision_eligibility<'a, F: Future<Output = Result<Elig
 }
 
 async fn revalidate_current_or_sign_eligibility(
-    services: &DecisionServices<'_, impl crate::ports::WorkflowAuthorizationPort>,
+    services: &DecisionServices<'_>,
     actor: &AuditActor,
     loaded: &OpenDecisionRuntime,
     executor: &mut dyn Executor,
@@ -423,7 +423,7 @@ async fn revalidate_node_eligibility(
     authorization: &AuthorizationService,
     db: &Database,
     identity_service: &SharedRbacService,
-    rbac: &impl crate::ports::WorkflowAuthorizationPort,
+    rbac: &dyn crate::ports::WorkflowAuthorizationPort,
     loaded: &OpenDecisionRuntime,
     node: &ApprovalNodeDefinition,
     executor: &mut dyn Executor,

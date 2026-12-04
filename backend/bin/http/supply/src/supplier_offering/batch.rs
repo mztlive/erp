@@ -1,8 +1,9 @@
 //! 批量供给协议入口；权限与对应单条动作保持一致。
+
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::State;
-use erp_app::wiring::scoped_offering_process;
+use erp_approval_runtime::supplier_catalog::scoped_offering_process;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::Json;
 use erp_http_core::http::response::ApiResponse;

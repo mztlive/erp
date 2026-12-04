@@ -70,7 +70,7 @@ impl ApprovalHttpError {
     }
 
     /// 审批运行时返回错误后，保留其业务分类，生成对应 HTTP 状态、稳定码和请求关联 ID。
-    pub fn from_service(error: impl Into<erp_app::wiring::errors::Error>, headers: &HeaderMap) -> Self {
+    pub fn from_service(error: impl Into<erp_query_error::Error>, headers: &HeaderMap) -> Self {
         let error = error.into();
         let correlation_id = correlation_id(headers);
         if let Some(code) = error.code() {
@@ -111,10 +111,10 @@ impl ApprovalHttpError {
     }
 }
 
-impl From<erp_app::wiring::errors::Error> for ApprovalHttpError {
+impl From<erp_query_error::Error> for ApprovalHttpError {
     // 在缺少请求头时用新关联 ID 映射服务错误。
     // 返回审批 HTTP 错误。
-    fn from(error: erp_app::wiring::errors::Error) -> Self {
+    fn from(error: erp_query_error::Error) -> Self {
         Self::from_service(error, &HeaderMap::new())
     }
 }
@@ -301,7 +301,7 @@ mod tests {
     #[tokio::test]
     async fn pending_resource_grant_is_a_refreshable_conflict() {
         let response = ApprovalHttpError::from_service(
-            erp_app::wiring::errors::Error::Coded(ErrorCode::ResourceAuthorizationNotReady),
+            erp_query_error::Error::Coded(ErrorCode::ResourceAuthorizationNotReady),
             &axum::http::HeaderMap::new(),
         )
         .into_response();
@@ -318,7 +318,7 @@ mod tests {
         let mut headers = axum::http::HeaderMap::new();
         headers.insert(TRACE_ID_HEADER, HeaderValue::from_static("corr-1"));
         let response = ApprovalHttpError::from_service(
-            erp_app::wiring::errors::Error::from_approval_code(ErrorCode::ApprovalInstanceBlocked),
+            erp_query_error::Error::from_approval_code(ErrorCode::ApprovalInstanceBlocked),
             &headers,
         )
         .into_response();
@@ -347,7 +347,7 @@ mod tests {
 
     #[tokio::test]
     async fn policy_not_registered_response_is_500() {
-        let response = ApprovalHttpError::from(erp_app::wiring::errors::Error::from_approval_code(
+        let response = ApprovalHttpError::from(erp_query_error::Error::from_approval_code(
             ErrorCode::ApprovalPolicyNotRegistered,
         ))
         .into_response();
@@ -361,7 +361,7 @@ mod tests {
     // 通过真实库存调整更新边界比较无权和不存在的响应，防止客户端据响应区分隐藏对象。
     #[tokio::test]
     async fn stock_adjustment_update_hidden_failures_have_identical_http_projection() {
-        async fn project(error: erp_app::wiring::errors::Error) -> (StatusCode, Value) {
+        async fn project(error: erp_query_error::Error) -> (StatusCode, Value) {
             let response =
                 ApprovalHttpError::from_service(error, &axum::http::HeaderMap::new()).into_response();
             let status = response.status();
@@ -371,9 +371,8 @@ mod tests {
             (status, body)
         }
 
-        let unauthorized =
-            project(erp_app::wiring::errors::Error::NotFound("库存调整单不存在".to_string())).await;
-        let missing = project(erp_app::wiring::errors::Error::NotFound("库存调整单不存在".to_string())).await;
+        let unauthorized = project(erp_query_error::Error::NotFound("库存调整单不存在".to_string())).await;
+        let missing = project(erp_query_error::Error::NotFound("库存调整单不存在".to_string())).await;
 
         assert_eq!(unauthorized, missing);
         assert_eq!(unauthorized.0, StatusCode::NOT_FOUND);

@@ -23,7 +23,6 @@ use erp_supply::service::supplier_settlement::{
 use erp_workflow::entity::work_item::{
     AssignmentSource, WorkItem, WorkItemData, WorkItemPriority, WorkItemStatus, WorkItemType,
 };
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use erp_workflow::{WorkItemExt, WorkItemService};
 use id_generator::next_id;
 use mongodb::Database;
@@ -37,10 +36,10 @@ use super::{
     SubmitSettlementReviewRequest, SubmitSettlementReviewResult, SupplierSettlementProcess, command_audit_id,
     digest_parts, dto, ensure_same_id, reviewers,
 };
+use crate::Result;
 use crate::errors::messages::supply_settlement::{
     REVIEW_DECISION_COMMAND_CONFLICT, REVIEW_SUBMISSION_COMMAND_CONFLICT,
 };
-use crate::{Error, Result};
 
 struct PreparedSubmission {
     statement: SupplierSettlementStatement,
@@ -53,7 +52,7 @@ struct PreparedDecision {
     financial: PreparedReview,
 }
 
-impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
+impl SupplierSettlementProcess {
     /// 提交冻结结算主题供财务复核，重验单据版本、主题摘要、刷新截止策略、完整差异结论和复核人资格。
     ///
     /// 同一事务将结算单置为待复核，创建唯一 `SUPPLIER_SETTLEMENT_REVIEW` 任务并登记审计；重放返回原结算单与任务，身份、范围或冻结条件不符时拒绝。
@@ -464,10 +463,10 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
     }
 }
 
-struct DecisionCommit<A: WorkflowAuthorizationPort> {
+struct DecisionCommit {
     db: Database,
     actor: AuditActor,
-    work_items: WorkItemService<A>,
+    work_items: WorkItemService,
     authorization: Arc<AuthorizationService>,
     prepared: PreparedDecision,
     operation_id: String,
@@ -477,9 +476,9 @@ struct DecisionCommit<A: WorkflowAuthorizationPort> {
     action: String,
 }
 
-impl<A: WorkflowAuthorizationPort> DecisionCommit<A> {
+impl DecisionCommit {
     fn new(
-        process: &SupplierSettlementProcess<A>,
+        process: &SupplierSettlementProcess,
         request: &SettlementReviewCommand,
         actor: &AuditActor,
         prepared: PreparedDecision,
@@ -763,8 +762,7 @@ async fn persist_review_submission(
         SupplyCommandResult::ReviewSubmission(receipt),
         executor,
     )
-    .await
-    .map_err(Error::from)?;
+    .await?;
     persist_log(input.db, &audit, executor).await?;
     Ok(())
 }

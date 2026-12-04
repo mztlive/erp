@@ -124,7 +124,7 @@ impl ProductImportProcess {
             actor.clone(),
         )
         .await;
-        self.import_create_outcome(created.map_err(Error::from), row_number, cells).await
+        self.import_create_outcome(created, row_number, cells).await
     }
 
     // 保留创建冲突时按原单元格重新定位已存在商品的恢复规则。

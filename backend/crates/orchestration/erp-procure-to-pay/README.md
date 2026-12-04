@@ -41,7 +41,7 @@
 
 普通跨域命令由 Process 开启写事务；审批回调、销售变更联动及其他同事务步骤复用调用方的 `Executor`，不另开写事务。决定写入的授权与业务校验、仓储和 Port 调用及成功审计沿用原执行器。部分正式化准备单独读取冻结事实及历史版本以构造计划，不代替原事务中的复验和乐观锁检查。外部 HTTP、对象存储及供应商调用不放在数据库事务中。
 
-[服务端装配](../../../application/core/src/wiring/purchase.rs)注入进程共享的 `AuthorizationService`、采购数据范围、[`ApprovalRuntimePort`](../erp-approval-runtime/src/runtime_port.rs)和财务责任能力。HTTP 负责传递认证身份，不代替用例授权；[写命令授权](src/procure_to_pay/authorization.rs)按当前操作和真实对象在原事务核验范围，列表可见或历史审批参与不授予写权限。工作项规则和审批事实由 [`erp-workflow`](../../domains/erp-workflow/README.md) 管理，通用流程计算归 [`bpm`](../../platform/bpm/README.md)，绑定、材料冻结及精确实例回放等共有步骤由 [`erp-approval-runtime`](../erp-approval-runtime/README.md) 提供。
+[服务端装配](../../../crates/orchestration/erp-procure-to-pay/src/wiring.rs)注入进程共享的 `AuthorizationService`、采购数据范围、[`ApprovalRuntimePort`](../erp-approval-runtime/src/runtime_port.rs)和财务责任能力。HTTP 负责传递认证身份，不代替用例授权；[写命令授权](src/procure_to_pay/authorization.rs)按当前操作和真实对象在原事务核验范围，列表可见或历史审批参与不授予写权限。工作项规则和审批事实由 [`erp-workflow`](../../domains/erp-workflow/README.md) 管理，通用流程计算归 [`bpm`](../../platform/bpm/README.md)，绑定、材料冻结及精确实例回放等共有步骤由 [`erp-approval-runtime`](../erp-approval-runtime/README.md) 提供。
 
 带回执的命令以原操作人、命令和规范化载荷确定请求身份，按用例绑定来源对象或冻结版本；同键异载荷不能视为成功。[采购变更提交回放](src/procure_to_pay/change/submit/recovery.rs)核对原回执和原提交，而不是返回当前审批状态。遇提交结果未知、回执冲突或瞬态事务冲突时，按入口合同只读查证原命令和当前授权，不重执行写入、不改选最新审批实例；不能确认原结果时，不把未知提交当作已回滚，调用方重试须保留原幂等键和载荷。错误边界保留字段校验明细、稳定审批错误码，以及回执冲突、瞬态冲突和提交未知的区别。
 

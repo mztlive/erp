@@ -6,7 +6,7 @@ use std::sync::Arc;
 use application_core::AuditActor;
 use async_trait::async_trait;
 use entity_core::BaseModel;
-use erp_identity::{IdentityAuditPort, PreparedResourceAudit};
+use erp_identity::{IdentityAuditPort, PreparedResourceAudit, SharedRbacService};
 use mongodb::Database;
 use persistence_core::Executor;
 
@@ -16,6 +16,12 @@ use crate::{AuditActorLogs, AuditLog, AuditLogData, Error, Result, prepare_busin
 /// 装配身份域的审计 Port，写入时复用调用方的事务执行器。
 pub fn identity_audit(db: Database) -> Arc<dyn IdentityAuditPort> {
     Arc::new(MongoIdentityAudit { db })
+}
+
+/// 组装通过审计域记录身份变更的共享 RBAC 服务。
+pub fn shared_rbac_service(db: Database) -> SharedRbacService {
+    let audit = identity_audit(db.clone());
+    erp_identity::shared_rbac_service(db, audit)
 }
 
 struct MongoIdentityAudit {

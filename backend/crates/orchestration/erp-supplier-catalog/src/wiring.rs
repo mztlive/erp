@@ -11,7 +11,6 @@ use erp_permissions::internal;
 use erp_supplier::SupplierAccess;
 use erp_supply::service::supplier_offering::{OfferingAccess, SupplierOfferingService};
 use erp_workflow::entity::work_item::{SupplierPortalReviewIdentity, SupplierPortalReviewTaskData, WorkItem};
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use erp_workflow::{Result, WorkItemService};
 use persistence_core::Executor;
 
@@ -127,7 +126,7 @@ pub trait CatalogWorkItems: Send + Sync {
 }
 
 #[async_trait]
-impl<A: WorkflowAuthorizationPort> CatalogWorkItems for WorkItemService<A> {
+impl CatalogWorkItems for WorkItemService {
     async fn require_assigned(
         &self,
         actor: &AuditActor,

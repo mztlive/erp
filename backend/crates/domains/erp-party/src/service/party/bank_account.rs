@@ -9,6 +9,8 @@
 use std::sync::Arc;
 
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::field_update::FieldUpdate;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::party;
@@ -29,7 +31,7 @@ use crate::entity::party::{
 #[cfg(test)]
 use crate::error::Error;
 use crate::error::Result;
-use crate::ports::{PartyAuditPort, SupplierRolePort};
+use crate::ports::SupplierRolePort;
 use crate::repository::prelude::*;
 use crate::repository::{PartyBankAccountFilter, PartyExt};
 
@@ -38,7 +40,7 @@ use crate::repository::{PartyBankAccountFilter, PartyExt};
 pub struct PartyBankAccountService {
     db: Database,
     sensitive_data: Arc<SensitiveDataCodec>,
-    audit: Arc<dyn PartyAuditPort>,
+
     supplier_roles: Arc<dyn SupplierRolePort>,
     authorization: Arc<AuthorizationService>,
 }
@@ -48,16 +50,15 @@ impl PartyBankAccountService {
     ///
     /// # 参数
     /// * `sensitive_data` - 敏感数据编解码器
-    /// * `audit` - 审计写入端口
     /// * `supplier_roles` - 供应商角色事实端口
     pub fn new(
         db: Database,
         sensitive_data: Arc<SensitiveDataCodec>,
-        audit: Arc<dyn PartyAuditPort>,
+
         supplier_roles: Arc<dyn SupplierRolePort>,
         authorization: Arc<AuthorizationService>,
     ) -> Self {
-        Self { db, sensitive_data, audit, supplier_roles, authorization }
+        Self { db, sensitive_data, supplier_roles, authorization }
     }
 
     /// 按条件分页读取主体银行账户，用于查看可用收付款账户和维护账户档案。列表响应省略账号密文。
@@ -227,7 +228,7 @@ impl PartyBankAccountService {
         super::ensure_new_fact_guards(&self.db, self.supplier_roles.as_ref(), party_id, executor).await?;
 
         let account = self.prepare_record(party_id, req, actor)?;
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "party_bank_account.create",
             "party_bank_account",
@@ -241,7 +242,7 @@ impl PartyBankAccountService {
                 .await?;
         }
         self.db.party_bank_accounts().create(&account, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(account.into())
     }
 
@@ -303,7 +304,7 @@ impl PartyBankAccountService {
             },
             actor.id(),
         )?;
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "party_bank_account.update",
             "party_bank_account",
@@ -317,7 +318,7 @@ impl PartyBankAccountService {
                 .await?;
         }
         self.db.party_bank_accounts().update(&mut account, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(account.into())
     }
 }
@@ -330,7 +331,7 @@ mod authorization_tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
-    use crate::ports::{FailClosedAuditPort, FailClosedSupplierRolePort};
+    use crate::ports::FailClosedSupplierRolePort;
 
     async fn service() -> PartyBankAccountService {
         let db = Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1")
@@ -340,7 +341,6 @@ mod authorization_tests {
         PartyBankAccountService::new(
             db,
             Arc::new(SensitiveDataCodec::from_secret(b"party-test-secret")),
-            Arc::new(FailClosedAuditPort),
             Arc::new(FailClosedSupplierRolePort),
             unavailable_authorization(),
         )

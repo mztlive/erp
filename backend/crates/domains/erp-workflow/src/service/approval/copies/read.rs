@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 use crate::entity::approval_copy::ApprovalCopyReceipt;
 use crate::entity::approval_integration::{ApprovalMaterialFile, ApprovalSubjectSnapshot};
 use crate::error::{Error, Result};
-use crate::ports::WorkflowAuthorizationPort;
 use crate::repository::approval_copy::{ApprovalCopyExt, CopyListQuery, CopyPage};
 use crate::repository::{ApprovalIntegrationExt, ApprovalSubjectSnapshotRepositoryExt, BpmExt};
 use crate::service::approval::execution::runtime_history::{
@@ -59,7 +58,7 @@ impl CopyReadRequest {
     }
 }
 
-impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
+impl ApprovalRuntimeService {
     /// 按当前账号读取收件箱及未读数。
     /// 服务端分页与完整统计。
     ///

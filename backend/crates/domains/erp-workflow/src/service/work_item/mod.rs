@@ -58,26 +58,31 @@ pub type WorkItemFilter = <mongodb::Database as WorkItemExt>::WorkItemFilter;
 
 /// 人工任务责任服务。
 #[derive(Clone)]
-pub struct WorkItemService<A> {
+pub struct WorkItemService {
     pub db: Database,
-    pub auth: A,
+    pub auth: Arc<dyn WorkflowAuthorizationPort>,
     pub identity: SharedRbacService,
     pub authorization: WorkItemAuthorization,
     pub facts: Arc<dyn ObjectFactPort>,
     pub audit: Arc<dyn WorkflowAuditPort>,
 }
 
-impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
+impl WorkItemService {
     /// 创建服务。
     /// 返回绑定当前应用授权源的服务。
     ///
     /// `rbac`：与读取入口共享的 identity 服务；`auth`：注入的业务授权 Port。
-    pub fn new(db: Database, rbac: SharedRbacService, service: Arc<AuthorizationService>, auth: A) -> Self {
+    pub fn new(
+        db: Database,
+        rbac: SharedRbacService,
+        service: Arc<AuthorizationService>,
+        auth: impl WorkflowAuthorizationPort,
+    ) -> Self {
         Self::with_ports(
             db,
             rbac,
             service,
-            auth,
+            Arc::new(auth),
             Arc::new(FailClosedObjectFactPort),
             Arc::new(FailClosedAuditPort),
         )
@@ -91,7 +96,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         db: Database,
         rbac: SharedRbacService,
         service: Arc<AuthorizationService>,
-        auth: A,
+        auth: Arc<dyn WorkflowAuthorizationPort>,
         facts: Arc<dyn ObjectFactPort>,
         audit: Arc<dyn WorkflowAuditPort>,
     ) -> Self {

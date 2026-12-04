@@ -25,7 +25,7 @@ pub async fn load_start_graph(
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
     let graph = load_bound_definition_graph_with_executor(db, document_type, binding, executor).await?;
-    resolve_start_approvers(db, &rbac.identity, graph, actor, receipt, executor).await.map_err(Into::into)
+    resolve_start_approvers(db, &rbac.identity, graph, actor, receipt, executor).await
 }
 
 /// 使用调用方执行器加载冻结绑定的定义图。

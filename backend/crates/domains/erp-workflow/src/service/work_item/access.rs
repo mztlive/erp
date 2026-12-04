@@ -10,11 +10,11 @@ use super::order_access::task_read_error;
 use crate::WorkItemExt;
 use crate::entity::work_item::{TaskAccess, WorkItem, WorkItemType};
 use crate::error::{Error, ErrorCode, Result};
-use crate::ports::{TaskSubject, WorkflowAuthorizationPort};
+use crate::ports::TaskSubject;
 use crate::repository::work_item::authorization::WorkItemAuthorizationExt;
 use crate::service::approval::execution::runtime_service::approval_task_facts_current;
 
-impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
+impl WorkItemService {
     // 任务详情已在本阶段授权后，计算展示动作资格。
     // 返回同角色执行、审批决定和任务管理的展示资格。
     //

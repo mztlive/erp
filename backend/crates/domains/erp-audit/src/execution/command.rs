@@ -9,7 +9,7 @@ use persistence_core::Executor;
 
 use crate::{
     AuditExt, AuditLog, AuditLogRepositoryExt, BusinessEventContent, BusinessEventContext,
-    BusinessEventResult, Error, Result, prepare_business_log,
+    BusinessEventResult, Error, PreparedBusinessAudit, Result, prepare_business_log,
 };
 
 /// 一次业务命令的执行结果；回放结果不会再次生成成功事件。
@@ -96,6 +96,15 @@ pub async fn persist_log(db: &Database, log: &AuditLog, executor: &mut dyn Execu
     let prepared = prepare_business_log(log)?;
     db.audit_logs().create(&prepared, executor).await?;
     Ok(())
+}
+
+/// 使用业务写入的原执行器追加已准备的普通审计。
+pub async fn persist_prepared(
+    db: &Database,
+    audit: &PreparedBusinessAudit,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    persist_log(db, audit.to_log(), executor).await
 }
 
 /// 先逐条验证整批日志，再以原业务执行器按原顺序写入；任一动作没有登记、身份无效或批量入库失败时返回原错误。

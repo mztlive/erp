@@ -5,7 +5,6 @@ use entity_core::HasBaseModel;
 use erp_catalog::{
     CatalogExt, CreateProductBrandRequest, CreateProductCategoryRequest, CreateUnitOfMeasureRequest,
 };
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use persistence_core::{ReadExecutor, Repository};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -27,7 +26,7 @@ pub(super) enum EnsureOutcome {
     Notice(String),
 }
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     // 按稳定编号准备商品种子引用的计量单位：不存在则创建并登记，已存在时仅在登记归属一致后复用或恢复。
     // 归属、校验或写入失败时停止。
     pub(super) async fn ensure_unit(

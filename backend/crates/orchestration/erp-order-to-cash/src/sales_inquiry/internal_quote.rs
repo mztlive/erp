@@ -25,7 +25,9 @@ use serde::{Deserialize, Serialize};
 use super::SalesInquiryProcess;
 use super::dto::InquiryMutationView;
 use super::execution::InquiryCommand;
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 客户端只表达采购内部商业条件，不可伪造需求版本、登记人或SKU。
 #[derive(Clone, Serialize, Deserialize)]
@@ -256,7 +258,6 @@ impl SalesInquiryProcess {
         InquirySupplyService::new(self.db.clone())
             .append_quote(&quote, &MongoOfferingQualification::new(self.db.clone()), executor)
             .await
-            .map_err(Error::from)
     }
 
     pub(super) async fn append_fee_basis(

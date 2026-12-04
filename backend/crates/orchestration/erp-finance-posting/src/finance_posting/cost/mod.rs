@@ -69,9 +69,7 @@ impl CostProcess {
                     persist_cost_entry(&db, prepared, executor).await?;
                     persist_log(&db, &audit, executor).await?;
 
-                    Ok(FinanceCostService::new(db)
-                        .cost_entry_detail_with_executor(&entry_id, executor)
-                        .await?)
+                    FinanceCostService::new(db).cost_entry_detail_with_executor(&entry_id, executor).await
                 })
             })
             .await

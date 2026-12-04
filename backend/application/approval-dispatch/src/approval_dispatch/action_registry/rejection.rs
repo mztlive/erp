@@ -4,9 +4,9 @@ use erp_order_to_cash::Error as SalesError;
 use erp_sales::service::{sales_order, sales_review};
 
 use super::{
-    ApprovalActionContext, ApprovalActionRegistry, ApprovalDomainAction, AuditActor, Executor, ServiceError,
-    ServiceResult, finance_posting, inventory_adjustment_process, procure_to_pay, rejected_action,
-    require_transaction, reverse_flow,
+    ApprovalActionContext, ApprovalActionRegistry, ApprovalDomainAction, AuditActor, Executor,
+    InventoryAdjustmentProcess, ServiceError, ServiceResult, finance_posting, procure_to_pay,
+    rejected_action, require_transaction, reverse_flow,
 };
 
 // 执行已由运行时证明身份和冻结版本的领域驳回动作。
@@ -66,7 +66,7 @@ async fn reject_finance_and_inventory(
 ) -> ServiceResult<()> {
     let id = context.business_object_id();
     match action {
-        ApprovalDomainAction::StockAdjustmentReject => inventory_adjustment_process(
+        ApprovalDomainAction::StockAdjustmentReject => InventoryAdjustmentProcess::scoped(
             registry.db.clone(),
             registry.rbac.clone(),
             registry.authorization.clone(),

@@ -11,6 +11,7 @@ use erp_supplier_catalog::supplier_catalog_adoption::{
     BatchSubmissionView, BatchVersionRequest, BatchView, CreateBatchRequest, SaveBatchRequest,
     SubmitBatchRequest,
 };
+use erp_supplier_wiring::SupplierWiring;
 use erp_supply::catalog_adoption::{
     BatchHistoryEntry, CatalogAdoptionBatch, PreparationAction, SelectionView,
 };
@@ -21,12 +22,13 @@ use serde::Deserialize;
 /// 权限、供应商范围、连接或选择范围不合法时拒绝。
 pub async fn create(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path(connection): Path<String>,
     Json(request): Json<CreateBatchRequest>,
 ) -> Result<BatchView> {
-    let batch = state
-        .application()
+    let batch = suppliers
+        .services(state.application())
         .supplier_catalog_adoption_process()?
         .create_batch(&connection, request, &actor)
         .await?;
@@ -38,11 +40,15 @@ pub async fn create(
 /// 权限已变更、连接不存在或超出供应商范围时拒绝。
 pub async fn list(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path(connection): Path<String>,
 ) -> Result<Vec<BatchHistoryEntry>> {
-    let batches =
-        state.application().supplier_catalog_adoption_process()?.batches(&connection, &actor).await?;
+    let batches = suppliers
+        .services(state.application())
+        .supplier_catalog_adoption_process()?
+        .batches(&connection, &actor)
+        .await?;
     Ok(ApiResponse::ok_with_data(batches))
 }
 
@@ -51,11 +57,15 @@ pub async fn list(
 /// 批次不存在、权限已变更或超出数据范围时拒绝。
 pub async fn detail(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path((connection, batch)): Path<(String, String)>,
 ) -> Result<BatchView> {
-    let view =
-        state.application().supplier_catalog_adoption_process()?.batch(&connection, &batch, &actor).await?;
+    let view = suppliers
+        .services(state.application())
+        .supplier_catalog_adoption_process()?
+        .batch(&connection, &batch, &actor)
+        .await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -64,12 +74,13 @@ pub async fn detail(
 /// 版本冲突、已冻结执行范围或非法字段时拒绝。
 pub async fn save(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path((connection, batch)): Path<(String, String)>,
     Json(request): Json<SaveBatchRequest>,
 ) -> Result<BatchView> {
-    let view = state
-        .application()
+    let view = suppliers
+        .services(state.application())
         .supplier_catalog_adoption_process()?
         .save_batch(&connection, &batch, request, &actor)
         .await?;
@@ -81,12 +92,13 @@ pub async fn save(
 /// 无权限、版本冲突或连接不可用时拒绝。
 pub async fn preview(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path((connection, batch)): Path<(String, String)>,
     Json(request): Json<BatchVersionRequest>,
 ) -> Result<BatchView> {
-    let view = state
-        .application()
+    let view = suppliers
+        .services(state.application())
         .supplier_catalog_adoption_process()?
         .preview_batch(&connection, &batch, request, &actor)
         .await?;
@@ -98,12 +110,13 @@ pub async fn preview(
 /// 空提交、异常行、过期预览或未确认价格提示时拒绝。
 pub async fn submit(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path((connection, batch)): Path<(String, String)>,
     Json(request): Json<SubmitBatchRequest>,
 ) -> Result<BatchView> {
-    let view = state
-        .application()
+    let view = suppliers
+        .services(state.application())
         .supplier_catalog_adoption_process()?
         .submit_batch(&connection, &batch, request, &actor)
         .await?;
@@ -115,11 +128,12 @@ pub async fn submit(
 /// 无权限、越数据范围或原回执不一致时拒绝。
 pub async fn reconcile(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path((connection, batch)): Path<(String, String)>,
 ) -> Result<BatchView> {
-    let view = state
-        .application()
+    let view = suppliers
+        .services(state.application())
         .supplier_catalog_adoption_process()?
         .reconcile_batch(&connection, &batch, &actor)
         .await?;
@@ -131,12 +145,13 @@ pub async fn reconcile(
 /// 越权、原确认不符、数据库冲突或结果未知时拒绝解除待核实。
 pub async fn submission_result(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path((connection, batch)): Path<(String, String)>,
     Json(request): Json<SubmitBatchRequest>,
 ) -> Result<BatchSubmissionView> {
-    let result = state
-        .application()
+    let result = suppliers
+        .services(state.application())
         .supplier_catalog_adoption_process()?
         .query_batch_submission(&connection, &batch, request, &actor)
         .await?;
@@ -148,11 +163,12 @@ pub async fn submission_result(
 /// 未准备完成、越权或批次不存在时拒绝。
 pub async fn selection(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path((connection, batch)): Path<(String, String)>,
 ) -> Result<SelectionView> {
-    let view = state
-        .application()
+    let view = suppliers
+        .services(state.application())
         .supplier_catalog_adoption_process()?
         .batch_selection_view(&connection, &batch, &actor)
         .await?;
@@ -171,11 +187,12 @@ pub struct PreparationRequest {
 /// 越权或批次不存在时拒绝。
 pub async fn preparation(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path((connection, batch)): Path<(String, String)>,
 ) -> Result<CatalogAdoptionBatch> {
-    let batch = state
-        .application()
+    let batch = suppliers
+        .services(state.application())
         .supplier_catalog_adoption_process()?
         .preparation_batch(&connection, &batch, &actor)
         .await?;
@@ -188,12 +205,13 @@ pub async fn preparation(
 /// 越权、状态或并发冲突时拒绝。
 pub async fn control_preparation(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path((connection, batch)): Path<(String, String)>,
     Json(request): Json<PreparationRequest>,
 ) -> Result<CatalogAdoptionBatch> {
-    let batch = state
-        .application()
+    let batch = suppliers
+        .services(state.application())
         .supplier_catalog_adoption_process()?
         .control_preparation(&connection, &batch, request.action, &actor)
         .await?;
@@ -214,12 +232,13 @@ pub struct WorkControlRequest {
 /// 越权、任务变化或试图丢弃部分保存时拒绝。
 pub async fn control_work(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path((connection, batch)): Path<(String, String)>,
     Json(request): Json<WorkControlRequest>,
 ) -> Result<BatchView> {
-    let result = state
-        .application()
+    let result = suppliers
+        .services(state.application())
         .supplier_catalog_adoption_process()?
         .control_batch_work(&connection, &batch, &request.work_id, request.retry, &actor)
         .await?;
@@ -228,9 +247,10 @@ pub async fn control_work(
 
 #[cfg(test)]
 mod tests {
-    use axum::body::Body;
+    use axum::body::{Body, to_bytes};
     use axum::extract::FromRequest;
-    use axum::http::Request;
+    use axum::http::{Request, StatusCode};
+    use axum::response::IntoResponse;
     use serde_json::{Value, json};
 
     use super::*;
@@ -308,5 +328,40 @@ mod tests {
         let mut stale_price = body;
         stale_price["sales_prices"] = json!({"sales_visible_price_gross":"0.00"});
         assert!(Json::<SubmitBatchRequest>::from_request(request(stale_price), &()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn batch_pricing_accepts_incomplete_inactive_input_but_rejects_invalid_active_prices() {
+        let mut payload = json!({
+            "expected_version":1,
+            "rules":{"mode":"SAME","rule":{"method":"FIXED","value":"200"},"minimum_quantity":"100"},
+            "inactive_pricing":{
+                "mode":"SEPARATE",
+                "dropship":{"method":"FIXED","value":"200"},
+                "bulk":{"method":"PERCENTAGE","value":""},
+                "minimum_quantity":""
+            },
+            "step":"DETAILS"
+        });
+        let request = |body: String| {
+            Request::builder().header("content-type", "application/json").body(Body::from(body)).unwrap()
+        };
+        let decoded =
+            Json::<SaveBatchRequest>::from_request(request(payload.to_string()), &()).await.unwrap().0;
+        assert_eq!(decoded.step.as_deref(), Some("DETAILS"));
+        assert!(decoded.inactive_pricing.is_some());
+
+        for invalid in [json!(""), json!("200.001"), json!(200)] {
+            payload["rules"]["rule"]["value"] = invalid;
+            let response = Json::<SaveBatchRequest>::from_request(request(payload.to_string()), &())
+                .await
+                .unwrap_err()
+                .into_response();
+            assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["code"], "REQUEST_FIELD_INVALID");
+            assert!(body["fieldErrors"]["rules"].is_string());
+        }
     }
 }

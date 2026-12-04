@@ -265,7 +265,7 @@ pub struct ContractListParams {
 
 /// 归一化后的合同列表查询参数。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ContractListQuery {
+pub struct ContractListQuery {
     /// 当前负责人精确身份条件。
     pub owner_user_ids: Option<application_core::QueryIds>,
     /// 当前主负责人所属组织，只收窄授权结果。
@@ -291,10 +291,10 @@ pub(crate) struct ContractListQuery {
 }
 
 impl ContractListParams {
-    // 查询合同列表前校验并规范化筛选和分页输入，返回独立于仓储的查询参数。
-    // 文本筛选去首尾空白、分页取默认值、排序字段过白名单校验；未传 `scope` 时视为 [`ContractListScope::All`]。
-    // 排序字段不在白名单、排序方向非法，或 `include_descendants` 为真但未提供 `org_unit_ids` 时，返回 `ValidationError`。
-    pub(crate) fn normalized(&self) -> Result<ContractListQuery> {
+    /// 查询合同列表前校验并规范化筛选和分页输入，返回独立于仓储的查询参数。
+    /// 文本筛选去首尾空白、分页取默认值、排序字段过白名单校验；未传 `scope` 时视为 [`ContractListScope::All`]。
+    /// 排序字段不在白名单、排序方向非法，或 `include_descendants` 为真但未提供 `org_unit_ids` 时，返回 `ValidationError`。
+    pub fn normalized(&self) -> Result<ContractListQuery> {
         let (sort_by, sort_dir) = normalize_sort(&self.sort_by, &self.sort_dir, CONTRACT_SORT_FIELDS)?;
         if self.include_descendants == Some(true) && self.org_unit_ids.is_none() {
             return Err(crate::error::Error::ValidationError(
@@ -475,6 +475,67 @@ impl From<crate::entity::contract::ContractRevision> for ContractRevisionView {
     }
 }
 
+/// 合同快捷筛选，与列表指标采用相同规则。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ContractMetric {
+    All,
+    Effective,
+    #[serde(rename = "expiring_30d")]
+    Expiring30d,
+    Expired,
+    Terminated,
+}
+
+/// 合同范围指标；保留授权、归属范围、组织、客户、合同号及状态条件。
+/// 不随关键词、快捷指标、负责人、结算主体、排序或页码变化。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ContractMetrics {
+    pub all: i64,
+    pub effective: i64,
+    pub expiring_30d: i64,
+    pub expired: i64,
+    pub terminated: i64,
+}
+
+/// 合同分页列表；保留 Page 字段并追加授权基础范围内的指标。
+#[derive(Debug, Clone, Serialize)]
+pub struct ContractListView {
+    /// 当前客户主负责人构成合同跟进责任。
+    pub ownership_basis: &'static str,
+    /// 跨页与导出必须原样回传的范围版本。
+    pub scope_version: String,
+    /// RBAC 策略版本。
+    pub policy_version: u64,
+    /// 组织配置版本。
+    pub organization_version: u64,
+    /// 授权解析时点。
+    pub as_of: String,
+    /// 角色无有效范围时为 `no_scope`；有规则但对象为空时不设置。
+    pub empty_reason: Option<&'static str>,
+    /// 当前合同范围口径摘要，不含内部授权证明。
+    pub scope_summary: &'static str,
+    #[serde(flatten)]
+    pub page: PageView<ContractView>,
+    pub metrics: ContractMetrics,
+}
+
+#[cfg(test)]
+mod sales_access_tests {
+    use super::*;
+    #[test]
+    fn sharing_request_rejects_forged_owner_and_missing_reason() {
+        let forged = serde_json::json!({"version":1,"shared_sales_user_ids":["sales-b"],"change_reason":"框架合同共用","sales_owner_user_id":"sales-b"});
+        assert!(serde_json::from_value::<ContractSalesAccessRequest>(forged).is_err());
+
+        let request: ContractSalesAccessRequest = serde_json::from_value(
+            serde_json::json!({"version":1,"shared_sales_user_ids":["sales-b"],"change_reason":" "}),
+        )
+        .unwrap();
+        assert!(request.validate().is_err());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use erp_core::ids::CustomerAccountId;
@@ -646,66 +707,5 @@ mod tests {
                 "version": 2
             })
         );
-    }
-}
-
-/// 合同快捷筛选，与列表指标采用相同规则。
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum ContractMetric {
-    All,
-    Effective,
-    #[serde(rename = "expiring_30d")]
-    Expiring30d,
-    Expired,
-    Terminated,
-}
-
-/// 合同范围指标；保留授权、归属范围、组织、客户、合同号及状态条件。
-/// 不随关键词、快捷指标、负责人、结算主体、排序或页码变化。
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct ContractMetrics {
-    pub all: i64,
-    pub effective: i64,
-    pub expiring_30d: i64,
-    pub expired: i64,
-    pub terminated: i64,
-}
-
-/// 合同分页列表；保留 Page 字段并追加授权基础范围内的指标。
-#[derive(Debug, Clone, Serialize)]
-pub struct ContractListView {
-    /// 当前客户主负责人构成合同跟进责任。
-    pub ownership_basis: &'static str,
-    /// 跨页与导出必须原样回传的范围版本。
-    pub scope_version: String,
-    /// RBAC 策略版本。
-    pub policy_version: u64,
-    /// 组织配置版本。
-    pub organization_version: u64,
-    /// 授权解析时点。
-    pub as_of: String,
-    /// 角色无有效范围时为 `no_scope`；有规则但对象为空时不设置。
-    pub empty_reason: Option<&'static str>,
-    /// 当前合同范围口径摘要，不含内部授权证明。
-    pub scope_summary: &'static str,
-    #[serde(flatten)]
-    pub page: PageView<ContractView>,
-    pub metrics: ContractMetrics,
-}
-
-#[cfg(test)]
-mod sales_access_tests {
-    use super::*;
-    #[test]
-    fn sharing_request_rejects_forged_owner_and_missing_reason() {
-        let forged = serde_json::json!({"version":1,"shared_sales_user_ids":["sales-b"],"change_reason":"框架合同共用","sales_owner_user_id":"sales-b"});
-        assert!(serde_json::from_value::<ContractSalesAccessRequest>(forged).is_err());
-
-        let request: ContractSalesAccessRequest = serde_json::from_value(
-            serde_json::json!({"version":1,"shared_sales_user_ids":["sales-b"],"change_reason":" "}),
-        )
-        .unwrap();
-        assert!(request.validate().is_err());
     }
 }

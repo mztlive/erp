@@ -13,6 +13,7 @@ mod invoice;
 mod payment;
 
 use erp_query_error::{Error, Result};
+use erp_read_inventory::inventory_center::InventoryLedgerReadService;
 use erp_read_purchase::purchase_center::PurchaseOrderReadService;
 use erp_read_reporting::actual_profit_loss::{ActualProfitLossReadModel, ProfitLossAccess};
 use erp_read_reporting::customer_quality::CustomerQualityReadModel;
@@ -37,10 +38,10 @@ pub struct TransferReads {
     pub payments: erp_finance_posting::finance_posting::payable::PurchasePaymentRequestProcess,
     pub work_item_auth: Arc<dyn erp_workflow::ports::work_item_authorization::WorkItemAuthorizationReadPort>,
     pub sales: erp_read_sales_order::sales_center::order::SalesOrderReadService,
-    pub contracts: erp_contract::ContractService,
-    pub customers: erp_customer::CustomerService,
-    pub inventory: erp_inventory::InventoryService,
-    pub suppliers: erp_supplier::SupplierService,
+    pub contracts: erp_read_contract::ContractListReadService,
+    pub customers: erp_read_customer::CustomerReadService,
+    pub inventory: InventoryLedgerReadService,
+    pub suppliers: erp_read_supplier::SupplierDirectoryReadService,
     pub supplier_orders: erp_read_supplier::supplier_center::SupplierFulfillmentListReadService,
     pub catalog: erp_read_catalog::catalog_center::CatalogCenterReadService,
 }
@@ -62,7 +63,7 @@ fn output<T: Serialize>(value: T) -> Result<Value> {
 #[async_trait]
 impl TransferReader for TransferReads {
     async fn page(&self, kind: TransferKind, query: &Value, actor: &AuditActor) -> crate::Result<Value> {
-        self.read_page(kind, query, actor).await.map_err(Into::into)
+        self.read_page(kind, query, actor).await
     }
     async fn page_with(
         &self,
@@ -71,7 +72,7 @@ impl TransferReader for TransferReads {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> crate::Result<Value> {
-        self.read_page_with(kind, query, actor, executor).await.map_err(Into::into)
+        self.read_page_with(kind, query, actor, executor).await
     }
     async fn linked_invoice_request(
         &self,
@@ -80,9 +81,7 @@ impl TransferReader for TransferReads {
         reveal: bool,
         actor: &AuditActor,
     ) -> crate::Result<Option<Value>> {
-        invoice::linked_request(self, work_item_id, receivable_account_id, reveal, actor)
-            .await
-            .map_err(Into::into)
+        invoice::linked_request(self, work_item_id, receivable_account_id, reveal, actor).await
     }
     async fn invoice_request_enrichment(
         &self,
@@ -90,7 +89,7 @@ impl TransferReader for TransferReads {
         reveal: bool,
         actor: &AuditActor,
     ) -> crate::Result<Option<Value>> {
-        invoice::request_enrichment(self, request_id, reveal, actor).await.map_err(Into::into)
+        invoice::request_enrichment(self, request_id, reveal, actor).await
     }
     async fn payment_task_detail(
         &self,
@@ -98,10 +97,10 @@ impl TransferReader for TransferReads {
         reveal: bool,
         actor: &AuditActor,
     ) -> crate::Result<Value> {
-        payment::task_detail(self, task, reveal, actor).await.map_err(Into::into)
+        payment::task_detail(self, task, reveal, actor).await
     }
     async fn report(&self, kind: TransferKind, query: &Value, actor: &AuditActor) -> crate::Result<Value> {
-        self.read_report(kind, query, actor).await.map_err(Into::into)
+        self.read_report(kind, query, actor).await
     }
 }
 impl TransferReads {

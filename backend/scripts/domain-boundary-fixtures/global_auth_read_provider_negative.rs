@@ -1,4 +1,4 @@
-use crate::wiring::authorization::MappingBindings;
+use crate::MappingBindings;
 use reporting::customer_quality::QualitySalesMapping as Quality;
 fn bindings() -> MappingBindings {
     let mut registrations: MappingBindings = Vec::new();

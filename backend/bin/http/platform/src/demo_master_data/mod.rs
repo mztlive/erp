@@ -1,5 +1,7 @@
 //! 演示主数据接口。
 
+mod wiring;
+
 use application_core::AuditActor;
 use axum::extract::{Extension, State};
 use erp_demo_data::demo_master_data::{
@@ -16,7 +18,7 @@ pub async fn demo_master_data_status(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
 ) -> Result<DemoStatus> {
-    let status = state.application().demo_master_data_process().status(&actor).await?;
+    let status = wiring::demo_master_data_process(state.application()).status(&actor).await?;
     Ok(ApiResponse::ok_with_data(status))
 }
 
@@ -27,7 +29,7 @@ pub async fn demo_master_data_foundation(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
 ) -> Result<DemoFoundationReport> {
-    let report = state.application().demo_master_data_process().ensure_foundation(&actor).await?;
+    let report = wiring::demo_master_data_process(state.application()).ensure_foundation(&actor).await?;
     Ok(ApiResponse::ok_with_data(report))
 }
 
@@ -38,7 +40,8 @@ pub async fn demo_master_data_apply(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<ApplyDemoMasterDataRequest>,
 ) -> Result<DemoChunkReport> {
-    let report = state.application().demo_master_data_process().apply_chunk(&actor, req.cursor).await?;
+    let report =
+        wiring::demo_master_data_process(state.application()).apply_chunk(&actor, req.cursor).await?;
     Ok(ApiResponse::ok_with_data(report))
 }
 
@@ -49,7 +52,7 @@ pub async fn demo_master_data_remove(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
 ) -> Result<DemoResetReport> {
-    let report = state.application().demo_master_data_process().reset_database(&actor).await?;
+    let report = wiring::demo_master_data_process(state.application()).reset_database(&actor).await?;
     tracing::warn!(
         account = actor.account(),
         actor_id = actor.id(),

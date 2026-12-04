@@ -26,7 +26,7 @@
 | [src/service/party/mod.rs](src/service/party/mod.rs) | `PartyService` 和联系人、地址、银行账户、税务资料服务入口 |
 | [src/service/party/sensitive.rs](src/service/party/sensitive.rs) | `SensitiveDataCodec`、敏感字段种类与查看令牌范围 |
 | [我方公司维护](src/service/party/company.rs)、[结算主体目录](src/service/directory.rs)、[内建同步](src/service/party/builtin/mod.rs) | 手工维护、业务表单查询、启动同步三个独立入口 |
-| [src/ports/mod.rs](src/ports/mod.rs) | `PartyAuditPort` 写入审计，`SupplierRolePort` 查询供应商角色事实 |
+| [src/ports.rs](src/ports.rs) | `SupplierRolePort` 查询供应商角色事实 |
 | [src/repository/mod.rs](src/repository/mod.rs) | `PartyExt` 集合访问器、MongoDB 筛选与分页、带调用方执行器的仓储操作 |
 | [src/indexes/mod.rs](src/indexes/mod.rs) | 组合根调用的 `indexes::ensure`，索引定义留在本域 |
 
@@ -46,7 +46,7 @@
 
 ### 依赖与协作边界
 
-术语与统一分工见[总索引](../../README.md#代码中常见名称的含义)。本域拥有实体、集合、索引和单域用例。常规、构建和测试依赖均遵循领域边界：可使用共享基础库及 `erp-identity` 的公开身份与授权服务，不直接依赖其他业务领域、编排或应用。[服务端接线](../../../application/core/src/wiring/party.rs)把 `PartyAuditPort` 接到审计域，把 `SupplierRolePort` 接到供应商账户事实；不要在本域直接访问外域集合，也不要在客户、供应商流程复制敏感资料编解码。
+术语与统一分工见[总索引](../../README.md#代码中常见名称的含义)。本域拥有实体、集合、索引和单域用例。常规、构建和测试依赖均遵循领域边界：使用共享基础库、`erp-identity` 的公开身份与授权服务以及 `erp-audit` 的业务审计写入口。业务修改和成功审计复用同一个 `Executor`。[服务端接线](../../../crates/orchestration/erp-master-data/src/party_wiring.rs)把 `SupplierRolePort` 接到供应商账户事实。敏感资料编解码由主体域维护，客户和供应商流程共用。
 
 | 边界 | 分工 |
 | --- | --- |

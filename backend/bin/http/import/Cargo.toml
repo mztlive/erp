@@ -7,7 +7,6 @@ autotests = false
 [dependencies]
 application-core = { workspace = true }
 axum = { workspace = true }
-erp-app = { workspace = true }
 erp-data-import = { workspace = true }
 erp-http-core = { workspace = true }
 erp-identity = { workspace = true }

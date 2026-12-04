@@ -6,7 +6,7 @@ use erp_core::ids::PartyId;
 use serde::{Deserialize, Serialize};
 use validator::Validate;
 
-use super::{SortDir, normalize_sort};
+use super::{PageView, SortDir, normalize_sort};
 use crate::entity::customer::{AssignmentRole, CustomerAccount, CustomerAccountStatus, CustomerAssignment};
 use crate::error::Result;
 
@@ -38,7 +38,8 @@ impl CustomerScope {
     // * `requested` - 页面请求的目录范围
     //
     // 返回命中原因标签，保证包含请求范围。
-    pub(crate) fn tags_for(
+    /// 根据客户关系及本次查询范围生成列表标签。
+    pub fn tags_for(
         assignments: &[CustomerAssignment],
         owner_user_id: Option<&str>,
         actor_user_id: &str,
@@ -61,7 +62,7 @@ impl CustomerScope {
 
 /// 归一化后的客户角色列表查询参数。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CustomerListQuery {
+pub struct CustomerListQuery {
     /// 当前负责人精确身份条件。
     pub owner_user_ids: Option<application_core::QueryIds>,
     /// 当前主负责人所属组织，只收窄授权结果。
@@ -209,7 +210,8 @@ impl CustomerView {
     //
     // 返回待 hydrate 的客户视图。
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn from_account_parts(
+    /// 从授权查询返回的客户账户投影构造基础视图。
+    pub fn from_account_parts(
         id: String,
         party_id: String,
         customer_no: String,
@@ -296,7 +298,8 @@ impl CustomerListParams {
     // 返回不依赖仓储类型的规范化查询参数。
     //
     // 排序字段不在白名单、排序方向非法，或 `include_descendants` 为真但未提供 `org_unit_ids` 时返回 `ValidationError`。
-    pub(crate) fn normalized(&self) -> Result<CustomerListQuery> {
+    /// 校验筛选结构并归一化列表参数。
+    pub fn normalized(&self) -> Result<CustomerListQuery> {
         let (sort_by, sort_dir) = normalize_sort(&self.sort_by, &self.sort_dir, CUSTOMER_SORT_FIELDS)?;
         if self.include_descendants == Some(true) && self.org_unit_ids.is_none() {
             return Err(crate::error::messages::customer::selection_organization_invalid());
@@ -317,6 +320,24 @@ impl CustomerListParams {
             },
         })
     }
+}
+
+/// 列表响应保持分页、归属口径与授权时点，不传输负责销售候选。
+#[derive(Serialize)]
+pub struct CustomerListView {
+    /// 分页结果。
+    #[serde(flatten)]
+    pub data: PageView<CustomerView>,
+    /// 当前客户主负责人口径，不代表组织隔离已生效。
+    pub ownership_basis: &'static str,
+    /// 跨页与导出必须原样回传的范围版本。
+    pub scope_version: String,
+    /// 授权解析时点。
+    pub as_of: String,
+    /// 保留响应合同；空结果由完整授权查询产生。
+    pub empty_reason: Option<&'static str>,
+    /// 当前客户范围口径摘要，不含内部授权证明。
+    pub scope_summary: &'static str,
 }
 
 #[cfg(test)]

@@ -9,7 +9,8 @@ pub mod read;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_app::wiring::{offering_access, scoped_offering_service};
+
+use erp_approval_runtime::supplier_catalog::{offering_access, scoped_offering_service};
 use erp_http_core::http::errors::{Error, Result};
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
@@ -61,7 +62,7 @@ pub async fn create(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<CreateSupplierOfferingRequest>,
 ) -> Result<CreateSupplierOfferingResult> {
-    let result = erp_app::wiring::scoped_offering_process(
+    let result = erp_approval_runtime::supplier_catalog::scoped_offering_process(
         state.application().db(),
         state.application().authorization(),
     )
@@ -79,7 +80,7 @@ pub async fn revise(
     Path(id): Path<String>,
     Json(req): Json<ReviseSupplierOfferingRequest>,
 ) -> Result<ReviseSupplierOfferingResult> {
-    let result = erp_app::wiring::scoped_offering_process(
+    let result = erp_approval_runtime::supplier_catalog::scoped_offering_process(
         state.application().db(),
         state.application().authorization(),
     )
@@ -96,7 +97,7 @@ pub async fn update_availability(
     Path(id): Path<String>,
     Json(req): Json<UpdateSupplierOfferingAvailabilityRequest>,
 ) -> Result<UpdateSupplierOfferingAvailabilityResult> {
-    let result = erp_app::wiring::scoped_offering_process(
+    let result = erp_approval_runtime::supplier_catalog::scoped_offering_process(
         state.application().db(),
         state.application().authorization(),
     )
@@ -112,7 +113,7 @@ pub async fn complete_supply_exception_task(
     Path(id): Path<String>,
     Json(req): Json<CompleteSupplierSupplyExceptionTaskRequest>,
 ) -> Result<CompleteSupplierSupplyExceptionTaskResult> {
-    let result = erp_app::wiring::scoped_offering_process(
+    let result = erp_approval_runtime::supplier_catalog::scoped_offering_process(
         state.application().db(),
         state.application().authorization(),
     )

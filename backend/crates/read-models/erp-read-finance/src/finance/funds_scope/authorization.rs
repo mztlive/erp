@@ -242,7 +242,7 @@ impl FundsAccess {
         include_descendants: bool,
         executor: &mut dyn Executor,
     ) -> Result<BTreeSet<String>> {
-        self.scope.expand_org_units(org_unit_ids, include_descendants, executor).await.map_err(Error::from)
+        self.scope.expand_org_units(org_unit_ids, include_descendants, executor).await
     }
 }
 

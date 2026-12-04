@@ -51,7 +51,7 @@
 ### 仓储、索引与读取边界
 
 - [`LegacyImportExt`](src/repository/extensions/legacy_import.rs) 提供 `legacy_import_batches`、`legacy_import_rows`、`legacy_import_confirmations` 的集合访问器。单集合操作复用 `persistence_core::Repository`；更新按 `id + version` 做乐观锁。批次连同明细创建、[按批次限定应用行范围](src/repository/legacy_import/apply_scope.rs)、[失败行写回](src/repository/legacy_import/failed_retry.rs)和[旧确认失效写回](src/repository/legacy_import/supersede_batch.rs)均复用调用方传入的 `Executor`，仓储不另开事务。
-- [列表仓储](src/repository/legacy_import/projected.rs)用相同筛选条件分页和计数，只读取展示所需字段，明细列表不返回规范化载荷。[批次列表与详情](src/service/legacy_import/query.rs)要求调用方提供快照，明细列表由服务建立快照；同一快照内完成授权和读取。批次详情用批次号通过 `BulkJobFactsPort` 补齐后台任务 ID，[服务端适配器](../../../application/core/src/wiring/import.rs)负责接线；[`import_center` 读模型](../../read-models/erp-read-import/src/import_center.rs)在原快照中补齐来源系统名称。
+- [列表仓储](src/repository/legacy_import/projected.rs)用相同筛选条件分页和计数，只读取展示所需字段，明细列表不返回规范化载荷。[批次列表与详情](src/service/legacy_import/query.rs)要求调用方提供快照，明细列表由服务建立快照；同一快照内完成授权和读取。批次详情用批次号通过 `BulkJobFactsPort` 补齐后台任务 ID，[服务端适配器](../../../crates/domains/erp-import/src/service/legacy_import/bulk_jobs.rs)负责接线；[`import_center` 读模型](../../read-models/erp-read-import/src/import_center.rs)在原快照中补齐来源系统名称。
 - [索引](src/indexes/legacy_import.rs)约束批次号、批内来源行身份、每轮试算的责任范围和工作项身份；[回执索引](src/indexes/command_receipt.rs)保证命令及成功事件关联唯一。现有行索引声明 30 天诊断保留期，但 `created_at` 存为秒级整数，不会触发 MongoDB 的 BSON Date TTL，不能依赖该索引自动清理失败诊断。
 
 ### 命令回执与重放

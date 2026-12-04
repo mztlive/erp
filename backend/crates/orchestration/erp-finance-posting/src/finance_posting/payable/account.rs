@@ -96,7 +96,7 @@ async fn created_account_view(
     executor: &mut dyn Executor,
 ) -> Result<PayableAccountView> {
     authorization.require(actor, &payable::ACCOUNT_CREATE, AccessTarget::Operation, executor).await?;
-    Ok(read.payable_account_view(id.to_owned(), true, executor).await?)
+    read.payable_account_view(id.to_owned(), true, executor).await
 }
 
 #[cfg(test)]

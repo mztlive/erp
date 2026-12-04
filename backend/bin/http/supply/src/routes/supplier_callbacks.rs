@@ -10,6 +10,7 @@ use erp_core::common::time::Instant;
 use erp_http_core::http::errors::Error;
 use erp_http_core::http::rate_limit::RateLimiter;
 use erp_http_core::http::state::HttpState;
+use erp_supplier_wiring::SupplierWiring;
 use erp_supply::entity::supplier_api::SupplierConnectorType;
 use erp_supply::ports::connector::callback::CallbackRequest;
 
@@ -28,6 +29,7 @@ fn callback_router<S: Clone + Send + Sync + 'static>(endpoint: MethodRouter<S>) 
 
 async fn receive(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(limiter): Extension<RateLimiter>,
     Path((protocol, connection_id, _kind)): Path<(SupplierConnectorType, String, String)>,
     OriginalUri(uri): OriginalUri,
@@ -45,7 +47,10 @@ async fn receive(
         body: &body,
         received_at: Instant::now(),
     };
-    let reply = state.application().receive_supplier_callback(protocol, &connection_id, &request).await?;
+    let reply = suppliers
+        .services(state.application())
+        .receive_supplier_callback(protocol, &connection_id, &request)
+        .await?;
     let status = StatusCode::from_u16(reply.status).map_err(|_| Error::invalid_supplier_response_status())?;
     Ok((status, [(header::CONTENT_TYPE, reply.content_type)], reply.body).into_response())
 }

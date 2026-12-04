@@ -1,4 +1,6 @@
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_identity::AccessTarget;
 use erp_permissions::catalog;
 use persistence_core::{Executor, Transactional};
@@ -139,14 +141,14 @@ impl CatalogService {
             category.set_parent(parent_change.parent_category_id, actor.id())?;
         }
 
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "product_category.update",
             "product_category",
             category.base.id.clone(),
         )?;
         self.db.product_categories().update(&mut category, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(category.into())
     }
 
@@ -196,14 +198,14 @@ impl CatalogService {
         self.ensure_parent_chain_ok(&category.base.id, req.parent_category_id.as_ref(), executor).await?;
 
         category.set_parent(req.parent_category_id, actor.id())?;
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "product_category.move",
             "product_category",
             category.base.id.clone(),
         )?;
         self.db.product_categories().update(&mut category, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(category.into())
     }
 
@@ -245,14 +247,14 @@ impl CatalogService {
             return Err(crate::error::messages::catalog::delete_disallowed());
         }
 
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "product_category.delete",
             "product_category",
             category.base.id.clone(),
         )?;
         self.db.product_categories().soft_delete(&mut category, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(())
     }
 

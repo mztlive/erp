@@ -54,7 +54,6 @@ impl ProductImportProcess {
             actor.clone(),
         )
         .await
-        .map_err(Error::from)
         {
             Ok(_) => {
                 Ok(RowImportOutcome::new("商品已存在，已补齐图片".into())

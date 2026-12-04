@@ -8,16 +8,14 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse, Response};
-use erp_app::wiring::errors::Error as ProcessError;
-use erp_app::wiring::workflow::work_item_service;
+use erp_approval_runtime::workflow::work_item_service;
 use erp_http_core::http::errors::{Error as HttpError, Result};
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
+use erp_query_error::Error as ProcessError;
 use erp_read_workbench::workbench::TaskQueue;
-use erp_read_workbench::{
-    Error as ReadModelError, FulfillmentQueueListParams, FulfillmentQueuePageView, WorkbenchReadService,
-};
+use erp_read_workbench::{FulfillmentQueueListParams, FulfillmentQueuePageView, WorkbenchReadService};
 use erp_workflow::entity::work_item::WorkItemType;
 use erp_workflow::service::work_item::read::{SearchOptions, WorkItemSearchParams};
 use erp_workflow::service::work_item::{
@@ -94,14 +92,6 @@ impl From<WorkflowError> for WorkItemActionError {
     // 沿用流程命令的 HTTP 错误分类。
     // 返回责任命令错误。
     fn from(error: WorkflowError) -> Self {
-        ProcessError::from(error).into()
-    }
-}
-
-impl From<ReadModelError> for WorkItemActionError {
-    // 沿用查询错误的统一 HTTP 分类。
-    // 返回责任命令错误。
-    fn from(error: ReadModelError) -> Self {
         ProcessError::from(error).into()
     }
 }

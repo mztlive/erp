@@ -43,18 +43,18 @@ use super::view::{ApprovalCommandView, OpenTaskSummary, map_command_view};
 use crate::entity::approval_integration::{ApprovalSubjectSnapshot, resolve_runtime_document_type};
 use crate::entity::document_registry::DocumentType;
 use crate::error::{Error, Result};
-use crate::ports::{UpgradeSubjectPort, WorkflowAuditPort};
+use crate::ports::{UpgradeSubjectPort, WorkflowAuditPort, WorkflowAuthorizationPort};
 use crate::repository::prelude::*;
 use crate::repository::{ApprovalIntegrationExt, BpmExt, WorkItemExt};
 use crate::service::approval::{ApprovalDomainActionPort, FailClosedApprovalActionPort};
 
 /// HTTP 面审批运行服务。
 #[derive(Clone)]
-pub struct ApprovalRuntimeService<A> {
+pub struct ApprovalRuntimeService {
     pub(crate) identity: SharedRbacService,
     pub(crate) authorization: Arc<AuthorizationService>,
     pub(crate) db: Database,
-    pub(crate) auth: A,
+    pub(crate) auth: Arc<dyn WorkflowAuthorizationPort>,
     action_port: Arc<dyn ApprovalDomainActionPort>,
     pub(crate) upgrade: Arc<dyn UpgradeSubjectPort>,
     pub(crate) audit: Arc<dyn WorkflowAuditPort>,
@@ -69,7 +69,7 @@ pub struct RuntimeAssigneeCandidate {
     pub name: String,
 }
 
-impl<A: crate::ports::WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
+impl ApprovalRuntimeService {
     /// 创建运行服务。
     /// 返回尚未由 P0-B 注入 AppState 的应用端口。
     ///
@@ -78,13 +78,13 @@ impl<A: crate::ports::WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
         db: Database,
         identity: SharedRbacService,
         authorization: Arc<AuthorizationService>,
-        auth: A,
+        auth: impl WorkflowAuthorizationPort,
     ) -> Self {
         Self::with_ports(
             db,
             identity,
             authorization,
-            auth,
+            Arc::new(auth),
             Arc::new(FailClosedApprovalActionPort),
             Arc::new(crate::ports::FailClosedUpgradeSubjectPort),
             Arc::new(crate::ports::FailClosedAuditPort),
@@ -99,7 +99,7 @@ impl<A: crate::ports::WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
         db: Database,
         identity: SharedRbacService,
         authorization: Arc<AuthorizationService>,
-        auth: A,
+        auth: Arc<dyn WorkflowAuthorizationPort>,
         action_port: Arc<dyn ApprovalDomainActionPort>,
         upgrade: Arc<dyn UpgradeSubjectPort>,
         audit: Arc<dyn WorkflowAuditPort>,

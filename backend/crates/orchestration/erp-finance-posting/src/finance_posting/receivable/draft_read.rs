@@ -34,7 +34,7 @@ impl ReceivableProcess {
                     let receipt = db.customer_receipts().find_by_id(&id, executor).await?.ok_or_else(
                         crate::errors::messages::finance_posting::load_customer_receipt_customer_not_found,
                     )?;
-                    Ok(financial_document_files(&db, &id, &receipt.receipt_no, executor).await?)
+                    financial_document_files(&db, &id, &receipt.receipt_no, executor).await
                 })
             })
             .await

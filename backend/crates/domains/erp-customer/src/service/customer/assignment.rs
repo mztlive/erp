@@ -6,9 +6,9 @@
 //! - 同一客户允许多名有效 `OWNER`；
 //! - 同一客户、用户、角色的有效期不得重叠。
 
-use std::sync::Arc;
-
 use application_core::{AuditActor, normalize_sort, page_or_default, page_size_or_default};
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::ids::CustomerAccountId;
 use erp_identity::{AccessTarget, AccountDirectoryService};
 use erp_permissions::{customer as customer_permissions, customer};
@@ -27,14 +27,14 @@ use crate::entity::customer::{
     CustomerAssignmentId, EndCustomerAssignment,
 };
 use crate::error::{Error, Result};
-use crate::ports::CustomerAuditPort;
+
 use crate::repository::prelude::*;
 use crate::repository::{CustomerAssignmentFilter, CustomerAssignmentRow, CustomerExt};
 
 /// 客户归属服务。
 pub struct CustomerAssignmentService {
     db: Database,
-    audit: Arc<dyn CustomerAuditPort>,
+
     accounts: AccountDirectoryService,
     access: CustomerAccess,
 }
@@ -43,12 +43,11 @@ impl CustomerAssignmentService {
     /// 组装客户归属服务，统一接入账号目录、授权和审计。新增或结束负责人关系时，由该服务核验客户更新资格。
     ///
     /// # 参数
-    /// * `audit` - 审计写入端口
     /// * `access` - 客户统一授权访问器
     ///
     /// 归属变更需要通过注入的访问器核验 `customer:update` 的数据范围。
-    pub fn new(db: Database, audit: Arc<dyn CustomerAuditPort>, access: CustomerAccess) -> Self {
-        Self { accounts: AccountDirectoryService::new(db.clone()), db, audit, access }
+    pub fn new(db: Database, access: CustomerAccess) -> Self {
+        Self { accounts: AccountDirectoryService::new(db.clone()), db, access }
     }
 
     /// 查询指定客户的人员归属，供客户详情分页展示。先在同一快照核验查看资格，再应用人员、角色和排序条件。
@@ -69,7 +68,7 @@ impl CustomerAssignmentService {
         params: &CustomerAssignmentListParams,
     ) -> Result<PageView<CustomerAssignmentView>> {
         let db = self.db.clone();
-        let service = Self::new(db.clone(), self.audit.clone(), self.access.clone());
+        let service = Self::new(db.clone(), self.access.clone());
         let actor = actor.clone();
         let customer_id = customer_id.to_owned();
         let params = params.clone();
@@ -180,7 +179,7 @@ impl CustomerAssignmentService {
     ) -> Result<Vec<CustomerAssignmentView>> {
         let new_assignment = command
             .into_assignment(CustomerAssignmentId::new(next_id()), CustomerAccountId::new(customer_id))?;
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "customer_assignment.assign",
             "customer_assignment",
@@ -189,7 +188,7 @@ impl CustomerAssignmentService {
 
         let db = self.db.clone();
         let client = db.client().clone();
-        let audit_port = self.audit.clone();
+
         let customer_id_for_tx = customer_id.to_string();
         let access = self.access.clone();
         let accounts = self.accounts.clone();
@@ -208,7 +207,7 @@ impl CustomerAssignmentService {
                     .await?;
 
                     persist_assign(&db, &customer_id_for_tx, &new_assignment, executor).await?;
-                    audit_port.persist(&audit, executor).await?;
+                    persist_prepared(&db, &audit, executor).await?;
                     Ok::<CustomerAssignment, crate::error::Error>(new_assignment)
                 })
             })
@@ -224,7 +223,7 @@ impl CustomerAssignmentService {
         command: EndCustomerAssignment,
         actor: &AuditActor,
     ) -> Result<Vec<CustomerAssignmentView>> {
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "customer_assignment.end",
             "customer_assignment",
@@ -233,7 +232,7 @@ impl CustomerAssignmentService {
 
         let db = self.db.clone();
         let client = db.client().clone();
-        let audit_port = self.audit.clone();
+
         let access = self.access.clone();
         let actor_for_tx = actor.clone();
         let customer_id_for_tx = customer_id.to_string();
@@ -253,7 +252,7 @@ impl CustomerAssignmentService {
                     let ended =
                         persist_end(&db, &access, &actor_for_tx, &customer_id_for_tx, &command, executor)
                             .await?;
-                    audit_port.persist(&audit, executor).await?;
+                    persist_prepared(&db, &audit, executor).await?;
                     Ok::<CustomerAssignment, crate::error::Error>(ended)
                 })
             })
@@ -376,7 +375,6 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
-    use crate::ports::FailClosedAuditPort;
 
     #[tokio::test]
     async fn assigning_checks_entry_before_customer_or_target_account_reads() {
@@ -449,7 +447,7 @@ mod tests {
             mongodb::Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1").await.unwrap();
         let db = client.database("customer_assignment_authorization");
         let access = CustomerAccess::new(db.clone(), unavailable_authorization());
-        let service = CustomerAssignmentService::new(db, Arc::new(FailClosedAuditPort), access);
+        let service = CustomerAssignmentService::new(db, access);
         let actor = AuditActor::new("actor".into(), "actor".into(), AccountKind::Admin);
         let params: CustomerAssignmentListParams = serde_json::from_value(serde_json::json!({})).unwrap();
 

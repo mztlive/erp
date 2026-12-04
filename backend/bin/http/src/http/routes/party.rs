@@ -164,7 +164,7 @@ mod tests {
     use crate::http::routes::admin;
 
     // 为主体路由单测初始化惰性客户端；测试只覆盖认证与参数边界，不访问 MongoDB 或 S3。
-    fn state() -> HttpState {
+    fn state() -> (HttpState, erp_resource_grants::ResourceGrantRuntime) {
         let config = Config::from_toml_str(
             r#"
             [xxl_job]
@@ -197,13 +197,15 @@ access_token = "test-token-123456"
             "http://127.0.0.1:1",
         ))
         .unwrap();
-        HttpState::new(db, SafeConfig::new(config), storage)
+        let (app, resource_grants) =
+            erp_runtime::assemble_fail_closed(db, SafeConfig::new(config), storage).unwrap();
+        (HttpState::from_application(app), resource_grants)
     }
 
     #[tokio::test]
     async fn settlement_directory_keeps_admin_authentication() {
-        let state = state();
-        let app = admin::routes(state.clone()).with_state(state);
+        let (state, resource_grants) = state();
+        let app = admin::routes(state.clone(), resource_grants).with_state(state);
         for path in ["/settlement-parties", "/settlement-parties/selected?ids=company"] {
             let response =
                 app.clone().oneshot(Request::builder().uri(path).body(Body::empty()).unwrap()).await.unwrap();
@@ -213,7 +215,7 @@ access_token = "test-token-123456"
 
     #[tokio::test]
     async fn authenticated_directory_reaches_validation_without_rbac_subject_or_roles() {
-        let state = state();
+        let (state, _) = state();
         let app = routes()
             .layer(Extension(AuditActor::new("user".into(), "user".into(), AccountKind::Admin)))
             .with_state(state);

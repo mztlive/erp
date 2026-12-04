@@ -26,7 +26,7 @@ pub async fn sales_recover(
     Query(params): Query<InquiryRecoveryParams>,
 ) -> Result<Option<InquiryMutationView>> {
     Ok(ApiResponse::ok_with_data(
-        state.application().sales_inquiry_process().recover(&actor, &id, &params.action, &key).await?,
+        super::inquiry_process(&state).recover(&actor, &id, &params.action, &key).await?,
     ))
 }
 
@@ -39,9 +39,7 @@ pub async fn sales_create_recover(
     Extension(actor): Extension<AuditActor>,
     Path(key): Path<String>,
 ) -> Result<Option<InquiryMutationView>> {
-    Ok(ApiResponse::ok_with_data(
-        state.application().sales_inquiry_process().recover(&actor, "", "create", &key).await?,
-    ))
+    Ok(ApiResponse::ok_with_data(super::inquiry_process(&state).recover(&actor, "", "create", &key).await?))
 }
 
 /// 查询本人采购询价命令的安全结果，不恢复历史任务操作权。
@@ -55,6 +53,6 @@ pub async fn procurement_recover(
     Query(params): Query<InquiryRecoveryParams>,
 ) -> Result<Option<InquiryMutationView>> {
     Ok(ApiResponse::ok_with_data(
-        state.application().sales_inquiry_process().recover(&actor, &id, &params.action, &key).await?,
+        super::inquiry_process(&state).recover(&actor, &id, &params.action, &key).await?,
     ))
 }

@@ -49,7 +49,7 @@
 
 ## 任务统一授权
 
-应用在[授权组合根](../../../application/core/src/wiring/authorization/mod.rs)登记固定的 `work_item:list`、`work_item:detail`、`work_item:manage` 映射和对象事实；`WorkItemReadService::new` 接收已装配的 `AuthorizationService`。权限规则由 identity 解释，调用方不传入自定义政策或 Mapping。
+应用在[授权组合根](../../../application/auth-wiring/src/lib.rs)登记固定的 `work_item:list`、`work_item:detail`、`work_item:manage` 映射和对象事实；`WorkItemReadService::new` 接收已装配的 `AuthorizationService`。权限规则由 identity 解释，调用方不传入自定义政策或 Mapping。
 
 | 入口 | 授权执行 |
 | --- | --- |

@@ -223,3 +223,23 @@ pub(crate) fn supplier_credential_reference_options_unavailable() -> Error {
 pub(crate) fn supplier_business_profile_reference_options_unavailable() -> Error {
     Error::BusinessLogicError("暂时无法获取商务配置选项，请联系管理员核对供应商设置".into())
 }
+
+pub(crate) fn load_detail_facts_supplier_not_found() -> Error {
+    Error::NotFound("供应商关联的企业主体不存在".into())
+}
+
+pub(crate) fn read_supplier_unreadable() -> Error {
+    Error::ValidationError("当前无法读取一致的供应商列表，请刷新后重试".into())
+}
+
+pub(crate) fn supplier_query_limit_exceeded() -> Error {
+    Error::ValidationError("供应商查询超过上限，请收窄搜索或负责人条件".into())
+}
+
+pub(crate) fn system_time_invalid() -> Error {
+    Error::Internal("系统时间非法".into())
+}
+
+pub(crate) fn supplier_not_found() -> Error {
+    Error::NotFound("供应商不存在".into())
+}

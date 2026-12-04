@@ -5,6 +5,8 @@ mod identity;
 use std::sync::Arc;
 
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::AccountKind;
 use erp_core::common::time::BusinessDate;
 use persistence_core::Transactional;
@@ -28,7 +30,7 @@ impl PartyService {
         let seeds = BuiltinCompany::all()?;
         let service = Self {
             db: self.db.clone(),
-            audit: self.audit.clone(),
+
             supplier_roles: self.supplier_roles.clone(),
             authorization: self.authorization.clone(),
         };
@@ -47,13 +49,13 @@ impl PartyService {
                             service.sync_company_facts(&seed, &party, &codec, today, executor).await?;
 
                         if identity_changed || facts_changed {
-                            let audit = service.audit.resource_log(
+                            let audit = PreparedBusinessAudit::resource(
                                 actor.clone(),
                                 "company.bootstrap",
                                 "party",
                                 party.base.id.clone(),
                             )?;
-                            service.audit.persist(&audit, executor).await?;
+                            persist_prepared(&service.db, &audit, executor).await?;
                             changed += 1;
                         }
                     }

@@ -15,7 +15,7 @@ use erp_workflow::WorkItemService;
 use erp_workflow::ports::WorkflowAuditPort;
 
 /// 仅供演示数据入口使用的已装配服务，禁止普通业务库依赖本合同。
-pub struct DemoRuntimePorts<A> {
+pub struct DemoRuntimePorts {
     /// 主体读写服务。
     pub party: PartyService,
     /// 当前范围、审计和文件资产均已注入的商品服务。
@@ -37,9 +37,7 @@ pub struct DemoRuntimePorts<A> {
     /// 已装配显式范围目标校验的身份服务。
     pub scopes: AccessControlService,
     /// 财务责任规则与资格服务。
-    pub work_items: WorkItemService<A>,
-    /// 工作流资格 Port，不导入具体实现。
-    pub workflow_auth: A,
+    pub work_items: WorkItemService,
     /// 工作流审计 Port。
     pub workflow_audit: Arc<dyn WorkflowAuditPort>,
     /// 已装配范围与工作项合同的供给命令。

@@ -139,8 +139,7 @@ impl ReceivableProcess {
                 let unknown = matches!(error, Error::OutcomeUnknown(_));
                 let lookup = FinanceCommandReceiptService::new(self.db.clone())
                     .committed_resource_id(receipt, &mut NoTransaction)
-                    .await
-                    .map_err(Error::from);
+                    .await;
                 let recovered = recovered_resource(error, lookup)?;
                 (recovered.id, has_pending && unknown, recovered.original_unknown)
             },
@@ -445,7 +444,7 @@ async fn created_invoice_result(
     executor: &mut dyn Executor,
 ) -> Result<InvoiceView> {
     authorization.require(actor, &receivable::INVOICE_CREATE, AccessTarget::Operation, executor).await?;
-    Ok(ReceivableService::new(db.clone()).invoice_detail_with_executor(id, executor).await?)
+    ReceivableService::new(db.clone()).invoice_detail_with_executor(id, executor).await
 }
 
 #[cfg(test)]

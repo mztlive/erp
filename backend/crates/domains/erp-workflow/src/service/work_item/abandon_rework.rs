@@ -11,7 +11,7 @@ use super::{WorkItemMutationOutcome, WorkItemService};
 use crate::Result;
 use crate::entity::work_item::{WorkItem, WorkItemStatus, WorkItemType};
 use crate::entity::work_item_command::{WorkItemCommandReceipt, WorkItemCommandResult};
-use crate::ports::{PreparedWorkflowAudit, WorkflowAuditOperation, WorkflowAuthorizationPort};
+use crate::ports::{PreparedWorkflowAudit, WorkflowAuditOperation};
 use crate::repository::prelude::*;
 use crate::repository::{WorkItemCommandExt, WorkItemCommandRepositoryExt, WorkItemExt};
 
@@ -23,7 +23,7 @@ pub struct AbandonApprovalReworkRequest {
     pub reason: String,
 }
 
-impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
+impl WorkItemService {
     /// 原提交人关闭自己的驳回待处理任务。
     /// 写入或同载荷回放时返回任务ID；单据仍保留已驳回及编辑重提资格。
     ///

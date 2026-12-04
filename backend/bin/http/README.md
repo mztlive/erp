@@ -25,18 +25,20 @@ cargo run -p erp-worker --bin erp-worker -- --config-path ./config.worker.local.
 | `bin/http/{approvals,commerce,platform,supply,trade,import}/` | 业务 HTTP 路由和协议处理 |
 | `bin/worker/src/` | 注册后台任务，提供探针和 XXL-JOB 协议，监督和排空任务 |
 | `application/runtime/` | 日志和配置、基础资源、共享索引初始化、更新监听、停止信号与排空时限 |
-| `application/core/` | 共享应用资源、业务服务工厂、统一授权装配 |
+| `application/core/` | 进程共享资源及授权、审批、通知句柄 |
+| `application/auth-wiring/` | 启动时注册并校验全量授权事实和映射 |
+| `application/supplier-wiring/` | 供应商协议及其 HTTP、Worker 入口的专用装配 |
 | `application/{import,flow,approval-dispatch,timeline-access}/` | 导入、逆向流程、审批分派和时间线的专用装配 |
 
 1. HTTP 和 Worker 各自维护运行入口，独立依赖应用装配。
-2. 共享应用装配持有 Service、Process、ReadModel 和 Port。协议适配和任务生命周期归各自入口。
-3. `HttpState` 持有 HTTP 专属缓存与请求任务边界，通过 `application()` 访问业务装配。Worker 直接使用 `Application`。
+2. 启动组合根构造共享资源和端口。业务入口按需构造所属领域 Service、Process 和 ReadModel。
+3. `HttpState` 持有 HTTP 专属缓存与请求任务边界，通过 `application()` 访问共享状态。Worker 直接使用 `Application`。
 4. Handler 只提取协议输入、传递已认证身份、调用用例并包装响应。单域用例归拥有领域，跨域写入归所属编排库，跨域读取调用 `crates/read-models/` 下对应业务 crate 的公开入口。
-5. HTTP 和 worker 各自在启动时调用 `wiring::authorization::build(db, rbac)`，将完整校验后的 `Arc<AuthorizationService>` 保存在 `Application`。`authorization()` 只克隆该 `Arc`；业务工厂注入同一实例。共享服务不得保存请求身份、事务、候选对象或授权结果。
+5. HTTP 和 worker 启动时由 `erp-runtime` 调用 `erp_auth_wiring::build(db, rbac)`，将完整校验后的 `Arc<AuthorizationService>` 注入 `Application`。`authorization()` 只克隆该 `Arc`；业务工厂注入同一实例。共享服务不得保存请求身份、事务、候选对象或授权结果。
 
 ## 记录读取授权装配
 
-`Application` 在启动时以数据库、共享授权服务及财务事实端口装配 [`ResourceGrantRuntime`](../../crates/orchestration/erp-resource-grants/src/lib.rs)，通过 [`resource_grants()`](../../application/core/src/wiring/application.rs) 提供轻量句柄。HTTP 使用其维护入口；[`erp-worker`](../worker/src/resource_grants.rs) 使用 `tick` 单轮领取及发布，按游标调用 `reconcile` 做有界对账，并通过 `health` 观测队列。CLI 可按需单向复用 `erp_app::wiring`，保持独立命令运行时。
+`erp-runtime` 在启动时以数据库、共享授权服务及财务事实端口装配记录授权运行时，并将它注入记录授权路由及 Worker。HTTP 使用其维护入口。Worker 使用 `tick` 单轮领取及发布，按游标调用 `reconcile` 做有界对账，并通过 `health` 观测队列。 [ResourceGrantRuntime](../../crates/orchestration/erp-resource-grants/src/lib.rs) [Worker 入口](../worker/src/resource_grants.rs)
 
 业务用例在原事务追加正式批准、任务转派或订单审批分配事件。[工作项与开票取证](../../crates/domains/erp-workflow/src/authorization/record_grants/mod.rs) 通过工作流快照与财务事实端口取证，[`rules.rs`](../../crates/domains/erp-workflow/src/authorization/record_grants/rules.rs) 验证关联及正式分配。`erp-identity` 持有队列与授权记录，由 `ResourceGrantService::apply_source` 在同一事务复核领取、应用授权并完成事件。发布提交结果未知时保留原租约，恢复时检查事件是否已完成。完整职责见 [ERP 权限系统设计](../../../docs/authorization-system-design.md#记录读取授权的生成与使用)。
 

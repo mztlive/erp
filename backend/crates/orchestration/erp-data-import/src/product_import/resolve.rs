@@ -157,8 +157,7 @@ impl ProductImportProcess {
             },
             actor.clone(),
         )
-        .await
-        .map_err(Error::from);
+        .await;
         let id = match created {
             Ok(view) => ProductCategoryId::new(view.id),
             Err(Error::ConflictError(_)) => self.read_category_after_conflict(name).await?,

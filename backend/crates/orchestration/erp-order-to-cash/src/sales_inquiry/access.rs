@@ -177,7 +177,6 @@ impl SalesInquiryAccess {
         ProcurementInquiryEligibility::new(self.db.clone(), self.authorization.clone())
             .assignment_owner(owner, executor)
             .await
-            .map_err(Error::from)
     }
 
     /// 证明采购任务动作权限，不解析普通人员或销售数据范围。
@@ -198,7 +197,7 @@ impl SalesInquiryAccess {
                 erp_procure_to_pay::Error::Forbidden(_) => {
                     crate::errors::messages::sales_inquiry::inquiry_permission_forbidden()
                 },
-                other => other.into(),
+                other => other,
             })
     }
 }

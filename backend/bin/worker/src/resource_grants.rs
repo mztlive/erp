@@ -1,15 +1,14 @@
 //! 随独立 worker 启停，发布中的事务必须完成后再退出。
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use erp_app::wiring::Application;
+use erp_resource_grants::ResourceGrantRuntime;
 use id_generator::next_id;
 use tokio::sync::watch;
 
 // 运行授权消费及有界对账，停止后排空当前事务。
 // 收到停止信号后结束循环。
 // 轮次错误记录后重试，panic 由进程监督器检测。
-pub(super) async fn run(state: Application, mut stop: watch::Receiver<bool>) {
-    let grants = state.resource_grants();
+pub(super) async fn run(grants: ResourceGrantRuntime, mut stop: watch::Receiver<bool>) {
     let mut cursor = None;
     let mut rounds = 0_u64;
     loop {

@@ -5,6 +5,7 @@ edition = "2024"
 autotests = false
 
 [dependencies]
+erp-query-error = { workspace = true }
 erp-read-supplier = { workspace = true }
 application-core = { workspace = true }
 async-trait = { workspace = true }

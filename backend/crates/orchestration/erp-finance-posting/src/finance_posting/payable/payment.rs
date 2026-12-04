@@ -218,7 +218,7 @@ impl PayableProcess {
                 let recovered = FinanceCommandReceiptService::new(self.db.clone())
                     .committed_resource_id(command_receipt, &mut NoTransaction)
                     .await;
-                let recovered = recovered_resource(error, recovered.map_err(Error::from))?;
+                let recovered = recovered_resource(error, recovered)?;
 
                 return Ok(read_payment_result(
                     self.authorized_payment_detail(&recovered.id, authority),
@@ -269,7 +269,7 @@ impl PayableProcess {
                     )
                     .await?;
 
-                    read.supplier_payment_detail_with_executor(&id, executor).await.map_err(Error::from)
+                    read.supplier_payment_detail_with_executor(&id, executor).await
                 })
             })
             .await

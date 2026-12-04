@@ -19,7 +19,6 @@ use persistence_core::Executor;
 use validator::Validate;
 
 use crate::Result;
-use crate::errors::map_audit_to_support;
 
 /// 业务事务开始前构造、等待与聚合一起持久化的文件。
 #[derive(Debug)]
@@ -116,7 +115,8 @@ impl PendingAttachmentBatch for PendingFileAssets {
 
     async fn persist(&self, db: &Database, executor: &mut dyn Executor) -> erp_support::Result<()> {
         db.file_assets().create_many_ordered(&self.assets, executor).await?;
-        persist_logs(db, &self.audits, executor).await.map_err(map_audit_to_support)
+        persist_logs(db, &self.audits, executor).await?;
+        Ok(())
     }
 
     fn content_manifest(&self) -> Vec<PendingFileContent> {

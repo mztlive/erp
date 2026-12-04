@@ -9,7 +9,6 @@ use erp_identity::{
 };
 use erp_party::PartyStatus;
 use erp_permissions::demo_master_data;
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use persistence_core::{Executor, ReadExecutor, Transactional};
 use storage::S3Storage;
 
@@ -65,11 +64,11 @@ pub struct DemoStatus {
     pub removed: DemoCounts,
 }
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     /// 绑定目标数据库、已装配的业务端口、共享授权、演示配置及受控图片存储和指纹密钥，供应用注入演示入口；构造不执行写入。
     pub fn new(
         db: mongodb::Database,
-        ports: DemoRuntimePorts<A>,
+        ports: DemoRuntimePorts,
         identity: SharedRbacService,
         authorization: Arc<AuthorizationService>,
         enabled: bool,

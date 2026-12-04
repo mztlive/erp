@@ -4,14 +4,12 @@ use erp_core::money::Rate;
 use serde::Serialize;
 
 use super::list::SupplierQualificationHealth;
-use super::reveal::SupplierSensitiveFieldView;
 use crate::entity::supplier::{
     CapabilityCode, CapabilityStatus, InvoiceType, QualificationStatus, QualificationType,
     ReconciliationCycle, SettlementMode, SupplierAccount, SupplierAccountStatus, SupplierCapability,
     SupplierCapabilityId, SupplierCommercialProfileRevision, SupplierQualification, SupplierRating,
     SupplierRatingRevision,
 };
-use crate::ports::{PartyAddressFact, PartyBankAccountFact, PartyContactFact, PartyTaxProfileFact};
 
 /// 供应商角色响应视图（列表用，契约形状对齐 `supplier_account` 投影行）。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -91,35 +89,6 @@ impl From<SupplierAccount> for SupplierView {
     }
 }
 
-/// 供应商角色详情视图；当前主体名称与商务资料已由账户投影内联。
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct SupplierDetailView {
-    /// 供应商角色响应视图。
-    #[serde(flatten)]
-    pub account: SupplierView,
-    /// 主体状态。
-    pub party_status: crate::ports::PartyStatusFact,
-    /// 统一社会信用代码。
-    pub unified_credit_code: Option<String>,
-    /// 联系人事实行。
-    pub contacts: Vec<PartyContactFact>,
-    /// 地址事实行（地址正文通过敏感字段揭示接口读取）。
-    pub addresses: Vec<PartyAddressFact>,
-    /// 税务事实行。
-    pub tax_profiles: Vec<PartyTaxProfileFact>,
-    /// 银行账户摘要；不返回账号明文。
-    pub bank_accounts: Vec<PartyBankAccountFact>,
-    /// 供应商能力。
-    pub capabilities: Vec<SupplierCapabilityView>,
-    /// 供应商资质及其适用能力。
-    pub qualifications: Vec<SupplierQualificationView>,
-    /// 供应商评级历史。
-    pub ratings: Vec<SupplierRatingView>,
-    /// 商务资料历史。
-    pub commercial_profiles: Vec<CommercialProfileView>,
-    /// 当前默认敏感字段的掩码与短时揭示令牌。
-    pub sensitive_fields: Vec<SupplierSensitiveFieldView>,
-}
 /// 商务结算版本响应视图（契约形状对齐投影行）。
 ///
 /// 列表与详情均由当前商务资料实体映射；签约/付款主体名称由 Service 按主体
@@ -192,10 +161,8 @@ impl From<SupplierCommercialProfileRevision> for CommercialProfileView {
 }
 
 impl CommercialProfileView {
-    // 回填签约/付款主体的当前法定名称。
-    // 列表装配与详情装配共用本实现；缺失当前名称时保持 `None`。
-    // 视图在原地更新。
-    pub(crate) fn fill_entity_names(&mut self, names: &HashMap<String, String>) {
+    /// 回填签约和付款主体的当前法定名称，缺少修订时保持空值。
+    pub fn fill_entity_names(&mut self, names: &HashMap<String, String>) {
         self.signing_entity_name =
             self.signing_entity_party_id.as_ref().and_then(|party_id| names.get(party_id)).cloned();
         self.payment_entity_name =

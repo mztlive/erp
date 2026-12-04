@@ -43,7 +43,7 @@ pub struct SupplierAccountRow {
 
 impl SupplierAccountRow {
     // 把内存中的账户转成列表仓储使用的投影行，保留实际责任归属和当前商务指针，不读取关联事实。
-    pub(crate) fn from_account(supplier: &SupplierAccount) -> Self {
+    pub fn from_account(supplier: &SupplierAccount) -> Self {
         Self {
             id: supplier.base.id.clone(),
             party_id: supplier.party_id.to_string(),
@@ -392,7 +392,7 @@ impl<'a> SupplierRepository<'a> {
     }
 
     /// 按供应商账号 ID 批量读取未删除账号到企业主体的关联。
-    /// 主体法定名称由消费方 `PartyFactsPort` 组装；本方法只返回本域`supplier_accounts` 的账号-主体投影。
+    /// 主体法定名称由消费方读模型组装；本方法只返回本域`supplier_accounts` 的账号-主体投影。
     /// 缺失账号或已软删除时不生成键。
     /// 返回供应商账号 ID 到主体 ID 的映射。
     /// 当任一批量查询或投影反序列化失败时返回错误。

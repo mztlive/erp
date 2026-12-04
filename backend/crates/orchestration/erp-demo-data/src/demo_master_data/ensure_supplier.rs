@@ -4,7 +4,6 @@ use application_core::AuditActor;
 use erp_core::ids::PartyId;
 use erp_supplier::repository::SupplierProfileCommandRepositoryExt;
 use erp_supplier::{HandoverSupplierRequest, SaveSupplierProfileRequest, SupplierExt};
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use persistence_core::ReadExecutor;
 
 use super::ensure_dictionary::EnsureOutcome;
@@ -12,7 +11,7 @@ use super::plan::DemoStep;
 use super::{DemoMasterDataProcess, lifecycle, record, spec};
 use crate::{Error, Result};
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     // 用实际公司主体和采购岗位执行供应商种子；重试优先恢复原创建回执对应的供应商。
     // 缺少前置岗位或公司时返回提示，回执失效、写入或登记失败时停止。
     pub(super) async fn ensure_supplier(
@@ -39,7 +38,6 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
             .suppliers
             .create(supplier_request(request, maintainer.id(), company_party_id), actor)
             .await
-            .map_err(Error::from)
         {
             Ok(view) => view,
             Err(Error::ValidationError(message) | Error::Forbidden(message)) => {

@@ -2,6 +2,8 @@
 
 use application_core::AuditActor;
 use entity_core::BaseModel;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::common::time::BusinessDate;
 use erp_identity::AccessTarget;
 use erp_permissions::contract;
@@ -153,14 +155,14 @@ impl ContractTemplateService {
             contract_no,
         };
 
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "contract_application.apply",
             "contract_application",
             application.base.id.clone(),
         )?;
         self.db.contract_applications().create(&application, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(application.into())
     }
 
@@ -213,13 +215,13 @@ impl ContractTemplateService {
                         .ok_or_else(crate::error::messages::template::contract_not_found_or_inaccessible)?;
                     let template = service.template(&application.template_id, executor).await?;
 
-                    let audit = service.audit.resource_log(
+                    let audit = PreparedBusinessAudit::resource(
                         actor.clone(),
                         "contract_application.download",
                         "contract_application",
                         application.base.id,
                     )?;
-                    service.audit.persist(&audit, executor).await?;
+                    persist_prepared(&service.db, &audit, executor).await?;
                     Ok(TemplateDownloadSource {
                         object_key: template.object_key(),
                         contract_no: application.contract_no,
@@ -245,13 +247,13 @@ impl ContractTemplateService {
 
                     let template = service.template(&id, executor).await?;
 
-                    let audit = service.audit.resource_log(
+                    let audit = PreparedBusinessAudit::resource(
                         actor.clone(),
                         "contract_template.sample",
                         "contract_template",
                         id,
                     )?;
-                    service.audit.persist(&audit, executor).await?;
+                    persist_prepared(&service.db, &audit, executor).await?;
                     Ok(TemplateDownloadSource {
                         object_key: template.object_key(),
                         contract_no: format!("{}-S-SAMPLE", template.group.prefix()),
@@ -274,7 +276,7 @@ mod authorization_tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
-    use crate::ports::{FailClosedAuditPort, SigningCompanyFact, SigningCompanyPort};
+    use crate::ports::{SigningCompanyFact, SigningCompanyPort};
 
     struct NoCompanies;
     #[async_trait]
@@ -291,7 +293,6 @@ mod authorization_tests {
                 .await
                 .unwrap()
                 .database("application_replay_unit"),
-            Arc::new(FailClosedAuditPort),
             Arc::new(NoCompanies),
             unavailable_authorization(),
         );

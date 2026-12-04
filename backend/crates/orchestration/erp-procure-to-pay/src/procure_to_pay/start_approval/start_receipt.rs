@@ -67,5 +67,4 @@ pub(crate) async fn replay_purchase_order_start_with_executor(
         executor,
     )
     .await
-    .map_err(Error::from)
 }

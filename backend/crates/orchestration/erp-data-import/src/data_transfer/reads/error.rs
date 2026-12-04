@@ -1,23 +1,9 @@
 use erp_query_error::Error;
 
-pub(super) fn payment_lookup(error: erp_finance_posting::Error) -> Error {
+pub(super) fn payment_lookup(error: Error) -> Error {
     match error {
-        erp_finance_posting::Error::Internal(payload) => Error::Internal(payload),
-        erp_finance_posting::Error::NotFound(payload) => Error::NotFound(payload),
-        erp_finance_posting::Error::ValidationError(payload) => Error::ValidationError(payload),
-        erp_finance_posting::Error::InvalidInput(payload) => Error::InvalidInput(payload),
-        erp_finance_posting::Error::BusinessLogicError(payload) => Error::BusinessLogicError(payload),
-        erp_finance_posting::Error::ConflictError(payload) => Error::ConflictError(payload),
-        erp_finance_posting::Error::ReceiptDuplicate(payload) => Error::ReceiptDuplicate(payload),
-        erp_finance_posting::Error::TransientTransaction(payload) => Error::TransientTransaction(payload),
-        erp_finance_posting::Error::Forbidden(payload) => Error::Forbidden(payload),
-        erp_finance_posting::Error::Unauthenticated(payload) => Error::Unauthenticated(payload),
-        erp_finance_posting::Error::Logic(payload) => Error::Logic(payload),
-        erp_finance_posting::Error::Rbac(payload) => Error::Rbac(payload),
-        erp_finance_posting::Error::OutcomeUnknown(payload) => Error::OutcomeUnknown(payload),
-        erp_finance_posting::Error::CommittedResultUnavailable(payload) => Error::ConflictError(payload),
-        erp_finance_posting::Error::RepositoryError(payload) => Error::RepositoryError(payload),
-        erp_finance_posting::Error::Coded(payload) => Error::Coded(payload),
+        Error::CommittedResultUnavailable(payload) => Error::ConflictError(payload),
+        other => other,
     }
 }
 

@@ -1,3 +1,4 @@
+use crate::errors::CatalogRowErrorMessage;
 use application_core::AuditActor;
 use entity_core::BaseModel;
 use erp_audit::AuditActorLogs;

@@ -15,6 +15,8 @@ use std::slice;
 use std::sync::Arc;
 
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::Result as CoreResult;
 use erp_core::common::revision::RevisionBase;
 use erp_core::field_update::FieldUpdate;
@@ -33,7 +35,7 @@ use crate::entity::party::{
     PartyUpdate,
 };
 use crate::error::{Error, Result};
-use crate::ports::{PartyAuditPort, SupplierRolePort};
+use crate::ports::SupplierRolePort;
 use crate::repository::prelude::*;
 use crate::repository::{PartyExt, PartyFilter, PartyRevisionFilter};
 
@@ -75,7 +77,7 @@ pub struct PartyDetailView {
 #[derive(Clone)]
 pub struct PartyService {
     db: Database,
-    audit: Arc<dyn PartyAuditPort>,
+
     supplier_roles: Arc<dyn SupplierRolePort>,
     authorization: Arc<AuthorizationService>,
 }
@@ -84,15 +86,14 @@ impl PartyService {
     /// 绑定主体仓储、审计、供应商角色查询和统一授权，供主体建档、资料维护及目录查询使用。
     ///
     /// # 参数
-    /// * `audit` - 审计写入端口
     /// * `supplier_roles` - 供应商角色事实端口
     pub fn new(
         db: Database,
-        audit: Arc<dyn PartyAuditPort>,
+
         supplier_roles: Arc<dyn SupplierRolePort>,
         authorization: Arc<AuthorizationService>,
     ) -> Self {
-        Self { db, audit, supplier_roles, authorization }
+        Self { db, supplier_roles, authorization }
     }
 
     /// 建立往来主体及第一版法定资料，将主记录、首版修订和审计一起提交，创建后即可回读完整身份。
@@ -180,10 +181,11 @@ impl PartyService {
         .await?;
         ensure_identity_available(&self.db, &party, &revision, executor).await?;
 
-        let audit = self.audit.resource_log(actor.clone(), "party.create", "party", party.base.id.clone())?;
+        let audit =
+            PreparedBusinessAudit::resource(actor.clone(), "party.create", "party", party.base.id.clone())?;
         self.db.party_revisions().create(&revision, executor).await?;
         self.db.parties().create(&party, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(party.into())
     }
 
@@ -379,9 +381,9 @@ impl PartyService {
         party.update(update, actor.id())?;
         ensure_identity_available(&self.db, &party, &revision, executor).await?;
 
-        let audit = self.audit.resource_log(actor.clone(), "party.update", "party", id.to_owned())?;
+        let audit = PreparedBusinessAudit::resource(actor.clone(), "party.update", "party", id.to_owned())?;
         self.db.party().append_party_revision(&mut party, &revision, actor.id(), executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(party.into())
     }
 
@@ -653,19 +655,14 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
-    use crate::ports::{FailClosedAuditPort, FailClosedSupplierRolePort};
+    use crate::ports::FailClosedSupplierRolePort;
 
     async fn service() -> PartyService {
         let db = Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1")
             .await
             .unwrap()
             .database("party_write_authorization");
-        PartyService::new(
-            db,
-            Arc::new(FailClosedAuditPort),
-            Arc::new(FailClosedSupplierRolePort),
-            unavailable_authorization(),
-        )
+        PartyService::new(db, Arc::new(FailClosedSupplierRolePort), unavailable_authorization())
     }
 
     #[tokio::test]

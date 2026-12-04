@@ -2,7 +2,7 @@
 
 ## 职责
 
-本库管理自有仓库中每个 SKU 的账面现存、有效预占和可用量，记录库存增减与预占变动，并维护库存调整单及其明细。余额、流水、预占和调整台账的本域查询也由本库提供。
+本库管理自有仓库中每个 SKU 的账面现存、有效预占和可用量，记录库存增减与预占变动，并维护库存调整单及其明细。对外提供余额、流水、预占和调整单的授权读取接口，由 [erp-read-inventory](../../read-models/erp-read-inventory/README.md) 组合台账与跨域展示数据。
 
 ### 负责的数据与能力
 
@@ -31,7 +31,7 @@
 | [src/dto/mod.rs](src/dto/mod.rs) | 请求、查询参数、视图和分页范围元数据，供 HTTP 与调用方复用。 |
 | [src/service/inventory/mod.rs](src/service/inventory/mod.rs) | 库存查询、调整单修改及 `apply_posted_adjustment`；[src/service/fulfillment.rs](src/service/fulfillment.rs) 提供入库和仓发的事务内库存入口。 |
 | [src/repository/mod.rs](src/repository/mod.rs)、[src/indexes/mod.rs](src/indexes/mod.rs) | 集合访问器、授权分页与条件写入；通过 `indexes::ensure` 注册索引。 |
-| [src/ports/mod.rs](src/ports/mod.rs)、[src/authorization.rs](src/authorization.rs) | 仓库、SKU、入库单号、调整审批人员、授权和审计的窄接口；本域向 identity 提供实际库存对象及其仓库归属。 |
+| [src/ports/mod.rs](src/ports/mod.rs)、[src/authorization.rs](src/authorization.rs) | 库存调整对象授权与库存列表权限模型；本域向 identity 提供实际库存对象及其仓库归属。 |
 
 ## 架构设计
 
@@ -54,12 +54,12 @@
 ### 授权与读取
 
 - 库存列表必须使用 [`InventoryQuery`](src/ports/authorization.rs) 的完整授权阶段，先授权再分页与计数，两者口径一致。业务筛选只能收窄结果。[库存 Mapping](src/repository/inventory/authorization.rs) 接入[仓库领域提供的 Mapping](../erp-warehouse/src/authorization.rs)，不预加载账号全部授权仓库 ID。[仓储](src/repository/inventory/shared.rs) 在原执行器校验查询前后的凭证边界，Service 在交付前复验授权依赖。
-- [余额列表](src/service/inventory/balance.rs) 只对当前页仓库批量检查创建调整按钮资格，在原执行器取证和复验。按钮资格不是命令授权。[从余额创建调整](../../orchestration/erp-fulfillment-execution/src/inventory_adjustment/create.rs) 必须在原写事务对实际仓库调用 `require_warehouse`；修改、提交已有调整单时，则在原事务由 identity 按真实调整单与仓库来源完成固定对象授权。
+- [余额列表](../../read-models/erp-read-inventory/src/inventory_center/balance.rs) 对当前页仓库批量检查创建调整按钮资格，在原执行器取证和复验。[从余额创建调整](../../orchestration/erp-fulfillment-execution/src/inventory_adjustment/create.rs) 在原写事务对实际仓库调用 `WarehouseAuthorization::require`。修改、提交已有调整单时，由 identity 在原事务按真实调整单与仓库来源完成固定对象授权。
 - 审批管理走[工作流的固定管理入口](../erp-workflow/src/service/approval/scope.rs)和 [identity 的对象授权](../erp-identity/src/service/authorization/approvals.rs)。由 identity 按实际冻结类型在同一次对象检查中证明固定审批动作、审批实例读取和该类型管理资格，并校验实际调整单的仓库来源范围；不得分别判定后合并。普通撤回使用[专用对象授权分支](../erp-identity/src/service/authorization/approval_cancel.rs)，不套用通用管理分支。
 
 ### 依赖与协作边界
 
-术语与统一分工见[总索引](../../README.md#代码中常见名称的含义)。本库可直接使用 `erp-identity` 的公开接口；除该例外，常规、构建和测试依赖均不得直接指向其他业务领域或组合层。需要外域事实时，用窄 Port 或调用方传入的事实；[应用接线](../../../application/core/src/wiring/inventory.rs) 注入授权、审计和其他外域事实的实现。
+术语与依赖方向见[总索引](../../README.md#依赖与接入要求)。本库复用 `erp-identity` 执行调整单授权，业务写入与 `erp-audit` 在同一事务留痕。仓库、SKU、收货单号和审批人员的展示事实由 [erp-read-inventory](../../read-models/erp-read-inventory/README.md) 读取并投影。
 
 ## 修改执行要求
 

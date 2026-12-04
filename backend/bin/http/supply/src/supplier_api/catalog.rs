@@ -7,6 +7,7 @@ use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
 use erp_read_supplier::supplier_center::supplier_api::{CatalogQuery, CatalogView};
+use erp_supplier_wiring::SupplierWiring;
 use erp_supply::dto::supplier_catalog::{CatalogIdentityReviewView, ReviewCatalogIdentityRequest};
 
 /// 分页查看连接已同步的供应商商品。
@@ -14,12 +15,17 @@ use erp_supply::dto::supplier_catalog::{CatalogIdentityReviewView, ReviewCatalog
 /// 无权限、连接不存在、非法分页或存储失败时返回统一错误。
 pub async fn list(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
     Query(query): Query<CatalogQuery>,
 ) -> Result<CatalogView> {
     Ok(ApiResponse::ok_with_data(
-        state.application().supplier_api_read_service().catalog(&id, query, &actor).await?,
+        suppliers
+            .services(state.application())
+            .supplier_api_read_service()
+            .catalog(&id, query, &actor)
+            .await?,
     ))
 }
 
@@ -28,12 +34,13 @@ pub async fn list(
 /// 越权、越范围或关联缺失时拒绝。
 pub async fn identity_review(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path((id, item)): Path<(String, String)>,
 ) -> Result<CatalogIdentityReviewView> {
     Ok(ApiResponse::ok_with_data(
-        state
-            .application()
+        suppliers
+            .services(state.application())
             .supplier_api_governance_process()
             .catalog_identity_review(&id, &item, &actor)
             .await?,
@@ -46,13 +53,14 @@ pub async fn identity_review(
 /// 未确认、版本变化、单位不同或权限不足时拒绝。
 pub async fn confirm_identity_review(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path((id, item)): Path<(String, String)>,
     Json(request): Json<ReviewCatalogIdentityRequest>,
 ) -> Result<CatalogIdentityReviewView> {
     Ok(ApiResponse::ok_with_data(
-        state
-            .application()
+        suppliers
+            .services(state.application())
             .supplier_api_governance_process()
             .review_catalog_identity(&id, &item, request, &actor)
             .await?,

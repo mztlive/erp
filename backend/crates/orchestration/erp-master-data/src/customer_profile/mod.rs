@@ -28,6 +28,16 @@ pub struct CustomerProfileProcess {
 }
 
 impl CustomerProfileProcess {
+    /// 使用进程共享授权构造档案命令入口。
+    pub fn scoped(
+        db: Database,
+        sensitive_data: Arc<SensitiveDataCodec>,
+        authorization: Arc<AuthorizationService>,
+    ) -> Self {
+        let access = CustomerAccess::new(db.clone(), authorization.clone());
+        Self::new(db, sensitive_data, access, authorization)
+    }
+
     /// 创建具备完整授权能力的客户资料服务。
     ///
     /// db 为业务数据库，sensitive_data 为敏感数据编解码器；access 和 authorization 来自同次共享授权装配。

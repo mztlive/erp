@@ -1,46 +1,37 @@
 //! 指定记录授权管理；业务校验及事务归领域服务和授权编排。
 use application_core::AuditActor;
 use axum::Extension;
-use axum::extract::State;
-use erp_app::wiring::authorization::resource_grants::{BackfillReport, BackfillRequest};
 use erp_core::common::time::Instant;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
-use erp_http_core::http::state::HttpState;
 use erp_identity::dto::{GrantSourcePage, ManualGrantRequest, RecomputeRequest, RevokeRequest, SourcesQuery};
 use erp_identity::entity::resource_access::GrantSource;
+use erp_resource_grants::{BackfillReport, BackfillRequest, ResourceGrantRuntime};
 
 /// 按稳定操作号授予指定记录读取权。
-/// state 为共享应用，actor 为管理员，request 为人工来源及完整目标。
+/// grants 为进程共享的记录授权入口，actor 为管理员，request 为人工来源及完整目标。
 /// 当前来源、目标与版本。
 /// 越权、目标无效、操作号异载荷或已终止来源时拒绝。
 pub async fn grant(
-    State(state): State<HttpState>,
+    Extension(grants): Extension<ResourceGrantRuntime>,
     Extension(actor): Extension<AuditActor>,
     Json(request): Json<ManualGrantRequest>,
 ) -> Result<GrantSource> {
-    Ok(ApiResponse::ok_with_data(
-        state.application().resource_grants().management().grant(&actor, request.into_update()).await?,
-    ))
+    Ok(ApiResponse::ok_with_data(grants.management().grant(&actor, request.into_update()).await?))
 }
 
 /// 永久终止一个授权来源。
-/// state、actor 为当前上下文，request 含来源身份、期望版本及原因。
+/// grants、actor 为当前记录授权上下文，request 含来源身份、期望版本及原因。
 /// 终止后的来源。
 /// 越权、版本变化或来源缺失时拒绝。
 pub async fn revoke(
-    State(state): State<HttpState>,
+    Extension(grants): Extension<ResourceGrantRuntime>,
     Extension(actor): Extension<AuditActor>,
     Json(request): Json<RevokeRequest>,
 ) -> Result<GrantSource> {
     Ok(ApiResponse::ok_with_data(
-        state
-            .application()
-            .resource_grants()
-            .management()
-            .revoke(&actor, request.source, request.expected_version, request.reason)
-            .await?,
+        grants.management().revoke(&actor, request.source, request.expected_version, request.reason).await?,
     ))
 }
 
@@ -48,18 +39,13 @@ pub async fn revoke(
 /// 最多 100 个来源及下一页游标。
 /// 越权、参数非法或读取失败时拒绝。
 pub async fn sources(
-    State(state): State<HttpState>,
+    Extension(grants): Extension<ResourceGrantRuntime>,
     Extension(actor): Extension<AuditActor>,
     Query(query): Query<SourcesQuery>,
 ) -> Result<GrantSourcePage> {
     query.validate()?;
     Ok(ApiResponse::ok_with_data(
-        state
-            .application()
-            .resource_grants()
-            .management()
-            .sources(&actor, &query.recipient, query.after.as_deref())
-            .await?,
+        grants.management().sources(&actor, &query.recipient, query.after.as_deref()).await?,
     ))
 }
 
@@ -67,7 +53,7 @@ pub async fn sources(
 /// 下一页游标；空页返回空值。
 /// 越权、参数非法或事务失败时拒绝。
 pub async fn recompute(
-    State(state): State<HttpState>,
+    Extension(grants): Extension<ResourceGrantRuntime>,
     Extension(actor): Extension<AuditActor>,
     Json(request): Json<RecomputeRequest>,
 ) -> Result<Option<String>> {
@@ -75,12 +61,7 @@ pub async fn recompute(
     let now = u64::try_from(Instant::now().unix_secs())
         .map_err(|_| erp_http_core::http::errors::requests::clock_out_of_range())?;
     Ok(ApiResponse::ok_with_data(
-        state
-            .application()
-            .resource_grants()
-            .management()
-            .recompute_managed(&actor, request.selection, request.after, now)
-            .await?,
+        grants.management().recompute_managed(&actor, request.selection, request.after, now).await?,
     ))
 }
 
@@ -88,11 +69,11 @@ pub async fn recompute(
 /// 候选数量、已有来源、终止来源、无效证据及下一页游标。
 /// 越权或基础设施故障中止整页，不自动重放业务命令。
 pub async fn backfill(
-    State(state): State<HttpState>,
+    Extension(grants): Extension<ResourceGrantRuntime>,
     Extension(actor): Extension<AuditActor>,
     Json(request): Json<BackfillRequest>,
 ) -> Result<BackfillReport> {
-    Ok(ApiResponse::ok_with_data(state.application().resource_grants().backfill(&actor, request).await?))
+    Ok(ApiResponse::ok_with_data(grants.backfill(&actor, request).await?))
 }
 
 #[cfg(test)]

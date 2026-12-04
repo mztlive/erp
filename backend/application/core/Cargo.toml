@@ -5,65 +5,15 @@ edition = "2024"
 autotests = false
 
 [dependencies]
-application-core = { workspace = true }
-async-trait = { workspace = true }
 config = { workspace = true }
-entity-core = { workspace = true }
-erp-approval-runtime = { workspace = true }
 erp-audit = { workspace = true }
-erp-catalog = { workspace = true }
-erp-connector-dangaoshushu = { workspace = true }
-erp-connector-jd-vop = { workspace = true }
-erp-contract = { workspace = true }
-erp-core = { workspace = true }
-erp-customer = { workspace = true }
-erp-demo-data = { workspace = true }
-erp-file-assets = { workspace = true }
-erp-finance = { workspace = true }
-erp-finance-posting = { workspace = true }
-erp-fulfillment = { workspace = true }
-erp-fulfillment-execution = { workspace = true }
 erp-identity = { workspace = true }
-erp-import = { workspace = true }
-erp-integration = { workspace = true }
-erp-inventory = { workspace = true }
-erp-master-data = { workspace = true }
 erp-notification = { workspace = true }
-erp-order-to-cash = { workspace = true }
 erp-party = { workspace = true }
-erp-permissions = { workspace = true }
-erp-procure-to-pay = { workspace = true }
-erp-procurement = { workspace = true }
-erp-read-catalog = { workspace = true }
-erp-read-contract = { workspace = true }
-erp-query-error = { workspace = true }
-erp-read-customer = { workspace = true }
-erp-read-finance = { workspace = true }
-erp-read-inventory = { workspace = true }
-erp-read-integration = { workspace = true }
-erp-read-purchase = { workspace = true }
-erp-read-sales-order = { workspace = true }
-erp-read-supplier = { workspace = true }
-erp-resource-grants = { workspace = true }
-erp-returns = { workspace = true }
-erp-sales = { workspace = true }
-erp-supplier = { workspace = true }
-erp-supplier-catalog = { workspace = true }
-erp-supplier-orders = { workspace = true }
-erp-supply = { workspace = true }
-erp-supply-settlement = { workspace = true }
+erp-runtime-ports = { workspace = true }
 erp-support = { workspace = true }
-erp-warehouse = { workspace = true }
 erp-workflow = { workspace = true }
 mongodb = { workspace = true }
-persistence-core = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
 storage = { workspace = true }
-thiserror = { workspace = true }
-tokio = { workspace = true, features = ["macros", "sync", "time", "rt-multi-thread", "net"] }
-tracing = { workspace = true }
-validator = { workspace = true }
-
-[dev-dependencies]
-persistence-core = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["sync"] }

@@ -1,4 +1,6 @@
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::common::time::Instant;
 use erp_core::ids::StockAdjustmentId;
 use mongodb::Database;
@@ -10,7 +12,7 @@ use super::mapping::build_adjustment_line_updates;
 use crate::dto::{StockAdjustmentView, UpdateStockAdjustmentRequest};
 use crate::entity::inventory::{StockAdjustment, StockAdjustmentLineUpdate, StockAdjustmentUpdate};
 use crate::error::{Error, Result};
-use crate::ports::{AuthorizationPort, InventoryAuditPort, PreparedInventoryAudit};
+use crate::ports::AuthorizationPort;
 use crate::repository::InventoryExt;
 
 impl InventoryService {
@@ -31,7 +33,7 @@ impl InventoryService {
         req.validate()?;
         let line_updates = build_adjustment_line_updates(req.lines.as_deref().unwrap_or_default())?;
 
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "stock_adjustment.update",
             "stock_adjustment",
@@ -47,15 +49,13 @@ impl InventoryService {
 
         let db = self.db.clone();
         let authorization = self.authorization.clone();
-        let audit = self.audit.clone();
+
         let updated = self
             .db
             .client()
             .clone()
             .with_transaction(move |executor| {
-                Box::pin(async move {
-                    persist_update(&db, authorization.as_ref(), audit.as_ref(), command, executor).await
-                })
+                Box::pin(async move { persist_update(&db, authorization.as_ref(), command, executor).await })
             })
             .await?;
 
@@ -120,14 +120,13 @@ struct UpdateCommand {
     id: StockAdjustmentId,
     req: UpdateStockAdjustmentRequest,
     line_updates: Vec<StockAdjustmentLineUpdate>,
-    audit: PreparedInventoryAudit,
+    audit: PreparedBusinessAudit,
 }
 
 // 更新步骤加入调用方事务，实体状态和版本检查保持原顺序。
 async fn persist_update(
     db: &Database,
     authorization: &dyn AuthorizationPort,
-    audit_port: &dyn InventoryAuditPort,
     command: UpdateCommand,
     executor: &mut dyn Executor,
 ) -> Result<StockAdjustment> {
@@ -146,7 +145,7 @@ async fn persist_update(
     }
 
     db.stock_adjustments().update(&mut adjustment, executor).await?;
-    audit_port.persist(&audit, executor).await?;
+    persist_prepared(db, &audit, executor).await?;
     Ok(adjustment)
 }
 

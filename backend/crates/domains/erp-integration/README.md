@@ -34,7 +34,7 @@
 ### 依赖与协作边界
 
 - **领域负责规则，Process 负责跨域写入。** [Cargo.toml](Cargo.toml) 中的 `erp-identity` 是共享授权例外；常规、构建和测试依赖均不得指向其他业务领域、编排、协议适配或应用。跨域协作使用 Port 或显式传入的事实。以 [erp-supplier-catalog](../../orchestration/erp-supplier-catalog/README.md) 的 [`IntegrationResolutionProcess`](../../orchestration/erp-supplier-catalog/src/integration_resolution/mod.rs) 为例：它核对授权和正式工作项关联，在同一事务中协调本域事实、`erp-workflow` 工作项、成功审计及适用的命令回执。仓储和证据端口复用原 `Executor`，不自行开启事务；外部 HTTP 不放在事务内。
-- **本域定义证据，权威数据由拥有方提供。** 应用[组合根](../../../application/core/src/wiring/application.rs)将编排层的 [`MongoIntegrationEvidenceAuthority`](../../orchestration/erp-supplier-catalog/src/integration_resolution/evidence_adapter.rs) 注入命令及读模型。提交的引用必须重验类型、记录存在性、状态和业务关联；未注册的证据或无法证明的结果不能据此终结。若需要更正、补偿或重放正式业务，应走拥有领域的入口，集成决定只关联核实后的结果，不直接改写单据。
+- **本域定义证据，权威数据由拥有方提供。** 应用[组合根](../../../crates/orchestration/erp-supplier-catalog/src/integration_resolution/mod.rs)将编排层的 [`MongoIntegrationEvidenceAuthority`](../../orchestration/erp-supplier-catalog/src/integration_resolution/evidence_adapter.rs) 注入命令及读模型。提交的引用必须重验类型、记录存在性、状态和业务关联；未注册的证据或无法证明的结果不能据此终结。若需要更正、补偿或重放正式业务，应走拥有领域的入口，集成决定只关联核实后的结果，不直接改写单据。
 - **协议负责外部交互，接收证据不等于业务应用。** [erp-supply](../erp-supply/README.md) 持有供应商连接配置和[连接器能力合同](../erp-supply/src/ports/connector/mod.rs)。`adapters/` 下的具体协议实现验签、报文转换和传输；[erp-supplier-orders](../../orchestration/erp-supplier-orders/README.md) 等 Process 负责接收、补查、凭据操作及跨域应用，应用负责注册协议并启动后台任务。本域不直连供应商，也不持有正式供给、订单或财务事实。
 - **HTTP 只做协议接入，跨域展示由读模型完成。** [集成管理 handler](../../../bin/http/platform/src/integration_ops/mod.rs) 复用 DTO，写命令交给 Process，入站列表与详情交给本域服务。[集成中心读模型](../../read-models/erp-read-integration/src/integration_center/mod.rs) 组合错误任务与差异详情，列表复用本域在授权范围内读取的根记录，在同一读取阶段补齐展示名并复验凭证后交付。
 

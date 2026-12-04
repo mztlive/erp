@@ -28,7 +28,7 @@
 
 ### 站外投递能力
 
-`Channel::External(name)` 按名称查找注入的 `NotificationChannel` 并传入同一份规范化内容；它不写收件箱，也不复用站内唯一索引。[当前应用装配](../../../application/core/src/wiring/application.rs)传入空渠道表，合法消息请求未注册渠道时返回 `ChannelUnavailable`，不会被记为成功。
+`Channel::External(name)` 按名称查找注入的 `NotificationChannel` 并传入同一份规范化内容；它不写收件箱，也不复用站内唯一索引。[当前应用装配](../../../crates/orchestration/erp-approval-runtime/src/startup.rs)传入空渠道表，合法消息请求未注册渠道时返回 `ChannelUnavailable`，不会被记为成功。
 
 接入站外渠道时，适配器须设置网络超时，按 `(recipient_id, dedup_key)` 实现提供方幂等，以提供方确认接收为成功，区分 `Retryable`、`Rejected` 和 `ChannelUnavailable`。本 crate 没有站外投递状态或重试队列；生产者须按渠道独立记录结果和安排重试，不得用某一渠道的失败回滚或遮蔽其他渠道的成功。
 
@@ -56,7 +56,7 @@
 
 - `notify` 不直接推送 SSE。审批 worker 投递站内信后，API 通过 `notifications` 的已提交变更收到刷新信号；没有站内信的业务变化也可以独立触发刷新，刷新本身不会写入收件箱。
 - 每个 API 进程由[应用订阅任务](../../../bin/http/core/src/http/notification_feed.rs)建立一条数据库级 MongoDB 变更流，接收同库 API、worker 和其他实例的已提交变化。回滚不产生刷新；进程内广播仅负责本机 SSE 分发，缓冲区为 256。
-- 拥有领域声明来源，[应用组合层](../../../application/core/src/wiring/notification_sources.rs)把来源映射为主题：`inbox` 对应站内信（包括新增和已读）；`copies` 对应审批抄送；`tasks`、`approvals`、`inquiries`、`selection`、`jobs` 对应工作项、审批实例、询价、选品册和后台任务；`sales`、`purchase`、`finance`、`fulfillment`、`authorization` 对应相关单据、财务、履约及授权来源。
+- 拥有领域声明来源，[应用组合层](../../../application/runtime/src/notification_sources.rs)把来源映射为主题：`inbox` 对应站内信（包括新增和已读）；`copies` 对应审批抄送；`tasks`、`approvals`、`inquiries`、`selection`、`jobs` 对应工作项、审批实例、询价、选品册和后台任务；`sales`、`purchase`、`finance`、`fulfillment`、`authorization` 对应相关单据、财务、履约及授权来源。
 - [持久化变更流](../../foundation/persistence-core/src/change_feed.rs)只投影主题、收件账号和驱动所需的变更字段，不传业务正文或对象 ID。`inbox`、`copies` 按不可变收件账号分发；个人来源在删除等情况下取不到账号时，当前实现退化为该主题的无正文共享刷新，不猜测收件人。共享刷新不绑定操作人、创建人或当前负责人，客户端须重新执行原授权查询。
 - 订阅中断会广播不可用并关闭 SSE；应用尝试重建，恢复后要求全量同步。数据库级失效信号和广播接收落后也触发全量同步。不持久化消费位置，不通过刷新流重放业务命令。
 

@@ -47,7 +47,7 @@ impl SupplierApiOrderProcess {
             .map_err(|error| Error::BusinessLogicError(error.summary))?;
         match connector.funding_requirement() {
             OrderFundingRequirement::PostedPaymentGate => {
-                ensure_prepay_gate(&self.db, executor, purchase).await.map_err(Into::into)
+                ensure_prepay_gate(&self.db, executor, purchase).await
             },
             OrderFundingRequirement::VerifiedSupplierDeposit => Ok(()),
         }
@@ -68,7 +68,7 @@ impl SupplierApiOrderProcess {
             .map_err(|error| Error::BusinessLogicError(error.summary))?;
         match connector.funding_requirement() {
             OrderFundingRequirement::PostedPaymentGate => {
-                ensure_prepay_gate(&self.db, executor, purchase).await.map_err(Into::into)
+                ensure_prepay_gate(&self.db, executor, purchase).await
             },
             OrderFundingRequirement::VerifiedSupplierDeposit => {
                 if !matches!(

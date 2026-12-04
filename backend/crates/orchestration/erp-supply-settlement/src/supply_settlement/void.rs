@@ -4,13 +4,12 @@ use erp_audit::execution::persist_log;
 use erp_identity::AccessTarget;
 use erp_permissions::supplier_settlement;
 use erp_supply::service::supplier_settlement::SettlementAction;
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use persistence_core::{Executor, Transactional};
 
 use super::{SupplierSettlementProcess, SupplierSettlementStatementView, VoidSettlementRequest};
 use crate::Result;
 
-impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
+impl SupplierSettlementProcess {
     /// 作废尚未提交复核的结算草稿，让其退出后续结算，返回更新后的视图。
     /// 单据不存在或版本不匹配时分别返回 `NotFound` 或 `ConflictError`。
     pub async fn void_statement(

@@ -6,7 +6,6 @@ use erp_identity::entity::authorization::{FactValue, ObjectFacts};
 use erp_identity::{AccessTarget, AuthorizationService, Error as IdentityError, SharedRbacService};
 use erp_permissions::internal;
 use erp_supply::service::supplier_settlement::SettlementAction;
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use persistence_core::{Executor, Transactional};
 use serde::Serialize;
 
@@ -51,7 +50,7 @@ async fn qualified_reviewer(
     }
 }
 
-impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
+impl SupplierSettlementProcess {
     /// 为可编辑且由本人经办的结算单列出财务复核候选，按姓名和账号排序；排除不满足资格或岗位分离的人员。
     ///
     /// 非本人经办或不可编辑时拒绝，读取失败直接返回；提交复核时仍需重新校验所选人员。

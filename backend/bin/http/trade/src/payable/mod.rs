@@ -3,7 +3,7 @@
 //! Handler 只做协议适配：`Validate`（DTO 内联）→ Service 调用 → `ApiResponse`，
 //! 直接复用 `erp_finance::dto::payable` 的 DTO。
 
-use erp_app::wiring::finance_posting_ports;
+use erp_finance_posting::wiring::finance_posting_ports;
 pub mod invoice_files;
 
 use application_core::AuditActor;
@@ -13,7 +13,6 @@ use axum::extract::{Path, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
-use erp_app::wiring::funds_access;
 use erp_finance::dto::payable::{
     CommitSupplierPaymentRequest, CreatePayableAccountRequest, PayableAccountListParams, PayableAccountView,
     PaymentRecipientRevealView, PurchaseInvoiceAllocationListParams, PurchaseInvoiceRegisteredView,
@@ -21,6 +20,7 @@ use erp_finance::dto::payable::{
     SupplierPaymentView,
 };
 use erp_finance_posting::finance_posting::payable::PayableProcess;
+use erp_finance_posting::wiring::funds_access;
 use erp_http_core::http::errors::{Error, Result};
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::handler::file_asset::PendingAssetFile;

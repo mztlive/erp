@@ -9,6 +9,7 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 use axum::response::Response;
+use erp_approval_runtime::workflow::work_item_authorization::WorkItemAuthorizationAdapter;
 use erp_http_core::http::errors::{Error, Result};
 use erp_http_core::http::handler::file_asset::{asset_download_response, read_asset, revalidate_asset};
 use erp_http_core::http::response::ApiResponse;
@@ -84,7 +85,15 @@ async fn task_files(
     id: &str,
 ) -> std::result::Result<Vec<FinancialFileView>, Error> {
     BusinessFinanceFiles::new(state.application().db(), state.application().authorization())
-        .fulfillment(actor, id, Arc::new(state.application().work_item_authorization()))
+        .fulfillment(
+            actor,
+            id,
+            Arc::new(WorkItemAuthorizationAdapter::new(
+                state.application().db(),
+                state.application().rbac(),
+                state.application().authorization(),
+            )),
+        )
         .await
         .map_err(Error::from)
 }

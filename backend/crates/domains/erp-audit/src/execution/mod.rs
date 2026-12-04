@@ -9,7 +9,7 @@ mod transaction;
 pub use attempt::{AuditAttemptSink, MongoAuditAttemptSink, finish_attempt};
 pub use command::{
     AuditEventSink, AuditedCommand, AuditedWrite, MongoAuditEventSink, execute_audited, execute_prepared,
-    persist_log, persist_logs,
+    persist_log, persist_logs, persist_prepared,
 };
 pub use failure::AuditFailure;
 pub use recovery::recover_command;

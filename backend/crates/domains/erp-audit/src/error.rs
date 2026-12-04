@@ -84,6 +84,32 @@ impl From<IdentityError> for Error {
 
 erp_query_error::impl_query_error_conversion!(Error);
 
+/// 将审计错误传至拥有业务事务的领域，保留原错误分类及载荷。
+#[macro_export]
+macro_rules! impl_audit_error_conversion {
+    ($consumer:ident) => {
+        impl From<$crate::Error> for $consumer {
+            fn from(error: $crate::Error) -> Self {
+                match error {
+                    $crate::Error::Internal(value) => Self::Internal(value),
+                    $crate::Error::NotFound(value) => Self::NotFound(value),
+                    $crate::Error::ValidationError(value) => Self::ValidationError(value),
+                    $crate::Error::InvalidInput(value) => Self::InvalidInput(value),
+                    $crate::Error::BusinessLogicError(value) => Self::BusinessLogicError(value),
+                    $crate::Error::ConflictError(value) => Self::ConflictError(value),
+                    $crate::Error::ReceiptDuplicate(value) => Self::ReceiptDuplicate(value),
+                    $crate::Error::TransientTransaction(value) => Self::TransientTransaction(value),
+                    $crate::Error::Forbidden(value) => Self::Forbidden(value),
+                    $crate::Error::Unauthenticated(value) => Self::Unauthenticated(value),
+                    $crate::Error::Logic(value) => Self::Logic(value),
+                    $crate::Error::OutcomeUnknown(value) => Self::OutcomeUnknown(value),
+                    $crate::Error::RepositoryError(value) => Self::RepositoryError(value),
+                }
+            }
+        }
+    };
+}
+
 #[cfg(test)]
 mod tests {
     use std::error::Error as StdError;

@@ -10,7 +10,6 @@ use erp_supply::entity::supplier_settlement::SupplierSettlementStatement;
 use erp_supply::service::supplier_fulfillment::receipt::stable_digest;
 use erp_supply::service::supplier_settlement::draft::{PreparedStatement, StatementPreparation};
 use erp_supply::service::supplier_settlement::{SettlementAction, SupplierSettlementService};
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
@@ -18,10 +17,12 @@ use super::{
     CreateSettlementStatementRequest, RefreshSettlementStatementRequest, SettlementDraftAction,
     SettlementDraftCommandResult, SupplierSettlementProcess, command_audit_id, digest_parts,
 };
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::errors::messages::supply_settlement::DRAFT_REFRESH_COMMAND_CONFLICT;
-use crate::{Error, Result};
 
-impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
+impl SupplierSettlementProcess {
     /// 从服务端最新的不可变来源批次试算并创建供应商结算草稿，客户端不提供逐行金额。
     /// 草稿、明细、差异和审计同事务保存，并返回明细和差异计数。
     ///
@@ -217,8 +218,7 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
             SupplyCommandResult::Refresh(receipt.clone()),
             executor,
         )
-        .await
-        .map_err(Error::from)?;
+        .await?;
         persist_log(&self.db, &audit, executor).await?;
         Ok(refresh_result(statement, receipt, "REFRESHED", "已按最新结算来源资料更新试算"))
     }

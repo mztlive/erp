@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::common::time::BusinessDate;
 use erp_permissions::catalog as catalog_permissions;
 use id_generator::next_id;
@@ -336,7 +338,7 @@ impl CatalogService {
             .await?;
         let PreparedSpecEditPlan { change_reason, mut product, revision, media, mut sku_items, mut disable } =
             plan;
-        let audit = self.audit.resource_log_with_message(
+        let audit = PreparedBusinessAudit::resource_with_message(
             actor.clone(),
             "product.update",
             "product",
@@ -344,7 +346,6 @@ impl CatalogService {
             change_reason,
         )?;
         let db = self.db.clone();
-        let audit_port = self.audit.clone();
 
         pending_assets.persist(&db, executor).await?;
         db.products().update(&mut product, executor).await?;
@@ -366,7 +367,7 @@ impl CatalogService {
         }
 
         self.record_source_company_edit(&product.base.id, executor).await?;
-        audit_port.persist(&audit, executor).await?;
+        persist_prepared(&db, &audit, executor).await?;
         Ok(product)
     }
 

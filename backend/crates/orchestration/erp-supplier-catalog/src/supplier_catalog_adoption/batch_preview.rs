@@ -1,5 +1,6 @@
 //! 服务器重读来源、自动匹配并产生权威逐项核对结果。
 
+use crate::errors::CatalogRowErrorMessage;
 use std::collections::HashSet;
 
 use application_core::AuditActor;

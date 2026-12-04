@@ -15,7 +15,7 @@ use crate::ports::{ObjectFact, ObjectKind, OrderTaskSource, TaskReadAction, Work
 /// `kind`：固定任务关系中的对象种类；`object_id`：权威对象主键，不从展示字段推断。
 /// `executor`：调用方事务或查询执行器。
 pub async fn require_supplier_portal_task_read(
-    auth: &impl WorkflowAuthorizationPort,
+    auth: &dyn WorkflowAuthorizationPort,
     actor: &AuditActor,
     kind: ObjectKind,
     object_id: &str,
@@ -52,7 +52,7 @@ pub(super) fn task_read_error(error: Error) -> Error {
 /// `kind`：任务注册表固定的对象种类；`fact`：同一执行器读取的业务对象事实。
 /// `action`：原用例要求的任务读取入口；`executor`：调用方查询或任务事务执行器。
 pub async fn require_order_task_read(
-    auth: &impl WorkflowAuthorizationPort,
+    auth: &dyn WorkflowAuthorizationPort,
     actor: &AuditActor,
     kind: ObjectKind,
     fact: &ObjectFact,
@@ -86,6 +86,7 @@ mod tests {
         calls: Arc<Mutex<Vec<(String, OrderTaskSource, TaskReadAction)>>>,
     }
 
+    #[async_trait::async_trait]
     impl WorkflowAuthorizationPort for SourceAuthorization {
         async fn require_order_task_read(
             &self,

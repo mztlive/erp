@@ -46,9 +46,6 @@ impl SalesChangeCommandAccess {
     //
     // 写命令必须在原事务重验，不得把入口事前检查当作凭证。
     pub(super) async fn current(&self, id: &str, executor: &mut dyn Executor) -> Result<SalesOrder> {
-        self.access
-            .require_object(&self.actor, &self.permission, id, executor)
-            .await
-            .map_err(crate::Error::from)
+        self.access.require_object(&self.actor, &self.permission, id, executor).await
     }
 }

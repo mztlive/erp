@@ -6,11 +6,11 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::State;
-use erp_app::wiring::customer_access;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
+use erp_master_data::customer_wiring::customer_access;
 use erp_read_reporting::customer_quality::{
     CurrentQualityQuery, CurrentQualityView, CustomerQualityReadModel, HistoryQualityQuery,
     HistoryQualityView, QualityExport,

@@ -474,11 +474,11 @@ impl<'a> InventoryRepository<'a> {
         self.db.stock_balances().find_by_id(id, executor).await
     }
 
-    // 按详情凭证读取完整余额，缺资格不访问业务集合。
-    // 返回授权范围内的余额；不存在或无资格时返回 None。
-    // id 为真实余额身份，access 为当前详情凭证，executor 为原快照执行器。
-    // 模型错配、凭证失效及数据库读取失败时返回错误。
-    pub(crate) async fn authorized_stock_balance(
+    /// 按详情凭证读取完整余额，缺资格不访问业务集合。
+    /// 返回授权范围内的余额，不存在或无资格时返回 `None`。
+    /// `id` 为真实余额身份，`access` 为当前详情凭证，`executor` 为原快照执行器。
+    /// 模型错配、凭证失效及数据库读取失败时返回错误。
+    pub async fn authorized_stock_balance(
         &self,
         id: &str,
         access: Option<&InventoryQuery>,

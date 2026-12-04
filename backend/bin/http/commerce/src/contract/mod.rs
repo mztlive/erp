@@ -23,8 +23,15 @@ use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::handler::file_asset::prepare_asset_response;
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
+use erp_master_data::contract_wiring::{contract_access, contract_service};
+use erp_read_contract::contract_attachment::ContractAttachmentReadService;
 use erp_support::FileAssetView;
 use tracing::error;
+
+fn service(state: &HttpState) -> erp_contract::ContractService {
+    let app = state.application();
+    contract_service(app.db(), app.authorization())
+}
 
 /// 在维护合同共享范围时调整本合同的明确销售共享名单；此入口沿用客户人员分配资格。
 pub async fn contract_sales_access(
@@ -33,7 +40,7 @@ pub async fn contract_sales_access(
     Path(id): Path<String>,
     Json(request): Json<ContractSalesAccessRequest>,
 ) -> Result<ContractDetailView> {
-    let view = state.application().contract_service().set_sales_access(&id, request, &actor).await?;
+    let view = service(&state).set_sales_access(&id, request, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -44,7 +51,10 @@ pub async fn contract_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<ContractListParams>,
 ) -> Result<ContractListView> {
-    let page = state.application().contract_service().contract_list(&params, &actor).await?;
+    let app = state.application();
+    let page = erp_read_contract::ContractListReadService::new(app.db(), app.authorization())
+        .contract_list(&params, &actor)
+        .await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -66,9 +76,18 @@ pub async fn contract_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<ContractDetailView> {
-    let view = state.application().contract_service().contract_detail(&id, &actor).await?;
+    let view = service(&state).contract_detail(&id, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
+}
+
+fn attachment_service(state: &HttpState) -> ContractAttachmentReadService {
+    let app = state.application();
+    ContractAttachmentReadService::new(
+        app.db(),
+        contract_access(app.db(), app.authorization()),
+        app.file_asset_service(),
+    )
 }
 
 /// 独立重验合同读取资格后返回合同 PDF 元数据。
@@ -78,7 +97,7 @@ pub async fn contract_file(
     Extension(actor): Extension<AuditActor>,
     Path((id, file_id)): Path<(String, String)>,
 ) -> Result<FileAssetView> {
-    let mut view = state.application().contract_attachments().metadata(&id, &file_id, &actor).await?;
+    let mut view = attachment_service(&state).metadata(&id, &file_id, &actor).await?;
     prepare_asset_response(&state, &mut view);
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -90,7 +109,7 @@ pub async fn contract_file_preview(
     Extension(actor): Extension<AuditActor>,
     Path((id, file_id)): Path<(String, String)>,
 ) -> std::result::Result<Response, Error> {
-    let view = state.application().contract_attachments().preview(&id, &file_id, &actor).await?;
+    let view = attachment_service(&state).preview(&id, &file_id, &actor).await?;
     if view.content_type.as_str() != "application/pdf" {
         return Err(Error::unsupported_preview_type());
     }
@@ -129,10 +148,12 @@ pub async fn contract_terminate(
     Path(id): Path<String>,
     Json(req): Json<TerminateContractRequest>,
 ) -> Result<ContractDetailView> {
-    let view = state.application().contract_service().terminate_contract(&id, req, &actor).await?;
+    let view = service(&state).terminate_contract(&id, req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
+
+mod import_execution;
 
 #[cfg(test)]
 mod tests {
@@ -189,5 +210,3 @@ mod tests {
         }
     }
 }
-
-mod import_execution;

@@ -70,7 +70,6 @@ impl ProductImportProcess {
             actor.clone(),
         )
         .await
-        .map_err(Error::from)
         {
             Ok(_) => Ok(RowImportOutcome::new("已并入同一商品编码并新增 SKU".into())
                 .with_product_id(Some(product.base.id))),

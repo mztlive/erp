@@ -137,7 +137,7 @@ impl PurchaseOrderProcess {
             )
             .map_err(Error::Logic)?;
 
-        Ok(erp_finance::service::payable::purchase_initial::prepare(
+        erp_finance::service::payable::purchase_initial::prepare(
             erp_finance::service::payable::purchase_initial::InitialPurchasePayable {
                 order_id: &order.base.id,
                 submission_id: &submission.base.id,
@@ -149,7 +149,7 @@ impl PurchaseOrderProcess {
                 due_date,
             },
             actor_id,
-        )?)
+        )
     }
 
     // 构建 `CONFIRMED` 成本事实（D20；逐采购行一个成本事实）。
@@ -175,12 +175,12 @@ impl PurchaseOrderProcess {
             })
             .collect::<Vec<_>>();
 
-        Ok(erp_finance::service::cost::purchase_initial::prepare(
+        erp_finance::service::cost::purchase_initial::prepare(
             submission.purchase_order_id.as_ref(),
             &submission.supplier_id,
             &facts,
             revision_no,
-        )?)
+        )
     }
 }
 

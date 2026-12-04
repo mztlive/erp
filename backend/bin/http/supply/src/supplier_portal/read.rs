@@ -105,9 +105,12 @@ pub async fn dictionaries(
     Path(kind): Path<DictionaryKind>,
     Query(params): Query<DictionaryParams>,
 ) -> Result<Vec<DictionaryCandidate>> {
-    let data = CatalogPortalService::new(state.application().db(), state.application().catalog_service())
-        .dictionary_candidates(kind, params.q.as_deref(), params.product_kind, &mut NoTransaction)
-        .await?;
+    let data = CatalogPortalService::new(
+        state.application().db(),
+        erp_catalog::CatalogService::scoped(state.application().db(), state.application().authorization()),
+    )
+    .dictionary_candidates(kind, params.q.as_deref(), params.product_kind, &mut NoTransaction)
+    .await?;
     Ok(ApiResponse::ok_with_data(data))
 }
 
@@ -127,15 +130,17 @@ pub async fn category_mapping_suggestion(
     Extension(actor): Extension<PortalActor>,
     Query(params): Query<CategorySuggestionParams>,
 ) -> Result<Option<CategoryMappingSuggestion>> {
-    let suggestion =
-        CatalogPortalService::new(state.application().db(), state.application().catalog_service())
-            .category_mapping_suggestion(
-                &actor.supplier_id,
-                &params.original_category_path,
-                params.product_kind,
-                &mut NoTransaction,
-            )
-            .await?;
+    let suggestion = CatalogPortalService::new(
+        state.application().db(),
+        erp_catalog::CatalogService::scoped(state.application().db(), state.application().authorization()),
+    )
+    .category_mapping_suggestion(
+        &actor.supplier_id,
+        &params.original_category_path,
+        params.product_kind,
+        &mut NoTransaction,
+    )
+    .await?;
     Ok(ApiResponse::ok_with_data(suggestion))
 }
 

@@ -5,6 +5,7 @@ pub mod auth;
 pub mod bulk_job;
 pub mod demo_master_data;
 pub mod document_registry;
+mod file_asset;
 pub mod integration_ops;
 pub mod legacy_import;
 pub mod notification;
@@ -37,3 +38,6 @@ pub use route_demo_master_data::routes as demo_master_data_routes;
 #[path = "routes/source_registry.rs"]
 mod route_source_registry;
 pub use route_source_registry::routes as source_registry_routes;
+#[path = "routes/file_asset.rs"]
+mod route_file_asset;
+pub use route_file_asset::routes as file_asset_routes;

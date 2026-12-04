@@ -1,6 +1,6 @@
 //! 采购付款申请 HTTP 边界；来源、金额、任务和事务由组合层执行。
 
-use erp_app::wiring::finance_posting_ports;
+use erp_finance_posting::wiring::finance_posting_ports;
 pub mod candidate_list;
 pub mod credit;
 pub mod deposit;

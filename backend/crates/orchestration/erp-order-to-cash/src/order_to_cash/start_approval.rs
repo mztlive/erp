@@ -464,7 +464,6 @@ pub(super) async fn persist_runtime_writes(
     )
     .await
     .map(|_| ())
-    .map_err(Error::from)
 }
 
 #[cfg(test)]

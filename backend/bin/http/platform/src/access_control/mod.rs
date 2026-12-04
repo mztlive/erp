@@ -12,12 +12,13 @@ pub mod resource_grants;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::State;
-use erp_app::wiring::scope_configuration;
+mod target_validation;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::Query;
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
 use erp_identity::{AuditEventListParams, AuditEventView, PageView};
+pub(crate) use target_validation::scope_configuration;
 
 /// 查询审计事件列表（事实型留痕，不可编辑不可删除）。
 /// `query` 为分页与筛选参数（`actor_id`/`action_type`/`object_type`/`result`）。

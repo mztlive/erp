@@ -173,7 +173,7 @@ mod tests {
         let file = FrozenFileReference::from(&asset());
         let mut repeated = vec![file.clone(); 101];
         finish_inherited_files(&mut repeated).unwrap();
-        assert_eq!(repeated, [file.clone()]);
+        assert_eq!(repeated.as_slice(), std::slice::from_ref(&file));
 
         let mut distinct = (0..100)
             .map(|index| FrozenFileReference {

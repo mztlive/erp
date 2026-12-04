@@ -21,7 +21,6 @@ use erp_supply::dto::supplier_offering::CreateSupplierOfferingRequest;
 use erp_supply::entity::supplier_offering::{
     SupplierOffering, SupplierOfferingAvailability, SupplierOfferingRevision,
 };
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use persistence_core::ReadExecutor;
 use validator::Validate;
 
@@ -195,7 +194,7 @@ fn sku_offerings<'a>(
     Ok(matches)
 }
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     // 以采购岗位为已登记商品创建正式供给并上架，随后核验每个 SKU 的可售性。岗位、登记或写入失败即停止本批，调用方可用原游标继续。
     pub(super) async fn ensure_sellable(
         &self,

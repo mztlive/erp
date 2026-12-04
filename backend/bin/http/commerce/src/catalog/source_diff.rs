@@ -17,7 +17,7 @@ pub async fn product_source_diff(
     Path(id): Path<String>,
 ) -> Result<Option<ProductSourceDiffView>> {
     Ok(ApiResponse::ok_with_data(
-        state.application().catalog_service().product_source_diff(&id, &actor).await?,
+        crate::catalog::catalog_service(&state).product_source_diff(&id, &actor).await?,
     ))
 }
 
@@ -32,6 +32,6 @@ pub async fn resolve_product_source_diff(
     Json(req): Json<ResolveSourceDiffRequest>,
 ) -> Result<Option<ProductSourceDiffView>> {
     Ok(ApiResponse::ok_with_data(
-        state.application().catalog_service().resolve_product_source_diff(&id, req, &actor).await?,
+        crate::catalog::catalog_service(&state).resolve_product_source_diff(&id, req, &actor).await?,
     ))
 }

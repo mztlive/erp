@@ -3,12 +3,12 @@
 use axum::body::to_bytes;
 use axum::http::header::{CONTENT_TYPE, RETRY_AFTER};
 use axum::response::IntoResponse;
-use erp_workflow::ErrorCode;
+use erp_query_error::WorkflowErrorCode as ErrorCode;
 use mongodb::bson::{deserialize_from_document, doc};
 use mongodb::error::{Error as MongoError, ErrorKind, WriteError, WriteFailure};
 use serde_json::{Value, json};
 
-use super::{Error, approval_message, wiring_errors};
+use super::{Error, approval_message};
 
 const INTERNAL_MESSAGE: &str = "系统暂时无法完成操作，请稍后重试；如仍失败，请联系支持人员";
 const UNKNOWN_MESSAGE: &str = "操作结果暂无法确认，请先查询当前状态，确认未处理后再决定是否重试";
@@ -94,190 +94,74 @@ fn transient() -> persistence_core::Error {
     persistence_core::Error::TransientTransactionConflict(MongoError::custom("driver conflict details"))
 }
 
-/// 每个条目直接构造实际提供方的 variant，黄金预期与生产 Error 映射解耦。
-macro_rules! common_cases {
-    ($provider:ident) => {{
-        common_cases!($provider, include_receipt_duplicate)
-    }};
-    ($provider:ident, include_receipt_duplicate) => {{
-        use $provider::Error as Source;
-        let mut cases = common_cases!($provider, common_variants);
-        cases.insert(
-            5,
-            (
-                "ReceiptDuplicate",
-                Error::from(Source::ReceiptDuplicate(duplicate(None))),
-                Expected::conflict(DUPLICATE_MESSAGE),
-            ),
-        );
-        cases
-    }};
-    ($provider:ident, common_variants) => {{
-        use $provider::Error as Source;
-        vec![
-            (
-                "Internal",
-                Error::from(Source::Internal("database password leaked".into())),
-                Expected::internal(),
-            ),
-            (
-                "NotFound",
-                Error::from(Source::NotFound("该订单不存在，请刷新后重试".into())),
-                Expected::new(404, "NOT_FOUND", "该订单不存在，请刷新后重试", false),
-            ),
-            (
-                "ValidationError",
-                Error::from(Source::ValidationError("名称不能为空，请填写后重试".into())),
-                Expected::new(400, "INVALID_REQUEST", "名称不能为空，请填写后重试", false),
-            ),
-            (
-                "BusinessLogicError",
-                Error::from(Source::BusinessLogicError(
-                    "金额超过可用余额，请核对后重试".into(),
-                )),
-                Expected::new(
-                    422,
-                    "BUSINESS_RULE_BLOCKED",
-                    "金额超过可用余额，请核对后重试",
-                    false,
-                ),
-            ),
-            (
-                "ConflictError",
-                Error::from(Source::ConflictError("资料已更新，请刷新后重试".into())),
-                Expected::conflict("资料已更新，请刷新后重试"),
-            ),
-            (
-                "TransientTransaction",
-                Error::from(Source::TransientTransaction(transient())),
-                Expected::conflict(CONCURRENT_MESSAGE),
-            ),
-            (
-                "Forbidden",
-                Error::from(Source::Forbidden("当前账号不能查看资料，请联系管理员".into())),
-                Expected::new(
-                    403,
-                    "PERMISSION_DENIED",
-                    "当前账号不能查看资料，请联系管理员",
-                    false,
-                ),
-            ),
-            (
-                "Unauthenticated",
-                Error::from(Source::Unauthenticated("token secret leaked".into())),
-                Expected::new(401, "UNAUTHENTICATED", "登录状态已失效，请重新登录", false),
-            ),
-            (
-                "Logic",
-                Error::from(Source::Logic(erp_core::Error::from("余额不足，请核对后重试"))),
-                Expected::new(422, "BUSINESS_RULE_BLOCKED", "余额不足，请核对后重试", false),
-            ),
-            (
-                "OutcomeUnknown",
-                Error::from(Source::OutcomeUnknown(unknown())),
-                Expected::new(500, "OUTCOME_UNKNOWN", UNKNOWN_MESSAGE, false),
-            ),
-            (
-                "RepositoryError",
-                Error::from(Source::RepositoryError(database_error())),
-                Expected::internal(),
-            ),
-        ]
-    }};
-}
-
 #[tokio::test]
-async fn all_nineteen_domain_common_variants_keep_http_contract() {
-    let domains = [
-        ("identity", common_cases!(erp_identity)),
-        ("audit", common_cases!(erp_audit)),
-        ("workflow", common_cases!(erp_workflow)),
-        ("support", common_cases!(erp_support)),
-        ("party", common_cases!(erp_party)),
-        ("customer", common_cases!(erp_customer)),
-        ("supplier", common_cases!(erp_supplier)),
-        ("catalog", common_cases!(erp_catalog)),
-        ("warehouse", common_cases!(erp_warehouse)),
-        ("contract", common_cases!(erp_contract)),
-        ("inventory", common_cases!(erp_inventory)),
-        ("finance", common_cases!(erp_finance)),
-        ("sales", common_cases!(erp_sales)),
-        ("procurement", common_cases!(erp_procurement)),
-        // 履约域已删除 `ReceiptDuplicate`（唯一冲突按 `uk_*` 索引名细化为 `ConflictError` 并携带具体文案，
-        // 由 `ConflictError` 用例覆盖）；其余同构变体照常覆盖。
-        ("fulfillment", common_cases!(erp_fulfillment, common_variants)),
-        ("returns", common_cases!(erp_returns)),
-        ("integration", common_cases!(erp_integration)),
-        ("supply", common_cases!(erp_supply)),
-        ("import", common_cases!(erp_import)),
+async fn standard_business_error_variants_keep_http_contract() {
+    use erp_query_error::Error as Source;
+
+    let cases = [
+        ("Internal", Error::from(Source::Internal("database password leaked".into())), Expected::internal()),
+        (
+            "NotFound",
+            Error::from(Source::NotFound("该订单不存在，请刷新后重试".into())),
+            Expected::new(404, "NOT_FOUND", "该订单不存在，请刷新后重试", false),
+        ),
+        (
+            "ValidationError",
+            Error::from(Source::ValidationError("名称不能为空，请填写后重试".into())),
+            Expected::new(400, "INVALID_REQUEST", "名称不能为空，请填写后重试", false),
+        ),
+        (
+            "BusinessLogicError",
+            Error::from(Source::BusinessLogicError("金额超过可用余额，请核对后重试".into())),
+            Expected::new(422, "BUSINESS_RULE_BLOCKED", "金额超过可用余额，请核对后重试", false),
+        ),
+        (
+            "ConflictError",
+            Error::from(Source::ConflictError("资料已更新，请刷新后重试".into())),
+            Expected::conflict("资料已更新，请刷新后重试"),
+        ),
+        (
+            "TransientTransaction",
+            Error::from(Source::TransientTransaction(transient())),
+            Expected::conflict(CONCURRENT_MESSAGE),
+        ),
+        (
+            "Forbidden",
+            Error::from(Source::Forbidden("当前账号不能查看资料，请联系管理员".into())),
+            Expected::new(403, "PERMISSION_DENIED", "当前账号不能查看资料，请联系管理员", false),
+        ),
+        (
+            "Unauthenticated",
+            Error::from(Source::Unauthenticated("token secret leaked".into())),
+            Expected::new(401, "UNAUTHENTICATED", "登录状态已失效，请重新登录", false),
+        ),
+        (
+            "Logic",
+            Error::from(Source::Logic(erp_core::Error::from("余额不足，请核对后重试"))),
+            Expected::new(422, "BUSINESS_RULE_BLOCKED", "余额不足，请核对后重试", false),
+        ),
+        (
+            "OutcomeUnknown",
+            Error::from(Source::OutcomeUnknown(unknown())),
+            Expected::new(500, "OUTCOME_UNKNOWN", UNKNOWN_MESSAGE, false),
+        ),
+        ("RepositoryError", Error::from(Source::RepositoryError(database_error())), Expected::internal()),
+        (
+            "ReceiptDuplicate",
+            Error::from(Source::ReceiptDuplicate(duplicate(None))),
+            Expected::conflict(DUPLICATE_MESSAGE),
+        ),
     ];
-    for (domain, cases) in domains {
-        let expected_len = if domain == "fulfillment" { 11 } else { 12 };
-        assert_eq!(cases.len(), expected_len, "{domain}: common variant count");
-        for (variant, error, expected) in cases {
-            assert_response(&format!("{domain}::{variant}"), error, expected).await;
-        }
+    for (variant, error, expected) in cases {
+        assert_response(variant, error, expected).await;
     }
 }
 
 #[tokio::test]
-async fn orchestration_and_read_model_common_variants_keep_http_contract() {
-    for (boundary, cases) in [
-        ("wiring", common_cases!(wiring_errors)),
-        ("read_model", common_cases!(erp_query_error)),
-        ("erp_approval_runtime", common_cases!(erp_approval_runtime)),
-        ("erp_demo_data", common_cases!(erp_demo_data)),
-        ("erp_file_assets", common_cases!(erp_file_assets)),
-        ("erp_finance_posting", common_cases!(erp_finance_posting)),
-        ("erp_fulfillment_execution", common_cases!(erp_fulfillment_execution)),
-        ("erp_master_data", common_cases!(erp_master_data)),
-        ("erp_order_to_cash", common_cases!(erp_order_to_cash)),
-        ("erp_procure_to_pay", common_cases!(erp_procure_to_pay)),
-        ("erp_supplier_catalog", common_cases!(erp_supplier_catalog)),
-        ("erp_supplier_orders", common_cases!(erp_supplier_orders)),
-        ("erp_supply_settlement", common_cases!(erp_supply_settlement)),
-    ] {
-        for (variant, error, expected) in cases {
-            assert_response(&format!("{boundary}::{variant}"), error, expected).await;
-        }
-    }
-}
-
-#[tokio::test]
-async fn rbac_errors_remain_internal_at_every_real_provider() {
+async fn rbac_errors_remain_internal() {
     for (label, error) in [
         ("identity", Error::from(erp_identity::Error::Rbac("secret policy details".into()))),
-        ("workflow", Error::from(erp_workflow::Error::Rbac("secret policy details".into()))),
-        ("process", Error::from(wiring_errors::Error::Rbac("secret policy details".into()))),
-        (
-            "erp_approval_runtime",
-            Error::from(erp_approval_runtime::Error::Rbac("secret policy details".into())),
-        ),
-        ("erp_demo_data", Error::from(erp_demo_data::Error::Rbac("secret policy details".into()))),
-        (
-            "erp_finance_posting",
-            Error::from(erp_finance_posting::Error::Rbac("secret policy details".into())),
-        ),
-        (
-            "erp_fulfillment_execution",
-            Error::from(erp_fulfillment_execution::Error::Rbac("secret policy details".into())),
-        ),
-        ("erp_master_data", Error::from(erp_master_data::Error::Rbac("secret policy details".into()))),
-        ("erp_order_to_cash", Error::from(erp_order_to_cash::Error::Rbac("secret policy details".into()))),
-        ("erp_procure_to_pay", Error::from(erp_procure_to_pay::Error::Rbac("secret policy details".into()))),
-        (
-            "erp_supplier_catalog",
-            Error::from(erp_supplier_catalog::Error::Rbac("secret policy details".into())),
-        ),
-        (
-            "erp_supplier_orders",
-            Error::from(erp_supplier_orders::Error::Rbac("secret policy details".into())),
-        ),
-        (
-            "erp_supply_settlement",
-            Error::from(erp_supply_settlement::Error::Rbac("secret policy details".into())),
-        ),
-        ("read_model", Error::from(erp_query_error::Error::Rbac("secret policy details".into()))),
+        ("business", Error::from(erp_query_error::Error::Rbac("secret policy details".into()))),
     ] {
         assert_response(label, error, Expected::internal()).await;
     }
@@ -315,30 +199,14 @@ const APPROVAL_CODES: [(ErrorCode, &str, u16, bool); 22] = [
 ];
 
 #[tokio::test]
-async fn workflow_codes_keep_the_shared_http_contract_across_providers() {
+async fn workflow_codes_keep_the_shared_http_contract() {
     for (code, text, status, retryable) in APPROVAL_CODES {
-        let message = approval_message(code);
-        for (boundary, error) in [
-            ("workflow", Error::from(erp_workflow::Error::Coded(code))),
-            ("process", Error::from(wiring_errors::Error::Coded(code))),
-            ("erp_approval_runtime", Error::from(erp_approval_runtime::Error::Coded(code))),
-            ("erp_demo_data", Error::from(erp_demo_data::Error::Coded(code))),
-            ("erp_finance_posting", Error::from(erp_finance_posting::Error::Coded(code))),
-            ("erp_fulfillment_execution", Error::from(erp_fulfillment_execution::Error::Coded(code))),
-            ("erp_order_to_cash", Error::from(erp_order_to_cash::Error::Coded(code))),
-            ("erp_procure_to_pay", Error::from(erp_procure_to_pay::Error::Coded(code))),
-            ("erp_supplier_catalog", Error::from(erp_supplier_catalog::Error::Coded(code))),
-            ("erp_supplier_orders", Error::from(erp_supplier_orders::Error::Coded(code))),
-            ("erp_supply_settlement", Error::from(erp_supply_settlement::Error::Coded(code))),
-            ("read_model", Error::from(erp_query_error::Error::Coded(code))),
-        ] {
-            assert_response(
-                &format!("{boundary}::{text}"),
-                error,
-                Expected::new(status, text, message, retryable),
-            )
-            .await;
-        }
+        assert_response(
+            text,
+            Error::from(erp_query_error::Error::Coded(code)),
+            Expected::new(status, text, approval_message(code), retryable),
+        )
+        .await;
     }
 }
 
@@ -386,57 +254,30 @@ async fn duplicate_indexes_keep_active_messages_and_exact_name_fallbacks() {
         let index = index.as_deref();
         for (boundary, error) in [
             ("direct_persistence", Error::from(duplicate(index))),
-            ("process_from_persistence", Error::from(wiring_errors::Error::from(duplicate(index)))),
-            ("read_model_from_persistence", Error::from(erp_query_error::Error::from(duplicate(index)))),
+            ("business_from_persistence", Error::from(erp_query_error::Error::from(duplicate(index)))),
         ] {
             assert_response(&format!("{boundary}:{index:?}"), error, Expected::conflict(message)).await;
         }
     }
 }
 
-macro_rules! ordinary_repository_wrappers {
-    ($provider:ident) => {{
-        use $provider::Error as Source;
-        [
-            ("database", Error::from(Source::RepositoryError(database_error()))),
-            (
-                "optimistic",
-                Error::from(Source::RepositoryError(persistence_core::Error::OptimisticLockingError)),
-            ),
-            ("unknown_commit", Error::from(Source::RepositoryError(unknown()))),
-            ("transient", Error::from(Source::RepositoryError(transient()))),
-            (
-                "known_active_duplicate",
-                Error::from(Source::RepositoryError(duplicate(Some("uk_parties_party_no")))),
-            ),
-            (
-                "unknown_duplicate",
-                Error::from(Source::RepositoryError(duplicate(Some("uk_unregistered_business_key")))),
-            ),
-            ("unnamed_duplicate", Error::from(Source::RepositoryError(duplicate(None)))),
-        ]
-    }};
-}
-
 #[tokio::test]
 async fn other_application_repository_wrappers_remain_internal() {
-    for (boundary, cases) in [
-        ("process", ordinary_repository_wrappers!(wiring_errors)),
-        ("read_model", ordinary_repository_wrappers!(erp_query_error)),
+    for (kind, source) in [
+        ("database", database_error()),
+        ("optimistic", persistence_core::Error::OptimisticLockingError),
+        ("unknown_commit", unknown()),
+        ("transient", transient()),
+        ("known_active_duplicate", duplicate(Some("uk_parties_party_no"))),
+        ("unknown_duplicate", duplicate(Some("uk_unregistered_business_key"))),
+        ("unnamed_duplicate", duplicate(None)),
     ] {
-        for (kind, error) in cases {
-            assert_response(&format!("{boundary}::RepositoryError({kind})"), error, Expected::internal())
-                .await;
-        }
+        let error = Error::from(erp_query_error::Error::RepositoryError(source));
+        assert_response(kind, error, Expected::internal()).await;
     }
     for retired in RETIRED_INDEXES {
-        for (boundary, error) in [
-            ("process", Error::from(wiring_errors::Error::RepositoryError(duplicate(Some(retired))))),
-            ("read_model", Error::from(erp_query_error::Error::RepositoryError(duplicate(Some(retired))))),
-        ] {
-            assert_response(&format!("{boundary}::RepositoryError({retired})"), error, Expected::internal())
-                .await;
-        }
+        let error = Error::from(erp_query_error::Error::RepositoryError(duplicate(Some(retired))));
+        assert_response(retired, error, Expected::internal()).await;
     }
 }
 
@@ -471,12 +312,7 @@ fn validation_errors() -> validator::ValidationErrors {
 async fn validator_fields_survive_domain_and_application_boundaries() {
     let sources = [
         ("direct", Error::from(validation_errors())),
-        ("customer", Error::from(erp_customer::Error::from(validation_errors()))),
-        ("process", Error::from(wiring_errors::Error::from(erp_customer::Error::from(validation_errors())))),
-        (
-            "read_model",
-            Error::from(erp_query_error::Error::from(erp_sales::Error::from(validation_errors()))),
-        ),
+        ("identity", Error::from(erp_identity::Error::from(validation_errors()))),
     ];
     for (label, error) in sources {
         let mut expected = Expected::new(400, "INVALID_REQUEST", "请修改标记的字段后重新提交", false);

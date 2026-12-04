@@ -413,6 +413,6 @@ impl DepositExecutionWrite<'_> {
                 now,
             },
         )?;
-        Ok(SupplierDepositService::new(self.db.clone()).authorize(grant, executor).await?)
+        SupplierDepositService::new(self.db.clone()).authorize(grant, executor).await
     }
 }

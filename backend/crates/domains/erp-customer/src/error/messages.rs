@@ -4,7 +4,6 @@ pub(crate) mod authorization {
     pub(crate) const CUSTOMER_SOURCE_INVALID: &str = "客户没有来源关系";
     pub(crate) const CUSTOMER_UNSUPPORTED: &str = "客户不支持该授权事实";
 }
-
 pub(crate) mod customer {
     use crate::Error;
 
@@ -42,11 +41,6 @@ pub(crate) mod customer {
         Error::ValidationError("客户归属列表必须使用快照事务".into())
     }
 
-    pub(crate) const CUSTOMER_TRANSACTION_REQUIRED: &str = "客户列表必须使用快照事务";
-    pub(crate) fn detail_stage_customer_transaction_required() -> Error {
-        Error::ValidationError("客户详情必须使用快照事务".into())
-    }
-
     pub(crate) const END_DATE_REQUIRED: &str = "生效结束日期必须晚于生效开始日期";
     pub(crate) const END_DATE_RESTRICTED: &str = "结束负责关系只能缩短有效期，不能延后原结束日期";
     pub(crate) const ENSURE_OWNER_RETAINED_INVALID: &str = "至少保留一名有效负责销售，请先添加接任人员";
@@ -57,7 +51,7 @@ pub(crate) mod customer {
         Error::ValidationError("所选负责人没有有效的主属组织，请先在组织与人员中补充".into())
     }
 
-    pub(crate) const PARTY_IDENTITIES_BY_IDS_STD_NOT_FOUND: &str = "主体不存在";
+    pub(crate) const PARTY_NOT_FOUND: &str = "主体不存在";
     pub(crate) const PAYMENT_TOO_LONG: &str = "付款条件标识过长，请重新选择付款条件";
     pub(crate) const REASON_REQUIRED: &str = "调整原因不能为空";
     pub(crate) const REASON_TOO_LONG: &str = "调整原因过长";
@@ -112,16 +106,8 @@ pub(crate) mod customer {
 pub(crate) mod ports {
     use crate::Error;
 
-    pub(crate) fn identities_by_ids_failed() -> Error {
+    pub(crate) fn party_existence_unavailable() -> Error {
         Error::Internal("主体端口未接线".into())
-    }
-
-    pub(crate) fn object_number_required() -> Error {
-        Error::ValidationError("业务对象编号不能为空，请检查后重试".into())
-    }
-
-    pub(crate) fn persist_failed() -> Error {
-        Error::Internal("审计端口未接线".into())
     }
 }
 
@@ -135,10 +121,6 @@ pub(crate) mod scope {
     pub(crate) fn customer_query_mismatch() -> Error {
         Error::ValidationError("客户查询模型不匹配".into())
     }
-
-    pub(crate) const CUSTOMER_QUERY_LIMIT: &str = "客户查询超过上限，请收窄组织或负责人条件";
-
-    pub(crate) const ORGANIZATION_MEMBER_LIMIT: &str = "组织成员超过查询上限，请收窄组织筛选";
 }
 
 pub(crate) mod shared {

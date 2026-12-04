@@ -1,44 +1,13 @@
-//! 逆向编排错误的 HTTP 投影。
-//!
-//! 映射与原先 `erp-app` 中的 `From<erp_reverse_flow::Error>` 相同，但实现留在贸易 HTTP crate，
-//! 这样应用内核不必依赖逆向编排。
+//! 退货接口使用共享的 HTTP 错误合同。
 
 use axum::response::{IntoResponse, Response};
 use erp_http_core::http::errors::Error as HttpError;
 use erp_http_core::http::response::ApiResponse;
 
-const CONCURRENT_OPERATION_MESSAGE: &str = "相关资料正在被其他操作更新，请刷新并核对后再试";
-
 pub type Result<T> = std::result::Result<ApiResponse<T>, Error>;
 
 #[derive(Debug)]
 pub struct Error(pub HttpError);
-
-impl From<erp_reverse_flow::Error> for Error {
-    fn from(err: erp_reverse_flow::Error) -> Self {
-        Self(match err {
-            erp_reverse_flow::Error::ValidationError(msg) => HttpError::BadRequest(msg),
-            erp_reverse_flow::Error::InvalidInput(issues) => HttpError::InvalidInput(issues),
-            erp_reverse_flow::Error::NotFound(msg) => HttpError::NotFound(msg),
-            erp_reverse_flow::Error::ConflictError(msg) => HttpError::Conflict(msg),
-            erp_reverse_flow::Error::ReceiptDuplicate(_) => {
-                HttpError::Conflict("数据已存在，请勿重复提交".to_string())
-            },
-            erp_reverse_flow::Error::TransientTransaction(_) => {
-                HttpError::Conflict(CONCURRENT_OPERATION_MESSAGE.to_string())
-            },
-            erp_reverse_flow::Error::BusinessLogicError(msg) => HttpError::Unprocessable(msg),
-            erp_reverse_flow::Error::Forbidden(msg) => HttpError::Forbidden(msg),
-            erp_reverse_flow::Error::Unauthenticated(msg) => HttpError::Unauthorized(msg),
-            erp_reverse_flow::Error::Logic(err) => HttpError::Logic(err),
-            erp_reverse_flow::Error::Internal(msg) => HttpError::Internal(msg),
-            erp_reverse_flow::Error::OutcomeUnknown(error) => HttpError::OutcomeUnknown(error),
-            error @ erp_reverse_flow::Error::Rbac(_) => HttpError::Internal(error.to_string()),
-            erp_reverse_flow::Error::Coded(code) => HttpError::Coded(code),
-            error @ erp_reverse_flow::Error::RepositoryError(_) => HttpError::Internal(error.to_string()),
-        })
-    }
-}
 
 impl From<erp_query_error::Error> for Error {
     fn from(err: erp_query_error::Error) -> Self {

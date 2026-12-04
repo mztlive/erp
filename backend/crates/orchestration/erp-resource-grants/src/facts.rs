@@ -6,8 +6,8 @@ use erp_identity::entity::resource_access::event::GrantEvent;
 use erp_identity::entity::resource_access::{GrantTarget, ResourceKind, SourceUpdate};
 use erp_identity::ports::ResourceGrantFacts;
 use erp_procurement::repository::extensions::PurchaseOrderExt;
+use erp_runtime_ports::invoice_grants::InvoiceGrantFinance;
 use erp_sales::repository::extensions::SalesOrderExt;
-use erp_workflow::ports::invoice_grants::InvoiceGrantFinance;
 use mongodb::Database;
 use persistence_core::Executor;
 

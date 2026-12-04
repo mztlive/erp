@@ -3,6 +3,8 @@
 use std::sync::Arc;
 
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::source_registry;
 use id_generator::next_id;
@@ -20,7 +22,6 @@ use crate::entity::source_registry::{
     ExternalIdentityTargetData, ExternalIdentityTargetId, MappingStatus, SourceSystemUpdate, TargetStatus,
 };
 use crate::error::{Error, Result};
-use crate::ports::SupportAuditPort;
 use crate::repository::SourceRegistryExt;
 use crate::repository::prelude::*;
 
@@ -35,19 +36,14 @@ type ExternalIdentityMapFilter = <mongodb::Database as SourceRegistryExt>::Exter
 #[derive(Clone)]
 pub struct SourceRegistryService {
     db: Database,
-    audit: Arc<dyn SupportAuditPort>,
     authorization: Arc<AuthorizationService>,
 }
 
 impl SourceRegistryService {
     /// 创建来源注册服务实例。
-    /// `audit` 为审计写入端口；`authorization` 为进程共享的统一授权服务。
-    pub fn new(
-        db: Database,
-        audit: Arc<dyn SupportAuditPort>,
-        authorization: Arc<AuthorizationService>,
-    ) -> Self {
-        Self { db, audit, authorization }
+    /// `authorization` 为进程共享的统一授权服务。
+    pub fn new(db: Database, authorization: Arc<AuthorizationService>) -> Self {
+        Self { db, authorization }
     }
 
     /// 分页查询来源系统列表。
@@ -120,8 +116,7 @@ impl SourceRegistryService {
     ) -> Result<SourceSystemView> {
         req.validate()?;
 
-        let (db, audit_port, authorization) =
-            (self.db.clone(), self.audit.clone(), self.authorization.clone());
+        let (db, authorization) = (self.db.clone(), self.authorization.clone());
         let (id, actor) = (id.to_string(), actor.clone());
         let updated = db
             .client()
@@ -145,14 +140,14 @@ impl SourceRegistryService {
                     check_expected_version(system.base.version, req.version)?;
                     system.update(SourceSystemUpdate { name: req.name, status: req.status }, actor.id())?;
 
-                    let audit = audit_port.resource_log(
+                    let audit = PreparedBusinessAudit::resource(
                         actor,
                         "source_system.update",
                         "source_system",
                         system.base.id.clone(),
                     )?;
                     db.source_systems().update(&mut system, executor).await?;
-                    audit_port.persist(&audit, executor).await?;
+                    persist_prepared(&db, &audit, executor).await?;
                     Ok::<_, Error>(system)
                 })
             })
@@ -176,8 +171,7 @@ impl SourceRegistryService {
     ) -> Result<ExternalIdentityMapView> {
         req.validate()?;
 
-        let (db, audit_port, authorization) =
-            (self.db.clone(), self.audit.clone(), self.authorization.clone());
+        let (db, authorization) = (self.db.clone(), self.authorization.clone());
         let actor = actor.clone();
         let map = db
             .client()
@@ -199,14 +193,14 @@ impl SourceRegistryService {
                         .ok_or_else(crate::error::messages::source_registry::source_system_not_found)?;
 
                     let (map, target) = build_identity_link(req)?;
-                    let audit = audit_port.resource_log(
+                    let audit = PreparedBusinessAudit::resource(
                         actor,
                         "external_identity_map.create",
                         "external_identity_map",
                         map.base.id.clone(),
                     )?;
                     db.source_registry().create_external_identity_link(&map, &target, executor).await?;
-                    audit_port.persist(&audit, executor).await?;
+                    persist_prepared(&db, &audit, executor).await?;
                     Ok::<_, Error>(map)
                 })
             })
@@ -310,7 +304,6 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
-    use crate::ports::FailClosedAuditPort;
 
     #[tokio::test]
     async fn registry_reads_require_identity_before_loading_systems_or_external_maps() {
@@ -318,7 +311,6 @@ mod tests {
             mongodb::Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1").await.unwrap();
         let service = SourceRegistryService::new(
             client.database("source_registry_authorization_test"),
-            Arc::new(FailClosedAuditPort),
             unavailable_authorization(),
         );
         let actor = AuditActor::new("user".into(), "login".into(), AccountKind::Admin);

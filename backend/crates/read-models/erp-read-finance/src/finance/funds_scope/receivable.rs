@@ -139,7 +139,7 @@ impl FundsAccess {
         actor: &AuditActor,
     ) -> Result<FundsScopedPage<ScopedReceivableAccountRow>> {
         params.validate()?;
-        let query = params.normalized().map_err(Error::from)?;
+        let query = params.normalized()?;
         ensure_page(query.paging.page, params.scope_version.as_deref())?;
 
         let snapshot =

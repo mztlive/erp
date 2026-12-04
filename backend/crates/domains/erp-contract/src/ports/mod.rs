@@ -1,6 +1,5 @@
 //! 客户、身份、附件与审计事实的消费方端口。
 
-mod audit;
 /// 我方签约主体的最小事实；绑定由组合层读取 party 领域。
 mod company {
     use async_trait::async_trait;
@@ -199,11 +198,8 @@ mod participant {
     }
 }
 
-pub use audit::{ContractAuditPort, FailClosedAuditPort, PreparedContractAudit};
 pub use company::{SigningCompanyFact, SigningCompanyPort};
-pub use customer::{
-    ContractCreationPort, CustomerAccountFact, CustomerFactsPort, EmptyCustomers, FailClosedCustomerFactsPort,
-};
+pub use customer::{ContractCreationPort, CustomerFactsPort, EmptyCustomers, FailClosedCustomerFactsPort};
 pub use file_asset::{EmptyFileAssetFacts, FailClosedFileAssetFacts, FileAssetFact, FileAssetFactsPort};
 pub use participant::{
     ContractParticipantPort, EmptyContractParticipants, FailClosedContractParticipantPort,

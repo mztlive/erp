@@ -17,6 +17,7 @@ use erp_http_core::http::state::HttpState;
 use erp_supplier_orders::supplier_credentials::authorization::{
     JdVopAuthorizationRequest, JdVopAuthorizationStatus, JdVopAuthorizationStatusQuery,
 };
+use erp_supplier_wiring::SupplierWiring;
 
 pub use self::error::AuthorizationHttpError;
 use self::error::invalid_body;
@@ -64,24 +65,33 @@ async fn enforce_admission(State(limiter): State<RateLimiter>, request: Request,
 /// 查询指定京东连接的脱敏凭据状态，可用 `operation_id` 核对原授权回执；只读，不发起授权或健康检查。读取资格、对象范围、格式或配额不符时拒绝。
 pub async fn status(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
     Query(query): Query<JdVopAuthorizationStatusQuery>,
 ) -> std::result::Result<ApiResponse<JdVopAuthorizationStatus>, AuthorizationHttpError> {
     query.validate()?;
-    let status =
-        state.jd_vop_authorization_process().status(&id, &actor, query.operation_id.as_deref()).await?;
+    let status = suppliers
+        .services(state.application())
+        .jd_vop_authorization_process()
+        .status(&id, &actor, query.operation_id.as_deref())
+        .await?;
     Ok(ApiResponse::ok_with_data(status))
 }
 
 /// 当操作人发起京东页面授权时，将连接、原操作身份和本次所需凭据交给授权流程。保存由后台任务完成，响应只返回脱敏状态；权限、范围或准入不符时使用固定错误。
 pub async fn authorize(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
     AuthorizationJson(request): AuthorizationJson,
 ) -> std::result::Result<ApiResponse<JdVopAuthorizationStatus>, AuthorizationHttpError> {
-    let status = state.jd_vop_authorization_process().authorize(&id, request, &actor).await?;
+    let status = suppliers
+        .services(state.application())
+        .jd_vop_authorization_process()
+        .authorize(&id, request, &actor)
+        .await?;
     Ok(ApiResponse::ok_with_data(status))
 }
 

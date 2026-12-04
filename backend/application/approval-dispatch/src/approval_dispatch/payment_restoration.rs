@@ -3,10 +3,10 @@ use std::sync::Arc;
 
 use application_core::AuditActor;
 use async_trait::async_trait;
-use erp_app::wiring::finance_posting_ports;
 use erp_finance::entity::payable::{PaymentRequestAllocation, SupplierPayment};
 use erp_finance::ports::payment_restoration::PaymentRequestRestorationPort;
 use erp_finance_posting::finance_posting::payable::payment_request::restore_reversed_payment;
+use erp_finance_posting::wiring::finance_posting_ports;
 use erp_finance_posting::{Error as PostingError, FinancePostingPorts};
 use erp_flow_wiring::return_finance;
 use erp_identity::{AuthorizationService, SharedRbacService};
@@ -47,25 +47,11 @@ impl PaymentRequestRestorationPort for PaymentRequestRestoration {
 }
 fn map_error(error: PostingError) -> ReverseError {
     match error {
-        PostingError::Internal(value) => ReverseError::Internal(value),
-        PostingError::NotFound(value) => ReverseError::NotFound(value),
-        PostingError::ValidationError(value) => ReverseError::ValidationError(value),
-        PostingError::InvalidInput(value) => ReverseError::InvalidInput(value),
-        PostingError::BusinessLogicError(value) => ReverseError::BusinessLogicError(value),
-        PostingError::ConflictError(value) => ReverseError::ConflictError(value),
-        PostingError::ReceiptDuplicate(value) => ReverseError::ReceiptDuplicate(value),
-        PostingError::TransientTransaction(value) => ReverseError::TransientTransaction(value),
-        PostingError::Forbidden(value) => ReverseError::Forbidden(value),
-        PostingError::Unauthenticated(value) => ReverseError::Unauthenticated(value),
-        PostingError::Logic(value) => ReverseError::Logic(value),
-        PostingError::Rbac(value) => ReverseError::Rbac(value),
-        PostingError::OutcomeUnknown(value) => ReverseError::OutcomeUnknown(value),
-        // 恢复步骤仅在调用方执行器内更新申请与占用，不调用提交后开票回读。
+        // 恢复步骤在调用方事务内执行，提交后的结果错误在此处不可达。
         PostingError::CommittedResultUnavailable(_) => {
             ReverseError::Internal("PAYMENT_RESTORATION_PORT_UNEXPECTED_COMMITTED_RESPONSE".into())
         },
-        PostingError::RepositoryError(value) => ReverseError::RepositoryError(value),
-        PostingError::Coded(value) => ReverseError::Coded(value),
+        other => other,
     }
 }
 

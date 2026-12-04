@@ -10,13 +10,12 @@ use erp_supply::dto::supplier_settlement::*;
 use erp_supply::entity::supplier_settlement::SupplierSettlementDifferenceEvidence;
 use erp_supply::service::supplier_settlement::evidence::{evidence_command_hash, evidence_result};
 use erp_supply::service::supplier_settlement::{SettlementAction, SupplierSettlementService};
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::SupplierSettlementProcess;
 use crate::Result;
-impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
+impl SupplierSettlementProcess {
     /// 为指定差异追加不可变证据引用和业务意见，供后续财务判断，不直接改变差异结论。
     /// 请求 ID 全局唯一；同 ID 同载荷返回原结果，摘要不符时拒绝。
     ///

@@ -20,7 +20,6 @@ use erp_supply::entity::supplier_settlement::SupplierSettlementStatement;
 use erp_supply::repository::SupplierSettlementExt;
 use erp_supply::service::supplier_fulfillment::receipt::stable_digest;
 use erp_supply::service::supplier_settlement::SettlementAccess;
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 use sha2::{Digest, Sha256};
@@ -129,7 +128,7 @@ struct SettlementDependencies {
 }
 
 impl SettlementDependencies {
-    fn from_process<A: WorkflowAuthorizationPort>(process: &SupplierSettlementProcess<A>) -> Self {
+    fn from_process(process: &SupplierSettlementProcess) -> Self {
         Self {
             db: process.db.clone(),
             access: process.data_scope.clone(),
@@ -154,14 +153,13 @@ impl SettlementDependencies {
             command.change.result(),
             executor,
         )
-        .await
-        .map_err(Error::from)?;
+        .await?;
         persist_log(&self.db, &audit, executor).await?;
         Ok(())
     }
 }
 
-impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
+impl SupplierSettlementProcess {
     /// 将指定结算单的对账责任移交给合格人员，可一并调整业务组织。返回新负责人、组织和版本；已打开的财务复核任务不改派。
     ///
     /// 目标不合格、范围不足、版本冲突或责任未变化时拒绝交接。

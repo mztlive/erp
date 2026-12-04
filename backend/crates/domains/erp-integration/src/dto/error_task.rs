@@ -241,6 +241,16 @@ pub struct ActionBlockerView {
     pub message: String,
 }
 
+impl ErrorTaskView {
+    /// 仅识别供应商连接健康检查产生的固定任务身份。
+    pub fn supplier_connection_id(&self) -> Option<&str> {
+        let digest = self.id.strip_prefix("w20-error-")?;
+        (digest.len() == 64 && digest.chars().all(|ch| ch.is_ascii_hexdigit()) && self.message_id.is_none())
+            .then_some(self.business_object_id.as_deref())
+            .flatten()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::common::SortDir;
@@ -300,15 +310,5 @@ mod tests {
             ..ErrorTaskListParams::default()
         };
         assert!(operators.normalized().is_err());
-    }
-}
-
-impl ErrorTaskView {
-    /// 仅识别供应商连接健康检查产生的固定任务身份。
-    pub fn supplier_connection_id(&self) -> Option<&str> {
-        let digest = self.id.strip_prefix("w20-error-")?;
-        (digest.len() == 64 && digest.chars().all(|ch| ch.is_ascii_hexdigit()) && self.message_id.is_none())
-            .then_some(self.business_object_id.as_deref())
-            .flatten()
     }
 }

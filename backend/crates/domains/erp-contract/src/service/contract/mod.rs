@@ -10,10 +10,11 @@
 //! 客户、归属与附件事实走消费方 Port；账号目录使用 identity 公开 API。
 //! 文件资产写入与跨域根事务由 `erp-processes` 持有，本模块提供事务内接口。
 
-use std::slice;
 use std::sync::Arc;
 
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::ids::{CustomerAccountId, FileAssetId};
 use erp_identity::AccountDirectoryService;
 use mongodb::Database;
@@ -27,7 +28,7 @@ use crate::dto::contract::{
 };
 use crate::entity::contract::{Contract, ContractRevision};
 use crate::error::{Error, Result};
-use crate::ports::{ContractAuditPort, CustomerAccountFact, CustomerFactsPort, SigningCompanyPort};
+use crate::ports::{CustomerFactsPort, SigningCompanyPort};
 use crate::repository::ContractExt;
 use crate::repository::prelude::*;
 
@@ -35,11 +36,8 @@ mod archive;
 mod commands;
 mod company;
 mod detail;
-mod fingerprint;
 pub mod materials;
-mod query;
 mod sales_access;
-mod scope;
 
 pub use archive::{PlannedContractArchive, plan_first_archive, plan_upload_archive};
 pub(crate) use archive::{conflict_if_stale_version, customer_eligibility, plan_next_revision};
@@ -51,7 +49,7 @@ use company::{require_signing_company, required_settlement};
 #[derive(Clone)]
 pub struct ContractService {
     db: Database,
-    audit: Arc<dyn ContractAuditPort>,
+
     customers: Arc<dyn CustomerFactsPort>,
     accounts: AccountDirectoryService,
     companies: Arc<dyn SigningCompanyPort>,
@@ -62,7 +60,7 @@ impl ContractService {
     /// 装配归档、终止和查询服务，接入本域数据库、审计及客户/签约主体事实。权限使用组合根注入的固定责任模型；未接线时不放行。
     pub fn new(
         db: Database,
-        audit: Arc<dyn ContractAuditPort>,
+
         customers: Arc<dyn CustomerFactsPort>,
         companies: Arc<dyn SigningCompanyPort>,
         authorization: ContractAccess,
@@ -70,7 +68,6 @@ impl ContractService {
         Self {
             accounts: AccountDirectoryService::new(db.clone()),
             db,
-            audit,
             customers,
             companies,
             data_scope: authorization,
@@ -88,7 +85,7 @@ impl ContractService {
         req.validate()?;
         let customer_id = req.customer_id.to_string();
         let mut planned = plan_first_archive(req, actor.id())?;
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "contract.create",
             "contract",
@@ -105,7 +102,7 @@ impl ContractService {
 
                     service.apply_create(&mut planned.contract, &planned.revision, executor).await?;
                     let view = ContractView::from(planned.contract);
-                    service.audit.persist(&audit, executor).await?;
+                    persist_prepared(&service.db, &audit, executor).await?;
                     Ok(view)
                 })
             })
@@ -230,16 +227,14 @@ impl ContractService {
     }
 
     /// 校验客户存在且未停用。
-    /// 返回客户最小事实。
     /// `customer_id` 为客户角色 ID；`executor` 为原授权写事务的执行器。
     /// 客户不存在或已停用。
     pub async fn ensure_active_customer(
         &self,
         customer_id: &CustomerAccountId,
         executor: &mut dyn Executor,
-    ) -> Result<CustomerAccountFact> {
-        let facts = self.customers.find_by_ids(slice::from_ref(customer_id), executor).await?;
-        customer_eligibility(facts.into_iter().find(|fact| fact.id == customer_id.as_ref()))
+    ) -> Result<()> {
+        customer_eligibility(self.customers.active_customer(customer_id, executor).await?)
     }
 }
 
@@ -275,19 +270,12 @@ mod version_lock_tests {
     #[test]
     fn inactive_or_missing_customer_keeps_original_archive_errors() {
         use super::customer_eligibility;
-        use crate::ports::CustomerAccountFact;
 
         match customer_eligibility(None) {
             Err(Error::NotFound(message)) => assert_eq!(message, "客户不存在"),
             other => panic!("期望 NotFound，得到 {other:?}"),
         }
-        let disabled = CustomerAccountFact {
-            id: "cust-1".to_string(),
-            customer_no: "C-1".to_string(),
-            party_id: PartyId::new("party-1"),
-            is_active: false,
-        };
-        match customer_eligibility(Some(disabled)) {
+        match customer_eligibility(Some(false)) {
             Err(Error::BusinessLogicError(message)) => {
                 assert_eq!(message, "客户已停用，禁止归档新合同");
             },

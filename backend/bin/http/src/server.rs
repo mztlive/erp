@@ -2,10 +2,12 @@
 use std::net::SocketAddr;
 
 use config::Config;
-use erp_app::wiring::Application;
+use erp_app::Application;
 use erp_identity::service::iam::ensure_identity_foundation;
 use erp_identity::{AdminService, InitializeSuperAdminParams};
+use erp_resource_grants::ResourceGrantRuntime;
 use erp_runtime::Result;
+use erp_supplier_wiring::SupplierWiring;
 use tokio::sync::oneshot;
 use tracing::{info, warn};
 
@@ -19,16 +21,26 @@ const INITIAL_ADMIN_NAME: &str = "系统管理员";
 pub async fn run() -> Result<()> {
     let (_tracing, cfg) = erp_runtime::load("erp-web-api").await?;
     let config = cfg.snapshot();
-    let state = erp_runtime::connect(cfg, &config).await?;
+    let (state, suppliers, resource_grants) = erp_runtime::connect(cfg, &config).await?;
     initialize_identity(&state, &config).await?;
-    erp_runtime::serve(state, &config, serve).await
+    erp_runtime::serve(state, &config, async move |state, port| {
+        serve(state, port, suppliers, resource_grants).await
+    })
+    .await
 }
 
-async fn serve(state: Application, port: u16) -> Result<()> {
+async fn serve(
+    state: Application,
+    port: u16,
+    suppliers: SupplierWiring,
+    resource_grants: ResourceGrantRuntime,
+) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     let state = HttpState::from_application(state);
-    state.notification_feed.start(state.application().clone(), state.tasks())?;
-    let app = routes::create(state.clone());
+    let db = state.application().db();
+    let sources = erp_runtime::notification_sources::sources(&db, &state.application().notifications());
+    state.notification_feed.start(db, sources, state.tasks())?;
+    let app = routes::create(state.clone(), suppliers.clone(), resource_grants);
     let (stop, receive) = oneshot::channel::<()>();
     let http = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async move {
@@ -48,7 +60,7 @@ async fn serve(state: Application, port: u16) -> Result<()> {
             None => server.await,
         };
         tokio::join!(state.tasks().drain(), async {
-            if state.jd_vop_authorization_tasks().shutdown().await.is_err() {
+            if suppliers.shutdown_jd_vop_authorization().await.is_err() {
                 warn!("京东授权任务退出状态待核实，请查询原授权记录");
             }
         });
@@ -63,7 +75,9 @@ async fn initialize_identity(state: &Application, config: &Config) -> Result<()>
     erp_identity::ensure_root_role(&state.rbac()).await?;
     ensure_identity_foundation(&state.rbac()).await?;
     bootstrap_initial_admin(state, config.bootstrap.initial_admin_password()).await?;
-    let changed = state.party_service().sync_builtin_companies(state.sensitive_data()).await?;
+    let changed = erp_master_data::party_wiring::party_service(state.db(), state.authorization())
+        .sync_builtin_companies(state.sensitive_data())
+        .await?;
     info!(changed, "内建公司主体同步完成");
     Ok(())
 }

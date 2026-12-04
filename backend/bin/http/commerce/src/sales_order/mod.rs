@@ -10,19 +10,24 @@ pub mod selection;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_app::wiring::sales::sales_services;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
 use erp_order_to_cash::order_to_cash::SalesOrderCommandProcess;
+use erp_order_to_cash::wiring::sales_services;
 use erp_read_sales_order::sales_center::order::dto::SalesOrderDetailView;
-use erp_read_sales_order::sales_center::order::{SalesListParams, SalesListView};
+use erp_read_sales_order::sales_center::order::{SalesListParams, SalesListView, SalesOrderReadService};
 use erp_sales::dto::sales_order::{
     BindSalesOrderContractRequest, CancelSalesOrderApprovalRequest, CreateSalesOrderRequest,
     HandoverCandidateView, HandoverSalesOrderRequest, HandoverSalesOrderView, SaveWorkingCopyRequest,
     SubmissionView, SubmitSalesOrderRequest, VoidSalesOrderRequest, WorkingCopyView,
 };
+
+fn read_service(state: &HttpState) -> SalesOrderReadService {
+    let app = state.application();
+    SalesOrderReadService::new(app.db(), app.authorization())
+}
 
 /// 为销售工作台按条件和范围版本分页读取销售单；负责销售筛选只收窄订单，展示姓名来自当前页单据事实。创建人筛选独立，此处不生成负责销售候选。
 pub async fn sales_order_list(
@@ -30,7 +35,7 @@ pub async fn sales_order_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<SalesListParams>,
 ) -> Result<SalesListView> {
-    let page = state.application().sales_order_read().sales_order_list(&params, &actor).await?;
+    let page = read_service(&state).sales_order_list(&params, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -62,7 +67,7 @@ pub async fn sales_order_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<SalesOrderDetailView> {
-    let view = state.application().sales_order_read().sales_order_detail(&id, Some(&actor)).await?;
+    let view = read_service(&state).sales_order_detail(&id, Some(&actor)).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }

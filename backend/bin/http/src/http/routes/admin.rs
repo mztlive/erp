@@ -1,6 +1,7 @@
 use axum::routing::{delete, get, post, put};
 use axum::{Router, middleware};
 use erp_permissions as permissions;
+use erp_resource_grants::ResourceGrantRuntime;
 
 use crate::http::handler::admin;
 use crate::http::middleware::authenticate;
@@ -8,13 +9,13 @@ use crate::http::routes::{party, permission_route};
 use crate::http::state::HttpState;
 
 /// 把各领域路由合并到 `/admin` 并统一验证后台 JWT。路由权限标记供目录生成，操作与对象访问仍由业务用例授权。
-pub fn routes(state: HttpState) -> Router<HttpState> {
+pub fn routes(state: HttpState, resource_grants: ResourceGrantRuntime) -> Router<HttpState> {
     Router::new()
         .merge(account_routes())
         .merge(role_routes())
         .merge(audit_log_routes())
         .merge(procurement_responsibility_routes())
-        .merge(erp_http_platform::access_control_routes())
+        .merge(erp_http_platform::access_control_routes(resource_grants))
         .merge(erp_http_approvals::approval_instance_routes())
         .merge(erp_http_platform::bulk_job_routes())
         .merge(erp_http_commerce::catalog_routes())
@@ -23,7 +24,7 @@ pub fn routes(state: HttpState) -> Router<HttpState> {
         .merge(erp_http_commerce::customer_routes())
         .merge(erp_http_commerce::customer_quality_routes())
         .merge(erp_http_platform::document_registry_routes())
-        .merge(erp_http_core::file_asset_routes())
+        .merge(erp_http_platform::file_asset_routes())
         .merge(erp_http_trade::financial_files_routes())
         .merge(erp_http_commerce::fulfillment_routes())
         .merge(erp_http_platform::integration_ops_routes())

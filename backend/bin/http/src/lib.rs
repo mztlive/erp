@@ -14,10 +14,6 @@ mod build_errors;
 #[path = "../build_permissions.rs"]
 mod build_permissions;
 
-pub mod wiring {
-    pub use erp_app::wiring::*;
-}
-
 #[cfg(test)]
 #[path = "../build_route_overrides.rs"]
 mod build_route_overrides;

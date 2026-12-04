@@ -32,7 +32,6 @@ pub use approver_directory::{
 
 mod audit;
 mod authorization;
-pub mod invoice_grants;
 /// 绑定升级需要的当前订单事实；普通对象读权由各来源领域证明。
 mod binding_facts {
     use super::OrderTaskSource;
@@ -50,9 +49,9 @@ mod finance_responsibility {
     use async_trait::async_trait;
     use persistence_core::Executor;
 
+    use crate::Result;
     use crate::entity::work_item::{FinanceResponsibilityOperation, WorkItemType};
     use crate::service::work_item::{ResolvedFinanceResponsibility, WorkItemService};
-    use crate::{Result, WorkflowAuthorizationPort};
 
     /// 执行业务任务的真实负责人资格核验与责任池推进。
     #[async_trait]
@@ -85,7 +84,7 @@ mod finance_responsibility {
     }
 
     #[async_trait]
-    impl<A: WorkflowAuthorizationPort> FinanceResponsibilityPort for WorkItemService<A> {
+    impl FinanceResponsibilityPort for WorkItemService {
         async fn resolve_finance_responsibility(
             &self,
             operation: FinanceResponsibilityOperation,

@@ -11,6 +11,12 @@ pub trait ApprovalCommandFailure {
     fn command_may_have_committed(&self) -> bool;
 }
 
+impl ApprovalCommandFailure for erp_query_error::Error {
+    fn command_may_have_committed(&self) -> bool {
+        self.command_may_have_committed()
+    }
+}
+
 const RECOVERY_ATTEMPTS: usize = 8;
 
 /// 原写事务退出后，最多八次只读查证同一审批命令，命中即返回已提交结果；每次查证必须使用独立执行上下文并核对原命令身份。

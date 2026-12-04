@@ -88,7 +88,7 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
-    use crate::ports::{FailClosedAuditPort, FailClosedSupplierRolePort};
+    use crate::ports::FailClosedSupplierRolePort;
 
     async fn service(granted: bool) -> PartyService {
         let db = Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1")
@@ -104,12 +104,7 @@ mod tests {
             vec![],
         )
         .unwrap();
-        PartyService::new(
-            db,
-            Arc::new(FailClosedAuditPort),
-            Arc::new(FailClosedSupplierRolePort),
-            authorization,
-        )
+        PartyService::new(db, Arc::new(FailClosedSupplierRolePort), authorization)
     }
 
     fn actor() -> AuditActor {

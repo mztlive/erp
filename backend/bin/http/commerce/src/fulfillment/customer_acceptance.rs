@@ -5,8 +5,7 @@ use std::sync::Arc;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_app::wiring::approval_runtime;
-use erp_app::wiring::workflow::work_item_service;
+use erp_approval_runtime::workflow::{approval_runtime, work_item_service};
 use erp_flow_wiring::reship_return_completion;
 use erp_fulfillment::dto::{
     CommitCustomerAcceptanceRequest, CreateCustomerAcceptanceRequest, CustomerAcceptanceDetailView,

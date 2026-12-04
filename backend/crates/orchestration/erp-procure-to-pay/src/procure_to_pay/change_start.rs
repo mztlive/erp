@@ -384,7 +384,7 @@ async fn persist_runtime_writes(
     .await?;
     approval.persist_start_snapshot(db, snapshot, executor).await?;
 
-    persist_start_tasks(db, writes, context, executor).await.map_err(Error::from).map(|_| ())
+    persist_start_tasks(db, writes, context, executor).await.map(|_| ())
 }
 
 #[cfg(test)]

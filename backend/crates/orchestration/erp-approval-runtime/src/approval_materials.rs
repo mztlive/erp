@@ -9,7 +9,6 @@ use erp_read_workbench::workbench::invoice_sales_reference;
 use erp_support::authorization::files::require_asset_transfer;
 use erp_support::repository::FileAssetExt;
 use erp_support::{FileAssetService, FileAssetView, SecurityScanStatus};
-use erp_workflow::WorkflowAuthorizationPort;
 use erp_workflow::entity::approval_integration::ApprovalMaterialFile;
 use erp_workflow::service::approval::execution::ApprovalRuntimeService;
 use mongodb::Database;
@@ -27,10 +26,10 @@ pub struct ApprovalMaterialTarget<'a> {
 }
 
 impl ApprovalMaterialTarget<'_> {
-    async fn reference<A: WorkflowAuthorizationPort>(
+    async fn reference(
         self,
         db: &Database,
-        runtime: &ApprovalRuntimeService<A>,
+        runtime: &ApprovalRuntimeService,
         actor: &AuditActor,
     ) -> Result<ApprovalMaterialFile> {
         if let Some(id) = self.copy_receipt_id {
@@ -87,9 +86,9 @@ pub async fn authorize_attachment(
 /// 按当前账号和精确审批目标核验访问资格，在读取元数据时记录敏感审计。
 /// 只有当前文件仍与冻结资料一致且可读取，才返回供对象存储使用的元数据。
 /// 文件变化、销毁、隔离、权限或审计失败时拒绝；返回的存储键不得写入 HTTP 响应。
-pub async fn readable<A: WorkflowAuthorizationPort>(
+pub async fn readable(
     db: &Database,
-    runtime: &ApprovalRuntimeService<A>,
+    runtime: &ApprovalRuntimeService,
     files: &FileAssetService,
     actor: &AuditActor,
     target: ApprovalMaterialTarget<'_>,
@@ -98,9 +97,9 @@ pub async fn readable<A: WorkflowAuthorizationPort>(
 }
 
 /// 对象存储读取成功后、交付字节前，重验审批资格和文件治理状态。文件版本、内容摘要或存储键变化时拒绝，不重复记录首次读取审计。
-pub async fn revalidate<A: WorkflowAuthorizationPort>(
+pub async fn revalidate(
     db: &Database,
-    runtime: &ApprovalRuntimeService<A>,
+    runtime: &ApprovalRuntimeService,
     files: &FileAssetService,
     actor: &AuditActor,
     target: ApprovalMaterialTarget<'_>,
@@ -117,9 +116,9 @@ pub async fn revalidate<A: WorkflowAuthorizationPort>(
 }
 
 // 读取前后共用审批目标、冻结指纹和当前治理状态校验；只有首次读取写审计，避免交付前重验重复写审计。
-async fn checked<A: WorkflowAuthorizationPort>(
+async fn checked(
     db: &Database,
-    runtime: &ApprovalRuntimeService<A>,
+    runtime: &ApprovalRuntimeService,
     files: &FileAssetService,
     actor: &AuditActor,
     target: ApprovalMaterialTarget<'_>,

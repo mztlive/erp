@@ -8,6 +8,8 @@
 use std::sync::Arc;
 
 use application_core::{AuditActor, normalized_text};
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::field_update::FieldUpdate;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::party;
@@ -27,7 +29,7 @@ use crate::entity::party::{
 #[cfg(test)]
 use crate::error::Error;
 use crate::error::Result;
-use crate::ports::{PartyAuditPort, SupplierRolePort};
+use crate::ports::SupplierRolePort;
 use crate::repository::prelude::*;
 use crate::repository::{PartyContactFilter, PartyExt};
 
@@ -36,7 +38,7 @@ use crate::repository::{PartyContactFilter, PartyExt};
 pub struct PartyContactService {
     db: Database,
     sensitive_data: Arc<SensitiveDataCodec>,
-    audit: Arc<dyn PartyAuditPort>,
+
     supplier_roles: Arc<dyn SupplierRolePort>,
     authorization: Arc<AuthorizationService>,
 }
@@ -46,16 +48,15 @@ impl PartyContactService {
     ///
     /// # 参数
     /// * `sensitive_data` - 敏感数据编解码器
-    /// * `audit` - 审计写入端口
     /// * `supplier_roles` - 供应商角色事实端口
     pub fn new(
         db: Database,
         sensitive_data: Arc<SensitiveDataCodec>,
-        audit: Arc<dyn PartyAuditPort>,
+
         supplier_roles: Arc<dyn SupplierRolePort>,
         authorization: Arc<AuthorizationService>,
     ) -> Self {
-        Self { db, sensitive_data, audit, supplier_roles, authorization }
+        Self { db, sensitive_data, supplier_roles, authorization }
     }
 
     /// 按条件分页读取主体联系人，用于查看和维护日常往来联系人。列表响应省略手机号密文。
@@ -220,7 +221,7 @@ impl PartyContactService {
         super::ensure_new_fact_guards(&self.db, self.supplier_roles.as_ref(), party_id, executor).await?;
 
         let contact = self.prepare_record(party_id, req, actor)?;
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "party_contact.create",
             "party_contact",
@@ -231,7 +232,7 @@ impl PartyContactService {
             self.db.party_contacts().clear_other_default_marks(&contact.party_id, None, executor).await?;
         }
         self.db.party_contacts().create(&contact, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(contact.into())
     }
 
@@ -291,7 +292,7 @@ impl PartyContactService {
             },
             actor.id(),
         )?;
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "party_contact.update",
             "party_contact",
@@ -305,7 +306,7 @@ impl PartyContactService {
                 .await?;
         }
         self.db.party_contacts().update(&mut contact, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(contact.into())
     }
 }
@@ -318,7 +319,7 @@ mod authorization_tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
-    use crate::ports::{FailClosedAuditPort, FailClosedSupplierRolePort};
+    use crate::ports::FailClosedSupplierRolePort;
 
     async fn service() -> PartyContactService {
         let db = Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1")
@@ -328,7 +329,6 @@ mod authorization_tests {
         PartyContactService::new(
             db,
             Arc::new(SensitiveDataCodec::from_secret(b"party-test-secret")),
-            Arc::new(FailClosedAuditPort),
             Arc::new(FailClosedSupplierRolePort),
             unavailable_authorization(),
         )

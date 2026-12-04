@@ -8,10 +8,12 @@ use std::sync::Arc;
 
 use application_core::AuditActor;
 use erp_finance_posting::finance_posting;
-use erp_fulfillment_execution::inventory_adjustment;
+use erp_finance_posting::wiring::finance_posting_ports;
+use erp_fulfillment_execution::inventory_adjustment::{self, InventoryAdjustmentProcess};
 use erp_identity::{AuthorizationService, SharedRbacService};
 use erp_order_to_cash::{order_to_cash, sales_change};
 use erp_procure_to_pay::procure_to_pay;
+use erp_procure_to_pay::wiring::{purchase_formalization_process, purchase_ports};
 use erp_reverse_flow::reverse_flow;
 use erp_workflow::service::approval::policy::ApprovalDomainAction;
 use erp_workflow::{ApprovalActionContext, ApprovalActionFuture, ApprovalDomainActionPort};
@@ -20,11 +22,8 @@ use persistence_core::Executor;
 
 mod rejection;
 
-use erp_app::wiring::sales::sales_services;
-use erp_app::wiring::{
-    finance_posting_ports, inventory_adjustment_process, purchase_formalization_process, purchase_ports,
-};
 use erp_flow_wiring::{return_finance, reverse_flow_ports};
+use erp_order_to_cash::wiring::sales_services;
 
 use super::PaymentRequestRestoration;
 use super::error::{DispatchError as ServiceError, Result as ServiceResult, map_service_error};
@@ -266,7 +265,7 @@ async fn dispatch_inventory(
     executor: &mut dyn Executor,
 ) -> ServiceResult<()> {
     match action {
-        ApprovalDomainAction::StockAdjustmentPost => inventory_adjustment_process(
+        ApprovalDomainAction::StockAdjustmentPost => InventoryAdjustmentProcess::scoped(
             registry.db.clone(),
             registry.rbac.clone(),
             registry.authorization.clone(),
