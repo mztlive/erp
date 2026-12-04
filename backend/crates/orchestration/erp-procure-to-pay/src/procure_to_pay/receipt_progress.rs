@@ -3,7 +3,7 @@
 use erp_core::ids::{PurchaseOrderId, PurchaseOrderRevisionId};
 use erp_procurement::entity::purchase_order::FulfillmentResponsibility;
 use erp_procurement::repository::PurchaseOrderExt;
-use erp_read_models::purchase_center::receipt_progress::load_receipt_progress;
+use erp_read_purchase::purchase_center::receipt_progress::load_receipt_progress;
 use mongodb::Database;
 use persistence_core::Executor;
 

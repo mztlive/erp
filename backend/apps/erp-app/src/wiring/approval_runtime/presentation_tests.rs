@@ -1,0 +1,193 @@
+use erp_read_approval::approval_runtime::{
+    DocumentApprovalDefinitionView, DocumentApprovalHistoryPageView, DocumentApprovalNodeView,
+    DocumentApprovalView,
+};
+use erp_read_finance::finance::dto as finance;
+use erp_read_purchase::purchase_center::dto as purchase;
+use erp_read_sales_order::sales_center::order::dto as sales;
+use erp_read_sales_order::sales_center::review;
+use serde_json::{Value, json, to_value};
+
+fn definition() -> DocumentApprovalDefinitionView {
+    DocumentApprovalDefinitionView::new("def-1".into(), "单据审批".into()).with_version(3).with_nodes(vec![
+        DocumentApprovalNodeView {
+            key: "node-1".into(),
+            name: "财务审核".into(),
+            assignee_source: Some("finance".into()),
+            assignee_name: Some("王慧敏".into()),
+        },
+    ])
+}
+
+fn approval<Instance, HistoryItem>(
+    instance: Instance,
+    item: HistoryItem,
+) -> DocumentApprovalView<Instance, HistoryItem> {
+    DocumentApprovalView {
+        requirement: "PROCESS_REQUIRED".into(),
+        definition: Some(definition()),
+        instance: Some(instance),
+        recent_history: vec![item],
+        history_page: DocumentApprovalHistoryPageView {
+            next_cursor: Some("cursor-2".into()),
+            has_more: true,
+        },
+        allowed_actions: vec!["cancel".into()],
+    }
+}
+
+fn expected_approval(instance: Value, history: Value) -> Value {
+    json!({
+        "requirement": "PROCESS_REQUIRED",
+        "definition": {
+            "id": "def-1", "name": "单据审批", "version": 3,
+            "nodes": [{
+                "key": "node-1", "name": "财务审核",
+                "assignee_source": "finance", "assignee_name": "王慧敏"
+            }]
+        },
+        "instance": instance,
+        "recent_history": [history],
+        "history_page": { "next_cursor": "cursor-2", "has_more": true },
+        "allowed_actions": ["cancel"]
+    })
+}
+
+#[test]
+fn detail_contracts_keep_unbound_approval_fields() {
+    macro_rules! unbound {
+        ($view:ty) => {{
+            let view: $view = DocumentApprovalView {
+                requirement: "NO_APPROVAL".into(),
+                definition: None,
+                instance: None,
+                recent_history: Vec::new(),
+                history_page: DocumentApprovalHistoryPageView::default(),
+                allowed_actions: Vec::new(),
+            };
+            to_value(view).unwrap()
+        }};
+    }
+    let expected = json!({
+        "requirement": "NO_APPROVAL", "definition": null, "instance": null,
+        "recent_history": [], "history_page": { "next_cursor": null, "has_more": false },
+        "allowed_actions": []
+    });
+
+    for actual in [
+        unbound!(finance::DocumentApprovalView),
+        unbound!(review::DocumentApprovalView),
+        unbound!(sales::DocumentApprovalView),
+        unbound!(purchase::DocumentApprovalView),
+    ] {
+        assert_eq!(actual, expected);
+    }
+
+    assert_eq!(
+        to_value(DocumentApprovalDefinitionView::new("def-1".into(), "单据审批".into())).unwrap(),
+        json!({ "id": "def-1", "name": "单据审批", "version": 0, "nodes": [] })
+    );
+}
+
+#[test]
+fn finance_and_change_keep_full_runtime_fields() {
+    let mut instance = finance::DocumentApprovalInstanceView::new("inst-1".into(), "RUNNING".into())
+        .with_current_round_no(2)
+        .with_current_node(Some("node-1".into()))
+        .with_current_assignee(Some("user-1".into()))
+        .with_latest_rejection(Some("补充资料".into()));
+    instance.current_node_name = Some("财务审核".into());
+    instance.current_assignee_name = Some("王慧敏".into());
+    instance.latest_rejection_by = Some("reviewer-1".into());
+    instance.latest_rejection_by_name = Some("审核人".into());
+    instance.subject_version = Some("subject-v3".into());
+    instance.instance_version = Some("instance-v4".into());
+    instance.current_execution_id = Some("exec-1".into());
+    instance.current_execution_version = Some("execution-v5".into());
+    instance.current_task_id = Some("task-1".into());
+    instance.current_task_version = Some("task-v6".into());
+    instance.process_version = Some(3);
+    instance.blocker_code = Some("WAITING".into());
+    instance.started_by = Some("sales-1".into());
+
+    let mut item =
+        finance::DocumentApprovalHistoryItemView::new("exec-0".into(), "node-0".into(), "REJECTED".into())
+            .with_round_no(1);
+    item.execution_no = 2;
+    item.node_name = "销售审核".into();
+    item.assignee_name = Some("审核人".into());
+    item.decided_by = Some("reviewer-1".into());
+    item.decision_reason = Some("补充资料".into());
+    item.decided_at = Some(1_800_000_000);
+
+    let finance: finance::DocumentApprovalView = approval(instance, item);
+    let change: review::DocumentApprovalView = finance.clone();
+    let expected = expected_approval(
+        json!({
+            "id": "inst-1", "status": "RUNNING", "current_round_no": 2,
+            "current_node": "node-1", "current_node_name": "财务审核",
+            "current_assignee": "user-1", "current_assignee_name": "王慧敏",
+            "latest_rejection": "补充资料", "latest_rejection_by": "reviewer-1",
+            "latest_rejection_by_name": "审核人", "subject_version": "subject-v3",
+            "instance_version": "instance-v4", "current_execution_id": "exec-1",
+            "current_execution_version": "execution-v5", "current_task_id": "task-1",
+            "current_task_version": "task-v6", "process_version": 3,
+            "blocker_code": "WAITING", "started_by": "sales-1"
+        }),
+        json!({
+            "execution_id": "exec-0", "round_no": 1, "execution_no": 2,
+            "node_key": "node-0", "node_name": "销售审核", "result": "REJECTED",
+            "assignee_name": "审核人", "decided_by": "reviewer-1",
+            "decision_reason": "补充资料", "decided_at": 1_800_000_000
+        }),
+    );
+
+    assert_eq!(to_value(finance).unwrap(), expected);
+    assert_eq!(to_value(change).unwrap(), expected);
+}
+
+#[test]
+fn sales_and_purchase_keep_summary_fields_without_runtime_tokens() {
+    let instance = sales::DocumentApprovalInstanceView::new("inst-1".into(), "RUNNING".into())
+        .with_current_round_no(2)
+        .with_current_node(Some("node-1".into()))
+        .with_current_node_name(Some("财务审核".into()))
+        .with_current_assignee(Some("user-1".into()))
+        .with_current_assignee_name(Some("王慧敏".into()))
+        .with_latest_rejection(Some("补充资料".into()))
+        .with_process_version(Some(3))
+        .with_blocker_code(Some("WAITING".into()));
+
+    let item = sales::DocumentApprovalHistoryItemView::new(
+        "exec-0".into(),
+        "node-0".into(),
+        "销售审核".into(),
+        "REJECTED".into(),
+    )
+    .with_round_no(1)
+    .with_execution_no(2)
+    .with_assignee_name(Some("审核人".into()))
+    .with_decided_by(Some("reviewer-1".into()))
+    .with_decision_reason(Some("补充资料".into()))
+    .with_decided_at(Some(1_800_000_000));
+
+    let sales: sales::DocumentApprovalView = approval(instance, item);
+    let purchase: purchase::DocumentApprovalView = sales.clone();
+    let expected = expected_approval(
+        json!({
+            "id": "inst-1", "status": "RUNNING", "current_round_no": 2,
+            "current_node": "node-1", "current_node_name": "财务审核",
+            "current_assignee": "user-1", "current_assignee_name": "王慧敏",
+            "latest_rejection": "补充资料", "process_version": 3, "blocker_code": "WAITING"
+        }),
+        json!({
+            "execution_id": "exec-0", "round_no": 1, "execution_no": 2,
+            "node_key": "node-0", "node_name": "销售审核", "result": "REJECTED",
+            "assignee_name": "审核人", "decided_by": "reviewer-1",
+            "decision_reason": "补充资料", "decided_at": 1_800_000_000
+        }),
+    );
+
+    assert_eq!(to_value(sales).unwrap(), expected);
+    assert_eq!(to_value(purchase).unwrap(), expected);
+}

@@ -11,7 +11,9 @@ async-trait = { workspace = true }
 bpm = { workspace = true }
 erp-core = { workspace = true }
 erp-identity = { workspace = true }
-erp-read-models = { workspace = true }
+erp-read-core = { workspace = true }
+erp-read-return-facts = { workspace = true }
+erp-read-workbench = { workspace = true }
 erp-support = { workspace = true }
 erp-workflow = { workspace = true }
 id-generator = { workspace = true }

@@ -28,7 +28,7 @@ use erp_procurement::entity::purchase_order::{
 };
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
-use erp_read_models::purchase_center::receipt_progress::{
+use erp_read_purchase::purchase_center::receipt_progress::{
     WarehouseReceiptReturns, load_warehouse_receipt_returns,
 };
 use erp_sales::entity::sales_order::SalesOrderRevisionLine;

@@ -11,7 +11,7 @@ use erp_inventory::{
     StockAdjustmentLine, StockAdjustmentLineData, StockAdjustmentLineInput,
     SubmitStockAdjustmentApprovalTokenView,
 };
-use erp_read_models::inventory_center::document_approval_view_with_history;
+use erp_read_inventory::inventory_center::document_approval_view_with_history;
 use erp_warehouse::WarehouseExt;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
 use erp_workflow::entity::document_registry::{BusinessDocument, DocumentType};

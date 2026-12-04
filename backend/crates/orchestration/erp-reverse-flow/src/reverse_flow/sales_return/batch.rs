@@ -8,10 +8,10 @@ use application_core::{AuditActor, CommandReceipt};
 use erp_audit::execution::{MongoAuditAttemptSink, finish_attempt, persist_log};
 use erp_audit::{AuditActorLogs, AuditLog, BusinessEventContext, registered_action};
 use erp_core::ids::{PurchaseOrderId, SalesReturnCaseId};
-use erp_read_models::fulfillment_center::purchase_source::resolve_lines_purchase_sources;
-use erp_read_models::sales_money_progress::SalesMoneyProgressReader;
+use erp_read_fulfillment::fulfillment_center::purchase_source::resolve_lines_purchase_sources;
 use erp_read_returns::returns_center::ReturnsReadService;
 use erp_read_returns::returns_center::dto::BatchCreateSalesReturnCasesView;
+use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
 use erp_returns::dto::{BatchCreateSalesReturnCasesRequest, CreateSalesReturnCaseRequest};
 use erp_returns::entity::command_receipt::SalesReturnCaseBatchResult;
 use erp_returns::entity::returns::{SalesReturnCase, SalesReturnLine};
@@ -198,7 +198,7 @@ impl ReturnsProcess {
         )
         .await?;
         let resolved = resolve_lines_purchase_sources(&self.db, &validated.facts, executor).await?;
-        let line_sources = resolved.line_sources.into_iter().collect::<erp_read_models::Result<Vec<_>>>()?;
+        let line_sources = resolved.line_sources.into_iter().collect::<erp_read_core::Result<Vec<_>>>()?;
         validate_group_sources(&drafts, &line_sources)?;
         let order_numbers = resolved.orders.into_iter().map(|(id, order)| (id, order.purchase_no)).collect();
         sort_drafts(&mut drafts, &order_numbers)?;

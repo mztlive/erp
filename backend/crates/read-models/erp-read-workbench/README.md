@@ -9,4 +9,4 @@
 | 开票核对 | `invoice_approval_review` 先验证当前账号对审批实例的材料读取资格，再沿同一快照读取该次申请关联的应收、销售来源和票款记录。[开票核对](src/workbench/invoice_review.rs) |
 | 履约责任队列 | `WorkbenchReadService::fulfillment_queue_list` 先取得当前账号的任务列表授权，再按本人负责的开放履约作业聚合分页和跨页指标。后续页须传回范围版本，交付前复验授权。[履约队列](src/workbench/fulfillment_queue.rs) |
 
-工作项授权装配使用 `erp-read-models` 的 `WorkItemFactsReader` 读取权威事实。启动审批时，编排库调用同一 crate 的材料转授校验和快照采集入口，并在原事务保存冻结结果。通用工作项的列表、详情和统计由 `erp-workflow` 提供。[共用事实与快照入口](../erp-read-models/src/workbench/mod.rs) · [工作项查询合同](../../domains/erp-workflow/README.md#任务查询与关联链路)
+工作项授权装配通过本库的 `WorkItemFactsReader` 读取权威事实。启动审批时，编排库调用材料转授校验和快照采集入口，在原事务保存冻结结果。创建任务或切换业务版本时调用 `work_item_links::capture` 冻结关联链路。列表、详情和统计读取已冻结的链路。[事实与快照入口](src/workbench/mod.rs) · [工作项查询合同](../../domains/erp-workflow/README.md#任务查询与关联链路)

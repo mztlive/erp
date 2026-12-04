@@ -9,7 +9,7 @@ use erp_audit::{
     BusinessEventContext, BusinessEventResult,
 };
 use erp_finance::entity::receivable::SalesInvoiceRequest;
-use erp_read_models::finance::receivable::invoice_request::InvoiceRequestView;
+use erp_read_finance::finance::receivable::invoice_request::InvoiceRequestView;
 use persistence_core::Transactional;
 
 use super::super::ReceivableProcess;

@@ -21,7 +21,7 @@ use erp_procurement::service::purchase_order::creation_basis::{
     SelectedLine, build_draft_submission, build_submission_line, compute_selected_lines,
     ensure_request_scope, find_requested_group, judge_selected_delivery, parse_basis_sales_order_id,
 };
-use erp_read_models::purchase_center::repository::{
+use erp_read_purchase::purchase_center::repository::{
     basis_groups_and_facts, basis_groups_for_order, load_effective_sales_order, sales_order_basis_fact,
 };
 use erp_sales::entity::sales_order::SalesOrder;

@@ -6,4 +6,4 @@ pub mod customer_quality;
 mod errors;
 pub mod historical_directory;
 
-pub use erp_read_models::{Error, Result};
+pub use erp_read_core::{Error, Result};

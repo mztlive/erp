@@ -17,8 +17,8 @@ use erp_identity::{
     AccessControlExt, AccessTarget, AccountSummary, AuthorizationService, Error as IdentityError,
 };
 use erp_permissions::{internal as internal_permissions, sales_order as sales_order_permissions};
-use erp_read_models::Error as ReadModelError;
-use erp_read_models::sales_center::access::SalesAccess;
+use erp_read_core::Error as ReadModelError;
+use erp_read_sales::sales_center::access::SalesAccess;
 use erp_sales::dto::sales_order::{HandoverCandidateView, HandoverSalesOrderRequest, HandoverSalesOrderView};
 use erp_sales::entity::command_receipt::SalesCommandResult;
 use erp_sales::entity::sales_order::SalesOrder;

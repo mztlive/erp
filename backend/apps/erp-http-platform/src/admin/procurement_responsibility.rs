@@ -1,20 +1,19 @@
 use application_core::AuditActor;
 use axum::extract::{Extension, Path, State};
+use erp_app::http::errors::Result;
+use erp_app::http::extractor::{ValidatedJson, ValidatedQuery};
+use erp_app::http::response::ApiResponse;
+use erp_app::http::state::HttpState;
 use erp_procure_to_pay::procure_to_pay::responsibility::ProcurementResponsibilityProcess;
 use erp_procurement::dto::procurement_responsibility::{
     CreateProcurementResponsibilityRuleRequest, ProcurementResponsibilityResolveRequest,
     ProcurementResponsibilityResolveView, UpdateProcurementResponsibilityRuleRequest,
 };
-use erp_read_models::purchase_center::procurement_responsibility::ProcurementResponsibilityReadService;
-use erp_read_models::purchase_center::procurement_responsibility::dto::{
+use erp_read_purchase::purchase_center::procurement_responsibility::ProcurementResponsibilityReadService;
+use erp_read_purchase::purchase_center::procurement_responsibility::dto::{
     ProcurementResponsibilityRuleListParams, ProcurementResponsibilityRulePageView,
     ProcurementResponsibilityRuleView,
 };
-
-use erp_app::http::errors::Result;
-use erp_app::http::extractor::{ValidatedJson, ValidatedQuery};
-use erp_app::http::response::ApiResponse;
-use erp_app::http::state::HttpState;
 
 /// 为采购责任配置分页读取已有规则，先校验查询参数，再由读模型按当前操作人权限取数。
 pub async fn list_rules(

@@ -5,7 +5,7 @@ use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_identity::AccessTarget;
 use erp_permissions::{internal, sales_order, sales_review};
-use erp_read_models::sales_center::access::SalesAccess;
+use erp_read_sales::sales_center::access::SalesAccess;
 use erp_sales::dto::sales_review::{SalesChangeDraftView, SaveSalesChangeDraftRequest};
 use erp_sales::repository::{SalesOrderExt, SalesOrderRepositoryScopeExt, SalesReviewExt};
 use erp_sales::service::sales_review::SalesReviewService;

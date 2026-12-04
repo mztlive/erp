@@ -1,7 +1,7 @@
 //! 回款冲正最终过账：退货状态、财务逆向核销、成功审计及销售进度共享事务。
 
 use erp_audit::execution::persist_log;
-use erp_read_models::sales_money_progress::SalesMoneyProgressReader;
+use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
 use erp_sales::service::sales_order::progress::update_sales_order_money_progress;
 
 mod approval;

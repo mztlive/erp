@@ -1,0 +1,18 @@
+[package]
+name = "erp-read-return-facts"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+entity-core = { workspace = true }
+erp-core = { workspace = true }
+erp-fulfillment = { workspace = true }
+erp-procurement = { workspace = true }
+erp-read-core = { workspace = true }
+erp-returns = { workspace = true }
+erp-sales = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }
+rust_decimal = { workspace = true }
+serde = { workspace = true }

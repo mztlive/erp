@@ -23,7 +23,10 @@ erp-fulfillment-execution = { workspace = true }
 erp-identity = { workspace = true }
 erp-inventory = { workspace = true }
 erp-procurement = { workspace = true }
-erp-read-models = { workspace = true }
+erp-read-catalog = { workspace = true }
+erp-read-core = { workspace = true }
+erp-read-finance-facts = { workspace = true }
+erp-read-purchase = { workspace = true }
 erp-returns = { workspace = true }
 erp-sales = { workspace = true }
 erp-supplier = { workspace = true }

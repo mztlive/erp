@@ -51,7 +51,7 @@
 1. 将无 I/O 的输入规范化、不变式和状态迁移放在实体或值对象；创建和修订计划接收调用方准备的事实、ID、业务日和操作人。由 Service 组织本域用例，跨域原子写入由 Process 编排。
 2. 受保护用例使用 [`AuthorizationService`](../erp-identity/README.md#业务授权-api) 的 `require` 或 `query`。本域只提供实际维护人、业务组织等对象事实和固定 Mapping，不解释角色条款、不组合权限范围、不构造授权结果。列表在同一快照内使用本阶段凭证，取数前核对资源、集合、输出粒度及读取边界，交付前用原执行器复验账号、权限、事实版本和有效期；凭证不得跨阶段、请求或事务复用，后续页须回传范围版本。
 3. Repository 和 Port 沿用调用方的 [`persistence_core::Executor`](../../foundation/persistence-core/README.md#读取边界)。稳定主档更新使用版本检查，商务修订以追加新版本保留历史；查询或集合变更须同步评估索引，组合根复用公开注册入口并保持逐集合注册顺序。
-4. HTTP 请求和响应优先复用本域 DTO；变更公开合同须检查 Process、[ReadModel](../../read-models/erp-read-models/README.md) 和应用调用方。业务代码改动补充库单元测试，覆盖成功、失败、边界及相关幂等和版本冲突路径。
+4. HTTP 请求和响应优先复用本域 DTO；变更公开合同须检查 Process、[ReadModel](../../read-models/erp-read-supplier/README.md) 和应用调用方。业务代码改动补充库单元测试，覆盖成功、失败、边界及相关幂等和版本冲突路径。
 
 ## 验证要求
 

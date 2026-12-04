@@ -1,0 +1,30 @@
+[package]
+name = "erp-read-integration"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+application-core = { workspace = true }
+erp-audit = { workspace = true }
+erp-core = { workspace = true }
+erp-identity = { workspace = true }
+erp-import = { workspace = true }
+erp-integration = { workspace = true }
+erp-permissions = { workspace = true }
+erp-procurement = { workspace = true }
+erp-read-core = { workspace = true }
+erp-sales = { workspace = true }
+erp-supply = { workspace = true }
+erp-support = { workspace = true }
+erp-workflow = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+entity-core = { workspace = true }
+erp-identity = { workspace = true, features = ["test-support"] }
+persistence-core = { workspace = true, features = ["test-support"] }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["rt", "macros"] }

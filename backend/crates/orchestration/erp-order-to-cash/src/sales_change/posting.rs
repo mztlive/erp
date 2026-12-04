@@ -9,10 +9,10 @@ use erp_finance::service::receivable::sales_change::{
     SalesChangeReceivableInput, SalesChangeReceivableWrite, prepare_sales_change_receivable,
 };
 use erp_invoice_task_sync::{SalesInvoiceTaskChange, sync_sales_invoice_task};
-use erp_read_models::fulfillment_center::repository::{
+use erp_read_fulfillment::fulfillment_center::repository::{
     AcceptanceFulfillmentProgress, load_customer_acceptance_progress,
 };
-use erp_read_models::sales_money_progress::SalesMoneyProgressReader;
+use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
 use erp_sales::entity::sales_order::FulfillmentProgress;
 use erp_sales::service::sales_order::progress::update_sales_order_money_progress;
 use erp_sales::service::sales_review::EffectiveChangeWrite;

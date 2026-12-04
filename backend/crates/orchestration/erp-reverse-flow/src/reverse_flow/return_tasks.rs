@@ -12,7 +12,7 @@ use erp_fulfillment::entity::fulfillment::{DeliveryType, FulfillmentFactType};
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_procurement::entity::purchase_order::PurchaseOrder;
 use erp_procurement::repository::PurchaseOrderExt;
-use erp_read_models::returns_center::evaluate_customer_settlement_coverage;
+use erp_read_return_facts::returns_center::evaluate_customer_settlement_coverage;
 use erp_read_returns::returns_center::resolve_warehouse_handler;
 use erp_read_returns::returns_center::sales_return_disposition::purchase_return_arrange_targets;
 use erp_returns::entity::returns::{

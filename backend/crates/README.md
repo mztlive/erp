@@ -96,16 +96,26 @@
 
 | Crate | 用途 |
 | --- | --- |
-| [erp-read-catalog](read-models/erp-read-catalog/README.md) | 商品供给、配送覆盖、采购选源及供应商门户目录的跨域读模型。 |
+| [erp-read-approval](read-models/erp-read-approval/README.md) | 查询单据审批定义、实例和历史，核对审批绑定升级所需的业务事实。 |
+| [erp-read-catalog](read-models/erp-read-catalog/README.md) | 查询商品、供给、配送覆盖、采购选源和供应商门户目录。 |
+| [erp-read-contract](read-models/erp-read-contract/README.md) | 校验合同权限、修订与附件的关系，返回附件元数据并记录预览审计。 |
+| [erp-read-core](read-models/erp-read-core/README.md) | 提供跨读模型共用的错误类型、分页校验、订单行退货数量计算和工作项授权接口。 |
 | [erp-read-customer](read-models/erp-read-customer/README.md) | 查询客户资料详情、关联合同与销售单摘要、应收汇总。 |
-| [erp-read-finance](read-models/erp-read-finance/README.md) | 查询成本台账、成本分配和销售单附加费用。 |
-| [erp-read-models](read-models/erp-read-models/README.md) | 查询合同附件、销售、采购、履约及财务单据，提供工作项授权、审批冻结与展示共用的事实。 |
-| [erp-read-returns](read-models/erp-read-returns/README.md) | 查询销售退货、采购退货、退款和冲正的跨域详情。 |
+| [erp-read-finance](read-models/erp-read-finance/README.md) | 查询应收应付、收付款、开票、成本台账和销售单附加费用。 |
+| [erp-read-finance-facts](read-models/erp-read-finance-facts/README.md) | 提供采购费用、付款核销、回单及应收快照事实，供业务查询和财务过账复用。 |
+| [erp-read-fulfillment](read-models/erp-read-fulfillment/README.md) | 查询客户验收资格、履约进度、采购来源和退货占用数量。 |
+| [erp-read-import](read-models/erp-read-import/README.md) | 按导入批次补齐来源系统名称。 |
+| [erp-read-integration](read-models/erp-read-integration/README.md) | 查询集成异常任务和对账差异，补齐责任人和处理证据。 |
+| [erp-read-inventory](read-models/erp-read-inventory/README.md) | 查询库存调整单详情、过账流水和审批进度。 |
+| [erp-read-purchase](read-models/erp-read-purchase/README.md) | 查询采购单及变更、创建依据、采购覆盖、责任规则和来源影响。 |
 | [erp-read-reporting](read-models/erp-read-reporting/README.md) | 查询和导出客户经营质量及非卡券实际经营盈亏。 |
-| [erp-read-sales](read-models/erp-read-sales/README.md) | 查询销售询价、采购询价任务、选品册及销售方案，补齐选品参考价。 |
+| [erp-read-return-facts](read-models/erp-read-return-facts/README.md) | 解析销售退货对应的采购来源，计算退货估值和结算覆盖，校验验收冲正对已完成补发的影响。 |
+| [erp-read-returns](read-models/erp-read-returns/README.md) | 查询销售退货、采购退货、退款和冲正的跨域详情。 |
+| [erp-read-sales](read-models/erp-read-sales/README.md) | 查询询价、选品册和销售方案，提供销售访问范围、价格、材料、归属和应收进度事实。 |
+| [erp-read-sales-order](read-models/erp-read-sales-order/README.md) | 查询销售单及变更的列表、详情和审批材料。 |
 | [erp-read-supplier](read-models/erp-read-supplier/README.md) | 查询供应商中心和门户的供给、履约、结算、合作与申请。 |
 | [erp-read-timeline](read-models/erp-read-timeline/README.md) | 查询销售单的业务事件、审批历史及关联任务动态。 |
-| [erp-read-workbench](read-models/erp-read-workbench/README.md) | 查询审批跟踪列表、筛选结果、开票核对资料和履约责任队列。 |
+| [erp-read-workbench](read-models/erp-read-workbench/README.md) | 查询工作项事实、审批跟踪和履约责任队列，在写流程中采集任务来源链路和审批快照。 |
 
 ## 共享基础：按复用能力查找
 

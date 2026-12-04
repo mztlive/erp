@@ -13,7 +13,7 @@ use erp_party::repository::prelude::PartyBankAccountRepositoryExt;
 use erp_procure_to_pay::procure_to_pay::sync_payment_arrangement;
 use erp_procurement::entity::purchase_order::{PurchaseOrder, PurchaseOrderRevision, PurchaseOrderStatus};
 use erp_procurement::repository::PurchaseOrderExt;
-use erp_read_models::finance::payment_request::freeze_payment_request_source;
+use erp_read_finance::finance::payment_request::freeze_payment_request_source;
 use erp_supplier::SupplierExt;
 use erp_support::FileAssetExt;
 use erp_support::authorization::files::require_owned;

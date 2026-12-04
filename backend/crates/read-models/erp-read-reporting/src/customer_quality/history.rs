@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use erp_read_models::sales_center::access::SalesReadContext;
+use erp_read_sales::sales_center::access::SalesReadContext;
 use persistence_core::{Executor, Transactional};
 use rust_decimal::Decimal;
 

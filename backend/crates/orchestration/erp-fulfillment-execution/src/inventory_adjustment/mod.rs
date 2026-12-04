@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use erp_identity::AuthorizationService;
 use erp_inventory::InventoryService;
-use erp_read_models::inventory_center::InventoryAdjustmentReadService;
+use erp_read_inventory::inventory_center::InventoryAdjustmentReadService;
 use mongodb::Database;
 
 use crate::workflow::FulfillmentWorkflow;

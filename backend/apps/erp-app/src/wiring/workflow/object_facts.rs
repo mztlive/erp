@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use erp_core::common::time::Instant;
-use erp_read_models::workbench::authority::WorkItemFactsReader;
+use erp_read_workbench::workbench::authority::WorkItemFactsReader;
 use erp_workflow::Result as WorkflowResult;
 use erp_workflow::entity::work_item::WorkItem;
 use erp_workflow::ports::{ObjectFactKey, ObjectFactMap, ObjectFactPort, W29CloseFact};

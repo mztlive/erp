@@ -12,10 +12,10 @@ use erp_integration::ports::evidence::IntegrationEvidenceAuthority;
 use erp_notification::NotificationService;
 use erp_order_to_cash::sales_inquiry::SalesInquiryProcess;
 use erp_party::SensitiveDataCodec;
+use erp_read_approval::approval_subject::ApprovalUpgradeReadModel;
+use erp_read_contract::contract_attachment::ContractAttachmentReadService;
 use erp_read_customer::customer_center::profile::CustomerProfileReadService;
-use erp_read_models::approval_subject::ApprovalUpgradeReadModel;
-use erp_read_models::contract_attachment::ContractAttachmentReadService;
-use erp_read_models::integration_center::IntegrationCenterReadService;
+use erp_read_integration::integration_center::IntegrationCenterReadService;
 use erp_read_supplier::supplier_center::SupplierFulfillmentListReadService;
 use erp_supplier_catalog::integration_resolution::IntegrationResolutionProcess;
 use erp_supplier_catalog::integration_resolution::evidence_adapter::MongoIntegrationEvidenceAuthority;
@@ -387,12 +387,12 @@ impl Application {
 
     /// 商品列表和销售资格复用查询提供方与本域授权能力。
     /// 已装配商品统一授权的读取服务。
-    pub fn catalog_center(&self) -> erp_read_models::catalog_center::CatalogCenterReadService {
-        erp_read_models::catalog_center::CatalogCenterReadService::new(
+    pub fn catalog_center(&self) -> erp_read_catalog::catalog_center::CatalogCenterReadService {
+        erp_read_catalog::catalog_center::CatalogCenterReadService::new(
             self.db(),
             Arc::clone(&self.catalog_supply_query),
             crate::wiring::catalog_access(self.db(), self.authorization()),
-            erp_read_models::catalog_center::MongoProductProcurementOwners::shared(self.db()),
+            erp_read_catalog::catalog_center::MongoProductProcurementOwners::shared(self.db()),
             self.authorization(),
         )
     }

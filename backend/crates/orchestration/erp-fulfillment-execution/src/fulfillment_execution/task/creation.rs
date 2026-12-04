@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use erp_core::ids::WorkItemId;
 use erp_fulfillment::entity::fulfillment::DeliveryType;
 use erp_identity::AuthorizationService;
-use erp_read_models::work_item_links;
+use erp_read_workbench::work_item_links;
 use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::{
     AssignmentSource, WorkItem, WorkItemData, WorkItemPriority, WorkItemType,

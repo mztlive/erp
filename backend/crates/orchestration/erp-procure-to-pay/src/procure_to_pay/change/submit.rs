@@ -5,7 +5,7 @@ use erp_permissions::{Permission, internal};
 use erp_procurement::entity::purchase_order::PurchaseChangeSubmissionLine;
 use erp_procurement::service::purchase_order::PurchaseOrderService;
 use erp_procurement::service::purchase_order::change::new_change;
-use erp_read_models::purchase_center::repository::supplier_names::current_legal_names_by_account_ids;
+use erp_read_catalog::supplier_names::current_legal_names_by_account_ids;
 use erp_sales::entity::sales_order::SalesOrder;
 use mongodb::Database;
 pub(in crate::procure_to_pay) mod recovery;
@@ -33,8 +33,8 @@ use erp_procurement::service::purchase_order::change::state::{
     apply_change_reason, start_purchase_change_approval,
 };
 use erp_procurement::service::purchase_order::line_input::build_change_submission_lines;
-use erp_read_models::purchase_center::PurchaseOrderReadService;
-use erp_read_models::purchase_center::dto::PurchaseChangeOrderView;
+use erp_read_purchase::purchase_center::PurchaseOrderReadService;
+use erp_read_purchase::purchase_center::dto::PurchaseChangeOrderView;
 use erp_sales::repository::SalesOrderExt;
 use erp_workflow::DocumentRegistryExt;
 use erp_workflow::entity::approval_integration::ApprovalSubjectSnapshotPayload;

@@ -13,7 +13,7 @@ use erp_app::http::handler::file_asset::verify_content;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
 use erp_approval_runtime::approval_materials::{self, ApprovalMaterialTarget};
-use erp_read_models::sales_center::approval_materials::{ApprovalDocumentMaterials, materials};
+use erp_read_sales_order::sales_center::approval_materials::{ApprovalDocumentMaterials, materials};
 use erp_read_workbench::workbench::{InvoiceApprovalReview, invoice_approval_review};
 use erp_workflow::service::approval::execution::runtime_service::ApprovalMaterialsBatchQuery;
 use serde::Deserialize;

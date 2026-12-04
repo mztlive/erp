@@ -14,7 +14,7 @@ use erp_identity::{AccessControlExt, AccountCore, AuthorizationService};
 use erp_inventory::authorization::require_submit;
 use erp_inventory::{InventoryExt, StockAdjustment, SubmitStockAdjustmentRequest};
 use erp_permissions::approval_instance;
-use erp_read_models::inventory_center::load_approval_binding;
+use erp_read_inventory::inventory_center::load_approval_binding;
 use erp_workflow::entity::approval_integration::ApprovalSubjectSnapshot;
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;

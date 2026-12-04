@@ -14,7 +14,7 @@ use erp_core::ids::{ApprovalNotificationOutboxId, StockAdjustmentId};
 use erp_inventory::entity::cancellation::{StockAdjustmentCancellation, StockAdjustmentCancellationData};
 use erp_inventory::repository::StockAdjustmentCancellationExt;
 use erp_inventory::{InventoryExt, StockAdjustment, StockAdjustmentState};
-use erp_read_models::inventory_center::load_approval_binding;
+use erp_read_inventory::inventory_center::load_approval_binding;
 use erp_workflow::entity::approval_integration::{
     ApprovalNotificationEventKind, ApprovalNotificationOutbox, ApprovalNotificationTemplateParams,
 };

@@ -9,7 +9,7 @@ use erp_core::common::time::Instant;
 use erp_core::ids::CustomerAccountId;
 use erp_finance::entity::receivable::{CustomerReceipt, CustomerReceiptStatus, PendingReceiptAllocation};
 #[cfg(test)]
-use erp_read_models::finance::receivable::approval_view::document_approval_view;
+use erp_read_finance::finance::receivable::approval_view::document_approval_view;
 use erp_workflow::entity::approval_integration::{
     ApprovalSubjectCounterparty, ApprovalSubjectSnapshotPayload, document_object_readable,
 };

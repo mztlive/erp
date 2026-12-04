@@ -9,9 +9,9 @@ use erp_identity::AuthorizationService;
 use erp_identity::entity::organization::OrgTree;
 use erp_identity::entity::organization_change::OrganizationState;
 use erp_identity::repository::OrganizationRepository;
-use erp_read_models::Result as ReadResult;
-use erp_read_models::finance::funds_scope::FundsAccess;
-use erp_read_models::ports::invoice_grants::InvoiceGrantReadiness;
+use erp_read_core::Result as ReadResult;
+use erp_read_finance::finance::funds_scope::FundsAccess;
+use erp_read_finance::ports::invoice_grants::InvoiceGrantReadiness;
 use mongodb::Database;
 use persistence_core::Executor;
 

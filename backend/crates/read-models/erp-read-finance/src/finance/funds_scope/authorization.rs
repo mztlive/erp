@@ -1,0 +1,544 @@
+//! 资金授权解析与范围版本守卫。
+
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+
+use application_core::{AuditActor, EmptyScopeVersion, ScopeVersion};
+use erp_core::common::time::Instant;
+use erp_core::money::Amount;
+use erp_finance::ports::funds_scope::FundsDataScopePort;
+use erp_finance::service::receivable::mapping::zero_amount;
+use erp_identity::{AuthorizationService, CompiledAccess};
+use erp_permissions::Permission as AccessPermission;
+use erp_read_core::ensure_deep_page;
+use mongodb::Database;
+use persistence_core::Executor;
+use serde::Serialize;
+
+use super::repository::source_access::SourceQuery;
+use super::rows::*;
+use crate::ports::invoice_grants::InvoiceGrantReadiness;
+use crate::{Error, Result};
+
+/// 当前读取结果的展示元信息，权限凭证由源查询分别持有。
+#[derive(Clone)]
+pub struct FundsReadContext {
+    pub resource: String,
+    pub scope_version: String,
+    pub as_of: Instant,
+}
+
+/// 资金自身动作资格与真实来源边界；整账职责不替代任何来源判定。
+pub struct FundsAuthorization {
+    pub(super) access: Option<Arc<CompiledAccess>>,
+    pub(super) service: Option<Arc<AuthorizationService>>,
+    pub(super) whole: super::repository::whole_access::WholeAccess,
+    /// 关联销售单的已解析范围。
+    pub(crate) sales: Option<SourceQuery>,
+    /// 明确的财务整账读取职责，不授予来源业务动作。
+    pub ledger_read: bool,
+    /// 结算来源范围，必须按实际来源类型选择。
+    pub(crate) settlement: Option<SourceQuery>,
+    /// 采购关联资源的已解析采购范围；销售关联查询为 `None`。
+    pub(crate) purchase_scope: Option<SourceQuery>,
+    /// 资金资源动作的解析上下文。
+    pub context: FundsReadContext,
+}
+
+impl FundsAuthorization {
+    // 处理财务来源范围时，读取本阶段的固定财务根凭证，供仓储先过滤再分页。
+    //
+    // 同次统一查询生成的完整根凭证。
+    //
+    // 没有真实根凭证时拒绝。
+    pub(crate) fn root_access(&self) -> Result<&CompiledAccess> {
+        self.access.as_deref().ok_or_else(Error::funds_root_access_proof_missing)
+    }
+    // 处理财务来源范围时，读取本次已登记的销售来源固定投影计划。
+    //
+    // 当前读取阶段的身份、版本及责任事实查询；不授予销售完整对象。
+    //
+    // 当前入口未登记销售来源时拒绝。
+    pub(super) fn sales_scope(&self) -> Result<&SourceQuery> {
+        self.sales.as_ref().ok_or_else(Error::payment_source_sales_access_missing)
+    }
+}
+
+/// 资金事实的关联责任：关联单据负责人、业务组织与经办人。
+#[derive(Debug, Clone, Default)]
+pub struct FundsLinkedFacts {
+    /// 关联销售单或采购单的当前负责人。
+    pub owner_user_id: Option<String>,
+    /// 关联销售单或采购单的当前业务组织。
+    pub business_org_unit_id: Option<String>,
+    /// 经办人：回款登记人、核销提交人、发票创建人、付款提交人。
+    pub operator_user_ids: Vec<String>,
+    /// 第二经办人维度：开票申请的申请人（第一维度为当前处理人）。
+    pub secondary_operator_user_ids: Vec<String>,
+    /// 关联销售单或采购单主键。
+    pub linked_document_id: String,
+    /// 关联单据的业务版本。
+    pub linked_document_version: u64,
+}
+
+/// 资金列表与汇总共用的授权快照元信息。
+#[derive(Debug, Serialize)]
+pub struct FundsScopedResult<T> {
+    /// 业务数据。
+    #[serde(flatten)]
+    pub data: T,
+    /// 跨页与导出必须原样回传的范围版本。
+    pub scope_version: String,
+    /// 授权解析时点。
+    pub as_of: String,
+    /// 无范围时的空结果原因。
+    pub empty_reason: Option<&'static str>,
+    /// 面向客户端的范围摘要。
+    pub scope_summary: &'static str,
+    /// 归属口径说明。
+    pub ownership_basis: &'static str,
+}
+
+/// 按关联责任把已解析范围编译为关联单据 ID 条件。
+#[derive(Debug, Clone, Default)]
+pub struct FundsLinkedCondition {
+    /// 负责人精确身份条件。
+    pub owner_user_ids: Option<Vec<String>>,
+    /// 经办人精确身份条件。
+    pub operator_user_ids: Option<Vec<String>>,
+    /// 第二经办人精确身份条件；与第一经办人条件取交集。
+    pub secondary_operator_user_ids: Option<Vec<String>>,
+    /// 业务组织精确条件。
+    pub org_unit_ids: Option<Vec<String>>,
+}
+
+/// 资金读取访问器；本域对象规则必须复用，不得与领域 Service 各维护一份。
+#[derive(Clone)]
+pub struct FundsAccess {
+    pub(super) grant_readiness: Option<Arc<dyn InvoiceGrantReadiness>>,
+    pub(super) db: Database,
+    pub(super) rbac: Arc<AuthorizationService>,
+    pub(super) scope: Arc<dyn FundsDataScopePort>,
+}
+
+impl FundsAccess {
+    /// 为资金范围读取注入开票额度就绪状态的查询端口，供请求时单独判断，不在装配时访问事实。
+    ///
+    /// # 参数
+    /// readiness 为组合根提供的可信事实校验器。
+    ///
+    /// # 返回
+    /// 具备未就绪状态判定的访问服务。
+    ///
+    /// 不执行 I/O。
+    pub fn with_grant_readiness(mut self, readiness: Arc<dyn InvoiceGrantReadiness>) -> Self {
+        self.grant_readiness = Some(readiness);
+        self
+    }
+
+    /// 装配财务来源范围时，绑定资金集合数据库、身份服务与组合层注入的资金范围 Port。
+    ///
+    /// # 参数
+    /// * `db` - 资金集合所在数据库
+    /// * `rbac` - 当前 RBAC 快照服务
+    /// * `scope` - 组合层注入的资金范围 Port
+    ///
+    /// # 返回
+    /// 返回无授权缓存的访问服务，构造不执行 I/O。
+    ///
+    /// # 关键业务约束
+    /// 不得在构造时补公司范围或读取登录人默认组织；不得直接构造身份域 Service。
+    pub fn new(db: Database, rbac: Arc<AuthorizationService>, scope: Arc<dyn FundsDataScopePort>) -> Self {
+        Self { db, rbac, scope, grant_readiness: None }
+    }
+
+    /// 确定财务来源范围的适用条件时，在调用方事务内证明资金资源动作并映射关联销售范围。
+    ///
+    /// # 参数
+    /// * `permission` - 本次资金入口的公共权限常量
+    ///
+    /// # 返回
+    /// 返回目标资金动作及来源销售范围；不要求额外销售操作权限。
+    ///
+    /// # 错误
+    /// 无动作权限返回 Forbidden；未装配或未注册时拒绝。
+    ///
+    /// # 关键业务约束
+    /// 授权、业务归属读取必须沿用调用方执行器；adapter 不得另开事务。
+    pub async fn resolve(
+        &self,
+        actor: &AuditActor,
+        permission: &AccessPermission,
+        executor: &mut dyn Executor,
+    ) -> Result<(FundsReadContext, FundsAuthorization)> {
+        self.resolve_sources(actor, permission, false, false, executor).await
+    }
+
+    /// 确定财务来源范围的适用条件时，证明资金自身动作后，按采购及结算的实际来源边界解析。
+    ///
+    /// # 参数
+    /// * `permission` - 本次资金入口的公共权限常量。
+    ///
+    /// # 返回
+    /// 返回与实际来源绑定的授权，不读取镜像资金范围。
+    ///
+    /// # 错误
+    /// 账号、目标动作或来源配置失效时拒绝。
+    pub async fn resolve_with_purchase(
+        &self,
+        actor: &AuditActor,
+        permission: &AccessPermission,
+        executor: &mut dyn Executor,
+    ) -> Result<(FundsReadContext, FundsAuthorization)> {
+        self.resolve_sources(actor, permission, true, false, executor).await
+    }
+
+    /// 依据本次真实来源分批读取允许的销售单 ID，不枚举账号全部授权。
+    ///
+    /// # 参数
+    /// authorization 为当前入口授权；ids 为本次来源；executor 为原事务。
+    ///
+    /// # 返回
+    /// 仅包含本次可读来源，空集合表示全部不可读。
+    ///
+    /// # 错误
+    /// 授权查询或数据库失败时拒绝，不截断必要来源。
+    pub async fn authorized_sales_targets(
+        &self,
+        authorization: &FundsAuthorization,
+        ids: &[String],
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<String>> {
+        let Some(scope) = &authorization.sales else {
+            return Ok(Vec::new());
+        };
+        let mut allowed = Vec::new();
+        for batch in ids.chunks(500) {
+            let rows = scope.versions_in(&self.db, batch, executor).await?;
+            allowed.extend(rows.into_iter().map(|row| row.id));
+        }
+        Ok(allowed)
+    }
+
+    /// 资金列表指定内部组织时，按是否包含下级展开有效节点；未知组织不得被忽略为无条件查询。
+    ///
+    /// # 参数
+    /// * `org_unit_ids` - 请求中的组织 ID
+    /// * `include_descendants` - 是否包含有效下级
+    ///
+    /// # 返回
+    /// 返回启用节点的组织 ID 集合。
+    ///
+    /// # 错误
+    /// 未知组织或组织树非法时拒绝。
+    ///
+    /// # 关键业务约束
+    /// 筛选只能收窄授权结果，不得忽略未知组织；停用分支不贡献范围。
+    pub async fn expand_org_units(
+        &self,
+        org_unit_ids: &[String],
+        include_descendants: bool,
+        executor: &mut dyn Executor,
+    ) -> Result<BTreeSet<String>> {
+        self.scope.expand_org_units(org_unit_ids, include_descendants, executor).await.map_err(Error::from)
+    }
+}
+
+impl FundsLinkedFacts {
+    /// 为资金列表范围指纹生成单一关联单据的身份和业务版本片段。
+    ///
+    /// # 返回
+    /// `{linked_document_id}:{linked_document_version}`。
+    pub fn version_part(&self) -> String {
+        format!("{}:{}", self.linked_document_id, self.linked_document_version)
+    }
+}
+
+/// 将负责人、经办人与组织筛选应用到资金关联责任事实：同字段取并集，不同字段取交集。
+///
+/// # 参数
+/// * `facts` - 关联责任事实
+/// * `condition` - 请求中的负责人、经办人与组织条件
+///
+/// # 返回
+/// 全部已提供条件命中时为 true；未提供的维度不约束。
+pub fn matches_linked_condition(facts: &FundsLinkedFacts, condition: &FundsLinkedCondition) -> bool {
+    if let Some(owners) = &condition.owner_user_ids
+        && !facts.owner_user_id.as_ref().is_some_and(|owner| owners.iter().any(|id| id == owner))
+    {
+        return false;
+    }
+    if let Some(operators) = &condition.operator_user_ids
+        && !facts.operator_user_ids.iter().any(|operator| operators.iter().any(|id| id == operator))
+    {
+        return false;
+    }
+    if let Some(operators) = &condition.secondary_operator_user_ids
+        && !facts.secondary_operator_user_ids.iter().any(|operator| operators.iter().any(|id| id == operator))
+    {
+        return false;
+    }
+    if let Some(orgs) = &condition.org_unit_ids
+        && !facts.business_org_unit_id.as_ref().is_some_and(|org| orgs.iter().any(|id| id == org))
+    {
+        return false;
+    }
+    true
+}
+
+/// 汇总财务来源范围时，同一授权条件下的人员汇总只计算匹配份额；未匹配份额单列。
+///
+/// # 参数
+/// * `allocations` - 已按授权裁剪的分配份额
+/// * `owner_of` - 分配归属负责人的解析函数
+///
+/// # 返回
+/// 返回按负责人分组的份额合计与未分配余额；金额方向保持原事实正反。
+///
+/// 金额相加使用 `Amount::checked_add`。
+pub fn summarize_matched_shares(
+    allocations: &[(String, Amount, Option<String>)],
+    owner_of: impl Fn(&str) -> Option<String>,
+) -> (BTreeMap<String, Amount>, Amount) {
+    let mut grouped = BTreeMap::<String, Amount>::new();
+    let mut unassigned = zero_amount();
+    for (allocation_id, amount, order_id) in allocations {
+        let owner = order_id.as_deref().and_then(&owner_of);
+        match owner {
+            Some(owner) => {
+                let total = grouped.remove(&owner).unwrap_or_else(zero_amount);
+                grouped.insert(owner, total.checked_add(*amount));
+            },
+            None => {
+                let _ = allocation_id;
+                unassigned = unassigned.checked_add(*amount);
+            },
+        }
+    }
+    (grouped, unassigned)
+}
+
+/// 在读取资金列表前，要求首页之后的请求携带范围版本，防止拼接不同授权范围的页面。
+///
+/// # 参数
+/// * `page` - 请求页码，从 1 起。
+/// * `version` - 调用方回传的范围版本。
+///
+/// # 返回
+/// 首页，或后续页携带非空版本时成功。
+///
+/// # 错误
+/// 后续页缺少范围版本或版本为空时返回范围变化冲突错误。
+pub fn ensure_page(page: u64, version: Option<&str>) -> Result<()> {
+    ensure_deep_page(page, version)
+}
+
+/// 比较资金列表请求携带的范围版本与本次快照版本；失配时提示从第一页刷新。
+///
+/// # 参数
+/// * `expected` - 调用方回传的范围版本；`None` 表示不比对。
+/// * `actual` - 本次快照计算出的范围版本。
+///
+/// # 返回
+/// `expected` 为 `None` 或与 `actual` 相同时成功。
+///
+/// # 错误
+/// `expected` 有值且不等于 `actual` 时返回范围变化冲突错误。
+pub fn ensure_version(expected: Option<&str>, actual: &str) -> Result<()> {
+    ScopeVersion::new(expected, EmptyScopeVersion::Provided)
+        .verify(actual)
+        .map_err(|error| Error::data_scope_changed(error.detail()))
+}
+
+/// 为资金列表计算跨页指纹，把本次授权版本和关联单据版本片段绑定，响应不包含授权对象集合。
+///
+/// # 参数
+/// * `context` - 已解析的授权上下文，只取其 `scope_version`。
+/// * `parts` - 追加进指纹的关联单据版本片段。
+///
+/// # 返回
+/// 授权版本与 `parts` 的十六进制哈希。
+pub fn scope_version(context: &FundsReadContext, parts: &[String]) -> String {
+    let mut fingerprint = DefaultHasher::new();
+    context.scope_version.hash(&mut fingerprint);
+    for part in parts {
+        part.hash(&mut fingerprint);
+    }
+    format!("{:x}", fingerprint.finish())
+}
+
+/// 生成资金单据视图时只对整单可读者暴露完整金额；部分授权保持空值，不能用零值代替。
+///
+/// # 参数
+/// * `whole` - 是否具备整单读取资格。
+/// * `amount` - 整单金额。
+///
+/// # 返回
+/// `whole` 为 true 时返回 `Some(amount)`，否则返回 `None`。
+pub fn whole_amount(whole: bool, amount: Amount) -> Option<Amount> {
+    whole.then_some(amount)
+}
+// 资金列表先读取页面并核对请求版本；比较通过后仅重读完整匹配集合的资格和版本，两次一致才交付第一次的页面。
+//
+// 调用参数：
+// * `expected` - 调用方回传的范围版本；首页可为 `None`。
+// * `snapshot` - 产生第一次范围页的闭包，只调用一次。
+// * `revalidate` - 独立重读范围版本的闭包；首次版本失配时不调用。
+//
+// 两段版本比较都通过时交付第一次页面。
+//
+// 调用方版本失配或第二轮授权/业务版本变化时返回范围变化冲突错误；首次失配不执行重验。
+pub(super) async fn checked_revalidated<T, F, Fut, V, VersionFut>(
+    expected: Option<&str>,
+    snapshot: F,
+    revalidate: V,
+) -> Result<FundsScopedPage<T>>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<FundsScopedPage<T>>>,
+    V: FnOnce() -> VersionFut,
+    VersionFut: Future<Output = Result<String>>,
+{
+    let first = snapshot().await?;
+    ensure_version(expected, &first.scope_version)?;
+    if revalidate().await? != first.scope_version {
+        return Err(Error::data_scope_requires_refresh());
+    }
+    Ok(first)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    #[test]
+    pub(super) fn linked_conditions_use_or_within_a_field_and_and_across_fields() {
+        let facts = FundsLinkedFacts {
+            owner_user_id: Some("sales-a".into()),
+            business_org_unit_id: Some("org-a".into()),
+            operator_user_ids: vec!["op-a".into()],
+            secondary_operator_user_ids: vec!["applicant-a".into()],
+            linked_document_id: "so-1".into(),
+            linked_document_version: 3,
+        };
+        let matched = FundsLinkedCondition {
+            owner_user_ids: Some(vec!["sales-b".into(), "sales-a".into()]),
+            operator_user_ids: Some(vec!["op-a".into()]),
+            secondary_operator_user_ids: Some(vec!["applicant-a".into()]),
+            org_unit_ids: Some(vec!["org-a".into()]),
+        };
+        assert!(matches_linked_condition(&facts, &matched));
+
+        let mismatched = FundsLinkedCondition {
+            owner_user_ids: Some(vec!["sales-b".into()]),
+            operator_user_ids: None,
+            secondary_operator_user_ids: None,
+            org_unit_ids: None,
+        };
+        assert!(!matches_linked_condition(&facts, &mismatched));
+        assert!(matches_linked_condition(&facts, &FundsLinkedCondition::default()));
+    }
+
+    #[test]
+    pub(super) fn matched_shares_group_by_owner_and_keep_unassigned_separate() {
+        let allocations = [
+            ("a1".to_string(), "60".parse().unwrap(), Some("so-1".to_string())),
+            ("a2".to_string(), "40".parse().unwrap(), Some("so-2".to_string())),
+            ("a3".to_string(), "10".parse().unwrap(), None),
+        ];
+        let owners = [("so-1".to_string(), "zhang".to_string()), ("so-2".to_string(), "li".to_string())]
+            .into_iter()
+            .collect::<HashMap<_, _>>();
+        let (grouped, unassigned) =
+            summarize_matched_shares(&allocations, |order| owners.get(order).cloned());
+        assert_eq!(grouped["zhang"], "60".parse().unwrap());
+        assert_eq!(grouped["li"], "40".parse().unwrap());
+        assert_eq!(unassigned, "10".parse().unwrap());
+    }
+
+    #[test]
+    pub(super) fn later_pages_require_version_and_changed_versions_are_rejected() {
+        assert!(ensure_page(1, None).is_ok());
+        assert!(ensure_page(2, None).is_err());
+        assert!(ensure_page(2, Some("v1")).is_ok());
+        assert!(ensure_version(Some("v1"), "v1").is_ok());
+        assert!(ensure_version(Some("v1"), "v2").is_err());
+    }
+
+    fn test_page(scope_version: &str, page: u64) -> FundsScopedPage<()> {
+        FundsScopedPage {
+            items: Vec::new(),
+            total: 0,
+            summary: FundsSummaryView {
+                grouped: Vec::new(),
+                unassigned: zero_amount(),
+                whole_total: None,
+                balance_total: None,
+                overdue_total: None,
+                permission_limited: true,
+                scope_version: scope_version.to_string(),
+            },
+            page,
+            page_size: 20,
+            scope_version: scope_version.to_string(),
+
+            as_of: String::new(),
+            empty_reason: None,
+            scope_summary: "",
+            ownership_basis: "",
+        }
+    }
+
+    // 验证财务来源范围：初次失配立即失败；完整集合重验变化不得返回首次页面。
+    #[tokio::test]
+    async fn lightweight_revalidation_preserves_comparison_order_and_first_page() {
+        use std::cell::Cell;
+
+        let calls = Cell::new(0);
+        let result = checked_revalidated(
+            Some("old"),
+            || async { Ok(test_page("new", 7)) },
+            || {
+                calls.set(calls.get() + 1);
+                async { Ok("new".into()) }
+            },
+        )
+        .await;
+        assert!(matches!(result, Err(Error::ConflictError(_))));
+        assert_eq!(calls.get(), 0);
+
+        let changed = checked_revalidated(
+            Some("new"),
+            || async { Ok(test_page("new", 7)) },
+            || async { Ok("changed-outside-page".into()) },
+        )
+        .await;
+        assert!(matches!(changed, Err(Error::ConflictError(_))));
+
+        let page = checked_revalidated(
+            Some("new"),
+            || async { Ok(test_page("new", 7)) },
+            || async { Ok("new".into()) },
+        )
+        .await
+        .unwrap();
+        assert_eq!(page.page, 7);
+    }
+
+    #[test]
+    pub(super) fn scope_versions_bind_authorization_and_linked_documents() {
+        let context = FundsReadContext {
+            resource: "customer_receipt".into(),
+            scope_version: "base".into(),
+            as_of: Instant::from_unix_secs(0),
+        };
+        let first = scope_version(&context, &["so-1:3".to_string()]);
+        let second = scope_version(&context, &["so-1:4".to_string()]);
+        assert_ne!(first, second);
+    }
+}

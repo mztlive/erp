@@ -27,7 +27,7 @@
 ### 应用装配与事务
 
 - `ReturnsProcess` 必须接收应用装配的 `ReverseFlowPorts`：共享 `AuthorizationService`、`ApprovalRuntimePort` 和 `FinanceResponsibilityPort`。编排不自行构造具体身份、范围或工作流适配器。[应用装配](../../../apps/erp-server/src/wiring/reverse_flow.rs)的 `local_reverse_flow_ports(db, authorization)` 为审批等设施构造本地 RBAC 服务，但复用应用的统一授权服务；客户直退确认和剩余款项方案登记使用 `reverse_flow_ports(db, rbac, authorization)`，同时复用应用的 RBAC 服务。
-- 采购退货写入在命令事务中按真实来源采购单校验 `PURCHASE_RETURN_SOURCE`。[采购退货查询](../../../apps/erp-server/src/http/handler/returns/purchase_return.rs)由应用为 `ReturnsReadService` 注入 `PurchaseDataScopePort`，读模型通过 [`PurchaseAccess`](../../read-models/erp-read-models/src/returns_center/mod.rs)按来源采购单控制列表和详情；列表资格不能代替详情重验，也不能代替写授权。
+- 采购退货写入在命令事务中按真实来源采购单校验 `PURCHASE_RETURN_SOURCE`。[采购退货查询](../../../apps/erp-server/src/http/handler/returns/purchase_return.rs)由应用为 `ReturnsReadService` 注入 `PurchaseDataScopePort`，读模型通过 [`PurchaseAccess`](../../read-models/erp-read-returns/src/returns_center/mod.rs)按来源采购单控制列表和详情；列表资格不能代替详情重验，也不能代替写授权。
 - 由命令入口开启根事务；最终通过及运行时撤回、驳回回调沿用[应用审批分派](../../../apps/erp-server/src/wiring/approval_dispatch/action_registry.rs)或[驳回分派](../../../apps/erp-server/src/wiring/approval_dispatch/action_registry/rejection.rs)传入的事务，不另开写事务。决定性授权、来源和版本读取、反向分配、原事实状态、任务、成功审计及本次命令回执使用同一 `Executor`，按各路径既定顺序执行，首个错误即停止，由根事务整体回滚。提交后的结果读取用独立授权快照，不补写已结束的事务。
 
 ### 退货登记与财务交接

@@ -6,7 +6,7 @@ use erp_customer::CustomerExt;
 use erp_finance::repository::{PayableExt, PurchasePaymentRequestExt, ReceivableExt};
 use erp_inventory::InventoryExt;
 use erp_procurement::repository::PurchaseOrderExt;
-use erp_read_models::workbench::authority::WorkItemFactsReader;
+use erp_read_workbench::workbench::authority::WorkItemFactsReader;
 use erp_returns::repository::ReturnsExt;
 use erp_sales::repository::SalesOrderExt;
 use erp_supplier::SupplierExt;

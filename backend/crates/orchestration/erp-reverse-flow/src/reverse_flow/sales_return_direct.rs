@@ -15,7 +15,7 @@ use erp_permissions::{internal, returns};
 use erp_procurement::entity::purchase_order::PurchaseOrder;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
-use erp_read_models::purchase_center::change_bounds::shipped_rows;
+use erp_read_purchase::purchase_center::change_bounds::shipped_rows;
 use erp_returns::dto::ConfirmSalesDirectReturnRequest;
 use erp_returns::entity::returns::{
     DirectReturnEvidence, DirectReturnLine, DirectReturnRequest, PurchaseReturnLine, PurchaseReturnLineData,

@@ -1,8 +1,12 @@
-//! 销售询价、选品册与方案的跨域查询及选品定价。
+//! 销售售前、归属、资金和授权事实的跨域查询。
 
+pub mod access_inspection;
 mod errors;
 pub mod inquiry;
+pub mod sales_attribution;
+pub mod sales_center;
+pub mod sales_money_progress;
 pub mod selection;
 pub mod selection_pricing;
 
-pub use erp_read_models::{Error, Result};
+pub use erp_read_core::{Error, Result};

@@ -16,8 +16,9 @@ erp-flow-wiring = { workspace = true }
 erp-permissions = { workspace = true }
 erp-procure-to-pay = { workspace = true }
 erp-procurement = { workspace = true }
+erp-read-core = { workspace = true }
 erp-read-finance = { workspace = true }
-erp-read-models = { workspace = true }
+erp-read-purchase = { workspace = true }
 erp-read-reporting = { workspace = true }
 erp-read-returns = { workspace = true }
 erp-returns = { workspace = true }

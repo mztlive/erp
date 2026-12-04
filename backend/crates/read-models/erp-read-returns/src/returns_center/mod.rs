@@ -73,8 +73,8 @@ impl ReturnsReadService {
     //
     // 业务边界：
     // 采购退货必须沿来源采购单责任接入。
-    fn purchase_access(&self) -> erp_read_models::purchase_center::access::PurchaseAccess {
-        erp_read_models::purchase_center::access::PurchaseAccess::new(
+    fn purchase_access(&self) -> erp_read_purchase::purchase_center::access::PurchaseAccess {
+        erp_read_purchase::purchase_center::access::PurchaseAccess::new(
             self.db.clone(),
             Arc::clone(&self.purchase_scope),
         )

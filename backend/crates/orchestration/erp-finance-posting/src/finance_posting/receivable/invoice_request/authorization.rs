@@ -4,8 +4,8 @@ use async_trait::async_trait;
 use erp_finance::service::command_receipt::FinanceCommandReceiptService;
 use erp_identity::AccessTarget;
 use erp_permissions::{Permission, internal, receivable};
-use erp_read_models::finance::receivable::ReceivableReadService;
-use erp_read_models::finance::receivable::invoice_request::InvoiceRequestView;
+use erp_read_finance::finance::receivable::ReceivableReadService;
+use erp_read_finance::finance::receivable::invoice_request::InvoiceRequestView;
 use mongodb::Database;
 use persistence_core::Executor;
 

@@ -7,8 +7,7 @@ use erp_finance::entity::receivable::SalesInvoiceRequest;
 use erp_finance::entity::receivable::invoice_request_source::InvoiceRequestSource;
 use erp_identity::AccessControlExt;
 use erp_identity::repository::prelude::*;
-use erp_read_models::finance::receivable::invoice_request_source;
-use erp_read_models::workbench::invoice_source;
+use erp_read_finance_facts::receivable::invoice_request_source;
 use erp_workflow::WorkflowAuthorizationPort;
 use erp_workflow::entity::approval_integration::display_snapshot::ApprovalRelatedSalesSnapshot;
 use erp_workflow::service::approval::execution::ApprovalRuntimeService;
@@ -17,6 +16,7 @@ use persistence_core::{Executor, Transactional};
 use serde::Serialize;
 
 use crate::Result;
+use crate::workbench::invoice_source;
 
 mod records;
 use records::InvoiceReviewRecords;

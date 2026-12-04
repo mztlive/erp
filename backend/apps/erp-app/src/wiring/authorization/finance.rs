@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use erp_identity::{AccessFactsPort, AccessMapping, Result};
 use erp_permissions::{cost, payable, purchase_payment_request, receivable};
-use erp_read_models::finance::funds_scope::{FinancialFacts, FundsMapping};
+use erp_read_finance::finance::funds_scope::{FinancialFacts, FundsMapping};
 use mongodb::Database;
 
 use super::{FactsBindings, MappingBindings};

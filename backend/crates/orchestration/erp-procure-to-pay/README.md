@@ -4,7 +4,7 @@
 
 本 crate 编排从销售需求到采购生效的跨域命令：采购责任分派、供给分配与建单、采购送审与生效、采购变更及来源销售变更后的联动。它也处理费用采购与询价费用采用、采购付款安排待办以及采购单下载和发件。采购生效会形成原始应付、确认成本及适用的履约草稿或执行意图，但不等于已付款、已收货或已向供应商下单。
 
-[采购领域 `erp-procurement`](../../domains/erp-procurement/README.md) 拥有采购单、草稿、冻结提交、正式修订、采购变更、销售分配和责任规则，维护实体不变式、单域服务与仓储。本 crate 通过各拥有领域的 Service、Repository 和 Port 读取事实、协调写入，不接管这些领域规则。采购列表、详情及创建依据由 [`erp-read-models`](../../read-models/erp-read-models/README.md) 组装；读侧展示的依据不替代写事务里的复验。
+[采购领域 `erp-procurement`](../../domains/erp-procurement/README.md) 拥有采购单、草稿、冻结提交、正式修订、采购变更、销售分配和责任规则，维护实体不变式、单域服务与仓储。本 crate 通过各拥有领域的 Service、Repository 和 Port 读取事实、协调写入，不接管这些领域规则。采购列表、详情及创建依据由 [`erp-read-purchase`](../../read-models/erp-read-purchase/README.md) 组装；读侧展示的依据不替代写事务里的复验。
 
 ## 目录结构
 
@@ -26,7 +26,7 @@
 ### 采购责任与计划落地
 
 1. **先定责任，再派待办。** 实物及服务销售单[送审前](../erp-order-to-cash/src/order_to_cash/procurement.rs)逐行校验采购责任；[销售正式化](../erp-order-to-cash/src/order_to_cash/formalize.rs)按冻结的销售提交行形成责任计划，在[销售生效事务](../erp-order-to-cash/src/order_to_cash/formalization_posting.rs)中调用 [`claim_plan`](src/procure_to_pay/responsibility/resolver.rs) 重验稳定行、规则、具体负责人及授权策略版本并认领轮次，再由销售流程写入冻结行范围的供给分配待办。展示姓名不参与计划身份比较。[规则维护](src/procure_to_pay/responsibility/service.rs)在同一事务校验选择器、负责人资格并记录审计；[预览](src/procure_to_pay/responsibility/preview.rs)只读，可逐行报告诊断，不占用轮次。
-2. **读取依据与执行计划分开。** [`creation_basis_list`](../../read-models/erp-read-models/src/purchase_center/creation_basis/query.rs)只返回当前账号开放待办的冻结范围内、仍有剩余量的采购和库存依据。操作人确认选源后，[批量写入](src/procure_to_pay/sourcing_create/apply.rs)在原事务核验开放任务、负责人和冻结范围，使用采购域的 [`SourcingPlan`](../../domains/erp-procurement/src/entity/purchase_order/sourcing_plan/plan.rs)校验同一销售行的拆分总量，推进一次销售供给并发守卫。再核验计划中各单的建单资格，并按实际写入阶段重读库存及采购依据。库存份额形成预占和仓发草稿；采购缺口按供应商、采购类型、付款条件、履约责任、价格依据、专项报价版本及适用的目标收货仓拆单。逐单建单并送审、任务同步、审计和整批回执同事务提交。
+2. **读取依据与执行计划分开。** [`creation_basis_list`](../../read-models/erp-read-purchase/src/purchase_center/creation_basis/query.rs)只返回当前账号开放待办的冻结范围内、仍有剩余量的采购和库存依据。操作人确认选源后，[批量写入](src/procure_to_pay/sourcing_create/apply.rs)在原事务核验开放任务、负责人和冻结范围，使用采购域的 [`SourcingPlan`](../../domains/erp-procurement/src/entity/purchase_order/sourcing_plan/plan.rs)校验同一销售行的拆分总量，推进一次销售供给并发守卫。再核验计划中各单的建单资格，并按实际写入阶段重读库存及采购依据。库存份额形成预占和仓发草稿；采购缺口按供应商、采购类型、付款条件、履约责任、价格依据、专项报价版本及适用的目标收货仓拆单。逐单建单并送审、任务同步、审计和整批回执同事务提交。
 3. **覆盖变化后同步责任。** [供给分配待办同步](src/procure_to_pay/procurement_task_sync.rs)按稳定销售行重新计算责任范围内的剩余量：开放任务更新摘要，归零后完成；终态范围再次出现缺口时创建继任任务，不重开历史任务。[销售变更](../erp-order-to-cash/src/sales_change/procurement.rs)在自己的生效事务内调用本 crate 撤回受影响的审批中采购，并同步采购依据更新记录和待办。采购负责人可[登记维持原采购](src/procure_to_pay/source_maintain.rs)，记录原因并关闭依据更新待办，不改写采购内容或应付。
 
 ### 采购单与变更的事务顺序

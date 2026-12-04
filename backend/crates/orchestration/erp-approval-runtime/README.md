@@ -34,7 +34,7 @@
 业务 Process 先确认当前提交资格和冻结定义，准备启动计划，再在同一事务登记启动回执、推进单据启动守卫并写入业务提交。[采购启动写段](../erp-procure-to-pay/src/procure_to_pay/start_approval/start_persist.rs) 以启动回执作为审批写段的第一写；新建并提交时可沿用外层已开始的事务。后续共有步骤复用该 `Executor`，不另开事务：
 
 1. `persist_start_runtime` 要求计划包含入口节点执行。先重验动态负责人及其账号资格，再写入实例、冻结指派、入口节点执行和列表投影，返回尚未冻结附件的主题快照。新命令的动态人选在内存定义图中解析，不回写发布定义；复验时若当前组织来源、负责人指派或资格已变化，拒绝提交，不现场替换人选。
-2. 调用方可给快照补充业务专属展示资料或重提信息；`persist_start_snapshot` 委托[读模型](../../read-models/erp-read-models/src/workbench/approval_materials.rs)重验材料转授资格，冻结本次材料和展示（含重提展示），先保存不可变快照，再按规则保存启动抄送。历史快照不以当前材料补齐。
+2. 调用方可给快照补充业务专属展示资料或重提信息；`persist_start_snapshot` 委托[读模型](../../read-models/erp-read-workbench/src/workbench/approval_materials.rs)重验材料转授资格，冻结本次材料和展示（含重提展示），先保存不可变快照，再按规则保存启动抄送。历史快照不以当前材料补齐。
 3. `persist_start_tasks` 读取同事务保存的快照，按计划创建继承快照关联的人工入口 `WorkItem`，然后追加销售单、采购单的读取授权事件。事件须有同一实例的节点执行和实际参与人作为证据；入队与业务写入同事务，不代表读取授权已生效。函数返回计划顺序中首个任务的 `(ID, 版本)`，没有人工任务则返回 `None`。
 
 任一步失败都停止后续写入，由调用方回滚。撤回时，业务 Process 负责撤回授权、业务回写及运行态和任务的变更；`ApprovalRuntimePort::persist_cancel_copies` 仅在原撤回事务内，按计划事件、抄送规则和原快照登记抄送（见[采购撤回](../erp-procure-to-pay/src/procure_to_pay/cancel_approval.rs)）。

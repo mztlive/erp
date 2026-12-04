@@ -6,7 +6,7 @@ use erp_core::common::time::Instant;
 use erp_finance::dto::receivable::CloseInvoiceRequest;
 use erp_finance::service::command_receipt::FinanceCommandReceiptService;
 use erp_finance::service::receivable::mapping::ensure_expected_version;
-use erp_read_models::finance::receivable::invoice_request::InvoiceRequestView;
+use erp_read_finance::finance::receivable::invoice_request::InvoiceRequestView;
 use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::{WorkItemCloseData, WorkItemStatus};
 use persistence_core::Transactional;

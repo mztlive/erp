@@ -8,6 +8,10 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
+use erp_app::http::errors::Result;
+use erp_app::http::extractor::{Json, Query};
+use erp_app::http::response::ApiResponse;
+use erp_app::http::state::HttpState;
 use erp_integration::dto::{
     CreateDifferenceRequest, CreateErrorTaskRequest, DifferenceDetailView, DifferenceListParams,
     DifferenceListView, DifferenceView, DirectReconciliationCommand, DirectReconciliationResult,
@@ -16,12 +20,7 @@ use erp_integration::dto::{
     IntegrationTaskCompletionCommand, IntegrationTaskCompletionResult, PageView, RegisterInboxMessageRequest,
     WriteBackInboxResultRequest,
 };
-use erp_read_models::integration_center::IntegrationErrorDetailView;
-
-use erp_app::http::errors::Result;
-use erp_app::http::extractor::{Json, Query};
-use erp_app::http::response::ApiResponse;
-use erp_app::http::state::HttpState;
+use erp_read_integration::integration_center::IntegrationErrorDetailView;
 
 /// 按请求条件查询入站消息列表。
 pub async fn inbox_message_list(

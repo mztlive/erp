@@ -6,12 +6,12 @@
 
 use std::collections::HashMap;
 
-use erp_read_models::workbench::authority::WorkItemFactsReader;
 use persistence_core::Executor;
 
 use super::WorkbenchReadService;
 use super::dto::WorkItemSummarySection;
 use crate::Result;
+use crate::workbench::authority::WorkItemFactsReader;
 
 /// 简报里提交人段的标签，与 `brief.rs` 写入端保持一致。
 const SUBMITTER_LABEL: &str = "提交人";
@@ -31,7 +31,7 @@ impl WorkbenchReadService {
         items: &mut [super::ApprovalListItem],
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        let ids = erp_read_models::dedup_sorted(
+        let ids = erp_read_core::dedup_sorted(
             items
                 .iter()
                 .filter_map(|item| item.document_summary.as_ref())

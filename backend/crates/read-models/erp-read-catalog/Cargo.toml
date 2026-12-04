@@ -6,11 +6,15 @@ autotests = false
 
 [dependencies]
 application-core = { workspace = true }
+async-trait = { workspace = true }
 entity-core = { workspace = true }
 erp-catalog = { workspace = true }
 erp-core = { workspace = true }
+erp-identity = { workspace = true }
 erp-party = { workspace = true }
+erp-permissions = { workspace = true }
 erp-procurement = { workspace = true }
+erp-read-core = { workspace = true }
 erp-supplier = { workspace = true }
 erp-supply = { workspace = true }
 mongodb = { workspace = true }
@@ -19,7 +23,11 @@ regex = { workspace = true }
 rust_decimal = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
+tracing = { workspace = true }
 
 [dev-dependencies]
+erp-identity = { workspace = true, features = ["test-support"] }
+persistence-core = { workspace = true, features = ["test-support"] }
 serde_json = { workspace = true }
 test-support = { workspace = true }
+tokio = { workspace = true, features = ["rt", "macros"] }

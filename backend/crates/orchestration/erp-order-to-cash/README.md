@@ -28,7 +28,7 @@
 ### Process、领域与读模型
 
 - [erp-sales](../../domains/erp-sales/README.md#依赖与协作边界)维护销售单工作副本、冻结提交、正式版本、销售变更以及询价和选品的业务规则与数据。Process 调用所属领域的 Service、Repository 和窄 Port，不复制状态规则，不接管外域集合。由[应用组合根](../../../apps/erp-server/src/wiring/sales.rs)装配共享授权、客户与合同访问、商品池、文件、审批和财务责任能力，并注入 `SalesServices`；本 crate 不反向依赖应用入口或供应商协议实现。编排间依赖遵循[后端 crate 接入要求](../../README.md#依赖与接入要求)。
-- 通用询价读取走 [InquiryReadService](../../read-models/erp-read-sales/src/inquiry/mod.rs)，分别提供销售安全视图和采购责任任务视图；选品册和方案的列表、详情走 [SalesSelectionReadService](../../read-models/erp-read-sales/src/selection/mod.rs)。销售单、销售变更的跨域展示分别走 [SalesOrderReadService](../../read-models/erp-read-models/src/sales_center/order/mod.rs) 和 [SalesChangeReadService](../../read-models/erp-read-models/src/sales_center/review/mod.rs)。开单依据、费用转换候选、访客个人页、图片访问和命令结果回读是特定用例的受控入口，不替代通用列表或详情；例如[销售命令结果](src/order_to_cash/command/result.rs)在新的授权快照中按固定结果读取权限调用读模型，不额外要求详情菜单权限。
+- 通用询价读取走 [InquiryReadService](../../read-models/erp-read-sales/src/inquiry/mod.rs)，分别提供销售安全视图和采购责任任务视图；选品册和方案的列表、详情走 [SalesSelectionReadService](../../read-models/erp-read-sales/src/selection/mod.rs)。销售单、销售变更的跨域展示分别走 [SalesOrderReadService](../../read-models/erp-read-sales-order/src/sales_center/order/mod.rs) 和 [SalesChangeReadService](../../read-models/erp-read-sales-order/src/sales_center/review/mod.rs)。开单依据、费用转换候选、访客个人页、图片访问和命令结果回读是特定用例的受控入口，不替代通用列表或详情；例如[销售命令结果](src/order_to_cash/command/result.rs)在新的授权快照中按固定结果读取权限调用读模型，不额外要求详情菜单权限。
 
 ### 身份与授权
 

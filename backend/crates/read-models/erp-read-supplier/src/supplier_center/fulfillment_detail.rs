@@ -7,7 +7,7 @@ use erp_identity::{AuthorizationService, CompiledAccess};
 use erp_permissions::supplier_fulfillment;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_read_catalog::supplier_names::current_legal_names_by_account_ids;
-use erp_read_models::ports::work_item_authorization::{AuthorizedTaskFact, WorkItemAuthorizationReadPort};
+use erp_read_core::ports::work_item_authorization::{AuthorizedTaskFact, WorkItemAuthorizationReadPort};
 use erp_supply::after_sales::{RefundExecutionView, refunds_for_order};
 use erp_supply::api_order::ApiOrderExt;
 use erp_supply::authorization::CompiledScope;

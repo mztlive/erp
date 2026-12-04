@@ -7,7 +7,7 @@ use erp_finance::repository::supplier_deposit_query::account_page;
 use erp_finance::service::supplier_deposit::SupplierDepositService;
 use erp_identity::AuthorizationService;
 use erp_permissions::supplier_deposit;
-use erp_read_models::finance::supplier_deposits::{
+use erp_read_finance::finance::supplier_deposits::{
     DepositAccountDetail, DepositAccountRow, account_detail, account_row,
 };
 use mongodb::Database;

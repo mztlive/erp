@@ -3,14 +3,13 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 use axum::response::Response;
-use erp_finance_posting::finance_posting::receivable::ReceivableProcess;
-use erp_read_models::finance::document_files::{FinancialFileView, matching_file};
-
 use erp_app::http::errors::{Error, Result};
 use erp_app::http::handler::file_asset::{asset_download_response, read_asset, revalidate_asset};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
 use erp_app::wiring::{funds_access, receivable_posting_ports};
+use erp_finance_posting::finance_posting::receivable::ReceivableProcess;
+use erp_read_finance::finance::document_files::{FinancialFileView, matching_file};
 
 // 为回款附件列表及下载取得同一份授权清单：草稿走原登记编辑资格，其他读取走整单详情范围。
 async fn files(

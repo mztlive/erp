@@ -40,7 +40,7 @@
 
 - **领域规则与持久化**：Entity 和值对象决定状态迁移、金额守恒等不变式；Service 装载事实、核验对象关系并组织本域步骤；Repository 复用调用方 `persistence_core::Executor`，用条件更新和唯一索引保护并发写入。跨集合原子写由拥有事务的 Service 或 Process 控制，仓储和被调用的事务内步骤不另开事务。
 - **过账编排**：[erp-finance-posting](../../orchestration/erp-finance-posting/README.md) 将回款、付款申请、供应商付款、开票申请、发票和附加费用等财务写入与来源校验、审批、任务、审计和回执协调；审批及任务规则仍归 `erp-workflow`。其他链路由相应 Process 注入事实、复用财务步骤：[供应结算复核](../../orchestration/erp-supply-settlement/src/supply_settlement/review_posting.rs)协调应付与成本的写入，[供应商订单编排](../../orchestration/erp-supplier-orders/src/supplier_deposits/mod.rs)处理预存款跨域资格与资金调查。退款与收付款冲正单据归 [erp-returns](../erp-returns/README.md)，本域负责由此产生的财务反向分配与余额调整；外部 HTTP、文件存储等调用不放入数据库事务。
-- **报表与展示**：本域提供财务明细、汇总所需事实与[按销售单读取成本归属](src/repository/cost/profit_loss.rs)等窄查询。[erp-read-models](../../read-models/erp-read-models/README.md) 的[财务读模型](../../read-models/erp-read-models/src/finance/mod.rs)组合外域展示与审批上下文。[erp-read-finance](../../read-models/erp-read-finance/README.md) 提供成本台账、成本分配和销售单附加费用查询。[非卡券实际经营盈亏](../../read-models/erp-read-reporting/src/actual_profit_loss/mod.rs)在一致快照中读取正式收入与成本归属、计算盈亏和覆盖率，不写入财务事实，也不根据供应商猜测成本归属。
+- **报表与展示**：本域提供财务明细、汇总所需事实与[按销售单读取成本归属](src/repository/cost/profit_loss.rs)等窄查询。[财务读模型](../../read-models/erp-read-finance/README.md)组合单据展示与审批上下文，并提供成本台账、成本分配和销售单附加费用查询。[非卡券实际经营盈亏](../../read-models/erp-read-reporting/src/actual_profit_loss/mod.rs)在一致快照中读取正式收入与成本归属、计算盈亏和覆盖率，不写入财务事实，也不根据供应商猜测成本归属。
 
 ### 协作示例
 
@@ -50,7 +50,7 @@
 
 1. 进项发票登记、供应商付款、客户回款登记与分配、销项发票登记、开票申请提交或撤销等使用独立财务回执的命令，必须在同一事务提交 `finance_command_receipts`、正式财务事实和成功审计。回放须核对原命令身份、定位及版本化指纹，验证强类型结果后按当前授权读取原对象的当前视图。异载荷或损坏回执必须明确失败，不反查审计，不追加第二次成功事件；回执不得随日志归档删除，也不得设置 TTL。
 2. 采购付款申请提交、撤回和关闭复用独立回执。在同一事务写入申请、来源应付占用、相应审批或执行任务、成功审计和回执。批准仅授予本轮冻结的逐采购额度，不得修改已批准内容或挪用额度。[银行付款执行](../../orchestration/erp-finance-posting/src/finance_posting/payable/payment.rs)先扣减原申请对应占用，再核销应付，任一步失败整体回滚。来源余额、正式采购版本、主体和收款账户由 Process 在同一事务复验。关闭只释放未付占用；冲正保留原付款与申请的关系，已关闭申请不得恢复原授权。
-3. [每轮付款申请提交](../../orchestration/erp-finance-posting/src/finance_posting/payable/payment_request/submit.rs)须在创建审批实例的同一事务插入完整、不可变的提交快照。快照按「申请 ID + 提交版本」和「审批实例 ID」分别唯一；[历史审核](../../read-models/erp-read-models/src/finance/payment_request/submissions.rs)只能按精确关系装载快照，缺失时拒绝，不能补读当前申请。
+3. [每轮付款申请提交](../../orchestration/erp-finance-posting/src/finance_posting/payable/payment_request/submit.rs)须在创建审批实例的同一事务插入完整、不可变的提交快照。快照按「申请 ID + 提交版本」和「审批实例 ID」分别唯一；[历史审核](../../read-models/erp-read-finance/src/finance/payment_request/submissions.rs)只能按精确关系装载快照，缺失时拒绝，不能补读当前申请。
 4. 新增或调整集合查询时同步评估索引。HTTP 请求和响应优先复用领域 DTO；变更公开合同时检查 Process、ReadModel 和应用调用方。业务代码改动补充本域库单元测试，覆盖成功、失败、边界和适用的幂等或版本冲突路径。
 
 ## 验证要求

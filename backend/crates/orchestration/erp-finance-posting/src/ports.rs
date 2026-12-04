@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use erp_approval_runtime::ApprovalRuntimePort;
 use erp_core::ids::{PurchaseOrderId, SalesOrderId};
 use erp_identity::{AuthorizationService, SharedRbacService};
-use erp_read_models::finance::funds_scope::FundsAccess;
+use erp_read_finance::finance::funds_scope::FundsAccess;
 use erp_workflow::entity::work_item::WorkItem;
 use erp_workflow::ports::FinanceResponsibilityPort;
 use erp_workflow::{WorkItemService, WorkflowAuthorizationPort};

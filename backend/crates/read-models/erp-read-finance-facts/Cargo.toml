@@ -1,0 +1,22 @@
+[package]
+name = "erp-read-finance-facts"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+erp-core = { workspace = true }
+erp-finance = { workspace = true }
+erp-party = { workspace = true }
+erp-procurement = { workspace = true }
+erp-read-core = { workspace = true }
+erp-sales = { workspace = true }
+erp-support = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }
+rust_decimal = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+entity-core = { workspace = true }
+serde_json = { workspace = true }

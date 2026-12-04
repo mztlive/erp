@@ -3,7 +3,7 @@ use std::str::FromStr;
 
 use erp_procurement::dto::purchase_order::PurchaseOrderLineView;
 use erp_procurement::entity::purchase_order::{FulfillmentResponsibility, PurchaseLineType};
-use erp_read_models::purchase_center::dto::PurchaseOrderCenterView;
+use erp_read_purchase::purchase_center::dto::PurchaseOrderCenterView;
 use erp_supplier::entity::supplier::SupplierPaymentTerm;
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -193,7 +193,7 @@ mod tests {
     use erp_procurement::entity::purchase_order::{
         ProgressStatus, PurchaseDeliveryAllocation, PurchaseOrderStatus, PurchaseReviewStatus, PurchaseType,
     };
-    use erp_read_models::purchase_center::dto::{DocumentApprovalHistoryPageView, DocumentApprovalView};
+    use erp_read_purchase::purchase_center::dto::{DocumentApprovalHistoryPageView, DocumentApprovalView};
 
     use super::*;
 

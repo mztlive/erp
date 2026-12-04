@@ -7,7 +7,7 @@ use erp_core::common::time::Instant;
 use erp_finance::dto::receivable::CancelInvoiceRequest;
 use erp_finance::service::command_receipt::FinanceCommandReceiptService;
 use erp_finance::service::receivable::mapping::ensure_expected_version;
-use erp_read_models::finance::receivable::invoice_request::InvoiceRequestView;
+use erp_read_finance::finance::receivable::invoice_request::InvoiceRequestView;
 use erp_workflow::entity::approval_integration::subject_ref_for;
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::entity::work_item::WorkItem;

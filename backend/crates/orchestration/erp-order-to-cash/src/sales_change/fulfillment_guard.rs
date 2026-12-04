@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use erp_core::ids::{SalesOrderId, SalesOrderLineId, SalesOrderRevisionId};
 use erp_core::money::Quantity;
-use erp_read_models::fulfillment_center::sales_change_floor::load_sales_fulfillment_floor;
+use erp_read_fulfillment::fulfillment_center::sales_change_floor::load_sales_fulfillment_floor;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use mongodb::Database;

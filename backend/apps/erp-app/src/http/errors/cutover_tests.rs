@@ -224,7 +224,7 @@ async fn all_nineteen_domain_common_variants_keep_http_contract() {
 async fn orchestration_and_read_model_common_variants_keep_http_contract() {
     for (boundary, cases) in [
         ("wiring", common_cases!(wiring_errors)),
-        ("read_model", common_cases!(erp_read_models)),
+        ("read_model", common_cases!(erp_read_core)),
         ("erp_approval_runtime", common_cases!(erp_approval_runtime)),
         ("erp_demo_data", common_cases!(erp_demo_data)),
         ("erp_file_assets", common_cases!(erp_file_assets)),
@@ -277,7 +277,7 @@ async fn rbac_errors_remain_internal_at_every_real_provider() {
             "erp_supply_settlement",
             Error::from(erp_supply_settlement::Error::Rbac("secret policy details".into())),
         ),
-        ("read_model", Error::from(erp_read_models::Error::Rbac("secret policy details".into()))),
+        ("read_model", Error::from(erp_read_core::Error::Rbac("secret policy details".into()))),
     ] {
         assert_response(label, error, Expected::internal()).await;
     }
@@ -329,7 +329,7 @@ async fn workflow_codes_keep_the_shared_http_contract_across_providers() {
             ("erp_supplier_catalog", Error::from(erp_supplier_catalog::Error::Coded(code))),
             ("erp_supplier_orders", Error::from(erp_supplier_orders::Error::Coded(code))),
             ("erp_supply_settlement", Error::from(erp_supply_settlement::Error::Coded(code))),
-            ("read_model", Error::from(erp_read_models::Error::Coded(code))),
+            ("read_model", Error::from(erp_read_core::Error::Coded(code))),
         ] {
             assert_response(
                 &format!("{boundary}::{text}"),
@@ -382,7 +382,7 @@ async fn duplicate_indexes_keep_active_messages_and_exact_name_fallbacks() {
         for (boundary, error) in [
             ("direct_persistence", Error::from(duplicate(index))),
             ("process_from_persistence", Error::from(wiring_errors::Error::from(duplicate(index)))),
-            ("read_model_from_persistence", Error::from(erp_read_models::Error::from(duplicate(index)))),
+            ("read_model_from_persistence", Error::from(erp_read_core::Error::from(duplicate(index)))),
         ] {
             assert_response(&format!("{boundary}:{index:?}"), error, Expected::conflict(message)).await;
         }
@@ -417,7 +417,7 @@ macro_rules! ordinary_repository_wrappers {
 async fn other_application_repository_wrappers_remain_internal() {
     for (boundary, cases) in [
         ("process", ordinary_repository_wrappers!(wiring_errors)),
-        ("read_model", ordinary_repository_wrappers!(erp_read_models)),
+        ("read_model", ordinary_repository_wrappers!(erp_read_core)),
     ] {
         for (kind, error) in cases {
             assert_response(&format!("{boundary}::RepositoryError({kind})"), error, Expected::internal())
@@ -427,7 +427,7 @@ async fn other_application_repository_wrappers_remain_internal() {
     for retired in RETIRED_INDEXES {
         for (boundary, error) in [
             ("process", Error::from(wiring_errors::Error::RepositoryError(duplicate(Some(retired))))),
-            ("read_model", Error::from(erp_read_models::Error::RepositoryError(duplicate(Some(retired))))),
+            ("read_model", Error::from(erp_read_core::Error::RepositoryError(duplicate(Some(retired))))),
         ] {
             assert_response(&format!("{boundary}::RepositoryError({retired})"), error, Expected::internal())
                 .await;
@@ -468,10 +468,7 @@ async fn validator_fields_survive_domain_and_application_boundaries() {
         ("direct", Error::from(validation_errors())),
         ("customer", Error::from(erp_customer::Error::from(validation_errors()))),
         ("process", Error::from(wiring_errors::Error::from(erp_customer::Error::from(validation_errors())))),
-        (
-            "read_model",
-            Error::from(erp_read_models::Error::from(erp_sales::Error::from(validation_errors()))),
-        ),
+        ("read_model", Error::from(erp_read_core::Error::from(erp_sales::Error::from(validation_errors())))),
     ];
     for (label, error) in sources {
         let mut expected = Expected::new(400, "INVALID_REQUEST", "请修改标记的字段后重新提交", false);

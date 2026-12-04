@@ -8,7 +8,7 @@ use erp_audit::execution::persist_log;
 use erp_core::ids::SalesOrderId;
 use erp_identity::AuthorizationService;
 use erp_permissions::internal;
-use erp_read_models::sales_center::review::{SalesChangeOrderDetailView, SalesChangeReadService};
+use erp_read_sales_order::sales_center::review::{SalesChangeOrderDetailView, SalesChangeReadService};
 use erp_sales::service::sales_review::SalesReviewService;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};

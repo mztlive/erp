@@ -111,7 +111,7 @@
       "removal_condition": "保留人员目录治理独立身份事件；与业务audit_logs目录及成功事件语义分别登记。"
     },
     {
-      "path": "crates/read-models/erp-read-models/src/integration_center/error_detail.rs",
+      "path": "crates/read-models/erp-read-integration/src/integration_center/error_detail.rs",
       "function": "error_audit_history",
       "operation": "audit_logs.timeline_events",
       "max_occurrences": 1,

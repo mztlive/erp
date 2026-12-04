@@ -13,6 +13,12 @@ use axum::extract::{Path, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
+use erp_app::http::errors::{Error, Result};
+use erp_app::http::extractor::{Json, Query};
+use erp_app::http::handler::file_asset::PendingAssetFile;
+use erp_app::http::response::ApiResponse;
+use erp_app::http::state::HttpState;
+use erp_app::wiring::funds_access;
 use erp_finance::dto::payable::{
     CommitSupplierPaymentRequest, CreatePayableAccountRequest, PayableAccountListParams, PayableAccountView,
     PaymentRecipientRevealView, PurchaseInvoiceAllocationListParams, PurchaseInvoiceRegisteredView,
@@ -20,19 +26,12 @@ use erp_finance::dto::payable::{
     SupplierPaymentView,
 };
 use erp_finance_posting::finance_posting::payable::PayableProcess;
-use erp_read_models::finance::funds_scope::{
+use erp_read_finance::finance::funds_scope::{
     FundsScopedPage, FundsScopedResult, ScopedPayableAccountRow, ScopedPurchaseInvoiceAllocationRow,
     ScopedSupplierPaymentRow,
 };
 use erp_support::SecurityScanStatus;
 use tracing::error;
-
-use erp_app::http::errors::{Error, Result};
-use erp_app::http::extractor::{Json, Query};
-use erp_app::http::handler::file_asset::PendingAssetFile;
-use erp_app::http::response::ApiResponse;
-use erp_app::http::state::HttpState;
-use erp_app::wiring::funds_access;
 
 /// 按请求条件查询应付往来子账列表。
 ///
@@ -267,10 +266,10 @@ pub async fn purchase_invoice_allocation_list(
 
 #[cfg(test)]
 mod tests {
+    use erp_app::http::handler::file_asset::{AssetFile, PendingAssetFile};
     use erp_finance::dto::payable::CommitSupplierPaymentRequest;
 
     use super::{Error, validate_bank_receipt_upload};
-    use erp_app::http::handler::file_asset::{AssetFile, PendingAssetFile};
 
     fn payment_request(asset_id: &str) -> CommitSupplierPaymentRequest {
         serde_json::from_value(serde_json::json!({

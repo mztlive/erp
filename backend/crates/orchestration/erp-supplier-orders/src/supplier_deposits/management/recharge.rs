@@ -13,7 +13,7 @@ use erp_finance::service::supplier_deposit::{DepositRechargePaymentTarget, Suppl
 use erp_identity::AuthorizationService;
 use erp_party::PartyExt;
 use erp_party::repository::prelude::PartyBankAccountRepositoryExt;
-use erp_read_models::finance::supplier_deposits::account_row;
+use erp_read_finance::finance::supplier_deposits::account_row;
 use erp_supplier::SupplierExt;
 use erp_support::FileAssetExt;
 use erp_support::authorization::files::require_owned;

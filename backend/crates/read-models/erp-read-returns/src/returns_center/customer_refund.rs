@@ -5,6 +5,7 @@ use application_core::AuditActor;
 use erp_identity::{AccessTarget, Error as IdentityError};
 use erp_permissions::policy_permission::FINANCE_LEDGER_READ;
 use erp_permissions::{customer as customer_permissions, returns, sales_order as sales_order_permissions};
+use erp_read_sales::sales_center::access::SalesAccess;
 use erp_returns::repository::ReturnsExt;
 use erp_workflow::DocumentRegistryExt;
 use erp_workflow::entity::document_registry::DocumentType;
@@ -20,7 +21,6 @@ use super::customer_refund_list::{
 use super::dto::{CustomerRefundListParams, CustomerRefundView, PageView, SortDir};
 use super::repository::customer_refund as repo;
 use crate::{Error, Result};
-use erp_read_models::sales_center::access::SalesAccess;
 
 /// 客户退款列表筛选条件类型。
 type CustomerRefundFilter = <mongodb::Database as ReturnsExt>::CustomerRefundFilter;

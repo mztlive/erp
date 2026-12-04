@@ -2,8 +2,6 @@
 use std::collections::BTreeMap;
 
 use application_core::AuditActor;
-use erp_read_models::workbench::ApprovalBrief;
-use erp_read_models::workbench::authority::WorkItemFactsReader;
 use erp_workflow::service::approval::execution::runtime_service::{
     RuntimeInstanceListCursor, RuntimeInstanceListItem, RuntimeInstanceListQuery,
 };
@@ -11,11 +9,13 @@ use futures_util::future::BoxFuture;
 use persistence_core::Executor;
 use serde::Serialize;
 
-use super::brief::assemble_brief;
+use super::assemble::assemble_brief;
 use super::dto::{WorkItemBriefLine, WorkItemSummarySection};
 use super::{SearchOptions, WorkbenchReadService};
 use crate::Result;
 use crate::ports::approval_instance::ApprovalInstanceReadPort;
+use crate::workbench::ApprovalBrief;
+use crate::workbench::authority::WorkItemFactsReader;
 
 /// 实例授权后的单据摘要；与责任队列使用同一组字段与明细格式。
 #[derive(Debug, Clone, Serialize)]

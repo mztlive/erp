@@ -6,7 +6,7 @@ use erp_core::common::time::BusinessDate;
 use erp_core::ids::{SupplierAccountId, SupplierOfferingId};
 use erp_procurement::entity::facts::{AvailabilityFact, OfferingFact, OfferingRevisionFact};
 use erp_procurement::entity::purchase_order::{LineSupply, PurchaseOrderSubmissionLine};
-use erp_read_models::purchase_center::repository::{
+use erp_read_purchase::purchase_center::repository::{
     availability_fact, offering_fact, offering_revision_fact,
 };
 use erp_supply::entity::supplier_offering::OfferingStatus;

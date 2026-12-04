@@ -6,7 +6,7 @@ use erp_core::ids::{PartyId, SupplierAccountId, SupplierApiConnectionId};
 use erp_identity::{AccessTarget, CompiledAccess, PermissionSet};
 use erp_party::PartyExt;
 use erp_permissions::supplier_api;
-use erp_read_models::integration_center::health_check_failure_note;
+use erp_read_integration::integration_center::health_check_failure_note;
 use erp_supplier::SupplierExt;
 use erp_supplier::repository::prelude::*;
 use erp_supply::after_sales::{

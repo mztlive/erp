@@ -9,7 +9,7 @@ use erp_fulfillment::entity::fulfillment::{
     FulfillmentFactType, ServiceFulfillment,
 };
 use erp_fulfillment::repository::FulfillmentExt;
-use erp_read_models::fulfillment_center::purchase_source::FulfillmentPurchaseSource;
+use erp_read_fulfillment::fulfillment_center::purchase_source::FulfillmentPurchaseSource;
 use erp_returns::entity::returns::SalesReturnLine;
 use mongodb::Database;
 use persistence_core::Executor;

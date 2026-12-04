@@ -9,12 +9,11 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 use axum::response::Response;
-use erp_read_models::finance::document_files::{BusinessFinanceFiles, FinancialFileView, matching_file};
-
 use erp_app::http::errors::{Error, Result};
 use erp_app::http::handler::file_asset::{asset_download_response, read_asset, revalidate_asset};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_read_finance::finance::document_files::{BusinessFinanceFiles, FinancialFileView, matching_file};
 
 /// 按本单详情资格读取发票文件，不要求完整财务详情权限。
 /// 来源销售单及当前认证账号。

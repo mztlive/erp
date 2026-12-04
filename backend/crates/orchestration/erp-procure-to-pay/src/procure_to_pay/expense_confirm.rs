@@ -24,7 +24,7 @@ use erp_procurement::repository::purchase_expense::{
     find_occurrence, occurrences_by_orders, purchase_expense_occurrences,
 };
 use erp_procurement::service::purchase_order::expense::find_expense_line;
-use erp_read_models::finance::extra_cost::extra_cost_category;
+use erp_read_finance_facts::extra_cost::extra_cost_category;
 use erp_support::{PendingAttachmentBatch, PendingFileAssetRequest};
 use id_generator::next_id;
 use mongodb::Database;

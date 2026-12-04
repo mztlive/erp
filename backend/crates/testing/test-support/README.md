@@ -30,12 +30,12 @@
 
 ### 协作示例
 
-- [可售 SKU 仓储库单测](../../read-models/erp-read-models/src/catalog_supply/repository/sellable.rs) 先断言完整 BSON，再用 `matches_filter` 验证其支持的 `$or` 条件，确认 SKU 与修订 ID 必须成对匹配。
+- [可售 SKU 仓储库单测](../../read-models/erp-read-catalog/src/catalog_supply/repository/sellable.rs) 先断言完整 BSON，再用 `matches_filter` 验证其支持的 `$or` 条件，确认 SKU 与修订 ID 必须成对匹配。
 - [结算仓储的历史库测试](../../orchestration/erp-supply-settlement/src/supply_settlement/repository/persistence_tests.rs) 以 `#[ignore]` 和 `require_mongo!` 双重门控调用 `TestDb`。`mongo_env_present` 和宏只检查 `ERP_TEST_MONGO_URI` 是否存在且非空白，不探测连通性或验证副本集；缺少配置时宏打印提示并从当前测试函数返回。
 
 ### 使用与边界要求
 
-1. 消费方只能在 `[dev-dependencies]` 声明 `test-support = { workspace = true }`，例如 [erp-read-models 的清单](../../read-models/erp-read-models/Cargo.toml)。本 crate 不进入生产依赖链，也不得反向依赖 `erp-server`（包含 `web-api`）或历史 `database`、`services` crate，以免形成依赖环。
+1. 消费方只能在 `[dev-dependencies]` 声明 `test-support = { workspace = true }`，例如 [erp-read-catalog 的清单](../../read-models/erp-read-catalog/Cargo.toml)。本 crate 不进入生产依赖链，也不得反向依赖 `erp-server`（包含 `web-api`）或历史 `database`、`services` crate，以免形成依赖环。
 2. 路由及其状态由调用方装配；历史夹具直接使用 `mongodb` 驱动，种子角色使用 `erp-identity` 类型。`mint_jwt` 与种子共用登录名派生规则和账号版本，签名与声明须和[服务端 JWT 实现](../../../apps/erp-server/src/http/auth/jwt.rs)保持同步。它签发后台管理员令牌，采用 HMAC-SHA256；密钥至少 32 字节，用于路由测试时须与测试应用的 `app.secret` 一致。
 3. 按[后端开发规则](../../../AGENTS.md#验证)，不得新增、修改或运行集成测试，不得执行`--include-ignored`，或依赖真实 MongoDB、S3 等外部服务的测试。真实 MongoDB 单节点副本集及 `ERP_TEST_MONGO_URI` 只是历史夹具的前置条件，不是运行许可。保留 `autotests = false`，不得恢复或新增独立集成测试目标。
 

@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use bpm::model::ApprovalProcessInstance;
 use erp_approval_runtime::ApprovalRuntimePort;
 use erp_inventory::StockAdjustment;
-use erp_read_models::workbench::authorize_material_transfer;
+use erp_read_workbench::workbench::authorize_material_transfer;
 use erp_support::FileAsset;
 use erp_workflow::entity::approval_integration::ApprovalSubjectSnapshot;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;

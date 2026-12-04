@@ -16,7 +16,7 @@ use erp_finance::repository::prelude::*;
 use erp_finance::service::receivable::sales_change::ensure_sales_change_receivable;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::{sales_order, sales_review};
-use erp_read_models::sales_center::review::{SalesChangeOrderDetailView, SalesChangeReadService};
+use erp_read_sales_order::sales_center::review::{SalesChangeOrderDetailView, SalesChangeReadService};
 use erp_sales::dto::sales_review::{
     CancelSalesChangeApprovalRequest, CreateSalesChangeOrderRequest, SubmitSalesChangeRequest,
     VoidSalesChangeOrderRequest,
@@ -605,7 +605,7 @@ async fn void_change(
         .find_by_id(id, executor)
         .await?
         .ok_or_else(crate::errors::messages::sales_change::cancel_change_stage_sales_change_changed)?;
-    erp_read_models::sales_center::access::SalesAccess::new(db.clone(), authorization.clone())
+    erp_read_sales::sales_center::access::SalesAccess::new(db.clone(), authorization.clone())
         .require_object(actor, &sales_order::HANDOVER, change.sales_order_id.as_ref(), executor)
         .await?;
 

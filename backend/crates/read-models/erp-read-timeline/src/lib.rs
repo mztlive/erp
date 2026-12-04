@@ -3,4 +3,4 @@
 mod errors;
 pub mod sales_timeline;
 
-pub use erp_read_models::{Error, Result};
+pub use erp_read_core::{Error, Result};

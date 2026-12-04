@@ -12,7 +12,7 @@ use erp_contract::{Contract, ContractExt};
 use erp_customer::{CustomerAccount, CustomerExt};
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::{customer, internal};
-use erp_read_models::sales_center::access::SalesAccess;
+use erp_read_sales::sales_center::access::SalesAccess;
 use erp_sales::entity::sales_order::SalesOrder;
 use erp_sales::entity::sales_order::contract_terms::ensure_contract_customer;
 use erp_sales::repository::SalesOrderExt;

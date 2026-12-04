@@ -2,6 +2,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use application_core::AuditActor;
+use erp_app::wiring::finance_posting_ports;
 use erp_core::common::time::BusinessDate;
 use erp_core::ids::{PartyId, WorkItemId};
 use erp_core::money::Amount;
@@ -11,7 +12,7 @@ use erp_finance_posting::finance_posting::payable::PurchasePaymentRequestProcess
 use erp_party::repository::prelude::*;
 use erp_party::{PartyExt, SensitiveDataCodec};
 use erp_permissions::{party, payable};
-use erp_read_models::finance::payment_request::{
+use erp_read_finance::finance::payment_request::{
     PaymentRequestCurrentLine, PurchasePaymentRequestReadService, PurchasePaymentRequestView,
 };
 use erp_workflow::dto::work_item::WorkItemScope;
@@ -23,7 +24,6 @@ use serde_json::{Value, json};
 
 use super::invoice::{format_bank_label, select_default_bank};
 use super::{Application, Error, Result, input};
-use erp_app::wiring::finance_posting_ports;
 
 pub(super) async fn task_page(state: &Application, query: &Value, actor: &AuditActor) -> Result<Value> {
     let page = WorkItemReadService::new(state.db(), state.authorization())

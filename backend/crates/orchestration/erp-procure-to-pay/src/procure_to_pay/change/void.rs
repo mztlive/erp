@@ -8,7 +8,7 @@ use erp_permissions::internal;
 use erp_procurement::dto::purchase_order::VoidPurchaseChangeRequest;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::service::purchase_order::change::state::void_purchase_change;
-use erp_read_models::purchase_center::dto::PurchaseChangeOrderView;
+use erp_read_purchase::purchase_center::dto::PurchaseChangeOrderView;
 use erp_workflow::service::work_item::approval_rework::complete_document_rework;
 use persistence_core::{Executor, Transactional};
 use validator::Validate;

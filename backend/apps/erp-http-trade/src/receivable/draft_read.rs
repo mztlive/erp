@@ -3,13 +3,12 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_finance_posting::finance_posting::receivable::ReceivableProcess;
-use erp_read_models::finance::dto::CustomerReceiptView;
-
 use erp_app::http::errors::Result;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
 use erp_app::wiring::receivable_posting_ports;
+use erp_finance_posting::finance_posting::receivable::ReceivableProcess;
+use erp_read_finance::finance::dto::CustomerReceiptView;
 
 /// 读取原登记人的完整回款，保留真实状态供未知提交确认。
 /// 返回未裁剪的实际字段、版本、审批与拟核销分配；只有 Draft 可编辑。

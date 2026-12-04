@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use application_core::AuditActor;
 use erp_identity::{AccessTarget, AuthorizationService, Error as IdentityError};
 use erp_permissions::{purchase_order, sales_order};
-use erp_read_models::workbench::authority::WorkItemFactsReader;
+use erp_read_workbench::workbench::authority::WorkItemFactsReader;
 use erp_workflow::Result as WorkflowResult;
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::ports::OrderTaskSource;

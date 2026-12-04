@@ -6,7 +6,7 @@ use erp_procurement::entity::purchase_order::{
     DeliveryEdit, DeliveryFields, ProcurementCoverageFacts, PurchaseLineInput, PurchaseOrder,
     PurchaseOrderRevisionLine, PurchaseOrderSubmissionLine, RowCheck, delivery_edits,
 };
-use erp_read_models::purchase_center::repository::load_procurement_coverage_facts;
+use erp_read_purchase::purchase_center::repository::load_procurement_coverage_facts;
 use erp_sales::repository::SalesOrderExt;
 use mongodb::Database;
 use persistence_core::Executor;

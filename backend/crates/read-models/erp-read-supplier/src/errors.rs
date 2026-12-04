@@ -1,4 +1,4 @@
-use erp_read_models::Error;
+use erp_read_core::Error;
 
 pub(crate) fn executed_purchase_line_not_found() -> Error {
     Error::NotFound("原执行采购明细不存在".into())

@@ -1,11 +1,12 @@
-//! 工作台审批展示与履约责任队列查询。
+//! 工作项事实、审批材料与快照、工作台列表及履约责任队列查询。
 
 mod errors;
 pub mod fulfillment_queue;
 pub mod ports;
+pub mod work_item_links;
 pub mod workbench;
 
-pub use erp_read_models::{Error, Result};
+pub use erp_read_core::{Error, Result};
 pub use fulfillment_queue::{
     FulfillmentQueueFilter, FulfillmentQueueItemRow, FulfillmentQueueMetricRow, FulfillmentQueueRepository,
     FulfillmentQueueRepositoryPage,

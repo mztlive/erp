@@ -3,7 +3,7 @@ use erp_audit::execution::recover_command;
 use erp_contract::{Contract, ContractExt, ContractRevision, ContractStatus};
 use erp_core::ids::{ContractId, ContractRevisionId, CustomerAccountId, PartyId};
 use erp_permissions::{internal, sales_order as sales_order_permissions};
-use erp_read_models::sales_center::order::dto::SalesOrderDetailView;
+use erp_read_sales_order::sales_center::order::dto::SalesOrderDetailView;
 use erp_sales::dto::sales_order::{
     CreateSalesOrderRequest, SalesOrderCreateIntent, SalesOrderDraftRequest, SalesOrderEditableDraftRequest,
 };

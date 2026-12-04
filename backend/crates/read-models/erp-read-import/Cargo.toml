@@ -1,0 +1,14 @@
+[package]
+name = "erp-read-import"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+application-core = { workspace = true }
+erp-core = { workspace = true }
+erp-import = { workspace = true }
+erp-read-core = { workspace = true }
+erp-support = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }

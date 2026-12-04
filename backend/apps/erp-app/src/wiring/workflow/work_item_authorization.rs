@@ -5,7 +5,7 @@ use std::sync::Arc;
 use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_identity::{AuthorizationService, CompiledAccess, SharedRbacService};
-use erp_read_models::ports::work_item_authorization::{AuthorizedTaskFact, WorkItemAuthorizationReadPort};
+use erp_read_core::ports::work_item_authorization::{AuthorizedTaskFact, WorkItemAuthorizationReadPort};
 use erp_workflow::service::work_item::WorkItemService;
 use mongodb::Database;
 use persistence_core::Executor;

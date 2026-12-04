@@ -1,0 +1,40 @@
+[package]
+name = "erp-read-sales-order"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+application-core = { workspace = true }
+async-trait = { workspace = true }
+bpm = { workspace = true }
+erp-catalog = { workspace = true }
+erp-contract = { workspace = true }
+erp-core = { workspace = true }
+erp-finance = { workspace = true }
+erp-fulfillment = { workspace = true }
+erp-identity = { workspace = true }
+erp-permissions = { workspace = true }
+erp-procurement = { workspace = true }
+erp-read-approval = { workspace = true }
+erp-read-core = { workspace = true }
+erp-read-purchase = { workspace = true }
+erp-read-sales = { workspace = true }
+erp-read-workbench = { workspace = true }
+erp-returns = { workspace = true }
+erp-sales = { workspace = true }
+erp-support = { workspace = true }
+erp-workflow = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }
+rust_decimal = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+validator = { workspace = true }
+
+[dev-dependencies]
+entity-core = { workspace = true }
+erp-identity = { workspace = true, features = ["test-support"] }
+persistence-core = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["rt", "macros"] }

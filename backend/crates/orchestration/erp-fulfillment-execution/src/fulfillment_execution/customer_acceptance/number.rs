@@ -8,7 +8,7 @@ use erp_core::ids::{FileAssetId, SalesOrderId};
 use erp_fulfillment::service::document_number::next_customer_acceptance_no;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::{fulfillment, sales_order};
-use erp_read_models::sales_center::access::SalesAccess;
+use erp_read_sales::sales_center::access::SalesAccess;
 use mongodb::Database;
 use persistence_core::Executor;
 

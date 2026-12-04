@@ -1,0 +1,31 @@
+[package]
+name = "erp-read-fulfillment"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+application-core = { workspace = true }
+erp-core = { workspace = true }
+erp-fulfillment = { workspace = true }
+erp-identity = { workspace = true }
+erp-inventory = { workspace = true }
+erp-permissions = { workspace = true }
+erp-procurement = { workspace = true }
+erp-read-catalog = { workspace = true }
+erp-read-core = { workspace = true }
+erp-read-sales = { workspace = true }
+erp-returns = { workspace = true }
+erp-sales = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }
+rust_decimal = { workspace = true }
+serde = { workspace = true }
+tracing = { workspace = true }
+validator = { workspace = true }
+
+[dev-dependencies]
+entity-core = { workspace = true }
+erp-identity = { workspace = true, features = ["test-support"] }
+persistence-core = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["rt", "macros"] }

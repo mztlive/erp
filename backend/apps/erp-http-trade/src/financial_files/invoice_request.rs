@@ -3,13 +3,14 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 use axum::response::Response;
-use erp_read_models::finance::funds_scope::{InvoiceRequestIssuedInvoiceView, matching_request_invoice_file};
-
 use erp_app::http::errors::{Error, Result};
 use erp_app::http::handler::file_asset::{asset_download_response, read_asset, revalidate_asset};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
 use erp_app::wiring::funds_access;
+use erp_read_finance::finance::funds_scope::{
+    InvoiceRequestIssuedInvoiceView, matching_request_invoice_file,
+};
 
 async fn load_invoices(
     state: &HttpState,

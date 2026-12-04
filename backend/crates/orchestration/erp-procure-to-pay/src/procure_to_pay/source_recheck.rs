@@ -5,7 +5,7 @@
 
 use erp_core::ids::SalesOrderId;
 use erp_procurement::entity::purchase_order::PurchaseOrder;
-use erp_read_models::purchase_center::source_impact::{PurchaseSourceState, load_purchase_source_state};
+use erp_read_purchase::purchase_center::source_impact::{PurchaseSourceState, load_purchase_source_state};
 use erp_sales::repository::SalesOrderExt;
 use mongodb::Database;
 use persistence_core::Executor;
@@ -67,7 +67,7 @@ mod tests {
         PurchaseOrderData, PurchaseSourceImpact, PurchaseType, SalesProcurementCoverage, SourceImpactKind,
         SourceImpactReason,
     };
-    use erp_read_models::purchase_center::source_impact::PurchaseSourceState;
+    use erp_read_purchase::purchase_center::source_impact::PurchaseSourceState;
 
     use super::{references_current, reject_if_affected};
     use crate::Error;

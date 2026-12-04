@@ -21,7 +21,7 @@ impl ProcurementResponsibilityFactsPort for ResponsibilityFactsAdapter {
         sku_ids: &[SkuId],
         executor: &mut dyn Executor,
     ) -> persistence_core::Result<ProcurementCatalogBundle> {
-        Ok(erp_read_models::purchase_center::procurement_responsibility::load_procurement_catalog_bundle(
+        Ok(erp_read_purchase::purchase_center::procurement_responsibility::load_procurement_catalog_bundle(
             &self.db, sku_ids, executor,
         )
         .await?)

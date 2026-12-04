@@ -7,7 +7,7 @@ use erp_procurement::entity::purchase_order::{
     PurchaseInquiryAddress, PurchaseInquiryQuoteSource, PurchaseOfferingSource, PurchaseOrder,
     PurchaseOrderRevisionLine, PurchaseOrderSubmissionLine,
 };
-use erp_read_models::purchase_center::repository::inquiry_quote_source;
+use erp_read_purchase::purchase_center::repository::inquiry_quote_source;
 use erp_sales::repository::sales_order::inquiry_source::inquiry_sources;
 use erp_supplier_catalog::supply_governance::offering::MongoOfferingQualification;
 use erp_supply::inquiry::{

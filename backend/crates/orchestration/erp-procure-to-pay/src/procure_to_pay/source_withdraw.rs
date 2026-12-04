@@ -9,7 +9,7 @@ use erp_approval_runtime::ApprovalRuntimePort;
 use erp_audit::AuditActorLogs;
 use erp_core::common::time::Instant;
 use erp_procurement::entity::purchase_order::{PurchaseOrder, PurchaseOrderStatus};
-use erp_read_models::purchase_center::source_impact::PurchaseSourceState;
+use erp_read_purchase::purchase_center::source_impact::PurchaseSourceState;
 use erp_workflow::entity::work_item::WorkItem;
 use erp_workflow::service::approval::execution::{
     DocumentCancelCommand, PlannedWrites, PreparedExecution, prepare_document_cancel,
@@ -172,7 +172,7 @@ mod tests {
         PurchaseOrderData, PurchaseOrderStatus, PurchaseSourceImpact, PurchaseType, SalesProcurementCoverage,
         SourceImpactKind, SourceImpactReason,
     };
-    use erp_read_models::purchase_center::source_impact::PurchaseSourceState;
+    use erp_read_purchase::purchase_center::source_impact::PurchaseSourceState;
 
     use super::in_approval_affected;
 

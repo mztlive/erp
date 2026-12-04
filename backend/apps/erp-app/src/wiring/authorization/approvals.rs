@@ -8,7 +8,7 @@ use erp_permissions::{
     approval_instance, internal, inventory, payable, purchase_order, purchase_payment_request, receivable,
     sales_order,
 };
-use erp_read_models::approval_subject::ApprovalManagementMapping;
+use erp_read_approval::approval_subject::ApprovalManagementMapping;
 use erp_workflow::authorization::approval_instances;
 use mongodb::Database;
 use sources::SubjectFacts;
@@ -58,3 +58,6 @@ fn source_mappings(mappings: &MappingBindings) -> Result<BTreeMap<String, Arc<dy
     })
     .collect()
 }
+
+#[cfg(test)]
+mod mapping_tests;

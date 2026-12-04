@@ -11,7 +11,7 @@ use erp_fulfillment::FulfillmentCommandReceiptService;
 use erp_fulfillment::entity::fulfillment::{AcceptanceProgress, CustomerAcceptance};
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::AuthorizationService;
-use erp_read_models::sales_money_progress::SalesMoneyProgressReader;
+use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
 use erp_sales::entity::sales_order::FulfillmentProgress;
 use erp_sales::service::sales_order::progress::update_sales_order_money_progress;
 use erp_supply::api_order::wake_sales_line_receipts;
@@ -102,12 +102,13 @@ struct DatabaseCompletion<'a> {
 #[async_trait]
 impl AcceptanceCompletion for DatabaseCompletion<'_> {
     async fn refresh_sales(&mut self, executor: &mut dyn Executor) -> Result<bool> {
-        let progress = erp_read_models::fulfillment_center::repository::load_customer_acceptance_progress(
-            self.db,
-            executor,
-            &self.acceptance.sales_order_id,
-        )
-        .await?;
+        let progress =
+            erp_read_fulfillment::fulfillment_center::repository::load_customer_acceptance_progress(
+                self.db,
+                executor,
+                &self.acceptance.sales_order_id,
+            )
+            .await?;
         apply_projection(
             &mut SalesProgressWriter { db: self.db, acceptance: self.acceptance, actor: self.actor },
             progress,

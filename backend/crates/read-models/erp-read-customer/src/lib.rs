@@ -8,4 +8,4 @@ pub use customer_center::{
     CustomerCenterReceivableView, CustomerCenterRelatedRow, CustomerCenterRelatedView,
     CustomerCenterRepository, CustomerCenterSalesOrderRow, CustomerCenterSalesOrderView,
 };
-pub use erp_read_models::{Error, Result};
+pub use erp_read_core::{Error, Result};

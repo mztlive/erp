@@ -8,11 +8,16 @@ autotests = false
 application-core = { workspace = true }
 async-trait = { workspace = true }
 erp-catalog = { workspace = true }
+erp-contract = { workspace = true }
 erp-core = { workspace = true }
+erp-customer = { workspace = true }
+erp-finance = { workspace = true }
 erp-identity = { workspace = true }
+erp-party = { workspace = true }
 erp-permissions = { workspace = true }
 erp-read-catalog = { workspace = true }
-erp-read-models = { workspace = true }
+erp-read-core = { workspace = true }
+erp-returns = { workspace = true }
 erp-sales = { workspace = true }
 erp-supply = { workspace = true }
 erp-support = { workspace = true }
@@ -23,6 +28,8 @@ serde = { workspace = true }
 validator = { workspace = true }
 
 [dev-dependencies]
+bpm = { workspace = true }
+entity-core = { workspace = true }
 persistence-core = { workspace = true, features = ["test-support"] }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros"] }

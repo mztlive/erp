@@ -122,12 +122,12 @@ impl From<wiring_errors::Error> for Error {
     }
 }
 
-impl From<erp_read_models::Error> for Error {
-    // 接收 `erp_read_models::Error` 的编排失败，将其原有错误载荷与分类投影到统一 HTTP 响应。
-    fn from(err: erp_read_models::Error) -> Self {
-        boundary_error!(err, erp_read_models;
-            error @ erp_read_models::Error::Rbac(_) => Self::Internal(error.to_string()),
-            erp_read_models::Error::Coded(code) => Self::Coded(code),
+impl From<erp_read_core::Error> for Error {
+    // 接收 `erp_read_core::Error` 的编排失败，将其原有错误载荷与分类投影到统一 HTTP 响应。
+    fn from(err: erp_read_core::Error) -> Self {
+        boundary_error!(err, erp_read_core;
+            error @ erp_read_core::Error::Rbac(_) => Self::Internal(error.to_string()),
+            erp_read_core::Error::Coded(code) => Self::Coded(code),
         )
     }
 }

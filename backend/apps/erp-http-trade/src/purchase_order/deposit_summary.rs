@@ -1,15 +1,15 @@
 use std::sync::Arc;
 
 use application_core::AuditActor;
+use erp_app::http::errors::Error;
+use erp_app::http::state::HttpState;
 use erp_permissions::{internal, supplier_deposit};
-use erp_read_models::Error as ReadError;
-use erp_read_models::purchase_center::dto::PurchaseOrderCenterView;
+use erp_read_core::Error as ReadError;
+use erp_read_purchase::purchase_center::dto::PurchaseOrderCenterView;
 use erp_supplier_orders::supplier_deposits::SupplierDepositReadAccess;
 use persistence_core::NoTransaction;
 
 use super::purchase_reads;
-use erp_app::http::errors::Error;
-use erp_app::http::state::HttpState;
 
 pub(super) async fn attach(
     state: &HttpState,

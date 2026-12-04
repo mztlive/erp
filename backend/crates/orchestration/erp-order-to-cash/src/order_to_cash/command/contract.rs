@@ -6,7 +6,7 @@ use erp_audit::execution::persist_log;
 use erp_contract::{ContractExt, ContractStatus};
 use erp_core::ids::ContractRevisionId;
 use erp_permissions::{sales_order as sales_order_permissions, sales_order};
-use erp_read_models::sales_center::order::dto::SalesOrderDetailView;
+use erp_read_sales_order::sales_center::order::dto::SalesOrderDetailView;
 use erp_sales::dto::sales_order::BindSalesOrderContractRequest;
 use erp_sales::entity::sales_order::contract_terms::{ContractBindingCheck, ContractTerms};
 use erp_sales::entity::sales_order::{InvoiceRequirementSnapshot, PaymentTermSnapshot, SalesOrder};

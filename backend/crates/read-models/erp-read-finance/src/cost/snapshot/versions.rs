@@ -1,8 +1,8 @@
 //! 完整范围的轻量版本读取；身份、来源和顺序与首次金额快照一致。
 use erp_finance::repository::cost::read_scope::{CostAllocationScopeVersion, CostEntryScopeVersion};
-use erp_read_models::finance::funds_scope::CostVisibility;
 
 use super::*;
+use crate::finance::funds_scope::CostVisibility;
 
 pub(super) struct VersionFacts {
     pub entries: Vec<CostEntryScopeVersion>,

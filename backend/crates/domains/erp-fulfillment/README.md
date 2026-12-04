@@ -37,7 +37,7 @@
 
 术语与统一分工见[总索引](../../README.md#代码中常见名称的含义)。[Cargo.toml](Cargo.toml) 声明了对 `erp-identity` 公开身份与授权能力的依赖（库测试也使用其测试支持）；其余常规、构建和测试依赖不得指向其他业务领域或组合层。采购版本行、库存预占等外域事实由调用方投影为最小输入；现场地点加密等外部能力由组合层或应用接入本域 Port。
 
-跨域写入由 [erp-fulfillment-execution](../../orchestration/erp-fulfillment-execution/README.md) 的 `fulfillment_execution` 编排。Process 负责授权、顺序和事务，履约、库存、销售、采购、财务等事实仍由各自领域写入。例如，电子交付或服务确认触发的[实际成本](../../orchestration/erp-fulfillment-execution/src/fulfillment_execution/fulfillment_actual_cost.rs)由财务服务沿用确认事务写入；供应商接口侧订单与回执归 [erp-supply](../erp-supply/README.md)。组合多个领域的履约查询见[履约中心 ReadModel](../../read-models/erp-read-models/src/fulfillment_center/mod.rs)。
+跨域写入由 [erp-fulfillment-execution](../../orchestration/erp-fulfillment-execution/README.md) 的 `fulfillment_execution` 编排。Process 负责授权、顺序和事务，履约、库存、销售、采购、财务等事实仍由各自领域写入。例如，电子交付或服务确认触发的[实际成本](../../orchestration/erp-fulfillment-execution/src/fulfillment_execution/fulfillment_actual_cost.rs)由财务服务沿用确认事务写入；供应商接口侧订单与回执归 [erp-supply](../erp-supply/README.md)。组合多个领域的履约查询见[履约中心 ReadModel](../../read-models/erp-read-fulfillment/src/fulfillment_center/mod.rs)。
 
 ## 修改执行要求
 

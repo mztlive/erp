@@ -4,4 +4,4 @@ mod errors;
 pub mod supplier_center;
 pub mod supplier_portal;
 
-pub use erp_read_models::{Error, Result};
+pub use erp_read_core::{Error, Result};

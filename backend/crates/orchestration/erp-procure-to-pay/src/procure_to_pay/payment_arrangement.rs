@@ -3,7 +3,7 @@ use erp_core::common::time::Instant;
 use erp_core::ids::WorkItemId;
 use erp_core::money::Amount;
 use erp_procurement::entity::payment_arrangement::PaymentArrangementState;
-use erp_read_models::purchase_center::payment_arrangement::{PaymentArrangementFacts, arrangement_facts};
+use erp_read_purchase::purchase_center::payment_arrangement::{PaymentArrangementFacts, arrangement_facts};
 use erp_workflow::entity::work_item::{AssignmentSource, WorkItemData, WorkItemPriority};
 use erp_workflow::{WorkItem, WorkItemExt, WorkItemType};
 use id_generator::next_id;

@@ -1,6 +1,6 @@
 use application_core::AuditActor;
 use erp_permissions::sales_order as sales_order_permissions;
-use erp_read_models::sales_center::access::SalesAccess;
+use erp_read_sales::sales_center::access::SalesAccess;
 use erp_workflow::service::approval::execution::ApprovalRuntimeService;
 use erp_workflow::{BpmExt, DocumentType, WorkItemReadService, WorkflowAuthorizationPort};
 use persistence_core::{Executor, Transactional};

@@ -6,7 +6,7 @@
 use application_core::AuditActor;
 use erp_core::ids::SalesOrderId;
 use erp_procure_to_pay::procure_to_pay::{SalesChangeWithdrawal, sync_procurement_after_sales_change};
-use erp_read_models::purchase_center::source_impact::load_purchase_source_state;
+use erp_read_purchase::purchase_center::source_impact::load_purchase_source_state;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::service::sales_review::EffectiveChangeWrite;
 use mongodb::Database;

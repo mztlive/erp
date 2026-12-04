@@ -1,14 +1,14 @@
 //! 开票申请 HTTP 协议适配；复用拥有领域及读模型 DTO。
+use erp_app::wiring::receivable_posting_ports;
 use erp_finance::dto::receivable::{
     CancelInvoiceRequest, CloseInvoiceRequest, InvoiceRequestAmounts, InvoiceRequestQuery,
     SubmitInvoiceRequest, UpdateInvoiceRequest,
 };
-use erp_read_models::finance::funds_scope::{FundsScopedPage, FundsScopedResult, ScopedInvoiceRequestRow};
-use erp_read_models::finance::receivable::ReceivableReadService;
-use erp_read_models::finance::receivable::invoice_request::InvoiceRequestView;
+use erp_read_finance::finance::funds_scope::{FundsScopedPage, FundsScopedResult, ScopedInvoiceRequestRow};
+use erp_read_finance::finance::receivable::ReceivableReadService;
+use erp_read_finance::finance::receivable::invoice_request::InvoiceRequestView;
 
 use super::*;
-use erp_app::wiring::receivable_posting_ports;
 
 /// 按请求条件查询开票申请列表。
 ///

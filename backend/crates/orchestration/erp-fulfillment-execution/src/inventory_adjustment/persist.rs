@@ -19,8 +19,8 @@ use erp_inventory::{
     ExpectedStockBalanceVersion, InventoryExt, StockAdjustment, StockAdjustmentLine, StockAdjustmentState,
     StockAdjustmentView,
 };
-use erp_read_models::inventory_center::load_approval_binding;
-use erp_read_models::workbench::capture_stock_adjustment_display;
+use erp_read_inventory::inventory_center::load_approval_binding;
+use erp_read_workbench::workbench::capture_stock_adjustment_display;
 use erp_workflow::entity::approval_integration::{
     ApprovalNotificationEventKind, ApprovalNotificationOutbox, ApprovalNotificationTemplateParams,
     ApprovalSubjectSnapshotPayload,

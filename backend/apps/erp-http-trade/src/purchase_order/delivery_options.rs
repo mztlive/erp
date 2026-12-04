@@ -3,12 +3,12 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_read_models::purchase_center::dto::PurchaseDeliveryOptionsView;
-
-use super::purchase_reads;
 use erp_app::http::errors::Result;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_read_purchase::purchase_center::dto::PurchaseDeliveryOptionsView;
+
+use super::purchase_reads;
 
 /// 按销售当前版本读取采购各行的预计交付日上限与收件地址剩余量。
 /// 返回采购当前内容引用的商品行交付安排范围。

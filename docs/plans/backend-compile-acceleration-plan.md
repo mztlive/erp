@@ -232,7 +232,7 @@ flowchart TD
    - 对被 `erp-server` 直接 `.await` 的编排层公开入口（如 `erp-order-to-cash`、`erp-procure-to-pay`、`erp-finance-posting`、`erp-reverse-flow`、`erp-data-import`、`erp-supplier-catalog`、`erp-supplier-orders`、`erp-fulfillment-execution`），将公开 `pub async fn` 改为返回 `BoxFuture<'a, Result<T>>`（或通过内部轻量宏 / `#[async_trait]` trait 包装）；
    - **关键编译器效应**：一旦函数体内通过 `Box::pin(async move { ... })` 构造 `Pin<Box<dyn Future>>`，`rustc` **必须在定义该函数的编排 crate / 领域 crate 本地立即完成内部整个 `async` 状态机、下游仓储调用及 `bson::de` / `mongodb` 泛型的单态化与机器码生成**，而不再把 MIR 塞进 `.rmeta` 留给 `erp-server`！
 2. **清理高频领域库的 `#[allow(async_fn_in_trait)]` 公开扩展 Trait**：
-   - 当前各领域 `repository/` 下有 225 处 `#[allow(async_fn_in_trait)]`（如 `erp-catalog`、`erp-finance`、`erp-sales`、`erp-workflow`）。对仅在本域内部调用的 trait 缩窄可见性为 `pub(crate)`；对需要跨 crate 暴露给 `erp-read-models` 或编排层的 Repository Extension Trait，改为返回 `BoxFuture<'_, Result<...>>` 或使用 `#[async_trait]`，确保私有投影行（如 `VoucherCategoryProfileRevisionRow`、`ProposalPage`、`Count`）的 `bson::de` 反序列化代码 **100% 留在所属领域 `.rlib` 内编译一次并长期缓存**。
+   - 当前各领域 `repository/` 下有 225 处 `#[allow(async_fn_in_trait)]`（如 `erp-catalog`、`erp-finance`、`erp-sales`、`erp-workflow`）。对仅在本域内部调用的 trait 缩窄可见性为 `pub(crate)`；对需要跨 crate 暴露给业务读模型或编排层的 Repository Extension Trait，改为返回 `BoxFuture<'_, Result<...>>` 或使用 `#[async_trait]`，确保私有投影行（如 `VoucherCategoryProfileRevisionRow`、`ProposalPage`、`Count`）的 `bson::de` 反序列化代码 **100% 留在所属领域 `.rlib` 内编译一次并长期缓存**。
 
 #### 1.3 收敛 `erp-server` 内部的提取器、响应信封与路由单态化膨胀
 
@@ -250,11 +250,9 @@ flowchart TD
 
 #### 2.1 按业务中心拆分 `erp-read-models`（108,232 行 → 多个 1 万～2.5 万行独立读模型库）
 
-下表按诊断时的目录估算规模。实施时以[跨域读模型清单](../../backend/crates/README.md#跨域读模型)为准。客户中心归 [erp-read-customer](../../backend/crates/read-models/erp-read-customer/README.md)。工作台展示查询与履约队列归 [erp-read-workbench](../../backend/crates/read-models/erp-read-workbench/README.md)，共用事实、审批材料快照与审批绑定查询归 `erp-read-models`。
+读模型调用方应直接依赖查询所属 crate。客户资料、合同与应收汇总归客户中心，工作项事实、审批材料快照和履约队列归工作台。财务单据与成本台账归财务查询，共享费用事实归财务事实查询。具体入口见[跨域读模型清单](../../backend/crates/README.md#跨域读模型)。
 
-成本台账与销售单附加费用查询归 [erp-read-finance](../../backend/crates/read-models/erp-read-finance/README.md)。财务过账、采购审批与经营盈亏所用的共享费用事实归 `erp-read-models`。
-
-| 拟拆分子 Crate | 对应现 `erp-read-models/src/` 模块 | 预估行数 | 主要上游领域依赖（大幅收窄） |
+| 诊断时拟拆分子 Crate | 原 `erp-read-models/src/` 模块 | 预估行数 | 预估上游领域依赖 |
 | --- | --- | ---: | --- |
 | `erp-read-finance` | `finance/`、`cost/` | ~26,000 | `erp-finance`、`erp-sales`、`erp-procurement`、`erp-supply`、`erp-identity` |
 | `erp-read-workbench` | `workbench/`、`approval_subject/` | ~19,500 | `erp-workflow`、`bpm`、`erp-identity` 及关联摘要域 |

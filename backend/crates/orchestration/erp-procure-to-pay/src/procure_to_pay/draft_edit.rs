@@ -21,7 +21,7 @@ use erp_procurement::service::purchase_order::draft_edit::{
 use erp_procurement::service::purchase_order::draft_rebase::{
     drop_cleared_item_lines, rebased_payment_subject, rebind_draft_lines,
 };
-use erp_read_models::purchase_center::repository::load_sales_procurement_coverage;
+use erp_read_purchase::purchase_center::repository::load_sales_procurement_coverage;
 use erp_sales::repository::SalesOrderExt;
 use id_generator::next_id;
 use persistence_core::{Executor, Transactional};

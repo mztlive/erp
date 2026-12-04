@@ -15,7 +15,7 @@ use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
 use erp_app::wiring::errors::Error as ProcessError;
 use erp_app::wiring::workflow::work_item_service;
-use erp_read_models::workbench::authority::WorkItemFactsReader;
+use erp_read_workbench::workbench::authority::WorkItemFactsReader;
 use erp_read_workbench::{
     Error as ReadModelError, FulfillmentQueueListParams, FulfillmentQueuePageView, WorkbenchReadService,
 };

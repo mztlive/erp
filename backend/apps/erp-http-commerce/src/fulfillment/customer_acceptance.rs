@@ -5,16 +5,6 @@ use std::sync::Arc;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_fulfillment::dto::{
-    CommitCustomerAcceptanceRequest, CreateCustomerAcceptanceRequest, CustomerAcceptanceDetailView,
-    CustomerAcceptanceListParams, CustomerAcceptanceView, PageView, PostCustomerAcceptanceRequest,
-    ReverseCustomerAcceptanceRequest,
-};
-use erp_fulfillment_execution::fulfillment_execution::customer_acceptance::CustomerAcceptanceProcess;
-use erp_fulfillment_execution::workflow::FulfillmentWorkflowServices;
-use erp_read_models::fulfillment_center::access::AcceptanceReadService;
-use erp_read_models::fulfillment_center::dto::{AcceptanceEligibilityView, CommitCustomerAcceptanceView};
-
 use erp_app::http::errors::Result;
 use erp_app::http::extractor::{Json, Query};
 use erp_app::http::response::ApiResponse;
@@ -22,6 +12,17 @@ use erp_app::http::state::HttpState;
 use erp_app::wiring::approval_runtime;
 use erp_app::wiring::workflow::work_item_service;
 use erp_flow_wiring::reship_return_completion;
+use erp_fulfillment::dto::{
+    CommitCustomerAcceptanceRequest, CreateCustomerAcceptanceRequest, CustomerAcceptanceDetailView,
+    CustomerAcceptanceListParams, CustomerAcceptanceView, PageView, PostCustomerAcceptanceRequest,
+    ReverseCustomerAcceptanceRequest,
+};
+use erp_fulfillment_execution::fulfillment_execution::customer_acceptance::CustomerAcceptanceProcess;
+use erp_fulfillment_execution::workflow::FulfillmentWorkflowServices;
+use erp_read_fulfillment::fulfillment_center::access::AcceptanceReadService;
+use erp_read_fulfillment::fulfillment_center::dto::{
+    AcceptanceEligibilityView, CommitCustomerAcceptanceView,
+};
 
 // 为验收草稿和过账命令装配跨域入口，复用真实对象读取授权及 RBAC。
 fn acceptance_process(state: &HttpState) -> CustomerAcceptanceProcess {

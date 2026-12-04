@@ -2,13 +2,6 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Multipart, State};
-use erp_file_assets::PendingFileAssets;
-use erp_finance::dto::receivable::SaveCustomerReceiptDraftRequest;
-use erp_finance_posting::finance_posting::receivable::ReceivableProcess;
-use erp_finance_posting::{FinanceAttachmentService, FinanceAttachmentUpload};
-use erp_read_models::finance::dto::CustomerReceiptView;
-use erp_support::SensitivityClass;
-
 use erp_app::http::errors::Result;
 use erp_app::http::handler::file_asset::{
     delete_pending_asset_objects, extract_command_with_asset_files, finish_asset_command,
@@ -17,6 +10,12 @@ use erp_app::http::handler::file_asset::{
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
 use erp_app::wiring::receivable_posting_ports;
+use erp_file_assets::PendingFileAssets;
+use erp_finance::dto::receivable::SaveCustomerReceiptDraftRequest;
+use erp_finance_posting::finance_posting::receivable::ReceivableProcess;
+use erp_finance_posting::{FinanceAttachmentService, FinanceAttachmentUpload};
+use erp_read_finance::finance::dto::CustomerReceiptView;
+use erp_support::SensitivityClass;
 
 /// 在登记回款草稿时上传文件，复用原登记权限与事务。
 /// `state` 为应用状态，`actor` 为认证账号，`multipart` 为命令及其引用文件。
@@ -59,11 +58,11 @@ mod tests {
     use axum::body::Body;
     use axum::extract::FromRequest;
     use axum::http::Request;
+    use erp_app::http::errors::Error;
+    use erp_app::http::handler::file_asset::PendingAssetFile;
     use serde_json::json;
 
     use super::*;
-    use erp_app::http::errors::Error;
-    use erp_app::http::handler::file_asset::PendingAssetFile;
 
     // 通过生产 multipart 提取器生成回款命令与文件载荷，覆盖实际 HTTP 表单合同。
     async fn extract(

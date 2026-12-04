@@ -10,7 +10,7 @@ use erp_identity::{AccessTarget, AuthorizationService};
 use erp_party::SensitiveDataCodec;
 use erp_permissions::payable;
 use erp_procurement::repository::PurchaseOrderExt;
-use erp_read_models::finance::payable::PayableReadService;
+use erp_read_finance::finance::payable::PayableReadService;
 use erp_workflow::service::work_item::expected_task_version;
 use persistence_core::{Executor, Transactional};
 use validator::Validate;

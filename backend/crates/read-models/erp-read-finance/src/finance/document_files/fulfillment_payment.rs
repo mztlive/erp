@@ -1,0 +1,151 @@
+//! 履约任务仅获得其采购单的付款金额与申请进度，不扩展整份合并申请的读取资格。
+
+use std::sync::Arc;
+
+use application_core::AuditActor;
+use erp_core::ids::PurchaseOrderId;
+use erp_core::money::Amount;
+use erp_finance::repository::prelude::*;
+use erp_finance::repository::{PayableExt, PurchasePaymentRequestExt};
+use erp_procurement::entity::purchase_order::PurchaseOrderRevision;
+use erp_procurement::repository::PurchaseOrderExt;
+use erp_read_core::ports::work_item_authorization::WorkItemAuthorizationReadPort;
+use erp_supplier::{SupplierPaymentTerm, split_encoded_payment_term_snapshot};
+use erp_workflow::WorkItemType;
+use persistence_core::{Executor, Transactional};
+use serde::Serialize;
+
+use super::{BusinessFinanceFiles, FulfillmentRequestView};
+use crate::{Error, Result};
+
+/// 采购整单金额；与销售金额、当前发货批次数量无关。
+#[derive(Debug, Serialize)]
+pub struct FulfillmentPaymentView {
+    pub gross_amount: Amount,
+    pub paid_amount: Amount,
+    pub open_amount: Amount,
+    pub payment_term_label: String,
+    pub requests: Vec<FulfillmentRequestView>,
+}
+
+impl BusinessFinanceFiles {
+    /// 准备履约采购付款时，在原快照内核验任务资格，按任务真实采购来源读取付款摘要。
+    ///
+    /// # 参数
+    /// 当前账号、任务身份及工作流授权端口。
+    ///
+    /// # 返回
+    /// 当前采购单的应付余额、冻结付款条件与逐申请金额。
+    ///
+    /// # 错误
+    /// 无任务资格、非采购履约、缺少正式来源或交付凭证失效时拒绝。
+    pub async fn fulfillment_payment(
+        &self,
+        actor: &AuditActor,
+        task_id: &str,
+        auth: Arc<dyn WorkItemAuthorizationReadPort>,
+    ) -> Result<FulfillmentPaymentView> {
+        let this = self.clone();
+        let actor = actor.clone();
+        let task_id = task_id.to_owned();
+        self.db
+            .client()
+            .clone()
+            .with_transaction(move |executor| {
+                Box::pin(async move {
+                    let (expected, access) = auth.authorize(&task_id, &actor, executor).await?;
+                    if expected.work_item_type != WorkItemType::FulfillmentOperation {
+                        return Err(Error::purchase_fulfillment_task_not_visible());
+                    }
+
+                    let purchase_id = this
+                        .purchase_source(
+                            &expected.business_object_type,
+                            &expected.business_object_id,
+                            executor,
+                        )
+                        .await?;
+                    let view = this.purchase_payment(&purchase_id, executor).await?;
+
+                    this.rbac.validate(&access, executor).await?;
+                    Ok::<_, Error>(view)
+                })
+            })
+            .await
+    }
+
+    async fn purchase_payment(
+        &self,
+        purchase_id: &PurchaseOrderId,
+        executor: &mut dyn Executor,
+    ) -> Result<FulfillmentPaymentView> {
+        let account = self
+            .db
+            .payable_accounts()
+            .find_by_purchase_order(purchase_id, executor)
+            .await?
+            .ok_or_else(Error::purchase_payable_unavailable)?;
+
+        let revision = self.payment_revision(purchase_id, executor).await?;
+        let code = split_encoded_payment_term_snapshot(&revision.payment_term_snapshot.payment_term_code)
+            .payment_term_code;
+        let payment_term_label = SupplierPaymentTerm::parse(&code)
+            .map(SupplierPaymentTerm::label)
+            .unwrap_or_else(|_| "付款条件待核对".into());
+
+        let requests = self.payment_requests(purchase_id, &account.base.id, executor).await?;
+        Ok(FulfillmentPaymentView {
+            gross_amount: revision.gross_amount,
+            paid_amount: account.settled_total,
+            open_amount: account.open_total,
+            payment_term_label,
+            requests,
+        })
+    }
+
+    async fn payment_revision(
+        &self,
+        purchase_id: &PurchaseOrderId,
+        executor: &mut dyn Executor,
+    ) -> Result<PurchaseOrderRevision> {
+        let order = self
+            .db
+            .purchase_orders()
+            .find_by_id(purchase_id.as_ref(), executor)
+            .await?
+            .ok_or_else(Error::purchase_order_not_found)?;
+        let revision_id = order
+            .stable
+            .current_revision_id
+            .as_deref()
+            .ok_or_else(Error::purchase_payment_terms_unavailable)?;
+
+        let revision = self
+            .db
+            .purchase_order_revisions()
+            .find_by_id(revision_id, executor)
+            .await?
+            .ok_or_else(Error::purchase_effective_revision_not_found)?;
+
+        if &revision.purchase_order_id != purchase_id {
+            return Err(Error::purchase_payment_terms_source_mismatch());
+        }
+        Ok(revision)
+    }
+
+    async fn payment_requests(
+        &self,
+        purchase_id: &PurchaseOrderId,
+        account_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<FulfillmentRequestView>> {
+        let candidates = self.db.purchase_payment_requests().linked_for_account(account_id, executor).await?;
+        if candidates.len() > 10_000 {
+            return Err(Error::purchase_order_payment_request_limit());
+        }
+        Ok(candidates
+            .iter()
+            .filter_map(|request| FulfillmentRequestView::for_purchase(request, purchase_id, account_id))
+            .collect())
+    }
+}

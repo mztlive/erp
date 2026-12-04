@@ -8,7 +8,7 @@ use erp_core::ids::{SkuId, SkuRevisionId, SupplierAccountId, SupplierOfferingRev
 use erp_identity::AccessControlExt;
 use erp_identity::repository::prelude::*;
 use erp_read_catalog::supplier_names::current_legal_names_by_account_ids;
-use erp_read_models::dedup_trimmed_nonempty;
+use erp_read_core::dedup_trimmed_nonempty;
 use erp_supply::dto::supplier_settlement::{SupplierSettlementItemView, SupplierSettlementStatementView};
 use erp_supply::repository::SupplierFulfillmentExt;
 use persistence_core::{Executor, NoTransaction};

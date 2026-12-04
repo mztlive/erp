@@ -3,11 +3,10 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 use axum::response::Response;
-use erp_read_models::fulfillment_center::access::AcceptanceReadService;
-
 use erp_app::http::errors::Error;
 use erp_app::http::handler::file_asset::{asset_download_response, read_asset, revalidate_asset};
 use erp_app::http::state::HttpState;
+use erp_read_fulfillment::fulfillment_center::access::AcceptanceReadService;
 
 /// 下载销售范围内的签收单凭证。
 /// 返回图片或 PDF 文件内容。

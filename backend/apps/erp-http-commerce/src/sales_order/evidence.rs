@@ -5,11 +5,10 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 use axum::response::Response;
-use erp_read_models::sales_center::order::SalesOrderReadService;
-
 use erp_app::http::errors::Error;
 use erp_app::http::handler::file_asset::{asset_download_response, read_asset, revalidate_asset};
 use erp_app::http::state::HttpState;
+use erp_read_sales_order::sales_center::order::SalesOrderReadService;
 
 /// 下载来源销售单自身的建单凭证。
 /// `order_id` / `asset_id` 为当前销售单及其建单凭证。

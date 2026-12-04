@@ -21,7 +21,7 @@ mod start_approval;
 
 pub use adapter::sales_order_object_readable;
 use erp_identity::AuthorizationService;
-use erp_read_models::sales_center::order::SalesOrderReadService;
+use erp_read_sales_order::sales_center::order::SalesOrderReadService;
 use erp_sales::entity::sales_order::BusinessType;
 use erp_sales::service::sales_order::SalesOrderService;
 use erp_workflow::entity::document_registry::DocumentType;

@@ -10,7 +10,7 @@ use erp_finance::entity::payable::{
 };
 use erp_finance::repository::PurchasePaymentRequestSnapshotExt;
 use erp_identity::AccessControlExt;
-use erp_read_models::work_item_links;
+use erp_read_workbench::work_item_links;
 use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::{
     FinanceResponsibilityOperation, SupplierPaymentTaskReason, SupplierPaymentTaskSpec, WorkItem,

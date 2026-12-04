@@ -92,7 +92,7 @@ impl AcceptancePosting {
         super::lock_sales_fulfillment(&self.db, &acceptance.sales_order_id, None, self.actor.id(), executor)
             .await?;
         let exception_released =
-            erp_read_models::fulfillment_center::repository::load_exception_released_by_fact(
+            erp_read_fulfillment::fulfillment_center::repository::load_exception_released_by_fact(
                 &self.db,
                 &acceptance.sales_order_id,
                 executor,

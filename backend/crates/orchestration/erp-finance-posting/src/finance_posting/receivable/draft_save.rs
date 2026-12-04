@@ -16,7 +16,7 @@ use erp_finance::service::receivable::customer_receipt_commit::convert_allocatio
 use erp_finance::service::receivable::mapping::ensure_expected_version;
 use erp_identity::AccessTarget;
 use erp_permissions::receivable;
-use erp_read_models::finance::dto::CustomerReceiptView;
+use erp_read_finance::finance::dto::CustomerReceiptView;
 use erp_support::{EmptyPendingAttachments, PendingAttachmentBatch};
 use id_generator::next_id;
 use persistence_core::{Executor, Transactional};

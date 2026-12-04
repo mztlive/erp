@@ -2,12 +2,11 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_read_models::finance::funds_scope::{AllocationSource, AllocationSourceKind};
-
 use erp_app::http::errors::Result;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
 use erp_app::wiring::funds_access;
+use erp_read_finance::finance::funds_scope::{AllocationSource, AllocationSourceKind};
 
 /// 按分配目标返回财务来源资料。
 /// 经财务功能与来源授权验证的窄资料响应。

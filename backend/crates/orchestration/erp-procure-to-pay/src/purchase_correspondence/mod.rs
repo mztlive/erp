@@ -12,8 +12,8 @@ use erp_permissions::purchase_order;
 use erp_procurement::PurchaseDataScopePort;
 use erp_procurement::entity::purchase_email::{PurchaseEmail, PurchaseEmailStatus, SendPurchaseEmail};
 use erp_procurement::repository::purchase_email::{purchase_emails, recent};
-use erp_read_models::purchase_center::PurchaseOrderReadService;
-use erp_read_models::purchase_center::dto::PurchaseOrderCenterView;
+use erp_read_purchase::purchase_center::PurchaseOrderReadService;
+use erp_read_purchase::purchase_center::dto::PurchaseOrderCenterView;
 use mongodb::Database;
 pub use paper::PurchasePaper;
 use persistence_core::{Executor, NoTransaction, Transactional};
@@ -315,7 +315,7 @@ mod tests {
         FulfillmentResponsibility, ProgressStatus, PurchaseOrderStatus, PurchaseReviewStatus, PurchaseType,
     };
     use erp_procurement::{Error as ProcurementError, PurchaseResolvedScope, Result as ProcurementResult};
-    use erp_read_models::purchase_center::dto::{DocumentApprovalHistoryPageView, DocumentApprovalView};
+    use erp_read_purchase::purchase_center::dto::{DocumentApprovalHistoryPageView, DocumentApprovalView};
     use mongodb::Client;
     use persistence_core::ExecutionBoundary;
     use persistence_core::testing::SnapshotExecutor;

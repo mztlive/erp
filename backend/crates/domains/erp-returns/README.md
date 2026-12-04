@@ -39,7 +39,7 @@
 术语与统一分工见[总索引](../../README.md#代码中常见名称的含义)。本 crate 可使用 [erp-identity](../erp-identity/README.md#业务授权-api) 的公开授权接口和共享基础合同，不直接依赖其他业务领域或组合层。比如 Process 读取财务回款后，只向客户退款服务传入来源 ID、版本、金额、客户和过账状态，而不传入整个财务实体。需要外域能力时，由编排层或应用装配，不在本域新增直接领域依赖。
 
 - **事务与审批**：[erp-reverse-flow](../../orchestration/erp-reverse-flow/README.md) 的 [reverse_flow](../../orchestration/erp-reverse-flow/src/reverse_flow/mod.rs) 持有逆向命令根事务；审批终审沿用审批运行时的事务。决定性读取、授权、本域写入、财务结果、任务、相应回执与审计复用同一个 `persistence_core::Executor`，任一步失败即停止并回滚。普通[销售退货](../../orchestration/erp-reverse-flow/src/reverse_flow/sales_return.rs)和[采购退货](../../orchestration/erp-reverse-flow/src/reverse_flow/purchase_return.rs)创建在同一事务写单头和首条明细、登记业务单据，政策为 `NO_APPROVAL`，不启动审批实例或任务。退款／冲正创建时绑定已发布定义，草稿或驳回后提交递增审批主题版本并冻结该轮审批快照；撤回回草稿但不回退版本，驳回不写资金事实。只有审批最终通过可过账，客户端不能直接过账；审批与正式任务归 [erp-workflow](../erp-workflow/README.md)。
-- **本域查询**：销售退货列表、详情必须使用 `SalesReturnQueryService`；授权、表头和明细在同一读取快照内完成，列表的筛选和计数也在该快照。已完成命令授权的调用方用 `ReturnsService::load_sales_return_case_view` 装配结果，传入原 `Executor`；该装配方法不另行授权，不是对外查询入口。跨域查询和投影归 [erp-read-models](../../read-models/erp-read-models/README.md)。
+- **本域查询**：销售退货列表、详情必须使用 `SalesReturnQueryService`；授权、表头和明细在同一读取快照内完成，列表的筛选和计数也在该快照。已完成命令授权的调用方用 `ReturnsService::load_sales_return_case_view` 装配结果，传入原 `Executor`；该装配方法不另行授权，不是对外查询入口。跨域查询和投影归 [erp-read-returns](../../read-models/erp-read-returns/README.md)。
 - **资金限额**：本域按原收付款、按对应单据类型聚合 `posted` 金额，排除本单和已删除记录，由[累计限额值对象](src/entity/returns/cumulative_limit.rs)比较历史加本次是否超过原金额，等额允许。例如原回款 100、已有已过账客户退款 60，则本域金额检查允许再退 40，拒绝 40.01；财务还需检查实际剩余可反向核销额。现金退款累计不计供应商留抵。另有[采购处置方案限额](src/entity/returns/supplier_refund/settlement.rs)，按同采购、同方案、同结算方式计算，审批中和已过账均占用，不能与原收付款的已过账口径混用。
 
 ### 协作示例

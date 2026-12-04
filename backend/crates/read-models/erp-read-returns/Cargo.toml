@@ -5,7 +5,12 @@ edition = "2024"
 autotests = false
 
 [dependencies]
-erp-read-models = { workspace = true }
+erp-read-approval = { workspace = true }
+erp-read-core = { workspace = true }
+erp-read-fulfillment = { workspace = true }
+erp-read-purchase = { workspace = true }
+erp-read-return-facts = { workspace = true }
+erp-read-sales = { workspace = true }
 erp-permissions = { workspace = true }
 erp-sales = { workspace = true }
 erp-procurement = { workspace = true }

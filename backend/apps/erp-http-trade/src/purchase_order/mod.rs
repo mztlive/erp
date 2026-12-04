@@ -17,6 +17,11 @@ pub mod sales_material;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
+use erp_app::http::errors::Result;
+use erp_app::http::extractor::{Json, Query};
+use erp_app::http::response::ApiResponse;
+use erp_app::http::state::HttpState;
+use erp_app::wiring::purchase_ports;
 use erp_procure_to_pay::procure_to_pay::PurchaseOrderProcess;
 use erp_procurement::PurchaseDataScope;
 use erp_procurement::dto::purchase_order::{
@@ -27,16 +32,12 @@ use erp_procurement::dto::purchase_order::{
     StartPurchaseChangeRequest, StartPurchaseChangeResult, SubmitPurchaseChangeRequest,
     SubmitPurchaseOrderRequest, SubmitPurchaseOrderResult, VoidPurchaseOrderRequest, VoidPurchaseOrderResult,
 };
-use erp_read_models::purchase_center::dto::{
+use erp_read_purchase::purchase_center::dto::{
     CreationBasisListParams, CreationBasisView, PurchaseChangeOrderView, PurchaseOrderCenterView,
 };
-use erp_read_models::purchase_center::{PurchaseChangeListView, PurchaseListView, PurchaseOrderReadService};
-
-use erp_app::http::errors::Result;
-use erp_app::http::extractor::{Json, Query};
-use erp_app::http::response::ApiResponse;
-use erp_app::http::state::HttpState;
-use erp_app::wiring::purchase_ports;
+use erp_read_purchase::purchase_center::{
+    PurchaseChangeListView, PurchaseListView, PurchaseOrderReadService,
+};
 
 // 构造已注入采购范围 Port 的只读服务。
 // 返回可解析采购范围的读服务。
@@ -343,9 +344,8 @@ pub async fn purchase_change_detail(
 #[cfg(test)]
 mod scope_query_tests {
     use axum::http::Uri;
-    use erp_procurement::dto::purchase_order::PurchaseOrderListParams;
-
     use erp_app::http::extractor::Query;
+    use erp_procurement::dto::purchase_order::PurchaseOrderListParams;
 
     // 跨页必须能解码范围版本，且不得把组织筛选静默当成全量。
     //

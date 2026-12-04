@@ -146,7 +146,7 @@ async fn persist_sales_revision(
     write: &mut FormalizedSubmissionWrite,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    erp_read_models::sales_attribution::ensure_attribution(&write.db, &write.order, executor).await?;
+    erp_read_sales::sales_attribution::ensure_attribution(&write.db, &write.order, executor).await?;
 
     erp_sales::service::sales_order::formalize::persist_revision(
         &write.db,

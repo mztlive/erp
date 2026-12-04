@@ -18,6 +18,15 @@ pub enum CatalogReadError {
     Decode(String),
 }
 
+impl From<CatalogReadError> for erp_read_core::Error {
+    fn from(error: CatalogReadError) -> Self {
+        match error {
+            CatalogReadError::Persistence(error) => Self::from(error),
+            CatalogReadError::Decode(message) => Self::Internal(message),
+        }
+    }
+}
+
 /// 仅公开该供应商有报价资格的 SKU 展示资料。
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PortalCatalogSku {

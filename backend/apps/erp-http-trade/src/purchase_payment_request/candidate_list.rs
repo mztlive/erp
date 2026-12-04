@@ -3,13 +3,13 @@
 use application_core::{AuditActor, PageView};
 use axum::Extension;
 use axum::extract::State;
-use erp_read_models::finance::payment_request::{PaymentCandidateQuery, PurchasePaymentRequestCandidate};
-
-use super::reads;
 use erp_app::http::errors::Result;
 use erp_app::http::extractor::Query;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_read_finance::finance::payment_request::{PaymentCandidateQuery, PurchasePaymentRequestCandidate};
+
+use super::reads;
 
 /// 查询通过当前来源资格与独立条件的候选页。
 /// 返回当前页及全部匹配候选的准确总数。

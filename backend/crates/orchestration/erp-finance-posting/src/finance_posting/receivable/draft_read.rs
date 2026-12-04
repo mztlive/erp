@@ -3,9 +3,9 @@
 use application_core::AuditActor;
 use erp_finance::repository::ReceivableExt;
 use erp_permissions::receivable;
-use erp_read_models::finance::document_files::{FinancialFileView, financial_document_files};
-use erp_read_models::finance::dto::CustomerReceiptView;
-use erp_read_models::finance::receivable::ReceivableReadService;
+use erp_read_finance::finance::document_files::{FinancialFileView, financial_document_files};
+use erp_read_finance::finance::dto::CustomerReceiptView;
+use erp_read_finance::finance::receivable::ReceivableReadService;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 

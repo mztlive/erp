@@ -5,8 +5,8 @@ use erp_finance::entity::cost::{CostAllocation, CostEntry};
 use erp_finance::repository::CostExt;
 use erp_finance::repository::cost::profit_loss::PROFIT_LOSS_ALLOCATION_LIMIT;
 use erp_finance::repository::prelude::*;
-use erp_read_models::finance::extra_cost::purchase_expense_facts;
-use erp_read_models::purchase_center::freight_follow_up::freight_follow_ups;
+use erp_read_finance_facts::extra_cost::purchase_expense_facts;
+use erp_read_purchase::purchase_center::freight_follow_up::freight_follow_ups;
 use erp_sales::entity::sales_order::{
     SalesOrderGoodsServiceLineRevision, SalesOrderRevision, SalesOrderRevisionLine,
 };

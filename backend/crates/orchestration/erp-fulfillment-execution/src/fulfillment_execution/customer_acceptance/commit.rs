@@ -9,9 +9,9 @@ use erp_fulfillment::entity::fulfillment::{CustomerAcceptance, CustomerAcceptanc
 use erp_fulfillment::service::FulfillmentService;
 use erp_identity::AuthorizationService;
 use erp_permissions::sales_order as sales_order_permissions;
-use erp_read_models::fulfillment_center::FulfillmentReadService;
-use erp_read_models::fulfillment_center::dto::CommitCustomerAcceptanceView;
-use erp_read_models::sales_center::access::SalesAccess;
+use erp_read_fulfillment::fulfillment_center::FulfillmentReadService;
+use erp_read_fulfillment::fulfillment_center::dto::CommitCustomerAcceptanceView;
+use erp_read_sales::sales_center::access::SalesAccess;
 use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
@@ -279,7 +279,7 @@ impl PreparedAcceptanceCommit {
         document.prepare(acceptance, is_new, executor).await?;
 
         let exception_released =
-            erp_read_models::fulfillment_center::repository::load_exception_released_by_fact(
+            erp_read_fulfillment::fulfillment_center::repository::load_exception_released_by_fact(
                 &self.db,
                 &acceptance.sales_order_id,
                 executor,

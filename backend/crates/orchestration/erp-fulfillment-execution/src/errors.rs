@@ -244,7 +244,7 @@ impl AuditFailure for Error {
 }
 
 // Process 调用读模型时按全部 14 个 variant 穷尽接收；读模型没有反向依赖。
-from_domain!(erp_read_models, Rbac, Coded);
+from_domain!(erp_read_core, Rbac, Coded);
 impl erp_approval_runtime::approval_recovery::ApprovalCommandFailure for Error {
     fn command_may_have_committed(&self) -> bool {
         self.command_may_have_committed()

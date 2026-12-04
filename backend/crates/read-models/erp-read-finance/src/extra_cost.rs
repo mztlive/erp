@@ -6,7 +6,7 @@ use application_core::AuditActor;
 use erp_finance::dto::extra_cost::{SalesExtraCostListView, SalesExtraCostView};
 use erp_identity::AuthorizationService;
 use erp_permissions::internal;
-use erp_read_models::finance::extra_cost::{order_costs, purchase_expense_facts, purchase_expense_views};
+use erp_read_finance_facts::extra_cost::{order_costs, purchase_expense_facts, purchase_expense_views};
 use erp_sales::repository::sales_order::scope::SalesReadScope;
 use erp_sales::repository::{SalesOrderExt, SalesOrderRepositoryScopeExt};
 use mongodb::Database;

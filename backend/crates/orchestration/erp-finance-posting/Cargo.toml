@@ -20,7 +20,13 @@ erp-permissions = { workspace = true }
 erp-party = { workspace = true }
 erp-procure-to-pay = { workspace = true }
 erp-procurement = { workspace = true }
-erp-read-models = { workspace = true }
+erp-read-core = { workspace = true }
+erp-read-finance = { workspace = true }
+erp-read-finance-facts = { workspace = true }
+erp-read-purchase = { workspace = true }
+erp-read-return-facts = { workspace = true }
+erp-read-sales = { workspace = true }
+erp-read-workbench = { workspace = true }
 erp-returns = { workspace = true }
 erp-sales = { workspace = true }
 erp-supplier = { workspace = true }

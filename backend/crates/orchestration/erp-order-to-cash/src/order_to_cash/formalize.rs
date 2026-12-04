@@ -90,7 +90,7 @@ impl SalesOrderCommandProcess {
         ensure_final_approve_formalize(&order)?;
 
         let attribution =
-            erp_read_models::sales_attribution::sales_attribution(&self.db, &order, Instant::now(), executor)
+            erp_read_sales::sales_attribution::sales_attribution(&self.db, &order, Instant::now(), executor)
                 .await?;
         order.freeze_attribution(attribution)?;
 

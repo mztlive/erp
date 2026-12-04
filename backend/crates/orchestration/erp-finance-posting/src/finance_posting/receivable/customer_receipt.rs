@@ -17,8 +17,8 @@ use erp_finance::service::receivable::customer_receipt_commit::convert_allocatio
 use erp_finance::service::receivable::mapping::ensure_expected_version;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::{Permission, receivable};
-use erp_read_models::finance::dto::CustomerReceiptView;
-use erp_read_models::finance::receivable::ReceivableReadService;
+use erp_read_finance::finance::dto::CustomerReceiptView;
+use erp_read_finance::finance::receivable::ReceivableReadService;
 use erp_workflow::entity::work_item::WorkItem;
 use erp_workflow::service::approval::execution::idempotency::normalize_idempotency_key;
 use erp_workflow::service::approval::execution::{

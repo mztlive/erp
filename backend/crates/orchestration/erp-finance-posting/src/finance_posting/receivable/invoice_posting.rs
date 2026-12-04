@@ -14,7 +14,7 @@ use erp_finance::service::command_receipt::FinanceCommandReceiptService;
 use erp_finance::service::receivable::invoice_posting::{
     persist_evidence_allocation, persist_sales_invoice_allocations,
 };
-use erp_read_models::sales_money_progress::SalesMoneyProgressReader;
+use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
 use erp_sales::service::sales_order::progress::update_sales_order_money_progress;
 use mongodb::Database;
 use persistence_core::Executor;

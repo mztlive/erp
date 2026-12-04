@@ -4,11 +4,10 @@ use std::sync::Arc;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_read_models::finance::document_files::{BusinessFinanceFiles, FulfillmentPaymentView};
-
 use erp_app::http::errors::Result;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_read_finance::finance::document_files::{BusinessFinanceFiles, FulfillmentPaymentView};
 
 /// 读取当前履约来源的采购付款和申请进度。
 /// 仅属于当前采购单的付款摘要。

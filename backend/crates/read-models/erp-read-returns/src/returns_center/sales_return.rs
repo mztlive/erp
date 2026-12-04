@@ -14,6 +14,9 @@ use erp_permissions::{
 };
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::purchase_order::scope::PurchaseReadScope;
+use erp_read_fulfillment::fulfillment_center::purchase_source::load_purchase_source_summaries;
+use erp_read_return_facts::returns_center::evaluate_sales_return_gross_valuation;
+use erp_read_sales::sales_center::access::SalesAccess;
 use erp_returns::dto::{
     SalesReturnCaseListParams, SalesReturnCaseView, SalesReturnLineView, SalesReturnSiblingCaseSummary,
 };
@@ -38,9 +41,6 @@ use super::approval::{load_runtime, optional_approval_binding, sales_return_case
 use super::dto::{BatchCreateSalesReturnCasesView, SalesReturnCaseApprovalView};
 use super::repository::sales_return as repo;
 use crate::{Error, Result};
-use erp_read_models::fulfillment_center::purchase_source::load_purchase_source_summaries;
-use erp_read_models::returns_center::evaluate_sales_return_gross_valuation;
-use erp_read_models::sales_center::access::SalesAccess;
 
 const SALES_RETURN_SORT_FIELDS: &[&str] = &["discovered_at", "created_at"];
 
@@ -177,7 +177,7 @@ impl ReturnsReadService {
     ) -> Result<(
         Vec<SalesReturnCaseRow>,
         i64,
-        Option<erp_read_models::sales_center::access::SalesReadContext>,
+        Option<erp_read_sales::sales_center::access::SalesReadContext>,
         Option<PurchaseReadScope>,
     )> {
         let sales_resolved = if has_sales {
@@ -642,7 +642,7 @@ pub async fn enrich_sales_return_case_views(
     apply_enriched_fields(views, &order_by_id, &customer_names, &line_meta);
 
     let purchase_ids =
-        erp_read_models::dedup_ordered(views.iter().filter_map(|view| view.source_purchase_order_id.clone()));
+        erp_read_core::dedup_ordered(views.iter().filter_map(|view| view.source_purchase_order_id.clone()));
     let purchase_orders = db
         .purchase_orders()
         .list_active_by_ids(&purchase_ids, executor)
@@ -752,7 +752,7 @@ async fn load_customer_names_direct(
 }
 
 async fn validate_return_read_scopes(
-    sales_ctx: Option<&erp_read_models::sales_center::access::SalesReadContext>,
+    sales_ctx: Option<&erp_read_sales::sales_center::access::SalesReadContext>,
     purchase_scope: Option<&PurchaseReadScope>,
     executor: &mut dyn Executor,
 ) -> Result<()> {

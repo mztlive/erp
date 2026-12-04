@@ -8,7 +8,7 @@ use erp_core::common::time::Instant;
 use erp_finance::entity::receivable::CustomerReceipt;
 use erp_finance::repository::ReceivableExt;
 use erp_finance::service::receivable::receipt_capacity::reserve_receipt;
-use erp_read_models::workbench::capture_approval_display;
+use erp_read_workbench::workbench::capture_approval_display;
 use erp_workflow::entity::approval_integration::ApprovalSubjectSnapshotPayload;
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;

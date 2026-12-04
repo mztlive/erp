@@ -373,7 +373,7 @@ stateDiagram-v2
 | `erp-permissions` | `foundation` | 新增 `resources::PRODUCT_BUNDLE`、`resources::SELLABLE_BUNDLE` 及权限常量；更新 `catalog.rs` 目录 | 运行 `generate-permissions.py` 同步前端与测试夹具 |
 | `erp-catalog` | `domains` | 新增组合商品实体（`ProductBundle`、`ProductBundleRevision`、`BundleCommandReceipt`）、定价分摊纯规则（`bundle_pricing`）、智能组包搜索纯算法（`bundle_search`）、`BundleCoverCollagePort`、`CatalogService` 组合写入步骤、集合常量与索引 `indexes/bundle.rs`、组合商品对象授权 Facts/Access | 仅依赖 `erp-identity`；不直接依赖 `erp-supply`/`erp-sales`/`storage`/`image` |
 | `erp-sales` | `domains` | 选品册支持 `SelectionForm::Mixed`（新册统一形态）、`PoolSource` 支持 `bundle_ids` 与 `sku_ids` 混选、新增 `SelectionGroup` 展示分组、`DisplayKind::Bundle`、支持待发布追加陈列项与按陈列项改价、`ProposalDisplayLine/SkuLine` 支持成分数量与组合追溯；下线新册的 `combination.rs` / `tier.rs` / `RegeneratedTiers` / `RegeneratedAll` 调用路径（保留历史只读反序列化兼容） | 仅通过窄 Port `SelectionCatalogPort` 消费组合事实，不依赖 `erp-catalog` |
-| `erp-read-models` | `read-models` | 新增 `catalog_center/bundle/` 与 `catalog_supply/repository/sellable_bundle.rs`：组合商品授权列表/详情、实时可售健康度与倒挂预警投影、可售组合查询（含配送交集过滤）、智能组包只读候选试算服务 | 不依赖编排库 |
+| `erp-read-catalog` | `read-models` | 新增 `catalog_center/bundle/` 与 `catalog_supply/repository/sellable_bundle.rs`：组合商品授权列表/详情、实时可售健康度与倒挂预警投影、可售组合查询（含配送交集过滤）、智能组包只读候选试算服务 | 不依赖编排库 |
 | `erp-read-sales` | `read-models` | 在 `selection/` 补齐组合参考价对比 | 沿用选品册详情授权和读取快照 |
 | `erp-master-data` | `orchestration` | 新增 `product_bundle/`（`ProductBundleProcess`）：协调组合商品建档、修订编辑、批量保存智能组包结果、上下架、停用、复制、维护人交接、成分可售复验、封面附件登记、命令回执与同事务审计 | 根事务持有者；拼图/S3 副作用置于事务外 |
 | `erp-order-to-cash` | `orchestration` | 扩展 `SalesSelectionProcess` 与 `SelectionCatalogPort` 适配器（对接可售组合查询与精确修订复核）；新增待发布追加单品/组合、展示分组编辑用例；升级 `SelectionOrderBasis` 携带组合来源标注 | 沿用原事务与授权重验规范 |
@@ -436,7 +436,7 @@ stateDiagram-v2
    - `ProposalDisplayLine` 增加 `#[serde(default)] item_kind`, `bundle_id`, `bundle_no`, `display_name`, `group_name`；
    - `ProposalSkuLine` 增加 `#[serde(default)] bundle_id`, `bundle_name`, `component_quantity: Option<u32>`, `bundle_copies: Option<u32>`, `effective_unit_price: Option<UnitPrice>`（保留原 `unit_price: Amount` 兼容单品与历史方案；展开金额以 `line_amount: Amount` 守恒为准）。
 
-### 6.3 实时可售健康度查询（`erp-read-models`）
+### 6.3 实时可售健康度查询（`erp-read-catalog`）
 
 在 `CatalogSupplyRepository` 中新增 `search_bundles` 与 `search_sellable_bundles` 聚合查询：
 1. 先按授权范围与主档条件匹配 `product_bundles` 并 `$lookup` 当前 `product_bundle_revisions`；
@@ -446,7 +446,7 @@ stateDiagram-v2
    - `current_price_gross`（`FIXED_PRICE` 取一口价，`SUM_OF_MEMBERS` 取成分一件代发价乘数量之和）；
    - `components_dropship_total` / `components_bulk_total` / `components_market_total` 与 `price_health` 预警；
    - `supplier_count`（去重供应商总数）与 `supplier_codes`；
-   - 若带配送地区查询参数，复用 `erp-read-models/src/catalog_center/delivery_coverage.rs` 批量检查所有实物成分覆盖情况，仅当全部覆盖时命中（交集）并汇总 `delivery_freight_extra`（任一成分需另计运费即为 `true`）。
+   - 若带配送地区查询参数，复用 `erp-read-catalog/src/catalog_center/delivery_coverage.rs` 批量检查所有实物成分覆盖情况，仅当全部覆盖时命中（交集）并汇总 `delivery_freight_extra`（任一成分需另计运费即为 `true`）。
 
 ### 6.4 权限与数据范围设计
 
@@ -577,7 +577,7 @@ flowchart LR
 - **后端**：
   - `erp-core` / `erp-permissions` 新增组合商品 ID 与权限并同步生成清单；
   - `erp-catalog` 落地 `ProductBundle`、`ProductBundleRevision`、`BundleCommandReceipt`、`bundle_pricing` 分摊算法、索引与授权 Facts；
-  - `erp-read-models` 落地组合商品管理查询与 `sellable_bundle` 实时健康度/配送交集/价格倒挂聚合；
+  - `erp-read-catalog` 落地组合商品管理查询与 `sellable_bundle` 实时健康度/配送交集/价格倒挂聚合；
   - `erp-master-data` 落地 `ProductBundleProcess`（建档、修订、上下架、停用、启用、交接、封面上传与自动拼图 `BundleCoverCollagePort`）；
   - `erp-sales` + `erp-order-to-cash` 落地 `SelectionForm::Mixed`、`DisplayKind::Bundle`、混合选品册创建/准备/按项改价/发布复核、方案展开（含 `component_quantity * bundle_copies`）与 `SelectionOrderBasis` 组合来源追溯；下线新册 `SelectionForm::Package` 与 `tiers`。
 - **前端**：
@@ -588,7 +588,7 @@ flowchart LR
 #### Phase 2：效率升级（智能组包助手 + 选品册自由编排）
 - **后端**：
   - `erp-catalog` 落地增强版有界智能组包搜索算法（件数区间、必含主品、品类槽位、同供应商优先/强制、单品多件、价格口径、去重排除）；
-  - `erp-read-models` 暴露只读试算接口 `smart-compose/preview`；`erp-master-data` 暴露批量保存接口 `batch-create`；
+  - `erp-read-catalog` 暴露只读试算接口 `smart-compose/preview`；`erp-master-data` 暴露批量保存接口 `batch-create`；
   - `erp-sales` 落地选品册草稿/待发布态直接 `add_items` 追加单品/组合、`groups` 展示分组管理与单条陈列项 `sync-latest` 一键同步最新修订。
 - **前端**：
   - 上线 3 步交互式「智能组包助手」工作台（设条件 → 预览微调换品换一批 → 批量入库/直接发起选品）；

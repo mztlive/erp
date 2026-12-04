@@ -16,8 +16,8 @@ use erp_procurement::entity::purchase_order::{
     validate_change_quantities,
 };
 use erp_procurement::repository::purchase_expense::occurrences_by_orders;
-use erp_read_models::purchase_center::change_bounds::{ChangeQuantityFacts, load_change_quantity_facts};
-use erp_read_models::purchase_center::receipt_progress::load_receipt_progress;
+use erp_read_purchase::purchase_center::change_bounds::{ChangeQuantityFacts, load_change_quantity_facts};
+use erp_read_purchase::purchase_center::receipt_progress::load_receipt_progress;
 use mongodb::Database;
 use persistence_core::Executor;
 

@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use erp_catalog::ports::supply::CatalogSupplyQueryPort;
 use erp_catalog::repository::{ProductFilter, ProductRow, SellableSkuFilter, SellableSkuRow};
 use erp_core::common::time::BusinessDate;
-use erp_read_models::catalog_supply::CatalogSupplyRepository;
+use erp_read_catalog::catalog_supply::CatalogSupplyRepository;
 use erp_supplier_catalog::sellable_projection_refresh::SellableProjectionRefresher;
 use persistence_core::{Executor, PageResult, Result};
 

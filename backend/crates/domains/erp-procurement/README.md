@@ -61,11 +61,11 @@
 
 | 边界 | 谁负责什么 |
 | --- | --- |
-| [erp-procure-to-pay](../../orchestration/erp-procure-to-pay/src/procure_to_pay/mod.rs) | 负责建单、审批、变更与采购到付款的跨域事务。[首次正式化过账](../../orchestration/erp-procure-to-pay/src/procure_to_pay/formalization_posting.rs)调用本域写采购版本，再调用 [erp-finance](../erp-finance/README.md) 写应付和确认成本，并登记履约草稿及任务；形成应付不等于已付款。跨域查询投影，如[采购覆盖取数](../../read-models/erp-read-models/src/purchase_center/repository/coverage.rs)，由 ReadModel 组合。 |
+| [erp-procure-to-pay](../../orchestration/erp-procure-to-pay/src/procure_to_pay/mod.rs) | 负责建单、审批、变更与采购到付款的跨域事务。[首次正式化过账](../../orchestration/erp-procure-to-pay/src/procure_to_pay/formalization_posting.rs)调用本域写采购版本，再调用 [erp-finance](../erp-finance/README.md) 写应付和确认成本，并登记履约草稿及任务；形成应付不等于已付款。跨域查询投影，如[采购覆盖取数](../../read-models/erp-read-purchase/src/purchase_center/repository/coverage.rs)，由 ReadModel 组合。 |
 | [erp-fulfillment](../erp-fulfillment/README.md) 与 [erp-fulfillment-execution](../../orchestration/erp-fulfillment-execution/README.md) | 采购提供生效版本、分配和目标仓等约定；实际收货、发货和交付事实由履约领域持有。[入库过账](../../orchestration/erp-fulfillment-execution/src/fulfillment_execution/purchase_receipt_posting.rs)读取当前采购版本，将跨版本累计合格收货归并到当前行，并协调履约与库存写入。建履约草稿不等于实际收货或交付。 |
 | [erp-supplier](../erp-supplier/README.md) 与 [erp-supply](../erp-supply/README.md) | 供应商账户、资质及商务档案归前者；SKU 供给、商业修订、可供状态、[询价专项报价及采用余额](../erp-supply/src/inquiry/service.rs)和供应商侧执行事实归后者。采购只记录选中来源及其冻结条款；[API 执行登记](../../orchestration/erp-supplier-orders/src/supplier_api_orders/enqueue.rs)在正式化事务中写执行意图，不在该事务内向供应商下单。 |
 
-**询价专项采用**：商品采购行的 `supplier_offering_source.inquiry_quote` 非空时，实际含税单位成本和进项税率必须等于专项条款原值，不能改用通用供给价或销售反馈价。[候选组装](../../read-models/erp-read-models/src/purchase_center/repository/inquiry_basis.rs)同时保留通用和专项选择；源自询价的需求可直接改选或拆分使用通用供给，无须填改选原因。需求来源与实际报价采用分别追溯，未采用专项不能标记为已采用。草稿修改、提交和正式变更沿[同一专项合同](../../orchestration/erp-procure-to-pay/src/procure_to_pay/inquiry_supply.rs)重验数量、地址、有效期和供应资格；[待审变更](../../orchestration/erp-procure-to-pay/src/procure_to_pay/inquiry_supply/change.rs)只占用增量，不提前释放原生效数量和地址。
+**询价专项采用**：商品采购行的 `supplier_offering_source.inquiry_quote` 非空时，实际含税单位成本和进项税率必须等于专项条款原值，不能改用通用供给价或销售反馈价。[候选组装](../../read-models/erp-read-purchase/src/purchase_center/repository/inquiry_basis.rs)同时保留通用和专项选择；源自询价的需求可直接改选或拆分使用通用供给，无须填改选原因。需求来源与实际报价采用分别追溯，未采用专项不能标记为已采用。草稿修改、提交和正式变更沿[同一专项合同](../../orchestration/erp-procure-to-pay/src/procure_to_pay/inquiry_supply.rs)重验数量、地址、有效期和供应资格；[待审变更](../../orchestration/erp-procure-to-pay/src/procure_to_pay/inquiry_supply/change.rs)只占用增量，不提前释放原生效数量和地址。
 
 ### 事务与并发
 

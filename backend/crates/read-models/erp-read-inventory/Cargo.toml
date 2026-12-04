@@ -1,0 +1,22 @@
+[package]
+name = "erp-read-inventory"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+application-core = { workspace = true }
+async-trait = { workspace = true }
+bpm = { workspace = true }
+erp-inventory = { workspace = true }
+erp-read-approval = { workspace = true }
+erp-read-core = { workspace = true }
+erp-workflow = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+erp-core = { workspace = true }
+persistence-core = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["rt", "macros"] }

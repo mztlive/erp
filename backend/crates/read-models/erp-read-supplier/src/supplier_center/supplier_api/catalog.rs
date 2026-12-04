@@ -3,7 +3,7 @@ use application_core::AuditActor;
 use erp_core::common::time::Instant;
 use erp_identity::CompiledAccess;
 use erp_permissions::internal;
-use erp_read_models::integration_center::{connection_job_failure_note, skipped_item_note};
+use erp_read_integration::integration_center::{connection_job_failure_note, skipped_item_note};
 use erp_supply::dto::supplier_catalog::{CatalogFilter, CatalogItemView, CatalogSyncMode};
 use erp_supply::ports::connector::offer::IncrementalSupport;
 use erp_supply::repository::supplier_api::authorized_connection;

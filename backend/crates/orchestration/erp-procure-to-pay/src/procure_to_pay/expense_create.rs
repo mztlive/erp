@@ -23,8 +23,8 @@ use erp_procurement::entity::purchase_order::{
 use erp_procurement::repository::PurchaseCommandExt;
 use erp_procurement::service::purchase_order::creation_basis::build_draft_submission;
 use erp_procurement::service::purchase_order::expense::build_expense_draft_lines;
-use erp_read_models::purchase_center::expense_source::ExpenseSourceReadService;
-use erp_read_models::purchase_center::repository::supplier_names::current_legal_names_by_account_ids;
+use erp_read_catalog::supplier_names::current_legal_names_by_account_ids;
+use erp_read_purchase::purchase_center::expense_source::ExpenseSourceReadService;
 use erp_sales::entity::sales_order::SalesOrder;
 use erp_sales::service::sales_order::extra_cost::ensure_attributable_line;
 use id_generator::next_id;

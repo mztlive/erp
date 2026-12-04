@@ -5,7 +5,7 @@ use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_core::common::time::Instant;
 use erp_identity::AuthorizationService;
-use erp_read_models::work_item_links;
+use erp_read_workbench::work_item_links;
 use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::{WorkItem, WorkItemStatus};
 use mongodb::Database;

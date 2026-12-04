@@ -13,8 +13,8 @@ use erp_procurement::entity::procurement_responsibility::{
     ProcurementResponsibilityRule, ProcurementResponsibilityRuleData,
 };
 use erp_procurement::service::procurement_responsibility::ProcurementResponsibilityService;
-use erp_read_models::purchase_center::procurement_responsibility::dto::ProcurementResponsibilityRuleView;
-use erp_read_models::purchase_center::procurement_responsibility::{
+use erp_read_purchase::purchase_center::procurement_responsibility::dto::ProcurementResponsibilityRuleView;
+use erp_read_purchase::purchase_center::procurement_responsibility::{
     apply_rule_list_facts, load_procurement_rule_list_facts,
 };
 use persistence_core::{Executor, Transactional};

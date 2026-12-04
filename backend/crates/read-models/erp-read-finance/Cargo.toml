@@ -6,20 +6,36 @@ autotests = false
 
 [dependencies]
 application-core = { workspace = true }
+async-trait = { workspace = true }
+bpm = { workspace = true }
+entity-core = { workspace = true }
+erp-core = { workspace = true }
+erp-customer = { workspace = true }
 erp-finance = { workspace = true }
+erp-fulfillment = { workspace = true }
 erp-identity = { workspace = true }
+erp-party = { workspace = true }
 erp-permissions = { workspace = true }
-erp-read-models = { workspace = true }
+erp-procurement = { workspace = true }
+erp-read-approval = { workspace = true }
+erp-read-core = { workspace = true }
+erp-read-finance-facts = { workspace = true }
+erp-read-purchase = { workspace = true }
+erp-read-sales = { workspace = true }
+erp-returns = { workspace = true }
 erp-sales = { workspace = true }
+erp-supplier = { workspace = true }
+erp-supply = { workspace = true }
+erp-support = { workspace = true }
+erp-workflow = { workspace = true }
 mongodb = { workspace = true }
 persistence-core = { workspace = true }
+rust_decimal = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 validator = { workspace = true }
 
 [dev-dependencies]
-entity-core = { workspace = true }
-erp-core = { workspace = true }
 erp-identity = { workspace = true, features = ["test-support"] }
 persistence-core = { workspace = true, features = ["test-support"] }
-serde_json = { workspace = true }
 tokio = { workspace = true, features = ["rt", "macros"] }

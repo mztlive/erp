@@ -5,7 +5,7 @@ use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_core::ids::StockAdjustmentId;
 use erp_inventory::{InventoryExt, StockAdjustment, StockAdjustmentView};
-use erp_read_models::inventory_center::load_approval_binding;
+use erp_read_inventory::inventory_center::load_approval_binding;
 use erp_workflow::entity::approval_integration::ApprovalSubjectSnapshot;
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::entity::work_item::{AssignmentSource, WorkItemStatus, WorkItemType};

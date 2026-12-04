@@ -13,7 +13,7 @@ use erp_procurement::entity::purchase_order::{
     PurchaseSourceUpdateStatus, SourceUpdateOpening,
 };
 use erp_procurement::repository::purchase_source_update::{list_by_sales_order, purchase_source_updates};
-use erp_read_models::purchase_center::source_impact::PurchaseSourceState;
+use erp_read_purchase::purchase_center::source_impact::PurchaseSourceState;
 use erp_sales::entity::sales_order::SalesOrder;
 use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::{

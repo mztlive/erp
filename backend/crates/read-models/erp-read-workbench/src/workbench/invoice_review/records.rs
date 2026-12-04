@@ -2,7 +2,7 @@
 use erp_core::money::Amount;
 use erp_finance::dto::receivable::{ReceivableInvoiceFactView, ReceivableReceiptFactView};
 use erp_finance::entity::receivable::ReceivableAccount;
-use erp_read_models::finance::receivable::snapshot::{
+use erp_read_finance_facts::receivable::snapshot::{
     invoice_fact_views, load_receivable_snapshot, receipt_fact_views,
 };
 use mongodb::Database;

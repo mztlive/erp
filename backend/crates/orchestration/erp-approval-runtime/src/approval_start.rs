@@ -11,7 +11,7 @@ use bpm::model::ApprovalNodeExecution;
 use erp_core::common::time::Instant;
 use erp_core::ids::{ApprovalSubjectSnapshotId, WorkItemId};
 use erp_identity::{AuthorizationService, SharedRbacService};
-use erp_read_models::workbench::freeze_approval_materials;
+use erp_read_workbench::workbench::freeze_approval_materials;
 use erp_workflow::entity::approval_integration::{
     ApprovalSubjectSnapshot, ApprovalSubjectSnapshotPayload, resolve_runtime_document_type,
 };

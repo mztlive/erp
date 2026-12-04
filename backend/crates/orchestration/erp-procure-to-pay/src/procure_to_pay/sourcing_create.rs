@@ -26,7 +26,7 @@ use erp_procurement::entity::purchase_order::{
     SourcingTaskStatus, StockBasisGroup, basis_id_for,
 };
 use erp_procurement::repository::PurchaseCommandExt;
-use erp_read_models::purchase_center::repository::{sales_order_basis_fact, sourcing_groups_for_order};
+use erp_read_purchase::purchase_center::repository::{sales_order_basis_fact, sourcing_groups_for_order};
 use erp_sales::entity::sales_order::SalesOrder;
 use erp_sales::repository::SalesOrderExt;
 use erp_workflow::WorkItemExt;

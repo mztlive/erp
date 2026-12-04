@@ -9,7 +9,7 @@ use erp_customer::repository::CustomerAccountFilter;
 use erp_customer::repository::scope::authorized_versions;
 use erp_customer::{CustomerAccess, CustomerResolvedScope};
 use erp_permissions::internal;
-use erp_read_models::sales_center::access::SalesAccess;
+use erp_read_sales::sales_center::access::SalesAccess;
 use persistence_core::{Executor, Transactional};
 use rust_decimal::Decimal;
 

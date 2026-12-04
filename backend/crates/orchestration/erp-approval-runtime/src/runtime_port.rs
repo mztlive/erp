@@ -6,7 +6,7 @@ use application_core::AuditActor;
 use async_trait::async_trait;
 use bpm::engine::DefinitionGraph;
 use erp_identity::{AuthorizationService, SharedRbacService};
-use erp_read_models::workbench::authorize_material_transfer;
+use erp_read_workbench::workbench::authorize_material_transfer;
 use erp_support::FileAsset;
 use erp_workflow::WorkflowAuthorizationPort;
 use erp_workflow::entity::approval_integration::ApprovalSubjectSnapshot;

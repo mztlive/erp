@@ -44,7 +44,7 @@
 | `CustomerFactsPort`、`ContractCreationPort` | [合同服务装配](../../../apps/erp-server/src/wiring/contract.rs)读取客户是否启用、客户编号等事实；[创建候选](src/repository/authorization/creation.rs)由组合根注入真实客户事实，按当前负责人和组织建立候选，不能用合同负责人或请求填报代替来源。 |
 | `SigningCompanyPort`、`ContractAuditPort` | [公司事实装配](../../../apps/erp-server/src/wiring/contract_template.rs)从 `erp-party` 读取公司资格；[审计装配](../../../apps/erp-server/src/wiring/contract.rs)接入 `erp-audit`，使用原写入执行器。 |
 | `ContractParticipantPort` | [授权装配](../../../apps/erp-server/src/wiring/authorization/master/contract.rs)接入 `erp-workflow` 的历史参与事实，只补充读取，不提供写入责任。 |
-| `FileAssetFactsPort` | 本域公开的只读资产存在性接口，不负责上传、登记或读取字节。当前导入 Process 直接核验 `erp-support` 的源资产；正式合同附件由[附件读模型](../../read-models/erp-read-models/src/contract_attachment/mod.rs)核对合同权限、修订关联和资产后交付元数据，不经此 Port。 |
+| `FileAssetFactsPort` | 本域公开的只读资产存在性接口，不负责上传、登记或读取字节。当前导入 Process 直接核验 `erp-support` 的源资产；正式合同附件由[附件读模型](../../read-models/erp-read-contract/src/contract_attachment/mod.rs)核对合同权限、修订关联和资产后交付元数据，不经此 Port。 |
 | [`ContractOcr`、`ContractExtractor`](src/ports/recognition.rs) | OCR 接受 PDF 与独立校验的页数，按原顺序返回页面并保留空白页信息；缺页或不可读页不能当作成功。字段提取读取完整 OCR，输出带页码、引文的类型化字段及冲突，不匹配 ERP 身份，不访问主数据或写库。 |
 
 ### 合同识别导入执行合同

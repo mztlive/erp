@@ -230,7 +230,7 @@ pub async fn persist_payment_reversal_runtime(
     .await?;
 
     snapshot.display = Some(
-        erp_read_models::workbench::capture_approval_display(
+        erp_read_workbench::workbench::capture_approval_display(
             db,
             snapshot.document_type,
             &snapshot.business_object_id,

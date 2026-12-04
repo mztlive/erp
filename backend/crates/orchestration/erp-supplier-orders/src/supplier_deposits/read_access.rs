@@ -4,8 +4,8 @@ use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_finance::entity::supplier_deposit::SupplierDepositAccount;
 use erp_identity::AuthorizationService;
-use erp_read_models::purchase_center::PurchaseDepositAccessPort;
-use erp_read_models::{Error as ReadError, Result as ReadResult};
+use erp_read_core::{Error as ReadError, Result as ReadResult};
+use erp_read_purchase::purchase_center::PurchaseDepositAccessPort;
 use mongodb::Database;
 use persistence_core::Executor;
 

@@ -7,7 +7,7 @@ use erp_finance::entity::receivable::SalesInvoiceRequest;
 use erp_finance::repository::prelude::*;
 use erp_identity::entity::resource_access::event::{GrantEventEvidence, GrantEventPayload};
 use erp_identity::service::resource_access::append_event;
-use erp_read_models::work_item_links;
+use erp_read_workbench::work_item_links;
 use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::{
     FinanceResponsibilityOperation, SalesInvoiceTaskReason, SalesInvoiceTaskSpec, WorkItem,

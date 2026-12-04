@@ -1,7 +1,7 @@
 //! 命令完成后的结果读取重新建立授权快照，不复用已结束事务的检查。
 use application_core::AuditActor;
 use erp_permissions::{Permission, sales_order as sales_order_permissions};
-use erp_read_models::sales_center::order::dto::SalesOrderDetailView;
+use erp_read_sales_order::sales_center::order::dto::SalesOrderDetailView;
 use erp_sales::dto::sales_order::WorkingCopyView;
 use erp_sales::entity::sales_order::SalesOrderWorkingCopy;
 use erp_sales::repository::SalesOrderExt;

@@ -40,8 +40,8 @@ impl From<erp_reverse_flow::Error> for Error {
     }
 }
 
-impl From<erp_read_models::Error> for Error {
-    fn from(err: erp_read_models::Error) -> Self {
+impl From<erp_read_core::Error> for Error {
+    fn from(err: erp_read_core::Error) -> Self {
         Self(HttpError::from(err))
     }
 }

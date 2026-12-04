@@ -1,6 +1,6 @@
 use erp_identity::AccessTarget;
 use erp_permissions::returns;
-use erp_read_models::sales_money_progress::SalesMoneyProgressReader;
+use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
 use erp_sales::service::sales_order::progress::update_sales_order_money_progress;
 
 use crate::ReverseFlowPorts;

@@ -6,7 +6,7 @@ use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_core::common::time::{BusinessDate, Instant};
 use erp_identity::AuthorizationService;
-use erp_read_models::purchase_center::payment_arrangement::arrangement_facts;
+use erp_read_purchase::purchase_center::payment_arrangement::arrangement_facts;
 use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item_command::{WorkItemCommandReceipt, WorkItemCommandResult};
 use erp_workflow::repository::{WorkItemCommandExt, WorkItemCommandRepositoryExt};

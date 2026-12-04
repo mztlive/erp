@@ -4,14 +4,14 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 use axum::response::Response;
-use erp_read_models::finance::document_files::matching_file;
-use erp_read_models::purchase_center::PurchasePaymentView;
-
-use super::purchase_reads;
 use erp_app::http::errors::{Error, Result};
 use erp_app::http::handler::file_asset::{asset_download_response, read_asset, revalidate_asset};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_read_finance::finance::document_files::matching_file;
+use erp_read_purchase::purchase_center::PurchasePaymentView;
+
+use super::purchase_reads;
 
 /// 按采购详情资格读取本单付款记录。
 /// 当前采购单的付款核销金额及回单。

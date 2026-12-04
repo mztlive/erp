@@ -2,8 +2,9 @@
 use std::sync::Arc;
 
 use erp_identity::AuthorizationService;
-use erp_read_models::ensure_deep_page as ensure_page;
-use erp_read_models::finance::funds_scope::{CostReadAction, CostReadScope};
+use erp_read_core::ensure_deep_page as ensure_page;
+
+use crate::finance::funds_scope::{CostReadAction, CostReadScope};
 mod paging;
 mod snapshot;
 

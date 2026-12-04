@@ -1,7 +1,7 @@
 //! 供给列表的唯一跨域批量读取，沿原当前指针装配展示事实。
 use erp_catalog::{CatalogExt, Product, Sku, SkuRevision};
 use erp_party::{Party, PartyExt, PartyRepository, PartyRevision, PartyRevisionRepository};
-use erp_read_models::dedup_sorted;
+use erp_read_core::dedup_sorted;
 use erp_supplier::{SupplierAccount, SupplierAccountRepository, SupplierExt};
 use erp_supply::repository::supplier_offering::SupplierOfferingRow;
 use mongodb::Database;

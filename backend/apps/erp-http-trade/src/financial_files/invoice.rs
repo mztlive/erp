@@ -3,13 +3,12 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 use axum::response::Response;
-use erp_read_models::finance::document_files::{FinancialFileView, matching_file};
-
 use erp_app::http::errors::{Error, Result};
 use erp_app::http::handler::file_asset::{asset_download_response, read_asset, revalidate_asset};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
 use erp_app::wiring::funds_access;
+use erp_read_finance::finance::document_files::{FinancialFileView, matching_file};
 
 // 为发票附件清单和下载取得同一授权结果；在财务详情读取事务内核验资格与文件关联。
 async fn files(

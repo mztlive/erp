@@ -18,7 +18,7 @@ use erp_integration::repository::authorization as integration;
 use erp_permissions::{
     Permission, bulk_job, integration_ops, internal, purchase_order, supplier_settlement, work_item,
 };
-use erp_read_models::purchase_center::creation_authorization::CreationTaskMapping;
+use erp_read_purchase::purchase_center::creation_authorization::CreationTaskMapping;
 use erp_support::authorization::{background, files};
 use erp_workflow::service::approval::copies;
 use erp_workflow::service::work_item as work_items;

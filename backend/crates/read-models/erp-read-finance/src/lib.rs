@@ -1,7 +1,10 @@
-//! 财务成本台账与销售单附加费用的跨域查询。
+//! 财务应收应付、付款申请、成本台账与财务范围的跨域查询。
 
 pub mod cost;
 mod errors;
 pub mod extra_cost;
 
-pub use erp_read_models::{Error, Result};
+pub mod finance;
+pub mod ports;
+
+pub use erp_read_core::{Error, Result};

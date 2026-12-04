@@ -8,7 +8,7 @@ use erp_catalog::CatalogExt;
 use erp_procurement::entity::procurement_responsibility::ProcurementResponsibilityRuleSet;
 use erp_procurement::repository::ProcurementResponsibilityExt;
 use erp_procurement::repository::prelude::*;
-use erp_read_models::catalog_center::{SkuProcurementOwners, ensure_authorized_count};
+use erp_read_catalog::catalog_center::{SkuProcurementOwners, ensure_authorized_count};
 use erp_supply::SupplierOfferingExt;
 use erp_supply::repository::supplier_offering::procurement::ProcurementOfferingRepositoryExt;
 use mongodb::Database;

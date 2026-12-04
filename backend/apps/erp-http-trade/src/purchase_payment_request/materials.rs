@@ -8,8 +8,13 @@ use axum::extract::{Path, State};
 use axum::http::HeaderValue;
 use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 use axum::response::Response;
+use erp_app::http::errors::{Error, Result};
+use erp_app::http::extractor::Query;
+use erp_app::http::handler::file_asset::{read_asset, revalidate_asset};
+use erp_app::http::response::ApiResponse;
+use erp_app::http::state::HttpState;
 use erp_core::ids::FileAssetId;
-use erp_read_models::finance::payment_request::{
+use erp_read_finance::finance::payment_request::{
     PurchasePaymentRequestSubmissionView, PurchasePaymentRequestView,
 };
 use erp_support::FileAssetView;
@@ -17,11 +22,6 @@ use erp_workflow::entity::approval_integration::ApprovalMaterialFile;
 use serde::Deserialize;
 
 use super::reads;
-use erp_app::http::errors::{Error, Result};
-use erp_app::http::extractor::Query;
-use erp_app::http::handler::file_asset::{read_asset, revalidate_asset};
-use erp_app::http::response::ApiResponse;
-use erp_app::http::state::HttpState;
 
 #[derive(Deserialize)]
 pub struct PaymentRequestMaterialQuery {
@@ -117,7 +117,7 @@ async fn material_reference(
     id: &str,
     asset_id: &str,
     query: &PaymentRequestMaterialQuery,
-) -> std::result::Result<erp_read_models::finance::payment_request::PaymentRequestMaterialReference, Error> {
+) -> std::result::Result<erp_read_finance::finance::payment_request::PaymentRequestMaterialReference, Error> {
     let service = reads(state);
     if query.work_item_id.is_some() && query.submission_version.is_some() {
         return Err(Error::historical_material_requires_separate_read());

@@ -5,7 +5,7 @@ use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::{sales_order, sales_review};
-use erp_read_models::sales_center::access::SalesAccess;
+use erp_read_sales::sales_center::access::SalesAccess;
 use erp_sales::entity::sales_review::{
     SalesChangeSubmissionCommand, SalesChangeSubmissionFact, SalesChangeSubmissionReceipt,
 };

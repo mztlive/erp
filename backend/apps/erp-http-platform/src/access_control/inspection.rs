@@ -2,13 +2,12 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::State;
-use erp_identity::dto::inspection::{AccessInspectionRequest, AccessInspectionView};
-use erp_read_models::access_inspection::AccessInspectionReadService;
-
 use erp_app::http::errors::Result;
 use erp_app::http::extractor::Json;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_identity::dto::inspection::{AccessInspectionRequest, AccessInspectionView};
+use erp_read_sales::access_inspection::AccessInspectionReadService;
 
 /// 只读检查指定人员的业务访问条件。
 /// 分层检查报告。

@@ -4,7 +4,7 @@ use erp_audit::AuditActorLogs;
 use erp_core::common::time::Instant;
 use erp_core::ids::SalesOrderId;
 use erp_permissions::sales_order;
-use erp_read_models::sales_center::order::dto::SalesOrderDetailView;
+use erp_read_sales_order::sales_center::order::dto::SalesOrderDetailView;
 use erp_sales::dto::sales_order::CancelSalesOrderApprovalRequest;
 use erp_sales::entity::sales_order::SalesOrder;
 use erp_sales::repository::{SalesOrderExt, SalesOrderSubmissionRepositoryExt};

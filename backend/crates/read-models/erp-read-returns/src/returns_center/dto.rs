@@ -273,8 +273,8 @@ pub struct CustomerRefundView {
     pub approval: DocumentApprovalView,
 }
 
-use erp_read_models::approval_runtime::DocumentApprovalView as ApprovalView;
-pub use erp_read_models::approval_runtime::{
+use erp_read_approval::approval_runtime::DocumentApprovalView as ApprovalView;
+pub use erp_read_approval::approval_runtime::{
     DocumentApprovalDefinitionView, DocumentApprovalHistoryPageView, DocumentApprovalNodeView,
 };
 

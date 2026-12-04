@@ -3,15 +3,14 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_finance::dto::receivable::{SaveCustomerReceiptDraftRequest, UpdateCustomerReceiptRequest};
-use erp_finance_posting::finance_posting::receivable::ReceivableProcess;
-use erp_read_models::finance::dto::CustomerReceiptView;
-
 use erp_app::http::errors::Result;
 use erp_app::http::extractor::Json;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
 use erp_app::wiring::receivable_posting_ports;
+use erp_finance::dto::receivable::{SaveCustomerReceiptDraftRequest, UpdateCustomerReceiptRequest};
+use erp_finance_posting::finance_posting::receivable::ReceivableProcess;
+use erp_read_finance::finance::dto::CustomerReceiptView;
 
 /// 保存原财务单据的草稿字段；服务端校验原经办人、状态、版本及完整资金源。
 /// 返回原单当前详情，含保存后的乐观锁版本。
