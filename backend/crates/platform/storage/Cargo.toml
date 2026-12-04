@@ -5,12 +5,22 @@ edition = "2024"
 autotests = false
 
 [dependencies]
-aws-sdk-s3 = { workspace = true }
-aws-smithy-http-client = { workspace = true }
+aws-credential-types = { workspace = true }
+aws-sigv4 = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
+bytes = { workspace = true }
+futures-util = { workspace = true }
+http = "1"
+percent-encoding = "2.3"
+quick-xml = { workspace = true }
+reqwest = { workspace = true, features = ["rustls-tls-native-roots", "stream"] }
+serde = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true, features = ["fs", "time"] }
 url = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-aws-smithy-http-client = { workspace = true, features = ["test-util"] }
-tokio = { workspace = true, features = ["macros", "rt"] }
+axum = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "net", "rt", "sync"] }

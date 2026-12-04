@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use erp_catalog::MAX_PRODUCT_IMPORT_FILE_BYTES;
+use futures_util::TryStreamExt;
 use sha2::{Digest, Sha256};
 use tempfile::{NamedTempFile, TempPath};
 use tokio::io::AsyncWriteExt;

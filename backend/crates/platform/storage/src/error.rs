@@ -89,8 +89,24 @@ impl Error {
 }
 
 impl Error {
-    pub(crate) fn invalid_presign_expiry(error: impl std::fmt::Display) -> Self {
-        Self::S3(format!("预签名有效期非法: {error}"))
+    pub(crate) fn invalid_presign_expiry() -> Self {
+        Self::S3("预签名有效期必须在 1 秒至 7 天之间".into())
+    }
+
+    pub(crate) fn s3(error: impl std::fmt::Display) -> Self {
+        Self::S3(error.to_string())
+    }
+
+    pub(crate) fn http(error: reqwest::Error) -> Self {
+        Self::s3(error.without_url())
+    }
+
+    pub(crate) fn http_status(status: reqwest::StatusCode) -> Self {
+        Self::S3(format!("对象存储返回 HTTP {status}"))
+    }
+
+    pub(crate) fn invalid_multipart_response() -> Self {
+        Self::S3("对象存储返回无效的分片上传结果".into())
     }
 
     pub(crate) fn blank_config_field(name: &str) -> Self {

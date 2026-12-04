@@ -2,7 +2,7 @@
 
 ## 职责
 
-本 crate 通过 AWS SDK 操作 S3 或兼容服务中的对象字节，统一客户端配置、对象键、错误映射、公开 URL 和分片直传接口。不解析 HTTP 表单，不校验文件内容，不登记文件资产或附件，不决定文件的业务读取权限。
+本 crate 通过 SigV4 签名和共享 HTTP 客户端操作 S3 或兼容服务中的对象字节，统一客户端配置、对象键、错误映射、公开 URL 和分片直传接口。不解析 HTTP 表单，不校验文件内容，不登记文件资产或附件，不决定文件的业务读取权限。
 
 ### 使用场景
 
@@ -19,9 +19,11 @@
 
 | 入口 | 用途 |
 | --- | --- |
-| [Cargo.toml](Cargo.toml) | 声明 AWS S3 SDK、URL、错误和日志依赖，不依赖 ERP 业务 crate。 |
+| [Cargo.toml](Cargo.toml) | 声明 SigV4 签名、HTTP、XML、URL、错误和日志依赖，不依赖 ERP 业务 crate。 |
 | [src/lib.rs](src/lib.rs) | 导出 `S3Storage`、`S3StorageConfig`、`UploadedPart`、`Error` 和 `Result`；实现模块为私有。 |
-| [src/s3.rs](src/s3.rs) | 客户端装配、配置校验、对象操作、分片上传和公开 URL。 |
+| [src/s3.rs](src/s3.rs) | 配置校验、对象操作、分片上传和公开 URL。 |
+| [src/client.rs](src/client.rs) | S3 端点、请求签名、流式请求和重试。 |
+| [src/multipart.rs](src/multipart.rs) | 分片合并 XML 和响应解析。 |
 | [src/path.rs](src/path.rs) | 相对对象路径与键前缀的校验。 |
 | [src/cos.rs](src/cos.rs) | 为腾讯云 COS 标准域名上的图片 GET 请求追加原图参数。 |
 | [src/content_cache.rs](src/content_cache.rs) | 进程内不可变对象字节缓存，限制期限、容量和在途请求回填。 |
@@ -31,7 +33,7 @@
 
 ### 配置与对象键
 
-[应用启动入口](../../../apps/erp-server/src/bootstrap.rs)从运行配置构造并复用共享的 `S3Storage`，不得为每次请求重建客户端。`S3Storage::new` 在构造 SDK 客户端前进行本地校验；配置不合法返回 `Error::InvalidConfig`，通过校验不代表端点可达或凭证有效。应用可限时调用 `warm_connection`，以 `HeadBucket` 预建连接而不读写对象；预热失败不阻止启动。
+[应用启动入口](../../../apps/erp-server/src/bootstrap.rs)从运行配置构造并复用共享的 `S3Storage`，不得为每次请求重建客户端。`S3Storage::new` 在构造客户端前进行本地校验；配置不合法返回 `Error::InvalidConfig`，通过校验不代表端点可达或凭证有效。应用可限时调用 `warm_connection`，以 `HeadBucket` 预建连接而不读写对象；预热失败不阻止启动。
 
 | `S3StorageConfig` 字段 | 合同 |
 | --- | --- |
@@ -53,12 +55,12 @@
 | `delete` | 先用 `HeadObject` 检查存在性，检查返回 `NotFound` 时映射为 `Error::NotFound`；检查成功后才调用 `DeleteObject`。 |
 | `public_url` | 本地生成不带签名的公开 URL：保留公开基址路径，将含前缀的对象键逐段编码后追加，不另加 bucket。它不检查对象是否存在，也不授予访问权限。业务私有附件不得用此接口替代受控下载。 |
 
-除明确映射为 `NotFound` 的情况外，SDK 操作失败及 `read` 收集正文失败归为 `Error::S3`。存储操作日志只允许记录操作类型、耗时、成功状态或缓存命中，不得记录对象内容、对象键、签名或凭证。
+除明确映射为 `NotFound` 的情况外，HTTP 请求失败及 `read` 收集正文失败归为 `Error::S3`。存储操作日志只允许记录操作类型、耗时、成功状态或缓存命中，不得记录对象内容、对象键、签名或凭证。
 
 ### 分片直传与预签名 URL
 
 1. `create_multipart_upload` 对相对路径创建上传会话，可设置最终对象的 MIME，返回后续操作所需的上传 ID；响应缺少 ID 时返回 `Error::S3`。
-2. `presign_upload_part` 按对象键、上传 ID、分片序号和有效期生成限时 PUT 地址，签发时不上传字节。序号须在 `1..=10000`，有效期由 SDK 校验。浏览器直接 PUT 到签名地址，不附带应用鉴权头；对象存储桶的跨域配置须向浏览器暴露响应 `ETag`。签名地址不是公开下载 URL，不能用 `public_url` 构造或替换。
+2. `presign_upload_part` 按对象键、上传 ID、分片序号和有效期生成限时 PUT 地址，签发时不上传字节。序号须在 `1..=10000`，有效期须在 1 秒至 7 天之间。浏览器直接 PUT 到签名地址，不附带应用鉴权头；对象存储桶的跨域配置须向浏览器暴露响应 `ETag`。签名地址不是公开下载 URL，不能用 `public_url` 构造或替换。
 3. `complete_multipart_upload` 接收上传 ID 和按序号升序提交的 `UploadedPart`（分片序号与 PUT 响应 `ETag`），去除 `ETag` 引号后交给 S3 合并；不排序、不去重。空白上传 ID、空分片清单、越界序号或去引号后为空白的 `ETag` 会在请求前被拒绝。
 4. 放弃上传时用 `abort_multipart_upload` 按相对路径和上传 ID 取消会话，清理未合并分片；它不删除已经合并的对象。
 
@@ -74,7 +76,7 @@ HTTP 表单 Multipart 和 S3 分片直传是两套协议。直传接口不校验
 
 ## 代码入口与修改要求
 
-通过[目录结构](#目录结构)定位实现。新增对象操作须复用统一对象键规则；公开地址使用 `public_url`，不手工拼接。修改存储行为时，使用库内模拟 HTTP 客户端覆盖请求和错误映射，不连接真实 S3。
+通过[目录结构](#目录结构)定位实现。新增对象操作须复用统一对象键规则；公开地址使用 `public_url`，不手工拼接。修改存储行为时，使用库内模拟 HTTP 服务覆盖请求和错误映射，不连接真实 S3。
 
 ## 验证要求
 

@@ -2,20 +2,17 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use aws_sdk_s3::config::{Credentials, Region};
-use aws_sdk_s3::error::SdkError;
-use aws_sdk_s3::operation::get_object::GetObjectError;
-use aws_sdk_s3::operation::head_object::HeadObjectError;
-use aws_sdk_s3::presigning::PresigningConfig;
-use aws_sdk_s3::primitives::ByteStream;
-use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
-use aws_sdk_s3::{Client, Config};
+use aws_sigv4::http_request::SignableBody;
+use bytes::Bytes;
+use futures_util::{Stream, TryStreamExt};
+use reqwest::{Method, Response, StatusCode};
 use url::Url;
 
+use crate::client::{Body, S3Client};
 use crate::content_cache::ContentCache;
 use crate::cos::original_image_uri;
 use crate::path::{is_blank_or_padded, normalize_prefix, object_key_path};
-use crate::{Error, Result};
+use crate::{Error, Result, multipart};
 
 /// 分片序号下限（S3 取值 1 起）。
 const MIN_PART_NUMBER: i32 = 1;
@@ -47,7 +44,7 @@ pub struct S3StorageConfig {
 
 impl S3StorageConfig {
     /// 用 bucket、签名 region、访问密钥和公开访问基址组装基本配置，供应用启动时创建共享客户端。
-    /// 默认使用 SDK 的端点与寻址方式，不设 session token 或对象键前缀；连接参数由部署按需补充。
+    /// 默认使用 AWS 区域端点和虚拟主机寻址，不设 session token 或对象键前缀；连接参数由部署按需补充。
     pub fn new(
         bucket: impl Into<String>,
         region: impl Into<String>,
@@ -87,11 +84,10 @@ impl S3StorageConfig {
     }
 }
 
-/// 基于 AWS SDK 的 S3 对象存储实现。
+/// 支持 SigV4 签名的 S3 对象存储实现。
 #[derive(Clone)]
 pub struct S3Storage {
-    client: Client,
-    bucket: String,
+    client: S3Client,
     key_prefix: Option<String>,
     public_base_url: Url,
     content_cache: Arc<Mutex<ContentCache>>,
@@ -108,7 +104,7 @@ pub struct UploadedPart {
 
 impl UploadedPart {
     // 校验和提交分片列表共用去引号后的 ETag，兼容浏览器从分片 PUT 响应头读到的带引号值。
-    fn normalized_etag(&self) -> &str {
+    pub(super) fn normalized_etag(&self) -> &str {
         self.etag.trim_matches('"')
     }
 
@@ -122,14 +118,6 @@ impl UploadedPart {
     }
 }
 
-fn ring_https_client() -> impl aws_sdk_s3::config::HttpClient {
-    aws_smithy_http_client::Builder::new()
-        .tls_provider(aws_smithy_http_client::tls::Provider::Rustls(
-            aws_smithy_http_client::tls::rustls_provider::CryptoMode::Ring,
-        ))
-        .build_https()
-}
-
 impl S3Storage {
     /// 应用启动时用部署配置创建 S3 客户端并复用，避免为每次请求重复建立客户端和连接池。
     ///
@@ -137,30 +125,12 @@ impl S3Storage {
     /// 必填的 bucket、region、访问密钥或已提供的 session token 为空或含首尾空白时，返回
     /// [`Error::InvalidConfig`]。自定义端点须是带主机的 HTTP(S) 绝对地址，公开基址还不得带查询或片段。
     /// 对象键前缀不得为空白、包含首尾空白或斜杠、反斜杠、空段、`.` 或 `..`。
-    pub fn new(config: S3StorageConfig) -> Result<Self> {
+    pub fn new(mut config: S3StorageConfig) -> Result<Self> {
         let public_base_url = validate_config(&config)?;
-        let key_prefix = normalize_prefix(config.key_prefix)?;
-
-        let credentials = Credentials::new(
-            config.access_key_id,
-            config.secret_access_key,
-            config.session_token,
-            None,
-            "erp-config",
-        );
-        let mut sdk_config = Config::builder()
-            .behavior_version_latest()
-            .region(Region::new(config.region))
-            .credentials_provider(credentials)
-            .force_path_style(config.force_path_style)
-            .http_client(ring_https_client());
-        if let Some(endpoint) = config.endpoint {
-            sdk_config = sdk_config.endpoint_url(endpoint);
-        }
+        let key_prefix = normalize_prefix(config.key_prefix.take())?;
 
         Ok(Self {
-            client: Client::from_conf(sdk_config.build()),
-            bucket: config.bucket,
+            client: S3Client::new(config)?,
             key_prefix,
             public_base_url,
             content_cache: Arc::new(Mutex::new(ContentCache::default())),
@@ -179,9 +149,9 @@ impl S3Storage {
         self.save_owned_with_content_type(path, content.to_vec(), content_type).await
     }
 
-    /// 将已缓冲文件的 `Vec<u8>` 转给 SDK 构造上传请求，避免再复制整份文件。
+    /// 将已缓冲文件的 `Vec<u8>` 转给 HTTP 客户端构造上传请求，避免再复制整份文件。
     /// 调用前应先完成类型校验、大小记录和指纹计算。对象键校验通过后，发起 PUT 前后均尝试使同键缓存失效；
-    /// 即使 PUT 失败也不保留旧缓存，缓存锁中毒时跳过失效。取消调用时遵循 SDK 上传语义。
+    /// 即使 PUT 失败也不保留旧缓存，缓存锁中毒时跳过失效。请求取消时由对象存储决定上传是否已经提交。
     ///
     /// # Errors
     /// 相对路径非法时返回 [`Error::PathError`]，不影响缓存；上传失败返回 [`Error::S3`]。
@@ -191,30 +161,29 @@ impl S3Storage {
         content: Vec<u8>,
         content_type: Option<&str>,
     ) -> Result<()> {
-        self.save_stream(path.as_ref(), ByteStream::from(content), content_type).await
+        self.save_body(path.as_ref(), Body::Bytes(&Bytes::from(content)), content_type).await
     }
 
-    /// 流式上传本地文件。文件必须在请求结束前保持存在且内容不变，供 SDK 在重试时重新打开。
+    /// 流式上传本地文件。文件必须在请求结束前保持存在且内容不变，供客户端在重试时重新打开。
     pub async fn save_file_with_content_type(
         &self,
         path: impl AsRef<Path>,
         file: impl AsRef<Path>,
         content_type: Option<&str>,
     ) -> Result<()> {
-        let body = ByteStream::from_path(file).await.map_err(s3_error)?;
-        self.save_stream(path.as_ref(), body, content_type).await
+        self.save_body(path.as_ref(), Body::File(file.as_ref()), content_type).await
     }
 
-    async fn save_stream(&self, path: &Path, body: ByteStream, content_type: Option<&str>) -> Result<()> {
+    async fn save_body(&self, path: &Path, body: Body<'_>, content_type: Option<&str>) -> Result<()> {
         let key = self.object_key(path)?;
         self.invalidate_content(&key);
 
         let started = Instant::now();
-        let mut request = self.client.put_object().bucket(&self.bucket).key(&key).body(body);
-        if let Some(content_type) = content_type {
-            request = request.content_type(content_type);
-        }
-        let result = request.send().await.map_err(s3_error);
+        let result = self
+            .client
+            .send(Method::PUT, self.client.url(&key), content_type, body)
+            .await
+            .and_then(require_success);
 
         self.invalidate_content(&key);
         record_operation("put_object", started, result.is_ok());
@@ -226,7 +195,11 @@ impl S3Storage {
     /// 请求失败返回 [`Error::S3`]；即使被拒绝也可能已建立可复用的 TLS 连接，预热结果不应决定启动资格。
     pub async fn warm_connection(&self) -> Result<()> {
         let started = Instant::now();
-        let result = self.client.head_bucket().bucket(&self.bucket).send().await.map_err(s3_error);
+        let result = self
+            .client
+            .send(Method::HEAD, self.client.url(""), None, Body::Empty)
+            .await
+            .and_then(require_success);
         record_operation("head_bucket_warmup", started, result.is_ok());
         result?;
         Ok(())
@@ -257,17 +230,16 @@ impl S3Storage {
     /// 路径非法返回 [`Error::PathError`]，对象不存在返回 [`Error::NotFound`]，其余 GET 或正文读取失败返回 [`Error::S3`]。
     pub async fn read<P: AsRef<Path>>(&self, path: P) -> Result<Vec<u8>> {
         let key = self.object_key(path.as_ref())?;
-        self.read_key(key).await
+        self.read_key(&key).await
     }
 
-    async fn read_key(&self, key: String) -> Result<Vec<u8>> {
-        let stream = self.read_key_stream(key).await?;
+    async fn read_key(&self, key: &str) -> Result<Vec<u8>> {
+        let response = self.get_object(key).await?;
 
         let started = Instant::now();
-        let body = stream.collect().await.map_err(s3_error);
+        let body = response.bytes().await.map_err(Error::http);
         record_operation("get_object_body", started, body.is_ok());
-        let body = body?;
-        Ok(body.into_bytes().to_vec())
+        Ok(body?.to_vec())
     }
 
     /// 按相对对象路径和已登记指纹复用不可变对象的完整字节，减少对重复下载的 GET 请求。
@@ -291,7 +263,7 @@ impl S3Storage {
             return Ok(bytes);
         }
 
-        let bytes = self.read_key(key.clone()).await?;
+        let bytes = self.read_key(&key).await?;
         // 缓存锁中毒不改变原对象读取的成功结果。
         if let Ok(mut cache) = self.content_cache.lock() {
             cache.insert_if_current(generation, key, fingerprint.to_string(), &bytes, Instant::now());
@@ -304,31 +276,28 @@ impl S3Storage {
     ///
     /// # Errors
     /// 路径非法返回 [`Error::PathError`]，对象不存在返回 [`Error::NotFound`]，其他 GET 失败返回 [`Error::S3`]。
-    pub async fn read_stream<P: AsRef<Path>>(&self, path: P) -> Result<ByteStream> {
+    pub async fn read_stream<P: AsRef<Path>>(
+        &self,
+        path: P,
+    ) -> Result<impl Stream<Item = Result<Bytes>> + Send + Unpin> {
         let key = self.object_key(path.as_ref())?;
-        self.read_key_stream(key).await
+        Ok(self.get_object(&key).await?.bytes_stream().map_err(Error::http))
     }
 
-    async fn read_key_stream(&self, key: String) -> Result<ByteStream> {
+    async fn get_object(&self, key: &str) -> Result<Response> {
+        let mut url = self.client.url(key);
+        if let Some(uri) = original_image_uri(url.as_str())? {
+            url = Url::parse(&uri).map_err(|_| Error::invalid_object_read_url())?;
+        }
+
         let started = Instant::now();
-        let response = self
-            .client
-            .get_object()
-            .bucket(&self.bucket)
-            .key(key)
-            .customize()
-            .map_request(|mut request| {
-                if let Some(uri) = original_image_uri(request.uri())? {
-                    request.set_uri(uri).map_err(s3_error)?;
-                }
-                Ok::<_, Error>(request)
-            })
-            .send()
-            .await
-            .map_err(get_error);
-        record_operation("get_object_headers", started, response.is_ok());
-        let response = response?;
-        Ok(response.body)
+        let result = self.client.send(Method::GET, url, None, Body::Empty).await;
+        let result = match result {
+            Ok(response) => require_object(response, "NoSuchKey").await,
+            Err(error) => Err(error),
+        };
+        record_operation("get_object_headers", started, result.is_ok());
+        result
     }
 
     /// 在浏览器开始直传大文件前，为相对对象路径创建上传会话，可指定最终对象的 MIME 类型。
@@ -342,20 +311,18 @@ impl S3Storage {
         content_type: Option<&str>,
     ) -> Result<String> {
         let key = self.object_key(path.as_ref())?;
-        let mut request = self.client.create_multipart_upload().bucket(&self.bucket).key(key);
-        if let Some(content_type) = content_type {
-            request = request.content_type(content_type);
-        }
-
-        let response = request.send().await.map_err(s3_error)?;
-        response.upload_id().map(str::to_string).ok_or_else(Error::missing_multipart_upload_id)
+        let mut url = self.client.url(&key);
+        url.query_pairs_mut().append_pair("uploads", "");
+        let response = self.client.send(Method::POST, url, content_type, Body::Empty).await?;
+        let body = require_success(response)?.text().await.map_err(Error::http)?;
+        multipart::upload_id(&body)
     }
 
     /// 上传会话建立后，为指定分片签发有时限的 PUT 地址；浏览器应直接上传，不附加应用鉴权头。
     /// 对象存储桶的跨域策略须暴露响应 `ETag`，浏览器才能将分片凭据交回服务端用于合并。
     ///
     /// # Errors
-    /// 路径非法返回 [`Error::PathError`]；序号不在 1～10000、有效期不被 SDK 接受或签名失败时返回 [`Error::S3`]。
+    /// 路径非法返回 [`Error::PathError`]；序号不在 1～10000、有效期超出 1 秒至 7 天或签名失败时返回 [`Error::S3`]。
     pub async fn presign_upload_part<P: AsRef<Path>>(
         &self,
         path: P,
@@ -365,21 +332,17 @@ impl S3Storage {
     ) -> Result<String> {
         validate_part_number(part_number)?;
         let key = self.object_key(path.as_ref())?;
-        let config = PresigningConfig::expires_in(expires_in).map_err(Error::invalid_presign_expiry)?;
+        if !(Duration::from_secs(1)..=Duration::from_secs(604_800)).contains(&expires_in) {
+            return Err(Error::invalid_presign_expiry());
+        }
 
-        let presigned = self
-            .client
-            .upload_part()
-            .bucket(&self.bucket)
-            .key(key)
-            .upload_id(upload_id)
-            .part_number(part_number)
-            // 空体仅用于签名占位，不产生网络体。
-            .body(ByteStream::from_static(b""))
-            .presigned(config)
-            .await
-            .map_err(s3_error)?;
-        Ok(presigned.uri().to_string())
+        let mut url = self.client.url(&key);
+        url.query_pairs_mut()
+            .append_pair("partNumber", &part_number.to_string())
+            .append_pair("uploadId", upload_id);
+        let request =
+            self.client.request(Method::PUT, url, None, SignableBody::UnsignedPayload, Some(expires_in))?;
+        Ok(request.uri().to_string())
     }
 
     /// 浏览器上传全部分片后，使用上传 ID 和各分片的 ETag 将它们合并为最终对象。
@@ -400,43 +363,31 @@ impl S3Storage {
         self.invalidate_content(&key);
 
         let started = Instant::now();
-        let completed = parts
-            .into_iter()
-            .map(|part| {
-                CompletedPart::builder().part_number(part.part_number).e_tag(part.normalized_etag()).build()
-            })
-            .collect::<Vec<_>>();
-        let upload = CompletedMultipartUpload::builder().set_parts(Some(completed)).build();
-
-        let result = self
-            .client
-            .complete_multipart_upload()
-            .bucket(&self.bucket)
-            .key(&key)
-            .upload_id(upload_id)
-            .multipart_upload(upload)
-            .send()
-            .await
-            .map_err(s3_error);
+        let result = self.complete_upload(&key, upload_id, &parts).await;
 
         self.invalidate_content(&key);
         record_operation("complete_multipart_upload", started, result.is_ok());
-        result?;
-        Ok(())
+        result
+    }
+
+    async fn complete_upload(&self, key: &str, upload_id: &str, parts: &[UploadedPart]) -> Result<()> {
+        let body = multipart::complete_request(parts)?;
+        let mut url = self.client.url(key);
+        url.query_pairs_mut().append_pair("uploadId", upload_id);
+        let response =
+            self.client.send(Method::POST, url, Some("application/xml"), Body::Bytes(&body)).await?;
+        let body = require_success(response)?.text().await.map_err(Error::http)?;
+        multipart::completed(&body)
     }
 
     /// 直传流程放弃或无法继续时按相对路径和上传 ID 取消会话，清理存储侧已上传但未合并的分片。
     /// 路径非法返回 [`Error::PathError`]，取消请求失败返回 [`Error::S3`]。
     pub async fn abort_multipart_upload<P: AsRef<Path>>(&self, path: P, upload_id: &str) -> Result<()> {
         let key = self.object_key(path.as_ref())?;
-        self.client
-            .abort_multipart_upload()
-            .bucket(&self.bucket)
-            .key(key)
-            .upload_id(upload_id)
-            .send()
-            .await
-            .map_err(s3_error)?;
+        let mut url = self.client.url(&key);
+        url.query_pairs_mut().append_pair("uploadId", upload_id);
+        let response = self.client.send(Method::DELETE, url, None, Body::Empty).await?;
+        require_object(response, "NoSuchUpload").await?;
         Ok(())
     }
 
@@ -449,16 +400,14 @@ impl S3Storage {
         let key = self.object_key(path.as_ref())?;
         self.invalidate_content(&key);
 
-        match self.client.head_object().bucket(&self.bucket).key(&key).send().await {
-            Ok(_) => {},
-            Err(error) if error.as_service_error().is_some_and(HeadObjectError::is_not_found) => {
-                return Err(Error::NotFound);
-            },
-            Err(error) => return Err(s3_error(error)),
+        let url = self.client.url(&key);
+        let response = self.client.send(Method::HEAD, url.clone(), None, Body::Empty).await?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Err(Error::NotFound);
         }
+        require_success(response)?;
 
-        let result =
-            self.client.delete_object().bucket(&self.bucket).key(&key).send().await.map_err(s3_error);
+        let result = self.client.send(Method::DELETE, url, None, Body::Empty).await.and_then(require_success);
 
         self.invalidate_content(&key);
         result?;
@@ -477,23 +426,6 @@ impl S3Storage {
         let path = object_key_path(path)?;
         Ok(self.key_prefix.as_ref().map(|prefix| format!("{prefix}/{path}")).unwrap_or(path))
     }
-
-    #[cfg(test)]
-    /// 用可控 AWS SDK 客户端构造测试实例。
-    fn from_client(
-        client: Client,
-        bucket: &str,
-        key_prefix: Option<&str>,
-        public_base_url_value: &str,
-    ) -> Result<Self> {
-        Ok(Self {
-            client,
-            bucket: bucket.to_string(),
-            key_prefix: normalize_prefix(key_prefix.map(str::to_owned))?,
-            public_base_url: public_base_url(public_base_url_value)?,
-            content_cache: Arc::new(Mutex::new(ContentCache::default())),
-        })
-    }
 }
 
 // S3 请求或正文读取结束后记录该阶段的耗时和成功状态，不记录内容、对象键、签名或凭证。
@@ -506,7 +438,7 @@ fn record_operation(operation: &str, started: Instant, success: bool) {
     );
 }
 
-// 创建 SDK 客户端前检查 bucket、签名参数、显式端点和公开基址，避免将配置错误拖到首次请求才发现。
+// 创建客户端前检查 bucket、签名参数、显式端点和公开基址，避免将配置错误拖到首次请求才发现。
 // 解析出的公开基址供后续拼接对象 URL；配置不合法返回 InvalidConfig。
 fn validate_config(config: &S3StorageConfig) -> Result<Url> {
     for (name, value) in [
@@ -571,7 +503,7 @@ fn public_base_url(value: &str) -> Result<Url> {
     Ok(url)
 }
 
-// 创建 SDK 客户端前确认自定义端点有可连接的主机以及 HTTP(S) 协议；不套用公开基址额外的限制。
+// 创建客户端前确认自定义端点有可连接的主机以及 HTTP(S) 协议；不套用公开基址额外的限制。
 fn is_valid_endpoint(endpoint: &str) -> bool {
     let Ok(url) = Url::parse(endpoint) else {
         return false;
@@ -579,22 +511,36 @@ fn is_valid_endpoint(endpoint: &str) -> bool {
     is_http_scheme(&url) && url.host_str().is_some_and(|host| !host.is_empty())
 }
 
-// 将 SDK 请求和正文读取的通用失败归到存储错误，调用方无需依赖底层 SDK 错误类型。
-fn s3_error(error: impl std::fmt::Display) -> Error {
-    Error::S3(error.to_string())
+fn require_success(response: Response) -> Result<Response> {
+    let status = response.status();
+    if !status.is_success() {
+        return Err(Error::http_status(status));
+    }
+    Ok(response)
 }
 
-// 读取对象时单独识别 GetObject 的 NoSuchKey，让业务方区分对象缺失和其他 S3 故障。
-fn get_error<R>(error: SdkError<GetObjectError, R>) -> Error {
-    if error.as_service_error().is_some_and(GetObjectError::is_no_such_key) {
-        return Error::NotFound;
+async fn require_object(response: Response, missing_code: &str) -> Result<Response> {
+    if response.status() != StatusCode::NOT_FOUND {
+        return require_success(response);
     }
-    s3_error(error)
+    let body = response.text().await.map_err(Error::http)?;
+    if multipart::has_error_code(&body, missing_code) {
+        return Err(Error::NotFound);
+    }
+    Err(Error::http_status(StatusCode::NOT_FOUND))
 }
 
 #[cfg(test)]
 mod tests {
-    use aws_smithy_http_client::test_util::{CaptureRequestReceiver, capture_request};
+    use std::collections::VecDeque;
+    use std::net::SocketAddr;
+
+    use axum::Router;
+    use axum::body::{Body as HttpBody, to_bytes};
+    use axum::extract::Request;
+    use tokio::net::TcpListener;
+    use tokio::sync::mpsc;
+    use tokio::task::JoinHandle;
 
     use super::*;
 
@@ -602,51 +548,74 @@ mod tests {
     const TEST_PREFIX: &str = "tenant-a/uploads";
     const TEST_PUBLIC_BASE_URL: &str = "https://cdn.example.com/assets";
 
-    /// 构造带固定测试端点的存储与请求捕获器，各用例只传差异参数。
-    fn test_storage(
-        bucket: &str,
-        key_prefix: Option<&str>,
-        public_base_url: &str,
-    ) -> (S3Storage, CaptureRequestReceiver) {
-        let (http_client, receiver) = capture_request(None);
-        let sdk_config = Config::builder()
-            .behavior_version_latest()
-            .credentials_provider(test_credentials())
-            .region(Region::new("us-east-1"))
-            .endpoint_url("https://s3.example.com")
-            .force_path_style(true)
-            .http_client(http_client)
-            .build();
-        let storage =
-            S3Storage::from_client(Client::from_conf(sdk_config), bucket, key_prefix, public_base_url)
-                .expect("测试存储必须构造成功");
-        (storage, receiver)
+    struct MockS3 {
+        addr: SocketAddr,
+        requests: mpsc::UnboundedReceiver<http::Request<Bytes>>,
+        task: JoinHandle<()>,
     }
 
-    // 默认带键前缀的测试存储，覆盖多数用例的同一 bucket 与 CDN。
-    fn test_storage_with_prefix() -> (S3Storage, CaptureRequestReceiver) {
-        test_storage(TEST_BUCKET, Some(TEST_PREFIX), TEST_PUBLIC_BASE_URL)
+    impl MockS3 {
+        async fn start(responses: &[(StatusCode, &'static str)]) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let responses = Arc::new(Mutex::new(VecDeque::from(responses.to_vec())));
+            let (sender, requests) = mpsc::unbounded_channel();
+            let app = Router::new().fallback(move |request: Request| {
+                let sender = sender.clone();
+                let responses = responses.clone();
+                async move {
+                    let (parts, body) = request.into_parts();
+                    let body = to_bytes(body, 1024 * 1024).await.unwrap();
+                    sender.send(http::Request::from_parts(parts, body)).unwrap();
+                    let (status, body) =
+                        responses.lock().unwrap().pop_front().unwrap_or((StatusCode::OK, ""));
+                    http::Response::builder().status(status).body(HttpBody::from(body)).unwrap()
+                }
+            });
+            let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            Self { addr, requests, task }
+        }
+
+        fn request(&mut self) -> http::Request<Bytes> {
+            self.requests.try_recv().expect("应捕获一个 S3 请求")
+        }
     }
 
-    // 不带键前缀的测试存储，供路径与分片校验用例使用。
-    fn test_storage_without_prefix() -> (S3Storage, CaptureRequestReceiver) {
-        test_storage(TEST_BUCKET, None, "https://cdn.example.com")
+    impl Drop for MockS3 {
+        fn drop(&mut self) {
+            self.task.abort();
+        }
     }
 
-    // 捕获真实 SDK 生成的 PUT，验证 bucket 和前缀正确，并确保上传正文与已校验 MIME 原样送出。
+    fn test_config() -> S3StorageConfig {
+        S3StorageConfig::new(
+            TEST_BUCKET,
+            "us-east-1",
+            "test-access-key",
+            "test-secret-key",
+            TEST_PUBLIC_BASE_URL,
+        )
+        .with_key_prefix(TEST_PREFIX)
+        .with_force_path_style(true)
+    }
+
+    async fn test_storage(responses: &[(StatusCode, &'static str)]) -> (S3Storage, MockS3) {
+        let mock = MockS3::start(responses).await;
+        let storage = S3Storage::new(test_config().with_endpoint(format!("http://{}", mock.addr))).unwrap();
+        (storage, mock)
+    }
+
+    // 捕获客户端生成的 PUT，验证 bucket 和前缀正确，并确保上传正文与已校验 MIME 原样送出。
     #[tokio::test]
     async fn saves_object_with_configured_prefix() -> Result<()> {
-        let (storage, request_receiver) = test_storage_with_prefix();
+        let (storage, mut mock) = test_storage(&[]).await;
 
         storage.save_with_content_type("images/example.png", b"image-bytes", Some("image/png")).await?;
 
-        let request = request_receiver.expect_request();
+        let request = mock.request();
         assert_eq!(request.method(), "PUT");
-        assert_eq!(
-            request.uri(),
-            "https://s3.example.com/erp-assets/tenant-a/uploads/images/example.png?x-id=PutObject"
-        );
-        assert_eq!(request.body().bytes(), Some(b"image-bytes".as_slice()));
+        assert_eq!(request.uri().path(), "/erp-assets/tenant-a/uploads/images/example.png");
+        assert_eq!(request.body().as_ref(), b"image-bytes");
         assert_eq!(request.headers().get("content-type").unwrap(), "image/png");
         Ok(())
     }
@@ -654,47 +623,75 @@ mod tests {
     // 以捕获的 GET 确认读取沿用保存时的 bucket 和键前缀，不会查到另一个对象。
     #[tokio::test]
     async fn reads_object_with_configured_prefix() -> Result<()> {
-        let (storage, request_receiver) = test_storage_with_prefix();
+        let (storage, mut mock) = test_storage(&[]).await;
 
         let content = storage.read("images/example.png").await?;
 
-        let request = request_receiver.expect_request();
+        let request = mock.request();
         assert!(content.is_empty());
         assert_eq!(request.method(), "GET");
-        assert_eq!(
-            request.uri(),
-            "https://s3.example.com/erp-assets/tenant-a/uploads/images/example.png?x-id=GetObject"
-        );
+        assert_eq!(request.uri().path(), "/erp-assets/tenant-a/uploads/images/example.png");
         Ok(())
     }
 
-    // 验证真实 SDK 生成的 COS GET 同时带授权头和原图参数，且保留对象路径的百分号编码。
+    #[tokio::test]
+    async fn maps_only_missing_keys_to_not_found() -> Result<()> {
+        let (storage, _mock) = test_storage(&[
+            (StatusCode::NOT_FOUND, "<Error><Code>NoSuchKey</Code></Error>"),
+            (StatusCode::NOT_FOUND, "<Error><Code>NoSuchBucket</Code></Error>"),
+        ])
+        .await;
+
+        assert!(matches!(storage.read("missing.jpg").await, Err(Error::NotFound)));
+        assert!(matches!(storage.read("missing.jpg").await, Err(Error::S3(_))));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn retries_stream_upload_from_start_and_reads_it_as_chunks() -> Result<()> {
+        use std::io::Write;
+
+        let (storage, mut mock) = test_storage(&[
+            (StatusCode::SERVICE_UNAVAILABLE, ""),
+            (StatusCode::OK, ""),
+            (StatusCode::OK, "workbook"),
+        ])
+        .await;
+        let mut file = tempfile::NamedTempFile::new()?;
+        file.write_all(b"workbook")?;
+        storage.save_file_with_content_type("imports/中 文+%.xlsx", file.path(), None).await?;
+
+        for _ in 0..2 {
+            let put = mock.request();
+            assert_eq!(put.method(), Method::PUT);
+            assert_eq!(
+                put.uri().path(),
+                "/erp-assets/tenant-a/uploads/imports/%E4%B8%AD%20%E6%96%87%2B%25.xlsx"
+            );
+            assert_eq!(put.headers()["content-length"], "8");
+            assert_eq!(put.body().as_ref(), b"workbook");
+        }
+        let chunks: Vec<Bytes> = storage.read_stream("imports/中 文+%.xlsx").await?.try_collect().await?;
+        assert_eq!(chunks.concat(), b"workbook");
+        Ok(())
+    }
+
+    // COS 原图参数参与签名，且请求保留对象路径的百分号编码。
     #[tokio::test]
     async fn reads_cos_original_image_with_signed_query() -> Result<()> {
-        let (http_client, receiver) = capture_request(None);
-        let sdk_config = Config::builder()
-            .behavior_version_latest()
-            .credentials_provider(test_credentials())
-            .region(Region::new("ap-guangzhou"))
-            .endpoint_url("https://cos.ap-guangzhou.myqcloud.com")
-            .force_path_style(true)
-            .http_client(http_client)
-            .build();
-        let storage = S3Storage::from_client(
-            Client::from_conf(sdk_config),
-            TEST_BUCKET,
-            Some(TEST_PREFIX),
-            TEST_PUBLIC_BASE_URL,
-        )?;
+        let mut mock = MockS3::start(&[]).await;
+        let host = "cos.ap-guangzhou.myqcloud.com";
+        let mut config = test_config().with_endpoint(format!("http://{host}:{}", mock.addr.port()));
+        config.region = "ap-guangzhou".into();
+        let mut storage = S3Storage::new(config)?;
+        storage.client.resolve_test_host(host, mock.addr)?;
 
         storage.read_immutable("receipts/bank copy.png", "registered-fingerprint").await?;
 
-        let request = receiver.expect_request();
+        let request = mock.request();
         assert_eq!(request.method(), "GET");
-        assert_eq!(
-            request.uri(),
-            "https://cos.ap-guangzhou.myqcloud.com/erp-assets/tenant-a/uploads/receipts/bank%20copy.png?x-id=GetObject&ci-process=originImage"
-        );
+        assert_eq!(request.uri().path(), "/erp-assets/tenant-a/uploads/receipts/bank%20copy.png");
+        assert_eq!(request.uri().query(), Some("ci-process=originImage"));
         assert!(request.headers().get("authorization").is_some());
         Ok(())
     }
@@ -702,21 +699,22 @@ mod tests {
     // 先确认成功读取发出 GET，再用同一指纹重读，并检查缓存入口仍拒绝含父目录的路径。
     #[tokio::test]
     async fn immutable_content_reuses_only_a_successful_get() -> Result<()> {
-        let (storage, request_receiver) = test_storage_with_prefix();
+        let (storage, mut mock) = test_storage(&[]).await;
         assert_eq!(storage.read_immutable("images/private.png", "current-hmac").await?, Vec::<u8>::new());
-        let request = request_receiver.expect_request();
+        let request = mock.request();
         assert_eq!(request.method(), "GET");
         assert_eq!(storage.read_immutable("images/private.png", "current-hmac").await?, Vec::<u8>::new());
 
         let rejected = storage.read_immutable("../images/private.png", "current-hmac").await;
         assert!(matches!(rejected, Err(Error::PathError(_))));
+        assert!(mock.requests.try_recv().is_err());
         Ok(())
     }
 
     // 预填同键旧字节，验证转移所有权的上传发送新正文，并在请求结束后不再命中旧缓存。
     #[tokio::test]
     async fn owned_upload_invalidates_previous_content() -> Result<()> {
-        let (storage, request_receiver) = test_storage_with_prefix();
+        let (storage, mut mock) = test_storage(&[]).await;
         let key = storage.object_key(Path::new("images/private.png"))?;
         storage.content_cache.lock().unwrap().insert(key.clone(), "old".into(), b"old", Instant::now());
 
@@ -724,9 +722,9 @@ mod tests {
             .save_owned_with_content_type("images/private.png", b"new".to_vec(), Some("image/png"))
             .await?;
 
-        let request = request_receiver.expect_request();
+        let request = mock.request();
         assert_eq!(request.method(), "PUT");
-        assert_eq!(request.body().bytes(), Some(b"new".as_slice()));
+        assert_eq!(request.body().as_ref(), b"new");
         assert_eq!(storage.content_cache.lock().unwrap().read(&key, "old", Instant::now()), None);
         Ok(())
     }
@@ -734,7 +732,9 @@ mod tests {
     // 验证公开 CDN 地址保留基址路径和对象键前缀，并按路径段编码中文和空格。
     #[test]
     fn builds_public_url_from_complete_object_key() -> Result<()> {
-        let (storage, _) = test_storage(TEST_BUCKET, Some(TEST_PREFIX), "https://cdn.example.com/assets/");
+        let mut config = test_config();
+        config.public_base_url.push('/');
+        let storage = S3Storage::new(config)?;
 
         let url = storage.public_url("images/中 文.png")?;
         assert_eq!(url, "https://cdn.example.com/assets/tenant-a/uploads/images/%E4%B8%AD%20%E6%96%87.png");
@@ -744,7 +744,7 @@ mod tests {
     // 验证上传入口拒绝含父目录的路径，防止绕过对象键的相对路径约定。
     #[tokio::test]
     async fn rejects_parent_directory_object_key() -> Result<()> {
-        let (storage, _) = test_storage_without_prefix();
+        let storage = S3Storage::new(test_config())?;
         let result = storage.save_with_content_type("../escaped.txt", b"escaped", None).await;
         assert!(matches!(result, Err(Error::PathError(_))));
         Ok(())
@@ -785,79 +785,123 @@ mod tests {
         assert!(config.session_token.is_none());
     }
 
-    // 捕获分片初始化的 POST，确认直传会话与普通上传使用相同的对象键前缀。
-    #[tokio::test]
-    async fn creates_multipart_upload_with_configured_prefix() -> Result<()> {
-        let (storage, request_receiver) = test_storage_with_prefix();
+    #[test]
+    fn builds_default_virtual_host_and_custom_ip_path_style() -> Result<()> {
+        let config = test_config().with_force_path_style(false);
+        let storage = S3Storage::new(config.clone())?;
+        assert_eq!(
+            storage.client.url("path/file").as_str(),
+            "https://erp-assets.s3.us-east-1.amazonaws.com/path/file"
+        );
 
-        let _ = storage.create_multipart_upload("imports/req-1.xlsx", Some("application/octet-stream")).await;
-
-        let request = request_receiver.expect_request();
-        assert_eq!(request.method(), "POST");
-        assert!(request.uri().contains("tenant-a/uploads/imports/req-1.xlsx"));
-        assert!(request.uri().contains("uploads"));
+        let storage = S3Storage::new(config.with_endpoint("http://127.0.0.1:9000/api"))?;
+        assert_eq!(
+            storage.client.url("path/file").as_str(),
+            "http://127.0.0.1:9000/api/erp-assets/path/file"
+        );
         Ok(())
     }
 
-    // 捕获合并分片的 POST 正文，确认浏览器返回的带引号 ETag 不会以引号写入合并 XML。
+    // 捕获分片初始化的 POST，确认直传会话与普通上传使用相同的对象键前缀。
     #[tokio::test]
-    async fn completes_multipart_upload_without_etag_quotes() -> Result<()> {
-        let (storage, request_receiver) = test_storage_with_prefix();
+    async fn creates_multipart_upload_with_configured_prefix() -> Result<()> {
+        let (storage, mut mock) = test_storage(&[(
+            StatusCode::OK,
+            "<InitiateMultipartUploadResult><UploadId>upload-id</UploadId></InitiateMultipartUploadResult>",
+        )])
+        .await;
 
-        // 空 200 模拟无法解析合并响应 XML，仅断言请求体；成功语义由校验测试覆盖。
+        let upload_id =
+            storage.create_multipart_upload("imports/req-1.xlsx", Some("application/octet-stream")).await?;
+
+        let request = mock.request();
+        assert_eq!(upload_id, "upload-id");
+        assert_eq!(request.method(), "POST");
+        assert_eq!(request.uri().path(), "/erp-assets/tenant-a/uploads/imports/req-1.xlsx");
+        assert_eq!(request.uri().query(), Some("uploads="));
+        assert_eq!(request.headers()["content-type"], "application/octet-stream");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn completes_multipart_upload_with_explicit_parts_and_escaped_etags() -> Result<()> {
+        let (storage, mut mock) = test_storage(&[(
+            StatusCode::OK,
+            r#"<CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><ETag>result</ETag></CompleteMultipartUploadResult>"#,
+        )])
+        .await;
+
         storage
             .complete_multipart_upload(
                 "imports/req-1.xlsx",
                 "upload-id",
-                vec![UploadedPart { part_number: 1, etag: "\"etag-1\"".to_string() }],
+                vec![UploadedPart { part_number: 3, etag: "\"etag&3\"".to_string() }],
             )
-            .await
-            .ok();
+            .await?;
 
-        let request = request_receiver.expect_request();
+        let request = mock.request();
         assert_eq!(request.method(), "POST");
-        let body = request
-            .body()
-            .bytes()
-            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
-            .unwrap_or_default();
-        assert!(body.contains("<ETag>etag-1</ETag>"));
-        assert!(!body.contains("&quot;"));
+        let body = std::str::from_utf8(request.body()).unwrap();
+        assert!(body.contains("<PartNumber>3</PartNumber>"));
+        assert!(body.contains("<ETag>etag&amp;3</ETag>"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn rejects_complete_error_inside_success_status() -> Result<()> {
+        let (storage, mut mock) =
+            test_storage(&[(StatusCode::OK, " \n<Error><Code>InvalidPart</Code></Error>")]).await;
+        let result = storage
+            .complete_multipart_upload(
+                "imports/req-1.xlsx",
+                "upload-id",
+                vec![UploadedPart { part_number: 1, etag: "etag-1".to_string() }],
+            )
+            .await;
+        assert!(matches!(result, Err(Error::S3(_))));
+        assert_eq!(mock.request().method(), Method::POST);
         Ok(())
     }
 
     // 捕获取消会话的 DELETE，确认清理的是带配置前缀的目标对象所对应的分片。
     #[tokio::test]
     async fn aborts_multipart_upload() -> Result<()> {
-        let (storage, request_receiver) = test_storage_with_prefix();
+        let (storage, mut mock) = test_storage(&[]).await;
 
         storage.abort_multipart_upload("imports/req-1.xlsx", "upload-id").await?;
 
-        let request = request_receiver.expect_request();
+        let request = mock.request();
         assert_eq!(request.method(), "DELETE");
-        assert!(request.uri().contains("tenant-a/uploads/imports/req-1.xlsx"));
+        assert_eq!(request.uri().path(), "/erp-assets/tenant-a/uploads/imports/req-1.xlsx");
+        assert_eq!(request.uri().query(), Some("uploadId=upload-id"));
         Ok(())
     }
 
-    // 在没有真实网络的 SDK 客户端上验证预签名地址绑定上传 ID 和分片号。
+    // 在本地验证预签名地址绑定上传 ID 和分片号。
     #[tokio::test]
     async fn presigns_upload_part_without_network() -> Result<()> {
-        let (storage, _) =
-            test_storage("erp-assets", Some("tenant-a/uploads"), "https://cdn.example.com/assets");
+        let mut config = test_config();
+        config.session_token = Some("temporary+/token".into());
+        let storage = S3Storage::new(config)?;
 
         let url = storage
             .presign_upload_part("imports/req-1.xlsx", "upload-id", 2, Duration::from_secs(7200))
             .await?;
 
-        assert!(url.contains("partNumber=2"));
-        assert!(url.contains("uploadId=upload-id"));
+        let query: std::collections::HashMap<_, _> =
+            Url::parse(&url).unwrap().query_pairs().into_owned().collect();
+        assert_eq!(query["partNumber"], "2");
+        assert_eq!(query["uploadId"], "upload-id");
+        assert_eq!(query["X-Amz-Security-Token"], "temporary+/token");
+        assert_eq!(query["X-Amz-SignedHeaders"], "host");
+        assert_eq!(query["X-Amz-Signature"].len(), 64);
         Ok(())
     }
 
     // 验证没有任何分片可提交的会话会在合并前被拒绝。
     #[tokio::test]
     async fn rejects_complete_with_empty_parts() -> Result<()> {
-        let (storage, _) = test_storage_without_prefix();
+        let storage = S3Storage::new(test_config())?;
         let result = storage.complete_multipart_upload("imports/req-1.xlsx", "upload-id", vec![]).await;
         assert!(matches!(result, Err(Error::S3(_))));
         Ok(())
@@ -866,17 +910,17 @@ mod tests {
     // 用序号 0 验证预签名不会为超出 S3 序号范围的分片生成 PUT 地址。
     #[tokio::test]
     async fn rejects_presign_with_invalid_part_number() -> Result<()> {
-        let (storage, _) = test_storage_without_prefix();
+        let storage = S3Storage::new(test_config())?;
         let result =
             storage.presign_upload_part("imports/req-1.xlsx", "upload-id", 0, Duration::from_secs(60)).await;
         assert!(matches!(result, Err(Error::S3(_))));
         Ok(())
     }
 
-    // 分别传入空白上传 ID、非法序号和空白 ETag，确认合并在本地拒绝，SDK 不发送任何请求。
+    // 分别传入空白上传 ID、非法序号和空白 ETag，确认合并在本地拒绝，客户端不发送任何请求。
     #[tokio::test]
     async fn rejects_complete_with_invalid_upload_id_or_parts() -> Result<()> {
-        let (storage, request_receiver) = test_storage_without_prefix();
+        let (storage, mut mock) = test_storage(&[]).await;
 
         let result = storage
             .complete_multipart_upload(
@@ -905,12 +949,7 @@ mod tests {
             .await;
         assert!(matches!(result, Err(Error::S3(_))));
 
-        request_receiver.expect_no_request();
+        assert!(mock.requests.try_recv().is_err());
         Ok(())
-    }
-
-    /// 返回仅用于捕获 SDK 请求的固定测试凭证。
-    fn test_credentials() -> Credentials {
-        Credentials::new("test-access-key", "test-secret-key", None, None, "storage-test")
     }
 }
