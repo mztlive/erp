@@ -263,7 +263,7 @@ mod tests {
     use erp_workflow::ErrorCode;
     use serde_json::Value;
 
-    use super::{ApprovalHttpError, TRACE_ID_HEADER, parse_version, status_of};
+    use super::{ApprovalHttpError, HttpError, TRACE_ID_HEADER, parse_version, status_of};
 
     #[test]
     fn version_parser_only_accepts_canonical_positive_decimal_strings() {
@@ -283,6 +283,20 @@ mod tests {
             axum::http::StatusCode::INTERNAL_SERVER_ERROR
         );
         assert_eq!(ErrorCode::ALL.len(), 22);
+    }
+
+    #[tokio::test]
+    async fn dedicated_approval_response_preserves_the_shared_error_contract() {
+        for code in ErrorCode::ALL {
+            let shared = HttpError::from(erp_workflow::Error::Coded(code));
+            let response = ApprovalHttpError::coded(code, "test".into(), None).into_response();
+            assert_eq!(response.status(), shared.http_status(), "{code:?}");
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["code"], shared.error_code(), "{code:?}");
+            assert_eq!(body["errorMessage"], shared.user_message(), "{code:?}");
+            assert_eq!(body["retryable"], shared.retryable(), "{code:?}");
+        }
     }
 
     #[tokio::test]

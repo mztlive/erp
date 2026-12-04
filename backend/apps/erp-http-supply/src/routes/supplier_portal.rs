@@ -5,12 +5,12 @@ use axum::routing::{get, post, put};
 use axum::{Extension, Router, middleware};
 use erp_permissions as permissions;
 
-use erp_http_platform::data_transfer as transfers;
 use crate::supplier_portal::{self, assets, auth, read, write};
 use erp_app::http::middleware::supplier_portal::authenticate_portal;
 use erp_app::http::permission_route;
 use erp_app::http::state::HttpState;
 use erp_app::http::upload;
+use erp_http_platform::data_transfer as transfers;
 
 /// 装配公开登录及逐请求重验身份的门户业务接口。
 /// 返回挂载于 `/supplier-portal` 的独立门户路由。

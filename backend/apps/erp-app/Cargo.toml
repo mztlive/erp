@@ -75,6 +75,3 @@ tracing = { workspace = true }
 tracing-opentelemetry = { workspace = true }
 uuid = { workspace = true }
 validator = { workspace = true }
-
-[dev-dependencies]
-erp-http-approvals = { workspace = true }

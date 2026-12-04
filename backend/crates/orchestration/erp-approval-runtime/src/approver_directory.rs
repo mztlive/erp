@@ -15,8 +15,7 @@ use erp_identity::service::organization::leader::applicant_leader;
 use erp_identity::{AccountSummary, AuthorizationService};
 use erp_permissions::approval_instance;
 use erp_read_models::returns_center::{
-    SalesReturnProcurementSource,
-    resolve_sales_return_procurement_source,
+    SalesReturnProcurementSource, resolve_sales_return_procurement_source,
 };
 use erp_workflow::ports::{
     ApproverDirectory, ApproverResolutionContext, DynamicResolutionOutcome, ResolvedApprover,

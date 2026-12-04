@@ -110,8 +110,10 @@ mod catalog_tests {
     #[test]
     fn generated_policy_whitelist_matches_the_frozen_baseline() {
         let expected: Vec<String> =
-            serde_json::from_str(include_str!("../../../erp-server/testdata/policy-permissions.json")).unwrap();
-        let actual: Vec<String> = erp_app::policy_permission_codes().iter().map(|code| (*code).to_string()).collect();
+            serde_json::from_str(include_str!("../../../erp-server/testdata/policy-permissions.json"))
+                .unwrap();
+        let actual: Vec<String> =
+            erp_app::policy_permission_codes().iter().map(|code| (*code).to_string()).collect();
         assert_eq!(actual, expected);
     }
 }

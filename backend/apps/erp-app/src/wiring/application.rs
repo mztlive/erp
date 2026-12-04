@@ -170,7 +170,8 @@ impl Application {
     pub fn dangaoshushu_runtime(&self) -> Option<Arc<DangaoshushuRuntime>> {
         self.external_connectors.dangaoshushu.clone()
     }
-    /// 用已建立的数据库、配置和对象存储创建组合根；未显式提供外部连接器时使用失败关闭实现。
+    /// 用失败关闭的外部连接器、审批动作和退货财务端口创建组合根。
+    /// 正式进程启动时通过 `new_with_connectors` 注入实际实现。
     pub fn new(db: Database, config: SafeConfig, storage: S3Storage) -> Self {
         Self::new_with_connectors(
             db,

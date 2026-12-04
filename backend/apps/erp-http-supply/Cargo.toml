@@ -44,6 +44,3 @@ tower = { workspace = true }
 tracing = { workspace = true }
 zune-core = { workspace = true }
 zune-jpeg = { workspace = true }
-
-[dev-dependencies]
-erp-server = { path = "../erp-server" }

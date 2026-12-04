@@ -8,7 +8,7 @@ use mongodb::bson::{deserialize_from_document, doc};
 use mongodb::error::{Error as MongoError, ErrorKind, WriteError, WriteFailure};
 use serde_json::{Value, json};
 
-use super::{Error, wiring_errors};
+use super::{Error, approval_message, wiring_errors};
 
 const INTERNAL_MESSAGE: &str = "系统暂时无法完成操作，请稍后重试；如仍失败，请联系支持人员";
 const UNKNOWN_MESSAGE: &str = "操作结果暂无法确认，请先查询当前状态，确认未处理后再决定是否重试";
@@ -316,14 +316,9 @@ const APPROVAL_CODES: [(ErrorCode, &str, u16, bool); 21] = [
 ];
 
 #[tokio::test]
-async fn all_workflow_codes_keep_http_contract_across_three_boundaries() {
+async fn workflow_codes_keep_the_shared_http_contract_across_providers() {
     for (code, text, status, retryable) in APPROVAL_CODES {
-        let dedicated =
-            erp_http_approvals::approval_instance::error::ApprovalHttpError::coded(code, "test".into(), None)
-                .into_response();
-        let bytes = to_bytes(dedicated.into_body(), usize::MAX).await.unwrap();
-        let body: Value = serde_json::from_slice(&bytes).unwrap();
-        let message = body["errorMessage"].as_str().unwrap();
+        let message = approval_message(code);
         for (boundary, error) in [
             ("workflow", Error::from(erp_workflow::Error::Coded(code))),
             ("process", Error::from(wiring_errors::Error::Coded(code))),

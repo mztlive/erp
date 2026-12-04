@@ -514,8 +514,6 @@ fn page_pipeline(mut prefix: Vec<Document>, filter: &SalesReturnCaseFilter) -> R
 
 #[cfg(test)]
 mod tests {
-    use mongodb::bson::{deserialize_from_slice, serialize_to_vec};
-
     use super::*;
 
     #[test]

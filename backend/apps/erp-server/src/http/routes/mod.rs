@@ -19,6 +19,8 @@ mod account;
 mod admin;
 mod party;
 mod public;
+#[cfg(test)]
+mod supplier_auth_tests;
 
 pub use erp_app::http::permission_route;
 

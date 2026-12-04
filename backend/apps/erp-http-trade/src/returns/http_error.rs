@@ -72,7 +72,8 @@ mod tests {
         let (status, json) = body(erp_reverse_flow::Error::Rbac("secret policy details".into())).await;
         assert_eq!(status, 500);
         assert!(!json.contains("secret policy details"));
-        let (status, json) = body(erp_reverse_flow::Error::NotFound("该订单不存在，请刷新后重试".into())).await;
+        let (status, json) =
+            body(erp_reverse_flow::Error::NotFound("该订单不存在，请刷新后重试".into())).await;
         assert_eq!(status, 404);
         assert!(json.contains("该订单不存在，请刷新后重试"));
         let (status, json) =

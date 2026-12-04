@@ -37,7 +37,8 @@ impl HttpState {
             notification_feed: NotificationFeed::default(),
         }
     }
-    /// 构造使用失败关闭连接器的 HTTP 状态。
+    /// 构造使用失败关闭的外部连接器、审批动作和退货财务端口的 HTTP 状态。
+    /// 正式进程启动时先装配实际端口，再通过 `from_application` 创建 HTTP 状态。
     pub fn new(db: Database, config: SafeConfig, storage: S3Storage) -> Self {
         Self::from_application(Application::new(db, config, storage))
     }

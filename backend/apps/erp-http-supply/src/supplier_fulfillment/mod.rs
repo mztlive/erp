@@ -242,9 +242,8 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
-    use erp_server::http::routes;
 
-    // 为供应商履约路由认证单测构造本地 HTTP 状态；请求应在任何数据库或对象存储访问前被拒绝。
+    // 为请求提取器单测构造本地 HTTP 状态；请求应在访问数据库或对象存储前被拒绝。
     fn state() -> HttpState {
         let settings = Config::from_toml_str(
             r#"
@@ -279,27 +278,6 @@ access_token = "test-token-123456"
         ))
         .unwrap();
         HttpState::new(db, SafeConfig::new(settings), storage)
-    }
-
-    #[tokio::test]
-    async fn refund_commands_require_authentication_before_supplier_or_financial_access() {
-        let app = routes::create(state());
-        for path in [
-            "/admin/supplier-fulfillment-orders/order/refund",
-            "/admin/supplier-fulfillment-orders/order/refund-facts",
-        ] {
-            let response = app
-                .clone()
-                .oneshot(
-                    Request::post(path)
-                        .header("content-type", "application/json")
-                        .body(Body::from("{}"))
-                        .unwrap(),
-                )
-                .await
-                .unwrap();
-            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-        }
     }
 
     #[tokio::test]
