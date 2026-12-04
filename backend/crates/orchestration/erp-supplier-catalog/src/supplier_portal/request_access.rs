@@ -1,4 +1,6 @@
-//! 内部材料事实适配；固定资格及来源规则由 identity 执行。
+//! 门户申请的统一材料授权入口与真实来源事实。
+
+mod material;
 
 use application_core::AuditActor;
 use erp_catalog::portal::{CatalogPortalExt, NewProductDraft};
@@ -12,10 +14,13 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use crate::Result;
+pub use material::material_facts_port;
+
 pub(super) struct RequestTarget {
     id: String,
+    version: u64,
     supplier: String,
-
+    offering: Option<String>,
     kind: RequestKind,
 }
 
@@ -30,7 +35,9 @@ impl RequestTarget {
     pub(super) fn offering(app: &OfferingApplication) -> Self {
         Self {
             id: app.base.id.clone(),
+            version: app.base.version,
             supplier: app.supplier_id.clone(),
+            offering: app.snapshot.target().map(|(id, _, _)| id.to_string()),
             kind: app.snapshot.material_kind(),
         }
     }
@@ -43,11 +50,23 @@ impl RequestTarget {
     //
     // 不执行 I/O。
     pub(super) fn new_product(draft: &NewProductDraft) -> Self {
-        Self { id: draft.base.id.clone(), supplier: draft.supplier_id.clone(), kind: RequestKind::NewProduct }
+        Self {
+            id: draft.base.id.clone(),
+            version: draft.base.version,
+            supplier: draft.supplier_id.clone(),
+            offering: None,
+            kind: RequestKind::NewProduct,
+        }
     }
 
     fn cooperation(app: &CooperationApplication) -> Self {
-        Self { id: app.base.id.clone(), supplier: app.supplier_id.clone(), kind: RequestKind::Cooperation }
+        Self {
+            id: app.base.id.clone(),
+            version: app.base.version,
+            supplier: app.supplier_id.clone(),
+            offering: None,
+            kind: RequestKind::Cooperation,
+        }
     }
 
     pub(super) fn kind_for_supplier(&self, supplier_id: Option<&str>) -> Option<RequestKind> {
@@ -99,8 +118,9 @@ mod tests {
     fn dispatch_kind_respects_portal_supplier_scope_and_retains_offering_subtype() {
         let target = RequestTarget {
             id: "request".into(),
+            version: 7,
             supplier: "supplier".into(),
-
+            offering: Some("offering".into()),
             kind: RequestKind::OfferingUpdate,
         };
         assert!(target.kind_for_supplier(Some("other")).is_none());

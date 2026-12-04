@@ -16,13 +16,23 @@ use erp_workflow::{WorkItem, WorkItemExt};
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::errors as authorization_errors;
+use super::errors::task_facts as authorization_errors;
 
-pub(super) struct TaskFacts {
-    pub db: Database,
-    pub items: Arc<dyn AccessFactsPort>,
-    pub financial: Arc<dyn AccessFactsPort>,
-    pub roots: BTreeMap<String, Arc<dyn AccessFactsPort>>,
+/// 构造工作项授权事实端口。业务来源端口以已经登记的资源为准。
+pub fn work_item_facts(
+    db: Database,
+    financial: Arc<dyn AccessFactsPort>,
+    roots: &[(String, Arc<dyn AccessFactsPort>)],
+) -> Arc<dyn AccessFactsPort> {
+    let items = erp_workflow::service::work_item::authorization_facts(db.clone());
+    Arc::new(TaskFacts { db, items, financial, roots: roots.iter().cloned().collect() })
+}
+
+struct TaskFacts {
+    db: Database,
+    items: Arc<dyn AccessFactsPort>,
+    financial: Arc<dyn AccessFactsPort>,
+    roots: BTreeMap<String, Arc<dyn AccessFactsPort>>,
 }
 
 #[async_trait]
@@ -98,7 +108,7 @@ impl TaskFacts {
             if OrderTaskSource::required_for(relation.object_kind)
                 && !RETURN_TASKS_WITHOUT_ORDER_SOURCE.contains(&task.work_item_type.as_str())
             {
-                let source = erp_approval_runtime::order_source::load(
+                let source = crate::order_source::load(
                     &self.db,
                     relation.object_kind,
                     &task.business_object_id,

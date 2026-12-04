@@ -1,8 +1,8 @@
 //! 审批实例的拥有领域实现绑定。
-mod sources;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use erp_approval_runtime::workflow::approval_subject_facts;
 use erp_identity::{AccessMapping, Result};
 use erp_permissions::{
     approval_instance, internal, inventory, payable, purchase_order, purchase_payment_request, receivable,
@@ -11,7 +11,6 @@ use erp_permissions::{
 use erp_workflow::authorization::approval_instances;
 use erp_workflow::authorization::approval_management::{ApprovalManagementMapping, ApprovalSourceFields};
 use mongodb::Database;
-use sources::SubjectFacts;
 
 use super::{FactsBindings, MappingBindings};
 
@@ -23,7 +22,7 @@ pub(super) fn bindings(
     roots: &FactsBindings,
     mappings: &MappingBindings,
 ) -> Result<(FactsBindings, MappingBindings)> {
-    let subjects = Arc::new(SubjectFacts::new(db.clone(), roots));
+    let subjects = approval_subject_facts(db.clone(), roots);
     let (facts, mapping) = approval_instances::bindings(db, subjects)?;
     let sources = source_mappings(mappings)?;
     let management = Arc::new(ApprovalManagementMapping::new(mapping.clone(), &sources, &source_fields())?);

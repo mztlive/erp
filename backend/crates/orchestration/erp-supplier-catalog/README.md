@@ -47,7 +47,7 @@
 
 [门户命令](src/supplier_portal/command.rs)使用真实供应商账号，事务内重验可写会话；内部命令先过固定入口资格，再解析真实目标、核对供应商范围。命令按账号、供应商、动作、幂等键和载荷绑定回执，匹配的回放只返回原结果。以[新品提报](src/supplier_portal/new_products.rs)为例：草稿提交为 `Pending` 时冻结本次提交并创建正式审核任务；审核通过后生成或复用商品和 SKU、写入供给、完成任务并标记 `Effective`，退回则完成本次任务并标记 `Returned`，撤回则联动撤回原任务。申请、业务事实、任务、回执和审计沿用同一事务。审核前复验申请、主题、任务版本及当前处理人；[审核回放](src/supplier_portal/tasks.rs)仍要求当前完整办理资格和任务与原申请的关联，并不要求已完成任务重新开放。
 
-[`supplier_portal_material:read/review`](src/supplier_portal/request_access.rs)（含按申请种类区分的动作）只验证内部材料的完整来源资格，不登记为 HTTP 路由或角色权限。调用方必须先证明任务、申请或素材入口资格，材料政策不能代替入口授权。应用注册[门户材料事实端口](../../../application/auth-wiring/src/suppliers/material.rs)，从拥有域读取真实申请、供应商及供给。identity 校验动作对应的申请种类、审核所需供应商状态和各来源的访问资格。[门户附件上传](../../../bin/http/supply/src/supplier_portal/assets.rs)由 HTTP 层检查文件并事务外写对象存储，[登记命令](src/supplier_portal/assets.rs)在事务内保存资产元数据、草稿引用、回执和审计。
+[`supplier_portal_material:read/review`](src/supplier_portal/request_access.rs)（含按申请种类区分的动作）只验证内部材料的完整来源资格，不登记为 HTTP 路由或角色权限。调用方必须先证明任务、申请或素材入口资格，材料政策不能代替入口授权。应用注册本库的[门户材料事实端口](src/supplier_portal/request_access/material.rs)，由适配器从拥有域读取真实申请、供应商及供给。identity 校验动作对应的申请种类、审核所需供应商状态和各来源的访问资格。[门户附件上传](../../../bin/http/supply/src/supplier_portal/assets.rs)由 HTTP 层检查文件并事务外写对象存储，[登记命令](src/supplier_portal/assets.rs)在事务内保存资产元数据、草稿引用、回执和审计。
 
 ### 来源媒体与后台运行
 

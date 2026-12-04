@@ -13,12 +13,15 @@ mod errors;
 pub mod finance;
 mod object_facts;
 mod purchase_responsibility;
+mod task_facts;
 mod task_subject;
 pub mod work_item_authorization;
 
 pub use crate::workflow_audit::WorkflowAudit;
+pub use approval_source::approval_subject_facts;
 pub use authorization::WorkflowAuth;
 pub use object_facts::WorkflowObjectFacts;
+pub use task_facts::work_item_facts;
 
 use crate::{ApprovalRuntime, ApprovalRuntimePort};
 

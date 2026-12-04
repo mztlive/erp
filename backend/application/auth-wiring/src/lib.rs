@@ -8,11 +8,11 @@ mod inquiries;
 mod master;
 mod sales;
 mod suppliers;
-mod tasks;
 
 use std::sync::Arc;
 
 use erp_approval_runtime::repository::task_detail::{TaskDetailSources, task_detail_mapping};
+use erp_approval_runtime::workflow::work_item_facts;
 use erp_finance::repository::invoice_grants::InvoiceGrantFacts;
 use erp_finance_posting::finance_posting::task_access::authorization_task_facts;
 use erp_identity::{AccessFactsPort, AccessMapping, AuthorizationService, Result, SharedRbacService};
@@ -101,9 +101,8 @@ fn runtime_bindings(
     mappings: &mut MappingBindings,
     financial: Arc<dyn AccessFactsPort>,
 ) -> Result<()> {
-    let items = work_items::authorization_facts(db.clone());
-    let roots = facts.iter().cloned().collect();
-    facts.push(("work_item".into(), Arc::new(tasks::TaskFacts { db: db.clone(), items, financial, roots })));
+    let task_facts = work_item_facts(db.clone(), financial, facts);
+    facts.push(("work_item".into(), task_facts));
     let task_mapping = work_items::authorization_mapping();
     let detail_mapping = task_detail_mapping(
         task_mapping.clone(),

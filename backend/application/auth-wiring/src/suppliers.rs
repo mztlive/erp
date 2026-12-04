@@ -6,13 +6,11 @@ use erp_permissions::{
 };
 use erp_supplier::authorization::bindings as supplier_bindings;
 use erp_supplier_catalog::supplier_catalog_adoption::preview_facts_port;
-mod connection;
-mod material;
-use connection::connection_facts_port;
+use erp_supplier_catalog::supplier_portal::material_facts_port;
+use erp_supplier_catalog::supply_governance::connection_facts_port;
 use erp_supplier_orders::supplier_deposits::deposit_bindings;
 use erp_supply::authorization::{facts as supply_facts, mapping as supply_mapping};
 use erp_supply::repository::supplier_api::connection_mapping;
-use material::material_facts_port;
 use mongodb::Database;
 
 use super::{FactsBindings, MappingBindings};

@@ -1,23 +1,15 @@
 //! 采购、选品和库存的事实及静态查询实现绑定，不声明权限政策。
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use async_trait::async_trait;
-use erp_identity::entity::authorization::{
-    AccessContext, FactValue, ObjectFacts, RelatedObjects, RelationKey,
-};
+use erp_approval_runtime::commerce_authorization::{inventory_objects, purchase_objects};
+use erp_identity::Result;
 use erp_identity::ports::{AccessFactsPort, AccessMapping};
-use erp_identity::{ResourceTargets, Result};
 use erp_inventory::InventoryAction;
-use erp_inventory::authorization::InventoryFacts;
 use erp_inventory::repository::inventory::authorization::InventoryMapping;
 use erp_permissions::{internal, inventory, purchase_order, sales_selection as selection};
-use erp_procurement::authorization::{PurchaseFacts, PurchaseMapping};
+use erp_procurement::authorization::PurchaseMapping;
 use erp_sales::repository::sales_selection::authorization::{SelectionFacts, SelectionMapping};
-use erp_workflow::DocumentRegistryExt;
-use erp_workflow::repository::prelude::*;
 use mongodb::Database;
-use persistence_core::Executor;
 
 use super::{FactsBindings, MappingBindings};
 
@@ -33,10 +25,9 @@ pub(super) fn bindings(
 ) -> Result<(FactsBindings, MappingBindings, Arc<dyn AccessMapping>)> {
     let purchase = purchase_mapping()?;
     let selections = Arc::new(SelectionFacts::new(db.clone(), customer_facts));
-    let inventory: Arc<dyn AccessFactsPort> =
-        Arc::new(InventoryObjects { inner: InventoryFacts::new(db.clone()), warehouses: warehouse_facts });
+    let inventory = inventory_objects(db.clone(), warehouse_facts);
     let mut facts: FactsBindings = vec![
-        ("purchase_order".into(), Arc::new(PurchaseObjects { db })),
+        ("purchase_order".into(), purchase_objects(db)),
         ("sales_selection_booklet".into(), selections.clone()),
         ("sales_selection_proposal".into(), selections),
     ];
@@ -96,81 +87,14 @@ fn inventory_mappings(warehouse: Arc<dyn AccessMapping>, mappings: &mut MappingB
     Ok(())
 }
 
-struct PurchaseObjects {
-    db: Database,
-}
-#[async_trait]
-impl AccessFactsPort for PurchaseObjects {
-    async fn load(
-        &self,
-        context: &AccessContext,
-        ids: &ResourceTargets,
-        executor: &mut dyn Executor,
-    ) -> Result<Vec<ObjectFacts>> {
-        let mut rows = PurchaseFacts::new(self.db.clone()).load(context, ids, executor).await?;
-        if !context.allows_history()? {
-            return Ok(rows);
-        }
-        let targets = ids.ids().iter().cloned().collect::<Vec<_>>();
-        let participants = self
-            .db
-            .document_participants()
-            .document_ids_in(context.actor.id(), &targets, executor)
-            .await?
-            .into_iter()
-            .collect::<BTreeSet<_>>();
-        for row in &mut rows {
-            participants_for(row, context.actor.id(), &participants);
-        }
-        Ok(rows)
-    }
-}
-
-fn participants_for(object: &mut ObjectFacts, actor: &str, participants: &BTreeSet<String>) {
-    object.collaborators = FactValue::Known(BTreeSet::new());
-    object.history_participants = FactValue::Known(if participants.contains(&object.id) {
-        [actor.into()].into()
-    } else {
-        BTreeSet::new()
-    });
-}
-
-struct InventoryObjects {
-    inner: InventoryFacts,
-    warehouses: Arc<dyn AccessFactsPort>,
-}
-
-#[async_trait]
-impl AccessFactsPort for InventoryObjects {
-    async fn load(
-        &self,
-        context: &AccessContext,
-        ids: &ResourceTargets,
-        executor: &mut dyn Executor,
-    ) -> Result<Vec<ObjectFacts>> {
-        let mut rows = self.inner.load(context, ids, executor).await?;
-        for row in &mut rows {
-            let FactValue::Known(Some(warehouse_id)) = &row.warehouse_id else { continue };
-            let targets = ResourceTargets::new(&[warehouse_id])?;
-            let source_context =
-                AccessContext { resource: "warehouse".into(), model: None, ..context.clone() };
-            let objects = self.warehouses.load(&source_context, &targets, executor).await?;
-            row.relations.insert(
-                RelationKey::parse("warehouse")?,
-                RelatedObjects { expected_ids: [warehouse_id.clone()].into(), objects },
-            );
-        }
-        Ok(rows)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use application_core::AuditActor;
     use erp_core::AccountKind;
     use erp_core::common::time::Instant;
-    use erp_identity::entity::authorization::AccessFact;
+    use erp_identity::entity::authorization::{AccessContext, AccessFact};
     use erp_identity::ports::QueryFragment;
+    use erp_workflow::DocumentRegistryExt;
     use mongodb::bson::doc;
 
     use super::*;
@@ -200,14 +124,5 @@ mod tests {
             pipeline[0].get_document("$match").unwrap().get_str("participant_user_id").unwrap(),
             "buyer"
         );
-    }
-
-    #[test]
-    fn participant_facts_do_not_turn_other_documents_or_empty_relations_into_history() {
-        let mut object = ObjectFacts { id: "purchase".into(), ..Default::default() };
-        participants_for(&mut object, "buyer", &["other".into()].into());
-        assert_eq!(object.history_participants, FactValue::Known(BTreeSet::new()));
-        participants_for(&mut object, "buyer", &["purchase".into()].into());
-        assert_eq!(object.history_participants, FactValue::Known(["buyer".into()].into()));
     }
 }

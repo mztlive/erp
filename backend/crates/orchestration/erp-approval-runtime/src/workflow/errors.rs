@@ -21,3 +21,37 @@ pub(super) mod purchase_responsibility {
 pub(super) fn approval_business_object_missing() -> erp_workflow::Error {
     erp_workflow::Error::NotFound("审批当前业务对象不存在".into())
 }
+
+pub(super) mod task_facts {
+    pub(crate) fn exact_task_missing() -> erp_identity::Error {
+        erp_identity::Error::NotFound("精确任务不存在".into())
+    }
+
+    pub(crate) fn task_source_missing() -> erp_identity::Error {
+        erp_identity::Error::NotFound("任务真实业务来源缺失".into())
+    }
+
+    pub(crate) fn task_source_relation_unregistered() -> erp_identity::Error {
+        erp_identity::Error::ValidationError("任务类型未登记真实业务关系".into())
+    }
+
+    pub(crate) fn approval_task_execution_reference_missing() -> erp_identity::Error {
+        erp_identity::Error::ValidationError("审批任务缺少实际执行引用".into())
+    }
+
+    pub(crate) fn approval_task_execution_missing() -> erp_identity::Error {
+        erp_identity::Error::NotFound("审批任务实际执行不存在".into())
+    }
+
+    pub(crate) fn task_source_facts_missing(resource: &str) -> erp_identity::Error {
+        erp_identity::Error::ValidationError(format!("任务真实来源缺少事实绑定：{resource}"))
+    }
+
+    pub(crate) fn order_task_source_missing() -> erp_identity::Error {
+        erp_identity::Error::NotFound("订单任务缺少权威业务来源".into())
+    }
+
+    pub(crate) fn task_subject_permission_mismatch() -> erp_identity::Error {
+        erp_identity::Error::ValidationError("任务类型或真实业务来源与本次权限不符".into())
+    }
+}

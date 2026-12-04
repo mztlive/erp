@@ -1,9 +1,41 @@
-//! 供应商资料命令视图的领域辅助函数。
+//! 供应商资料命令的附件校验和回执视图。
 //!
-//! 跨主体、附件与审计开启事务的创建与更新编排在 `erp-processes::supplier_profile`。
+//! 跨主体、附件与审计的创建与更新事务由 `erp-master-data::supplier_profile` 编排。
 
+use erp_core::ids::FileAssetId;
+use erp_support::{FileAssetExt, SensitivityClass};
+use mongodb::Database;
+use persistence_core::Executor;
+
+use crate::Result;
 use crate::dto::supplier::SupplierProfileMutationView;
-use crate::entity::supplier::SupplierProfileCommand;
+use crate::entity::supplier::{QualificationType, SupplierProfileCommand};
+use crate::error::messages::profile::{attachment_invalid, attachment_not_found};
+
+/// 核对资质附件的敏感级别。优先使用本次待登记附件的级别，否则沿原执行器查询既有资产。
+/// 附件不存在、级别不足或查询失败时返回错误。
+pub async fn ensure_qualification_attachment(
+    db: &Database,
+    qualification_type: QualificationType,
+    attachment_id: &FileAssetId,
+    pending_sensitivity: Option<SensitivityClass>,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let sensitivity = match pending_sensitivity {
+        Some(sensitivity) => sensitivity,
+        None => {
+            db.file_assets()
+                .find_by_id(attachment_id.as_ref(), executor)
+                .await?
+                .ok_or_else(attachment_not_found)?
+                .sensitivity_class
+        },
+    };
+    if !qualification_type.accepts_attachment_sensitivity(sensitivity) {
+        return Err(attachment_invalid());
+    }
+    Ok(())
+}
 
 /// 将命令实体转换为稳定 HTTP 结果。
 /// 返回与原 HTTP 契约一致的稳定业务视图。
@@ -25,12 +57,46 @@ mod tests {
     use std::str::FromStr;
 
     use erp_core::common::time::BusinessDate;
+    use erp_core::ids::FileAssetId;
+    use erp_support::SensitivityClass;
+    use mongodb::Client;
+    use persistence_core::{Executor, testing::SnapshotExecutor};
 
-    use super::command_view;
+    use super::{command_view, ensure_qualification_attachment};
+    use crate::Error;
     use crate::dto::supplier::SaveSupplierProfileRequest;
     use crate::entity::supplier::{
-        InvoiceType, ReconciliationCycle, SettlementMode, SupplierProfileCommand, SupplierProfileCommandData,
+        InvoiceType, QualificationType, ReconciliationCycle, SettlementMode, SupplierProfileCommand,
+        SupplierProfileCommandData,
     };
+
+    #[tokio::test]
+    async fn staged_attachment_is_validated_without_a_repository_read() {
+        let db = Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1")
+            .await
+            .unwrap()
+            .database("supplier_attachment_test");
+        let mut executor = SnapshotExecutor::default();
+        let snapshot = executor.boundary().unwrap();
+        let id = FileAssetId::new("pending-file");
+
+        assert!(matches!(
+            ensure_qualification_attachment(
+                &db, QualificationType::LegalPersonId, &id, Some(SensitivityClass::Sensitive), &mut executor,
+            ).await,
+            Err(Error::ValidationError(message)) if message == "资质附件敏感级别不足，请按敏感资料重新上传"
+        ));
+        ensure_qualification_attachment(
+            &db,
+            QualificationType::LegalPersonId,
+            &id,
+            Some(SensitivityClass::HighlySensitive),
+            &mut executor,
+        )
+        .await
+        .unwrap();
+        assert!(snapshot.is_current(&executor));
+    }
 
     #[test]
     fn command_replay_is_bound_to_supplier_and_fingerprint_stable() {

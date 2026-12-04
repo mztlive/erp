@@ -13,25 +13,13 @@ use erp_core::field_update::FieldUpdate;
 pub use erp_core::ids::{FileAssetId, SupplierAccountId, SupplierQualificationId};
 use erp_core::validation::{normalize_optional_text, normalize_required_text};
 use erp_core::{Error, Result};
+use erp_support::SensitivityClass;
 use serde::{Deserialize, Serialize};
 
 /// 证书编号最大长度。
 pub(super) const CERTIFICATE_NO_MAX_LEN: usize = 128;
 /// 发证机构最大长度。
 pub(super) const ISSUER_MAX_LEN: usize = 128;
-
-/// 资质附件的领域敏感级别。
-///
-/// 该值对象隔离文件资产域的持久化类型，仅表达资质规则需要的级别。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QualificationAttachmentSensitivity {
-    /// 一般资料。
-    General,
-    /// 敏感资料。
-    Sensitive,
-    /// 高敏感资料。
-    HighlySensitive,
-}
 
 /// 资质类型（§6.2：资质证照、合同、授权书、食品经营许可证、法人身份证等）。
 ///
@@ -123,15 +111,11 @@ impl QualificationType {
     /// 判断附件敏感级别是否满足该资质类型的最低要求。
     /// 法人身份证必须为高敏感；其他资质允许敏感或高敏感。
     /// 满足最低要求时返回 `true`。
-    pub fn accepts_attachment_sensitivity(self, actual: QualificationAttachmentSensitivity) -> bool {
+    pub fn accepts_attachment_sensitivity(self, actual: SensitivityClass) -> bool {
         if self == Self::LegalPersonId {
-            return actual == QualificationAttachmentSensitivity::HighlySensitive;
+            return actual == SensitivityClass::HighlySensitive;
         }
-        matches!(
-            actual,
-            QualificationAttachmentSensitivity::Sensitive
-                | QualificationAttachmentSensitivity::HighlySensitive
-        )
+        matches!(actual, SensitivityClass::Sensitive | SensitivityClass::HighlySensitive)
     }
 }
 
@@ -494,10 +478,11 @@ mod tests {
     use erp_core::common::time::BusinessDate;
     use erp_core::field_update::FieldUpdate;
     use erp_core::ids::{FileAssetId, SupplierAccountId, SupplierQualificationId};
+    use erp_support::SensitivityClass;
 
     use super::{
-        QualificationAttachmentSensitivity, QualificationStatus, QualificationType, SupplierQualification,
-        SupplierQualificationData, SupplierQualificationUpdate,
+        QualificationStatus, QualificationType, SupplierQualification, SupplierQualificationData,
+        SupplierQualificationUpdate,
     };
 
     fn qualification_data() -> SupplierQualificationData {
@@ -648,26 +633,18 @@ mod tests {
     // 验证附件敏感级别由资质类型决定，法人身份证要求高敏感。
     #[test]
     fn attachment_sensitivity_is_qualification_specific() {
+        assert!(QualificationType::Contract.accepts_attachment_sensitivity(SensitivityClass::Sensitive));
         assert!(
-            QualificationType::Contract
-                .accepts_attachment_sensitivity(QualificationAttachmentSensitivity::Sensitive)
+            QualificationType::Contract.accepts_attachment_sensitivity(SensitivityClass::HighlySensitive)
         );
-        assert!(
-            QualificationType::Contract
-                .accepts_attachment_sensitivity(QualificationAttachmentSensitivity::HighlySensitive)
-        );
-        assert!(
-            !QualificationType::Contract
-                .accepts_attachment_sensitivity(QualificationAttachmentSensitivity::General)
-        );
+        assert!(!QualificationType::Contract.accepts_attachment_sensitivity(SensitivityClass::General));
 
         assert!(
-            !QualificationType::LegalPersonId
-                .accepts_attachment_sensitivity(QualificationAttachmentSensitivity::Sensitive)
+            !QualificationType::LegalPersonId.accepts_attachment_sensitivity(SensitivityClass::Sensitive)
         );
         assert!(
             QualificationType::LegalPersonId
-                .accepts_attachment_sensitivity(QualificationAttachmentSensitivity::HighlySensitive)
+                .accepts_attachment_sensitivity(SensitivityClass::HighlySensitive)
         );
     }
 

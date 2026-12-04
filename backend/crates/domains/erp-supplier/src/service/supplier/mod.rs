@@ -7,4 +7,4 @@ mod profile;
 
 pub use access::SupplierAccess;
 pub use handover_identity::{capability_handover_fingerprint, supplier_handover_fingerprint};
-pub use profile::command_view;
+pub use profile::{command_view, ensure_qualification_attachment};

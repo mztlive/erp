@@ -31,6 +31,7 @@ pub use dto::*;
 use erp_identity::AuthorizationService;
 use mongodb::Database;
 pub use qualification::request_reviewable;
+pub use request_access::material_facts_port;
 
 /// 门户跨域用例的组合根；外部账号始终使用真实供应商身份。
 #[derive(Clone)]

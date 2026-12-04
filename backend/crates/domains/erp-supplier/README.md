@@ -40,7 +40,7 @@
 
 ### 依赖与协作边界
 
-- [erp-party](../erp-party/README.md) 拥有主体身份、名称修订、联系人、地址、银行及税务资料，也负责敏感数据编解码和揭示令牌。供应商目录读模型从主体的公开查询接口读取展示事实，并在详情授权后签发短时揭示令牌。资质保存附件引用，附件存在性由[供应商资料编排](../../orchestration/erp-master-data/src/supplier_profile/validation.rs)使用原执行器核对；文件资产归 [erp-support](../erp-support/README.md)。
+- [erp-party](../erp-party/README.md) 拥有主体身份、名称修订、联系人、地址、银行及税务资料，也负责敏感数据编解码和揭示令牌。供应商目录读模型从主体的公开查询接口读取展示事实，并在详情授权后签发短时揭示令牌。[资质附件校验](src/service/supplier/profile.rs)优先使用待登记附件的敏感级别，既有附件通过 [erp-support](../erp-support/README.md) 的公开查询接口沿原执行器读取。
 - [erp-supply](../erp-supply/README.md) 拥有供应商与公司 SKU 的供给关系、SKU 供给条款和可供状态、供应商 API 连接、供应商侧履约及结算单；采购订单归 [erp-procurement](../erp-procurement/README.md)。本域的商务档案是供应商层面的合作条件，不替代供给条款或结算单。资格服务按商品类型定位所需能力，核对账户、能力及当前修订的启用状态、归属和业务日有效期；有适用的关联合同时，至少一份须在该业务日有效，起止日期未核实的合同不算有效，无关联合同则不额外要求合同。
 - [erp-master-data 的 `SupplierProfileProcess`](../../orchestration/erp-master-data/src/supplier_profile/mod.rs) 持有资料创建、修订和责任交接的跨域事务。建档、修订在事务内做授权与引用校验，协调主体、供应商资料、附件登记、命令回执及成功审计；本域提供纯规则和仓储步骤，不接管跨域事务。同一幂等键重试须核对原请求并复用已记录结果。
 - 门户合作条款由 [erp-supplier-catalog 的门户流程](../../orchestration/erp-supplier-catalog/src/supplier_portal/commercial.rs) 编排。提交冻结原稿，撤回、退回和确认追加决定；内部确认读取冻结提交，用调用方事务追加正式商务修订、推进账户指针，不回写既有采购快照。申请结果、工作项和审计在同一事务提交；当前流程通过[统一门户命令入口](../../orchestration/erp-supplier-catalog/src/supplier_portal/command.rs)使用 `erp-supply` 的门户回执，不走本域的合作回执仓储。

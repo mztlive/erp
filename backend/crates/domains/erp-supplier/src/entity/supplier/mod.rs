@@ -64,8 +64,8 @@ pub use supplier_commercial_profile_revision::{
 };
 pub use supplier_profile_command::{SupplierProfileCommand, SupplierProfileCommandData};
 pub use supplier_qualification::{
-    QualificationAttachmentSensitivity, QualificationStatus, QualificationType, SupplierQualification,
-    SupplierQualificationData, SupplierQualificationUpdate, qualification_identity_key,
+    QualificationStatus, QualificationType, SupplierQualification, SupplierQualificationData,
+    SupplierQualificationUpdate, qualification_identity_key,
 };
 pub use supplier_qualification_capability::{
     SupplierQualificationCapability, SupplierQualificationCapabilityData,

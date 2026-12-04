@@ -1,5 +1,6 @@
 //! 财务真实对象事实及共享入口调用；授权组合由 identity 固定。
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use erp_identity::entity::authorization::{AccessContext, ObjectFacts, RelatedObjects, RelationKey};
@@ -11,23 +12,17 @@ use erp_workflow::repository::document_registry::DocumentParticipantRepositoryEx
 use mongodb::Database;
 use persistence_core::Executor;
 
-/// 组合根为一个固定财务资源绑定的真实对象读取器。
-pub struct FinancialFacts {
+/// 为固定财务资源读取其根对象与真实来源。
+pub fn financial_facts(db: Database, resource: &str) -> Arc<dyn AccessFactsPort> {
+    Arc::new(FinancialFacts::new(db, resource))
+}
+
+struct FinancialFacts {
     db: Database,
     resource: String,
 }
 impl FinancialFacts {
-    /// 装配资金管理授权事实时，绑定固定资源，不接收请求中的事实。
-    ///
-    /// # 参数
-    /// db 为共享数据库，resource 为已接入资源。
-    ///
-    /// # 返回
-    /// 读取真实根及完整来源的端口。
-    ///
-    /// # 错误
-    /// 无；不支持资源在读取时拒绝。
-    pub fn new(db: Database, resource: &str) -> Self {
+    fn new(db: Database, resource: &str) -> Self {
         Self { db, resource: resource.into() }
     }
 }
@@ -142,6 +137,14 @@ async fn source_objects(
             erp_supply::repository::supplier_settlement::funds_scope::source_facts(db, &targets, executor)
                 .await
         },
-        _ => Err(crate::errors::actual_finance_source_unknown()),
+        _ => Err(errors::actual_finance_source_unknown()),
+    }
+}
+
+mod errors {
+    use erp_identity::Error;
+
+    pub(super) fn actual_finance_source_unknown() -> Error {
+        Error::ValidationError("未知财务实际来源".into())
     }
 }

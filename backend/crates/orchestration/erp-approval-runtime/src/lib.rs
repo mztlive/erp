@@ -3,6 +3,7 @@ pub mod approval_materials;
 pub mod approval_recovery;
 pub mod approval_start;
 pub mod approver_directory;
+pub mod commerce_authorization;
 mod errors;
 pub mod notifications;
 pub use errors::{Error, Result};

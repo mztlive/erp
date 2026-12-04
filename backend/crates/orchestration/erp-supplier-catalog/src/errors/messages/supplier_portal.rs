@@ -84,6 +84,14 @@ pub(crate) fn maintenance_required() -> Error {
     Error::ValidationError("首次供给必须明确内部维护人".into())
 }
 
+pub(crate) fn material_offering_not_found() -> Error {
+    Error::NotFound("申请供给不存在".into())
+}
+
+pub(crate) fn material_supplier_not_found() -> Error {
+    Error::NotFound("申请供应商不存在".into())
+}
+
 pub(crate) fn new_product_subject_submission_not_submitted() -> Error {
     Error::ConflictError("新品尚未提交".into())
 }

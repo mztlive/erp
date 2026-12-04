@@ -3,10 +3,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use erp_finance::repository::authorization::FundsMapping;
+use erp_finance_posting::funds_authorization::financial_facts;
 use erp_identity::{AccessFactsPort, AccessMapping, Result};
 use erp_permissions::{cost, payable, purchase_payment_request, receivable};
-mod facts;
-use facts::FinancialFacts;
 use mongodb::Database;
 
 use super::{FactsBindings, MappingBindings};
@@ -40,7 +39,7 @@ pub(super) fn bindings(
     purchase: Arc<dyn AccessMapping>,
     settlement: Arc<dyn AccessMapping>,
 ) -> Result<(FactsBindings, MappingBindings, FinancialFactsMap)> {
-    let shared = financial_facts(db.clone());
+    let shared = financial_facts_map(db);
     let facts = shared.iter().map(|(resource, facts)| (resource.clone(), facts.clone())).collect();
     let mut mappings = Vec::new();
     for permissions in [
@@ -74,14 +73,10 @@ pub(super) fn bindings(
     Ok((facts, mappings, shared))
 }
 
-fn financial_facts(db: Database) -> FinancialFactsMap {
-    let shared: FinancialFactsMap = RESOURCES
+fn financial_facts_map(db: Database) -> FinancialFactsMap {
+    RESOURCES
         .iter()
         .copied()
-        .map(|resource| {
-            let facts: Arc<dyn AccessFactsPort> = Arc::new(FinancialFacts::new(db.clone(), resource));
-            (resource.into(), facts)
-        })
-        .collect();
-    shared
+        .map(|resource| (resource.into(), financial_facts(db.clone(), resource)))
+        .collect()
 }

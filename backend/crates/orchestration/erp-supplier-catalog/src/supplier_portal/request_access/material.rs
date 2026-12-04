@@ -2,95 +2,20 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use erp_catalog::portal::{CatalogPortalExt, NewProductDraft};
 use erp_identity::entity::authorization::{
     AccessContext, FactValue, ObjectFacts, RelatedObjects, RelationKey,
 };
 use erp_identity::service::authorization::materials::{check_kind, ensure_supplier_active};
-use erp_identity::{AccessFactsPort, Error as IdentityError, ResourceTargets, Result as IdentityResult};
-use erp_permissions::internal::PortalMaterialKind as RequestKind;
+use erp_identity::{AccessFactsPort, ResourceTargets, Result};
 use erp_supplier::SupplierExt;
-use erp_supplier::portal::{CooperationApplication, CooperationRepository};
 use erp_supply::SupplierOfferingExt;
-use erp_supply::portal::{OfferingApplication, PortalSupplyExt};
 use mongodb::Database;
 use persistence_core::Executor;
+
+use super::{RequestKind, RequestTarget};
+use crate::errors::messages::supplier_portal::{material_offering_not_found, material_supplier_not_found};
+
 const MATERIAL_RESOURCE: &str = "supplier_portal_material";
-pub(super) struct RequestTarget {
-    id: String,
-    version: String,
-    supplier: String,
-    offering: Option<String>,
-    kind: RequestKind,
-}
-
-impl RequestTarget {
-    // 从原执行器读取的供给申请提取完整来源身份。
-    //
-    // app 为拥有领域返回的真实申请。
-    //
-    // 固定申请类型及当前供应商、供给来源。
-    //
-    // 不执行 I/O。
-    pub(super) fn offering(app: &OfferingApplication) -> Self {
-        let offering = app.snapshot.target().map(|(id, _, _)| id.to_string());
-        Self {
-            id: app.base.id.clone(),
-            version: app.base.version.to_string(),
-            supplier: app.supplier_id.clone(),
-            kind: app.snapshot.material_kind(),
-            offering,
-        }
-    }
-
-    // 从真实新品草稿提取其供应商来源。
-    //
-    // draft 为拥有领域返回的草稿。
-    //
-    // 新品申请固定身份。
-    //
-    // 不执行 I/O。
-    pub(super) fn new_product(draft: &NewProductDraft) -> Self {
-        Self {
-            id: draft.base.id.clone(),
-            version: draft.base.version.to_string(),
-            supplier: draft.supplier_id.clone(),
-            offering: None,
-            kind: RequestKind::NewProduct,
-        }
-    }
-
-    fn cooperation(app: &CooperationApplication) -> Self {
-        Self {
-            id: app.base.id.clone(),
-            version: app.base.version.to_string(),
-            supplier: app.supplier_id.clone(),
-            offering: None,
-            kind: RequestKind::Cooperation,
-        }
-    }
-
-    // 按拥有领域加载精确申请，不由客户端选择来源类型。
-    //
-    // db、id、executor 为原数据库、申请身份及读取执行器。
-    //
-    // 真实申请及其完整来源；不存在时返回 None。
-    //
-    // 拥有领域读取失败保留原分类。
-    pub(super) async fn load(
-        db: &Database,
-        id: &str,
-        executor: &mut dyn Executor,
-    ) -> IdentityResult<Option<Self>> {
-        if let Some(app) = db.portal_applications().find_by_id(id, executor).await? {
-            Ok(Some(Self::offering(&app)))
-        } else if let Some(draft) = db.new_product_drafts().find_by_id(id, executor).await? {
-            Ok(Some(Self::new_product(&draft)))
-        } else {
-            Ok(CooperationRepository::new(db).find_any(id, executor).await?.as_ref().map(Self::cooperation))
-        }
-    }
-}
 
 /// 构造从拥有领域读取真实申请和完整来源的事实适配器。
 ///
@@ -112,7 +37,7 @@ impl AccessFactsPort for RequestFacts {
         context: &AccessContext,
         ids: &ResourceTargets,
         executor: &mut dyn Executor,
-    ) -> IdentityResult<Vec<ObjectFacts>> {
+    ) -> Result<Vec<ObjectFacts>> {
         let mut objects = Vec::new();
         for id in ids.ids() {
             let Some(target) = RequestTarget::load(&self.db, id, executor).await? else {
@@ -130,13 +55,13 @@ impl RequestFacts {
         context: &AccessContext,
         target: RequestTarget,
         executor: &mut dyn Executor,
-    ) -> IdentityResult<ObjectFacts> {
+    ) -> Result<ObjectFacts> {
         let supplier = self
             .db
             .supplier_accounts()
             .find_by_id(&target.supplier, executor)
             .await?
-            .ok_or_else(|| IdentityError::NotFound("申请供应商不存在".into()))?;
+            .ok_or_else(material_supplier_not_found)?;
         ensure_supplier_active(&context.permission, supplier.is_active())?;
         let supplier_facts = source_facts(
             "supplier",
@@ -153,7 +78,7 @@ impl RequestFacts {
                 .supplier_offerings()
                 .find_by_id(&id, executor)
                 .await?
-                .ok_or_else(|| IdentityError::NotFound("申请供给不存在".into()))?;
+                .ok_or_else(material_offering_not_found)?;
             root.relations.insert(
                 RelationKey::parse("offering")?,
                 RelatedObjects {
@@ -172,11 +97,11 @@ impl RequestFacts {
     }
 }
 // 原申请身份、种类及供应商引用均来自同次持久化读取。
-fn request_root(target: &RequestTarget, supplier: ObjectFacts) -> IdentityResult<ObjectFacts> {
+fn request_root(target: &RequestTarget, supplier: ObjectFacts) -> Result<ObjectFacts> {
     let mut root = ObjectFacts {
         resource: MATERIAL_RESOURCE.into(),
         id: target.id.clone(),
-        version: target.version.clone(),
+        version: target.version.to_string(),
         subject_type: FactValue::Known(
             match target.kind {
                 RequestKind::OfferingCreate => "offering_create",

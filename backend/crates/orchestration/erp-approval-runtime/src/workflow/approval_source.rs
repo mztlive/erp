@@ -1,6 +1,9 @@
 //! 审批管理沿真实业务来源授权；任务参与者不调用普通业务范围。
 
 mod parents;
+mod subjects;
+
+pub use subjects::approval_subject_facts;
 
 use std::sync::Arc;
 

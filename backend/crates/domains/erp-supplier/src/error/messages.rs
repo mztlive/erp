@@ -28,6 +28,18 @@ pub(crate) mod handover_receipt {
     }
 }
 
+pub(crate) mod profile {
+    use crate::Error;
+
+    pub(crate) fn attachment_invalid() -> Error {
+        Error::ValidationError("资质附件敏感级别不足，请按敏感资料重新上传".into())
+    }
+
+    pub(crate) fn attachment_not_found() -> Error {
+        Error::NotFound("资质附件不存在，请先上传文件".into())
+    }
+}
+
 pub(crate) mod import {
     use crate::Error;
 
