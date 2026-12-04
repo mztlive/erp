@@ -64,6 +64,16 @@ impl SupplierConnectionExecutionProcess {
         }
     }
 
+    /// 按入口的数据库和共享授权构造正式商品服务。
+    pub fn scoped(
+        db: Database,
+        gateway: Arc<dyn SupplierApiGateway>,
+        authorization: Arc<AuthorizationService>,
+    ) -> Self {
+        let catalog = CatalogService::scoped(db.clone(), authorization.clone());
+        Self::new(db, gateway, catalog, authorization)
+    }
+
     /// 绑定应用退出时使用的目录任务控制器。
     ///
     /// `control` 为同进程调度器与关闭流程共享的控制器。

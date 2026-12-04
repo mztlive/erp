@@ -14,3 +14,25 @@ pub(super) fn integration_class(class: SupplierFailureClass) -> ErrorClass {
         SupplierFailureClass::OutOfOrder => ErrorClass::OutOfOrder,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_failure_classes_keep_identical_wire_codes() {
+        for class in [
+            SupplierFailureClass::CapabilityGap,
+            SupplierFailureClass::MappingError,
+            SupplierFailureClass::BusinessRejected,
+            SupplierFailureClass::TransientFailure,
+            SupplierFailureClass::ResultUnknown,
+            SupplierFailureClass::AuthSignature,
+            SupplierFailureClass::RateLimited,
+            SupplierFailureClass::OutOfOrder,
+        ] {
+            let mapped = integration_class(class);
+            assert_eq!(serde_json::to_value(class).unwrap(), serde_json::to_value(mapped).unwrap());
+        }
+    }
+}

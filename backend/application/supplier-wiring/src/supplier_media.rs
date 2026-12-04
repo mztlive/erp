@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use erp_approval_runtime::supplier_catalog::catalog_services;
 use erp_supplier_catalog::Result;
 use erp_supplier_catalog::source_media::SourceMediaPreparer;
 use erp_supplier_catalog::supplier_catalog_adoption::SupplierCatalogAdoptionProcess;
+use erp_supplier_catalog::wiring::CatalogServices;
 
 use super::SupplierServices;
 
@@ -25,15 +25,14 @@ impl SupplierServices<'_> {
     /// 装配真实商品、供给和来源素材共用的选品流程。
     /// 可执行预览、核对与逐项确认的选品流程。
     /// 已启用的素材配置非法时拒绝。
-    pub fn supplier_catalog_adoption_process(&self) -> Result<SupplierCatalogAdoptionProcess> {
+    pub fn supplier_catalog_adoption_process(
+        &self,
+        catalog: Arc<CatalogServices>,
+    ) -> Result<SupplierCatalogAdoptionProcess> {
         let process = SupplierCatalogAdoptionProcess::new(
             self.application.db(),
             self.application.authorization(),
-            catalog_services(
-                self.application.db(),
-                self.application.rbac(),
-                self.application.authorization(),
-            ),
+            catalog,
         )
         .with_registry(Arc::clone(&self.wiring.supplier_reference_registry));
         Ok(match self.supplier_source_media_preparer()? {

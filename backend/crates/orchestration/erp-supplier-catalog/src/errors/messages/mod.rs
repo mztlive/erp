@@ -260,39 +260,3 @@ pub(crate) mod supplier_delivery_template {
 pub(crate) mod supplier_portal;
 
 pub(crate) mod supply_governance;
-
-pub(crate) mod work_item_responsibility {
-    pub(crate) fn replacement_task_missing() -> erp_workflow::Error {
-        erp_workflow::Error::NotFound("替代任务不存在".into())
-    }
-
-    pub(crate) fn replacement_task_ineligible() -> erp_workflow::Error {
-        erp_workflow::Error::ConflictError(
-            "替代任务必须在关闭事务中仍是同一 W29 对象类别的开放正式任务".into(),
-        )
-    }
-
-    pub(crate) fn unsupported_controlled_close() -> erp_workflow::Error {
-        erp_workflow::Error::BusinessLogicError("只有 W29 登记的异常对象允许受控关闭".into())
-    }
-
-    pub(crate) fn integration_error_task_missing() -> erp_workflow::Error {
-        erp_workflow::Error::NotFound("集成异常任务不存在".into())
-    }
-
-    pub(crate) fn integration_error_task_category_changed() -> erp_workflow::Error {
-        erp_workflow::Error::ConflictError("任务类型与集成异常分类不一致，请刷新".into())
-    }
-
-    pub(crate) fn reconciliation_difference_missing() -> erp_workflow::Error {
-        erp_workflow::Error::NotFound("对账差异不存在".into())
-    }
-
-    pub(crate) fn reconciliation_difference_closed() -> erp_workflow::Error {
-        erp_workflow::Error::ConflictError("对账差异已经关闭或形成正式结论".into())
-    }
-
-    pub(crate) fn handler_organization_missing() -> erp_workflow::Error {
-        erp_workflow::Error::ValidationError("处理人缺少有效内部组织".into())
-    }
-}

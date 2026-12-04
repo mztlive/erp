@@ -4,14 +4,13 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use erp_core::common::time::Instant;
-use erp_supplier_catalog::integration_resolution::{w29_close, w29_reassign};
 use erp_workflow::Result as WorkflowResult;
 use erp_workflow::entity::work_item::WorkItem;
 use erp_workflow::ports::{ObjectFactPort, ObjectKind, TaskSubject, W29CloseFact};
 use mongodb::Database;
 use persistence_core::Executor;
 
-use super::purchase_responsibility;
+use super::{purchase_responsibility, w29_close, w29_reassign};
 use crate::errors::workflow_port_error;
 
 /// 工作项命令消费的领域对象事实。

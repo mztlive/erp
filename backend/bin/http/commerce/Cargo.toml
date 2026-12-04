@@ -16,6 +16,7 @@ erp-flow-wiring = { workspace = true }
 erp-timeline-access = { workspace = true }
 erp-catalog = { workspace = true }
 erp-contract = { workspace = true }
+erp-contract-recognition = { workspace = true }
 erp-core = { workspace = true }
 erp-customer = { workspace = true }
 erp-data-import = { workspace = true }

@@ -1,18 +1,14 @@
 //! HTTP 和 worker 共用的导入装配，直接复用应用的数据库、授权和业务服务。
 
-use erp_approval_runtime::supplier_catalog::{offering_access, scoped_offering_service};
-use erp_master_data::customer_wiring::customer_access;
+use erp_supplier_catalog::wiring::{offering_access, scoped_offering_service};
 
 use std::sync::Arc;
 
 use erp_app::Application;
 use erp_approval_runtime::workflow::work_item_service;
-use erp_contract_recognition::{AliyunContractOcr, OpenAiContractExtractor};
-use erp_data_import::contract_import::{ContractImportProcess, ContractImportServices, RecognitionProviders};
 use erp_data_import::product_import::ProductImportServices;
 use erp_data_import::sales_inquiry_import::SalesInquiryImportProcess;
 use erp_data_import::task_center::TaskCenterService;
-use erp_master_data::contract_wiring::{contract_access, contract_service};
 use erp_supplier_catalog::catalog_supply_query::MongoCatalogSupplyQuery;
 
 mod data_transfer;
@@ -82,33 +78,6 @@ pub fn supplier_import_process(application: &Application) -> erp_data_import::Su
         application.storage().clone(),
         application.sensitive_data(),
     )
-}
-
-/// 按当前配置快照装配阿里云 OCR 和 OpenAI 兼容提取端。
-/// 供应商无关导入流程。
-/// 无；配置缺省或识别失败由任务记录，不返回模拟识别结果。
-pub fn contract_import_process(application: &Application) -> ContractImportProcess {
-    let mut providers = RecognitionProviders::default();
-    let snapshot = application.config_snapshot();
-    if let Some(ocr) = snapshot.aliyun_ocr {
-        providers.ocr = Arc::new(AliyunContractOcr::new(ocr.credentials, ocr.pdftoppm_path));
-    }
-    if let Some(ai) = snapshot.contract_ai {
-        providers.extractor = Arc::new(OpenAiContractExtractor::new(
-            ai.provider_id,
-            ai.base_url,
-            ai.api_key,
-            ai.model,
-            ai.timeout_seconds,
-            ai.max_output_tokens,
-        ));
-    }
-    let services = ContractImportServices {
-        contracts: Arc::new(contract_service(application.db(), application.authorization())),
-        contract_access: contract_access(application.db(), application.authorization()),
-        customer_access: customer_access(application.db(), application.authorization()),
-    };
-    ContractImportProcess::new(application.db(), services, providers)
 }
 
 /// 装配导入确认查询及每次完成、重放时的当前资格重验。

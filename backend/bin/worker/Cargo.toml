@@ -5,6 +5,8 @@ edition = "2024"
 autotests = false
 
 [dependencies]
+erp-approval-runtime = { workspace = true }
+erp-finance-posting = { workspace = true }
 erp-catalog = { workspace = true }
 erp-supplier-wiring = { workspace = true }
 async-trait = { workspace = true }

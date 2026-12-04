@@ -23,11 +23,8 @@ pub async fn options(
     Path(id): Path<String>,
     Query(query): Query<SupplierReferenceOptionsQuery>,
 ) -> Result<Response, Error> {
-    let options = suppliers
-        .services(state.application())
-        .supplier_api_read_service()
-        .reference_options_for_actor(&id, query.kind, &actor)
-        .await?;
+    let options =
+        super::read_service(&state, &suppliers).reference_options_for_actor(&id, query.kind, &actor).await?;
     Ok(options_response(options))
 }
 

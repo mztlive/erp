@@ -15,6 +15,8 @@ mod object_facts;
 mod purchase_responsibility;
 mod task_facts;
 mod task_subject;
+mod w29_close;
+mod w29_reassign;
 pub mod work_item_authorization;
 
 pub use crate::workflow_audit::WorkflowAudit;

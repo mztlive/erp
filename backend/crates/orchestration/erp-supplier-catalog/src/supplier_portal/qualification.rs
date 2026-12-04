@@ -1,19 +1,15 @@
 //! 具体申请处理资格沿领域动作及精确对象范围重验。
 
-use std::sync::Arc;
-
 use application_core::AuditActor;
 use erp_catalog::portal::NewProductDraft;
-use erp_identity::{AuthorizationService, PortalActor};
+use erp_identity::PortalActor;
 use erp_permissions::{catalog as catalog_permissions, supplier_offering, supplier_portal};
 use erp_supply::portal::OfferingApplication;
-use mongodb::Database;
 use persistence_core::Executor;
 
 use super::SupplierPortalProcess;
-use super::access::internal_actor;
-use super::request_access::{RequestAction, RequestTarget, require_request};
-use crate::{Error, Result};
+use crate::Result;
+use erp_supplier_portal_access::{RequestTarget, require_request_review};
 
 impl SupplierPortalProcess {
     // 执行固定申请审核政策，拒绝时补查身份以保留原认证错误。
@@ -111,67 +107,5 @@ impl SupplierPortalProcess {
         let (owner, org) = access.maintainer_org(Some(owner), actor, executor).await?;
         access.ensure_writable(&maintainer, &supplier_offering::REVISE, executor).await?;
         Ok((owner, org))
-    }
-}
-
-/// 为任务创建、转交和工作台提供同一具体申请业务处理资格。
-///
-/// 组合层数据库、权限来源、当前内部处理人、精确申请及调用方执行器。
-///
-/// 实际领域动作和对象范围均满足时为真；不存在或权限拒绝为假。
-///
-/// 身份、权限版本、配置或持久化错误保持失败关闭。
-pub async fn request_reviewable(
-    db: &Database,
-    authorization: &Arc<AuthorizationService>,
-    actor: &AuditActor,
-    id: &str,
-    executor: &mut dyn Executor,
-) -> Result<bool> {
-    let Some(target) = RequestTarget::load(db, id, executor).await? else {
-        return Ok(false);
-    };
-    decision_access_result(require_request_review(db, authorization, actor, target, executor).await)
-}
-
-async fn require_request_review(
-    db: &Database,
-    authorization: &AuthorizationService,
-    actor: &AuditActor,
-    target: RequestTarget,
-    executor: &mut dyn Executor,
-) -> Result<()> {
-    let result = require_request(authorization, actor, target, RequestAction::Review, executor).await;
-    if matches!(&result, Err(Error::Forbidden(_))) {
-        internal_actor(db, actor, executor).await?;
-    }
-    result
-}
-
-fn decision_access_result(result: Result<()>) -> Result<bool> {
-    match result {
-        Ok(()) => Ok(true),
-        Err(Error::Forbidden(_) | Error::NotFound(_)) => Ok(false),
-        Err(error) => Err(error),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn qualification_denials_are_distinct_from_policy_and_infrastructure_errors() {
-        assert!(decision_access_result(Ok(())).unwrap());
-        assert!(!decision_access_result(Err(Error::Forbidden("缺少供给创建资格".into()))).unwrap());
-        assert!(!decision_access_result(Err(Error::NotFound("供给不在更新范围内".into()))).unwrap());
-        assert!(matches!(
-            decision_access_result(Err(Error::ConflictError("DATA_SCOPE_CHANGED".into()))),
-            Err(Error::ConflictError(message)) if message == "DATA_SCOPE_CHANGED"
-        ));
-        assert!(matches!(
-            decision_access_result(Err(Error::Internal("授权未装配".into()))),
-            Err(Error::Internal(message)) if message == "授权未装配"
-        ));
     }
 }

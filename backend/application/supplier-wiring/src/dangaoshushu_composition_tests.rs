@@ -10,7 +10,7 @@ use erp_connector_dangaoshushu::transport::{Request, Transport};
 use erp_core::common::time::Instant;
 use erp_core::ids::{SupplierAccountId, SupplierApiConnectionId};
 use erp_integration::entity::supplier_callback::SupplierCallbackReceipt;
-use erp_party::SensitiveDataCodec;
+use erp_sensitive_data::SensitiveDataCodec;
 use erp_supplier_catalog::supplier_catalog_callbacks::{CatalogUpdate, query_current};
 use erp_supplier_catalog::{Error as CatalogError, Result as CatalogResult};
 use erp_supplier_orders::supplier_callbacks::{CallbackReceiptStore, receive_from};

@@ -1,8 +1,10 @@
 //! 应用组合根：为文件任务装配原业务查询，不保存 HTTP token。
 
-use erp_approval_runtime::supplier_catalog::{catalog_services, scoped_offering_process};
-use erp_approval_runtime::workflow::work_item_authorization::WorkItemAuthorizationAdapter;
+use erp_approval_runtime::workflow::{
+    work_item_authorization::WorkItemAuthorizationAdapter, work_item_service,
+};
 use erp_master_data::customer_wiring::customer_access;
+use erp_supplier_catalog::wiring::{catalog_services, scoped_offering_process};
 use std::sync::Arc;
 
 use erp_app::Application;
@@ -53,11 +55,15 @@ pub fn data_transfer_process(state: &Application) -> DataTransferProcess {
     });
     let services = BusinessTransferServices {
         inquiry: crate::inquiry_import_process(state),
-        offerings: Arc::new(scoped_offering_process(state.db(), state.authorization())),
+        offerings: Arc::new(scoped_offering_process(state.db(), state.authorization(), work_item_service)),
         portal: Arc::new(SupplierPortalProcess::new(
             state.db(),
             state.authorization(),
-            catalog_services(state.db(), state.rbac(), state.authorization()),
+            catalog_services(
+                state.db(),
+                state.authorization(),
+                Arc::new(work_item_service(state.db(), state.rbac(), state.authorization())),
+            ),
         )),
     };
     let handler = Arc::new(BusinessTransfers::new(

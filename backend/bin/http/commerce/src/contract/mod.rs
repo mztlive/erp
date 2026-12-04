@@ -7,6 +7,8 @@ pub mod imports;
 mod template_upload;
 pub mod templates;
 
+use std::sync::Arc;
+
 use application_core::AuditActor;
 use axum::Extension;
 use axum::body::Body;
@@ -14,20 +16,49 @@ use axum::extract::{Path, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
+use erp_app::Application;
 use erp_contract::{
     ArchiveContractRevisionRequest, ContractDetailView, ContractListParams, ContractListView,
     ContractSalesAccessRequest, ContractView, CreateContractRequest, TerminateContractRequest,
 };
+use erp_contract_recognition::{AliyunContractOcr, OpenAiContractExtractor};
+use erp_data_import::contract_import::{ContractImportProcess, ContractImportServices, RecognitionProviders};
 use erp_http_core::http::errors::{Error, Result};
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::handler::file_asset::prepare_asset_response;
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
 use erp_master_data::contract_wiring::{contract_access, contract_service};
+use erp_master_data::customer_wiring::customer_access;
 use erp_read_contract::ContractDetailReadService;
 use erp_read_contract::contract_attachment::ContractAttachmentReadService;
 use erp_support::FileAssetView;
 use tracing::error;
+
+/// 按当前配置快照装配阿里云 OCR 和 OpenAI 兼容提取端。
+fn contract_import_process(application: &Application) -> ContractImportProcess {
+    let mut providers = RecognitionProviders::default();
+    let snapshot = application.config_snapshot();
+    if let Some(ocr) = snapshot.aliyun_ocr {
+        providers.ocr = Arc::new(AliyunContractOcr::new(ocr.credentials, ocr.pdftoppm_path));
+    }
+    if let Some(ai) = snapshot.contract_ai {
+        providers.extractor = Arc::new(OpenAiContractExtractor::new(
+            ai.provider_id,
+            ai.base_url,
+            ai.api_key,
+            ai.model,
+            ai.timeout_seconds,
+            ai.max_output_tokens,
+        ));
+    }
+    let services = ContractImportServices {
+        contracts: Arc::new(contract_service(application.db(), application.authorization())),
+        contract_access: contract_access(application.db(), application.authorization()),
+        customer_access: customer_access(application.db(), application.authorization()),
+    };
+    ContractImportProcess::new(application.db(), services, providers)
+}
 
 fn service(state: &HttpState) -> erp_contract::ContractService {
     let app = state.application();

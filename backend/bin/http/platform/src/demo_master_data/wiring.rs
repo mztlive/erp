@@ -1,7 +1,7 @@
 //! 仅由演示数据入口使用的依赖装配。
 
-use erp_approval_runtime::supplier_catalog::scoped_offering_process;
 use erp_master_data::customer_wiring::scoped_customer_assignment_service;
+use erp_supplier_catalog::wiring::scoped_offering_process;
 use std::sync::Arc;
 
 use erp_demo_data::demo_master_data::DemoMasterDataProcess;
@@ -32,7 +32,7 @@ pub(super) fn demo_master_data_process(app: &Application) -> DemoMasterDataProce
         scopes: scope_configuration(app.db(), app.rbac(), app.authorization()),
         work_items: work_item_service(app.db(), app.rbac(), app.authorization()),
         workflow_audit: workflow_audit(app.db()),
-        offerings: scoped_offering_process(app.db(), app.authorization()),
+        offerings: scoped_offering_process(app.db(), app.authorization(), work_item_service),
         procurement_responsibility: ProcurementResponsibilityProcess::new(app.db(), app.authorization()),
         catalog_supply: Arc::new(MongoCatalogSupplyQuery::new(app.db())),
     };

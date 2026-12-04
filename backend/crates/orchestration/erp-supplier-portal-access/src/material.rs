@@ -13,7 +13,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::{RequestKind, RequestTarget};
-use crate::errors::messages::supplier_portal::{material_offering_not_found, material_supplier_not_found};
+use crate::errors::{material_offering_not_found, material_supplier_not_found};
 
 const MATERIAL_RESOURCE: &str = "supplier_portal_material";
 

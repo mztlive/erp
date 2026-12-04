@@ -12,10 +12,14 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 use erp_approval_runtime::workflow::work_item_authorization::WorkItemAuthorizationAdapter;
+use erp_fulfillment_execution::supply_execution::SupplierFulfillmentProcess;
 use erp_fulfillment_execution::supply_execution::dto::{
     SupplierOrderInvestigationResultView, SupplierOrderTaskCompletionResultView,
 };
-use erp_fulfillment_execution::wiring::scoped_fulfillment_service;
+use erp_fulfillment_execution::wiring::{
+    MongoFulfillmentExceptionHandlers, fulfillment_order_access, scoped_fulfillment_service,
+    supplier_fulfillment_identity,
+};
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
@@ -31,6 +35,24 @@ use erp_supply::dto::supplier_fulfillment::{
     SupplierOrderObjectInvestigationCommand, SupplierOrderStatusHistoryView,
     SupplierOrderTaskCompletionCommand, SupplierOrderTaskInvestigationCommand, SupplierRefundFactView,
 };
+use erp_supply::service::supplier_fulfillment::SupplierFulfillmentService;
+
+fn fulfillment_service(state: &HttpState, suppliers: &SupplierWiring) -> SupplierFulfillmentService {
+    let app = state.application();
+    scoped_fulfillment_service(app.db(), app.authorization()).with_registry(suppliers.reference_registry())
+}
+
+fn fulfillment_process(state: &HttpState, suppliers: &SupplierWiring) -> SupplierFulfillmentProcess {
+    let app = state.application();
+    SupplierFulfillmentProcess::new(
+        app.db(),
+        suppliers.fulfillment_gateway(),
+        fulfillment_order_access(app.db(), app.authorization()),
+        MongoFulfillmentExceptionHandlers::shared(app.db()),
+        supplier_fulfillment_identity(app.db(), app.rbac(), app.authorization()),
+    )
+    .with_registry(suppliers.reference_registry())
+}
 
 /// 按请求条件查询供应商履约订单列表。
 /// `query` 为分页与筛选参数（`supplier_id`/三条状态/`external_order_no` 扁平传递）。
@@ -61,7 +83,7 @@ pub async fn supplier_fulfillment_order_detail(
 ) -> Result<SupplierFulfillmentOrderDetailView> {
     let view = erp_read_supplier::supplier_center::SupplierFulfillmentDetailReadService::new(
         state.application().db(),
-        suppliers.services(state.application()).supplier_fulfillment_service(),
+        fulfillment_service(&state, &suppliers),
         state.application().authorization(),
     )
     .supplier_fulfillment_order_detail(
@@ -86,11 +108,7 @@ pub async fn supplier_fulfillment_order_investigation(
     Extension(actor): Extension<AuditActor>,
     Json(command): Json<SupplierOrderObjectInvestigationCommand>,
 ) -> Result<SupplierOrderInvestigationResultView> {
-    let view = suppliers
-        .services(state.application())
-        .supplier_fulfillment_process()
-        .investigate_order(command, &actor)
-        .await?;
+    let view = fulfillment_process(&state, &suppliers).investigate_order(command, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -102,11 +120,7 @@ pub async fn supplier_fulfillment_order_task_investigation(
     Extension(actor): Extension<AuditActor>,
     Json(command): Json<SupplierOrderTaskInvestigationCommand>,
 ) -> Result<SupplierOrderInvestigationResultView> {
-    let view = suppliers
-        .services(state.application())
-        .supplier_fulfillment_process()
-        .investigate_order_task(command, &actor)
-        .await?;
+    let view = fulfillment_process(&state, &suppliers).investigate_order_task(command, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -118,11 +132,7 @@ pub async fn supplier_fulfillment_order_task_completion(
     Extension(actor): Extension<AuditActor>,
     Json(command): Json<SupplierOrderTaskCompletionCommand>,
 ) -> Result<SupplierOrderTaskCompletionResultView> {
-    let view = suppliers
-        .services(state.application())
-        .supplier_fulfillment_process()
-        .complete_order_task(command, &actor)
-        .await?;
+    let view = fulfillment_process(&state, &suppliers).complete_order_task(command, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -135,11 +145,7 @@ pub async fn supplier_fulfillment_order_submit(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<PlaceFulfillmentOrderRequest>,
 ) -> Result<SupplierFulfillmentOrderView> {
-    let view = suppliers
-        .services(state.application())
-        .supplier_fulfillment_process()
-        .submit_place(req, &actor)
-        .await?;
+    let view = fulfillment_process(&state, &suppliers).submit_place(req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -155,21 +161,12 @@ pub async fn supplier_fulfillment_order_cancel(
 ) -> Result<SubmitActionResultView> {
     if let Some(process) = suppliers.services(state.application()).supplier_api_order_process()
         && let Some(view) = process
-            .submit_cancel_if_api(
-                &id,
-                req.clone(),
-                &actor,
-                &suppliers.services(state.application()).supplier_fulfillment_service().access(),
-            )
+            .submit_cancel_if_api(&id, req.clone(), &actor, &fulfillment_service(&state, &suppliers).access())
             .await?
     {
         return Ok(ApiResponse::ok_with_data(view));
     }
-    let view = suppliers
-        .services(state.application())
-        .supplier_fulfillment_process()
-        .submit_cancel(&id, req, &actor)
-        .await?;
+    let view = fulfillment_process(&state, &suppliers).submit_cancel(&id, req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -185,21 +182,12 @@ pub async fn supplier_fulfillment_order_refund(
 ) -> Result<SubmitActionResultView> {
     if let Some(process) = suppliers.services(state.application()).supplier_after_sales_process()
         && let Some(view) = process
-            .submit_refund_if_api(
-                &id,
-                req.clone(),
-                &actor,
-                &suppliers.services(state.application()).supplier_fulfillment_service().access(),
-            )
+            .submit_refund_if_api(&id, req.clone(), &actor, &fulfillment_service(&state, &suppliers).access())
             .await?
     {
         return Ok(ApiResponse::ok_with_data(view));
     }
-    let view = suppliers
-        .services(state.application())
-        .supplier_fulfillment_process()
-        .submit_refund(&id, req, &actor)
-        .await?;
+    let view = fulfillment_process(&state, &suppliers).submit_refund(&id, req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -213,11 +201,7 @@ pub async fn supplier_fulfillment_order_reject(
     Path(id): Path<String>,
     Json(req): Json<RecordSupplierRejectRequest>,
 ) -> Result<SupplierOrderStatusHistoryView> {
-    let view = suppliers
-        .services(state.application())
-        .supplier_fulfillment_process()
-        .record_reject(&id, req, &actor)
-        .await?;
+    let view = fulfillment_process(&state, &suppliers).record_reject(&id, req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -234,21 +218,12 @@ pub async fn supplier_refund_fact_post(
 ) -> Result<SupplierRefundFactView> {
     if let Some(process) = suppliers.services(state.application()).supplier_after_sales_process()
         && let Some(view) = process
-            .record_refund_if_api(
-                &id,
-                req.clone(),
-                &actor,
-                &suppliers.services(state.application()).supplier_fulfillment_service().access(),
-            )
+            .record_refund_if_api(&id, req.clone(), &actor, &fulfillment_service(&state, &suppliers).access())
             .await?
     {
         return Ok(ApiResponse::ok_with_data(view));
     }
-    let view = suppliers
-        .services(state.application())
-        .supplier_fulfillment_process()
-        .record_refund_result(&id, req, &actor)
-        .await?;
+    let view = fulfillment_process(&state, &suppliers).record_refund_result(&id, req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -261,11 +236,7 @@ pub async fn supplier_fulfillment_order_handover(
     Path(id): Path<String>,
     Json(req): Json<HandoverFulfillmentOrderRequest>,
 ) -> Result<HandoverFulfillmentOrderView> {
-    let view = suppliers
-        .services(state.application())
-        .supplier_fulfillment_process()
-        .handover_fulfillment_order(&id, req, &actor)
-        .await?;
+    let view = fulfillment_process(&state, &suppliers).handover_fulfillment_order(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -276,10 +247,6 @@ pub async fn supplier_fulfillment_order_handover_candidates(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<Vec<FulfillmentHandoverCandidateView>> {
-    let view = suppliers
-        .services(state.application())
-        .supplier_fulfillment_process()
-        .handover_candidates(&id, &actor)
-        .await?;
+    let view = fulfillment_process(&state, &suppliers).handover_candidates(&id, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }

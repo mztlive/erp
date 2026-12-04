@@ -25,6 +25,7 @@ struct Steps {
     trace: Mutex<Vec<&'static str>>,
     fail: Option<&'static str>,
     unresolved: bool,
+    payment_error: Option<fn() -> Error>,
 }
 
 impl Steps {
@@ -89,6 +90,7 @@ impl Steps {
             trace: Mutex::new(vec![]),
             fail,
             unresolved: false,
+            payment_error: None,
         }
     }
 
@@ -129,6 +131,9 @@ impl FundsApplicationSteps for Steps {
     async fn payment_task(&self, usage: &str, _: &mut dyn Executor) -> Result<()> {
         assert_eq!(usage, "usage");
         self.step("task")?;
+        if let Some(error) = self.payment_error {
+            return Err(error());
+        }
         self.state.lock().unwrap().task_updated = true;
         Ok(())
     }
@@ -233,4 +238,28 @@ fn unknown_commit_storage_and_transient_failures_never_enable_cash_fallback() {
         assert!(!reviewable(&error));
     }
     assert!(reviewable(&Error::BusinessLogicError("settlement needs review".into())));
+}
+
+#[tokio::test]
+async fn payment_task_recovery_preserves_commit_diagnostics_and_stops_completion() {
+    let mut steps = Steps::new(None);
+    steps.payment_error = Some(|| Error::CommittedResultUnavailable("receipt read timed out".into()));
+    let error = steps.apply(ApplicationMode::Complete).await.unwrap_err();
+    assert!(!reviewable(&error));
+    assert!(
+        matches!(error, Error::CommittedResultUnavailable(message) if message == "receipt read timed out")
+    );
+    assert_eq!(*steps.trace.lock().unwrap(), ["cash", "settle", "task"]);
+
+    let mut steps = Steps::new(None);
+    steps.payment_error = Some(|| {
+        Error::OutcomeUnknown(PersistenceError::CommitOutcomeUnknown(MongoError::custom("original commit")))
+    });
+    let error = steps.apply(ApplicationMode::Complete).await.unwrap_err();
+    assert!(!reviewable(&error));
+    let Error::OutcomeUnknown(PersistenceError::CommitOutcomeUnknown(source)) = error else {
+        panic!("付款任务必须保留未知提交类型");
+    };
+    assert_eq!(source.get_custom::<&str>(), Some(&"original commit"));
+    assert_eq!(*steps.trace.lock().unwrap(), ["cash", "settle", "task"]);
 }

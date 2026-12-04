@@ -29,7 +29,7 @@ erp-read-workbench = { workspace = true }
 erp-returns = { workspace = true }
 erp-sales = { workspace = true }
 erp-supplier = { workspace = true }
-erp-supplier-catalog = { workspace = true }
+erp-supplier-portal-access = { workspace = true }
 erp-supply = { workspace = true }
 erp-support = { workspace = true }
 erp-workflow = { workspace = true }

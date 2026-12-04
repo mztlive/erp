@@ -6,8 +6,7 @@ use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::Json;
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
-use erp_http_import::http_error;
-use erp_import_wiring::supplier_import_process;
+pub use erp_http_import::http::supplier::{supplier_import_failures, supplier_import_submit};
 use erp_supplier::dto::import::{SupplierImportRequest, SupplierImportResult};
 
 /// 返回各行成功、重复、失败或结果待确认状态。
@@ -21,26 +20,4 @@ pub async fn supplier_import(
     Json(request): Json<SupplierImportRequest>,
 ) -> Result<Vec<SupplierImportResult>> {
     Ok(ApiResponse::ok_with_data(super::profile_process(&state).import(request, &actor).await?))
-}
-
-/// 登记供应商文件导入并返回持久化任务，供后台继续处理；参数、重用命令身份但载荷不同、存储或数据库失败返回统一错误。
-pub async fn supplier_import_submit(
-    State(state): State<HttpState>,
-    Extension(actor): Extension<AuditActor>,
-    Json(request): Json<erp_supplier::dto::import_job::SupplierImportJobRequest>,
-) -> Result<erp_support::BackgroundJobView> {
-    Ok(ApiResponse::ok_with_data(
-        supplier_import_process(state.application()).submit(request, &actor).await.map_err(http_error)?,
-    ))
-}
-
-/// 原提交人可在导入结束后下载待处理行，供修正后重导；越权、任务未结束或读取源文件失败时拒绝。
-pub async fn supplier_import_failures(
-    State(state): State<HttpState>,
-    Extension(actor): Extension<AuditActor>,
-    axum::extract::Path(id): axum::extract::Path<String>,
-) -> Result<erp_supplier::dto::import_job::SupplierImportFailures> {
-    Ok(ApiResponse::ok_with_data(
-        supplier_import_process(state.application()).failures(&id, &actor).await.map_err(http_error)?,
-    ))
 }

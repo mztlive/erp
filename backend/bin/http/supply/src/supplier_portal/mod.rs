@@ -1,6 +1,9 @@
 //! 门户 HTTP 仅适配协议，供应商身份和跨域事务由独立入口提供。
 
-use erp_approval_runtime::supplier_catalog::catalog_services;
+use std::sync::Arc;
+
+use erp_approval_runtime::workflow::work_item_service;
+use erp_supplier_catalog::wiring::catalog_services;
 pub mod admin;
 mod asset_pdf;
 pub mod assets;
@@ -18,8 +21,12 @@ fn process(state: &HttpState) -> SupplierPortalProcess {
         state.application().authorization(),
         catalog_services(
             state.application().db(),
-            state.application().rbac(),
             state.application().authorization(),
+            Arc::new(work_item_service(
+                state.application().db(),
+                state.application().rbac(),
+                state.application().authorization(),
+            )),
         ),
     )
 }

@@ -28,6 +28,7 @@ use erp_supplier_catalog::delivery_coverage_refresh::DeliveryCoverageRefreshProc
 use erp_supplier_catalog::sellable_projection_refresh::SellableProjectionRefresher;
 use erp_supplier_catalog::source_media::SourceMediaWorker;
 use erp_supplier_catalog::supplier_connection_execution::CatalogTaskControl;
+use erp_supplier_catalog::wiring::{CatalogServices, catalog_services};
 use erp_supplier_wiring::SupplierServices;
 pub use server::run;
 use tokio::sync::watch;
@@ -57,13 +58,19 @@ impl Workers {
         let catalog = CatalogTaskControl::default();
         let supplier_services = suppliers.services(&state);
         let source_media = supplier_services.supplier_source_media_preparer()?;
-        let runner = build_runner(&state, &supplier_services)?;
+        let work_items = erp_approval_runtime::workflow::work_item_service(
+            state.db(),
+            state.rbac(),
+            state.authorization(),
+        );
+        let catalog_ports = catalog_services(state.db(), state.authorization(), Arc::new(work_items));
+        let runner = build_runner(&state, &supplier_services, catalog_ports.clone())?;
         let execution =
             supplier_services.supplier_connection_execution_process().with_source_media(source_media.clone());
         let catalog_adapter = Arc::new(SupplierCatalogTaskAdapter::new(
             state.db(),
             execution,
-            supplier_services.supplier_api_governance_process(),
+            supplier_services.supplier_api_governance_process(catalog_ports),
             catalog.clone(),
         ));
         let runner = runner.register_shared(catalog_adapter.clone());
@@ -140,7 +147,11 @@ impl Workers {
 }
 
 // Worker 启动时按既有认领顺序注册导入、供应商目录采纳、选品及投影刷新适配器；目录流程装配失败时不启动消费循环。
-fn build_runner(state: &Application, supplier_services: &SupplierServices<'_>) -> Result<BackgroundRunner> {
+fn build_runner(
+    state: &Application,
+    supplier_services: &SupplierServices<'_>,
+    catalog: Arc<CatalogServices>,
+) -> Result<BackgroundRunner> {
     Ok(BackgroundRunner::new(Duration::from_secs(2))
         .register(product_import_process(state))
         .register(supplier_import_process(state))
@@ -148,7 +159,7 @@ fn build_runner(state: &Application, supplier_services: &SupplierServices<'_>) -
         .register(customer_import_process(state))
         .register(SupplierCatalogAdoptionTaskAdapter::new(
             state.db(),
-            supplier_services.supplier_catalog_adoption_process()?,
+            supplier_services.supplier_catalog_adoption_process(catalog)?,
         ))
         .register(SalesSelectionTaskAdapter::new(SalesSelectionProcess::new(
             state.db(),

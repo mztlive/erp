@@ -17,7 +17,6 @@ erp-read-supplier = { workspace = true }
 erp-read-sales-order = { workspace = true }
 erp-read-catalog = { workspace = true }
 erp-app = { workspace = true }
-erp-contract-recognition = { workspace = true }
 erp-data-import = { workspace = true }
 erp-finance-posting = { workspace = true }
 erp-supplier-catalog = { workspace = true }

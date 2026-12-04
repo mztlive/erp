@@ -7,7 +7,6 @@ use axum::response::{IntoResponse, Response};
 use erp_core::AccountKind;
 use erp_identity::{PortalActor, PortalIdentityService};
 use erp_supplier_catalog::Error as ProcessError;
-use erp_supplier_catalog::supplier_portal::SupplierPortalProcess;
 use persistence_core::NoTransaction;
 
 use erp_http_core::http::auth::jwt::{SubjectKind, TokenPayload};
@@ -48,18 +47,7 @@ async fn verified_actor(state: &HttpState, token: &str) -> StdResult<PortalActor
             &mut NoTransaction,
         )
         .await?;
-    match SupplierPortalProcess::new(
-        state.application().db(),
-        state.application().authorization(),
-        erp_approval_runtime::supplier_catalog::catalog_services(
-            state.application().db(),
-            state.application().rbac(),
-            state.application().authorization(),
-        ),
-    )
-    .session_validate(&actor, &mut NoTransaction)
-    .await
-    {
+    match super::process(state).session_validate(&actor, &mut NoTransaction).await {
         Ok(actor) => Ok(actor),
         Err(ProcessError::Forbidden(_) | ProcessError::NotFound(_)) => Err(Error::expired_portal_session()),
         Err(error) => Err(error.into()),

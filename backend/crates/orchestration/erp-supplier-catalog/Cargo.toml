@@ -23,6 +23,7 @@ erp-read-integration = { workspace = true }
 erp-read-catalog = { workspace = true }
 erp-returns = { workspace = true }
 erp-supplier = { workspace = true }
+erp-supplier-portal-access = { workspace = true }
 erp-supply = { workspace = true }
 erp-support = { workspace = true }
 erp-workflow = { workspace = true }

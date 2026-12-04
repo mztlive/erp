@@ -30,6 +30,12 @@ impl CatalogMessageWriter {
         Self { db, catalog, authorization }
     }
 
+    /// 按入口的数据库和共享授权构造正式商品服务。
+    pub fn scoped(db: Database, authorization: Arc<AuthorizationService>) -> Self {
+        let catalog = CatalogService::scoped(db.clone(), authorization.clone());
+        Self::new(db, catalog, authorization)
+    }
+
     /// 消息消费者补查目录前，按服务端连接找回原采集授权的有效操作人；不能把消息本身作为授权依据。
     ///
     /// 服务端连接身份。

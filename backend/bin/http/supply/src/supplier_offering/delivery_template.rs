@@ -95,7 +95,7 @@ pub async fn assign(
 ) -> Result<AssignDeliveryTemplateResult> {
     let result = erp_supplier_catalog::supplier_delivery_template::assign_offering_delivery_template(
         state.application().db(),
-        erp_approval_runtime::supplier_catalog::offering_access(
+        erp_supplier_catalog::wiring::offering_access(
             state.application().db(),
             state.application().authorization(),
         ),

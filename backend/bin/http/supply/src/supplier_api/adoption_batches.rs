@@ -27,11 +27,8 @@ pub async fn create(
     Path(connection): Path<String>,
     Json(request): Json<CreateBatchRequest>,
 ) -> Result<BatchView> {
-    let batch = suppliers
-        .services(state.application())
-        .supplier_catalog_adoption_process()?
-        .create_batch(&connection, request, &actor)
-        .await?;
+    let batch =
+        super::adoption_process(&state, &suppliers)?.create_batch(&connection, request, &actor).await?;
     Ok(ApiResponse::ok_with_data(batch))
 }
 
@@ -44,11 +41,7 @@ pub async fn list(
     Extension(actor): Extension<AuditActor>,
     Path(connection): Path<String>,
 ) -> Result<Vec<BatchHistoryEntry>> {
-    let batches = suppliers
-        .services(state.application())
-        .supplier_catalog_adoption_process()?
-        .batches(&connection, &actor)
-        .await?;
+    let batches = super::adoption_process(&state, &suppliers)?.batches(&connection, &actor).await?;
     Ok(ApiResponse::ok_with_data(batches))
 }
 
@@ -61,11 +54,7 @@ pub async fn detail(
     Extension(actor): Extension<AuditActor>,
     Path((connection, batch)): Path<(String, String)>,
 ) -> Result<BatchView> {
-    let view = suppliers
-        .services(state.application())
-        .supplier_catalog_adoption_process()?
-        .batch(&connection, &batch, &actor)
-        .await?;
+    let view = super::adoption_process(&state, &suppliers)?.batch(&connection, &batch, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -79,11 +68,8 @@ pub async fn save(
     Path((connection, batch)): Path<(String, String)>,
     Json(request): Json<SaveBatchRequest>,
 ) -> Result<BatchView> {
-    let view = suppliers
-        .services(state.application())
-        .supplier_catalog_adoption_process()?
-        .save_batch(&connection, &batch, request, &actor)
-        .await?;
+    let view =
+        super::adoption_process(&state, &suppliers)?.save_batch(&connection, &batch, request, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -97,9 +83,7 @@ pub async fn preview(
     Path((connection, batch)): Path<(String, String)>,
     Json(request): Json<BatchVersionRequest>,
 ) -> Result<BatchView> {
-    let view = suppliers
-        .services(state.application())
-        .supplier_catalog_adoption_process()?
+    let view = super::adoption_process(&state, &suppliers)?
         .preview_batch(&connection, &batch, request, &actor)
         .await?;
     Ok(ApiResponse::ok_with_data(view))
@@ -115,9 +99,7 @@ pub async fn submit(
     Path((connection, batch)): Path<(String, String)>,
     Json(request): Json<SubmitBatchRequest>,
 ) -> Result<BatchView> {
-    let view = suppliers
-        .services(state.application())
-        .supplier_catalog_adoption_process()?
+    let view = super::adoption_process(&state, &suppliers)?
         .submit_batch(&connection, &batch, request, &actor)
         .await?;
     Ok(ApiResponse::ok_with_data(view))
@@ -132,11 +114,8 @@ pub async fn reconcile(
     Extension(actor): Extension<AuditActor>,
     Path((connection, batch)): Path<(String, String)>,
 ) -> Result<BatchView> {
-    let view = suppliers
-        .services(state.application())
-        .supplier_catalog_adoption_process()?
-        .reconcile_batch(&connection, &batch, &actor)
-        .await?;
+    let view =
+        super::adoption_process(&state, &suppliers)?.reconcile_batch(&connection, &batch, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -150,9 +129,7 @@ pub async fn submission_result(
     Path((connection, batch)): Path<(String, String)>,
     Json(request): Json<SubmitBatchRequest>,
 ) -> Result<BatchSubmissionView> {
-    let result = suppliers
-        .services(state.application())
-        .supplier_catalog_adoption_process()?
+    let result = super::adoption_process(&state, &suppliers)?
         .query_batch_submission(&connection, &batch, request, &actor)
         .await?;
     Ok(ApiResponse::ok_with_data(result))
@@ -167,9 +144,7 @@ pub async fn selection(
     Extension(actor): Extension<AuditActor>,
     Path((connection, batch)): Path<(String, String)>,
 ) -> Result<SelectionView> {
-    let view = suppliers
-        .services(state.application())
-        .supplier_catalog_adoption_process()?
+    let view = super::adoption_process(&state, &suppliers)?
         .batch_selection_view(&connection, &batch, &actor)
         .await?;
     Ok(ApiResponse::ok_with_data(view))
@@ -191,11 +166,8 @@ pub async fn preparation(
     Extension(actor): Extension<AuditActor>,
     Path((connection, batch)): Path<(String, String)>,
 ) -> Result<CatalogAdoptionBatch> {
-    let batch = suppliers
-        .services(state.application())
-        .supplier_catalog_adoption_process()?
-        .preparation_batch(&connection, &batch, &actor)
-        .await?;
+    let batch =
+        super::adoption_process(&state, &suppliers)?.preparation_batch(&connection, &batch, &actor).await?;
     Ok(ApiResponse::ok_with_data(batch))
 }
 
@@ -210,9 +182,7 @@ pub async fn control_preparation(
     Path((connection, batch)): Path<(String, String)>,
     Json(request): Json<PreparationRequest>,
 ) -> Result<CatalogAdoptionBatch> {
-    let batch = suppliers
-        .services(state.application())
-        .supplier_catalog_adoption_process()?
+    let batch = super::adoption_process(&state, &suppliers)?
         .control_preparation(&connection, &batch, request.action, &actor)
         .await?;
     Ok(ApiResponse::ok_with_data(batch))
@@ -237,9 +207,7 @@ pub async fn control_work(
     Path((connection, batch)): Path<(String, String)>,
     Json(request): Json<WorkControlRequest>,
 ) -> Result<BatchView> {
-    let result = suppliers
-        .services(state.application())
-        .supplier_catalog_adoption_process()?
+    let result = super::adoption_process(&state, &suppliers)?
         .control_batch_work(&connection, &batch, &request.work_id, request.retry, &actor)
         .await?;
     Ok(ApiResponse::ok_with_data(result))

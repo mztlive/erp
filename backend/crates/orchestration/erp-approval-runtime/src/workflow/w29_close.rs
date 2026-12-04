@@ -17,7 +17,7 @@ use erp_workflow::{Error as WorkflowError, Result as WorkflowResult, WorkItemExt
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::errors::messages::work_item_responsibility as workflow_errors;
+use super::errors::work_item_responsibility as workflow_errors;
 
 // 把关闭原因整理成工作流可携带的 W29 关闭事实，不写库。
 // `reason_code` 为关闭原因码，`comment` 为可选说明。

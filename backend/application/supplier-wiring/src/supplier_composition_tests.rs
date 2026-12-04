@@ -11,7 +11,7 @@ use erp_connector_jd_vop::transport::{
 };
 use erp_core::ids::{SupplierAccountId, SupplierApiConnectionId};
 use erp_integration::entity::supplier_message::{SupplierMessageState, SupplierPulledMessage};
-use erp_party::SensitiveDataCodec;
+use erp_sensitive_data::SensitiveDataCodec;
 use erp_supplier_orders::supplier_messages::{
     SupplierMessageProcess, SupplierMessageRefreshApplier, SupplierMessageStore,
 };

@@ -7,15 +7,13 @@ pub mod demo_master_data;
 pub mod document_registry;
 mod file_asset;
 pub mod integration_ops;
-pub mod legacy_import;
 pub mod notification;
 pub mod organization;
 pub mod party;
 pub mod region;
 pub mod source_registry;
-pub mod task_center;
 
-pub use erp_http_import::http::data_transfer;
+pub use erp_http_import::http::{data_transfer, legacy_import, task_center};
 
 #[path = "routes/access_control.rs"]
 mod route_access_control;

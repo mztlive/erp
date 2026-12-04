@@ -57,6 +57,7 @@ members = [
   "crates/orchestration/erp-reverse-flow",
   "crates/orchestration/erp-supplier-catalog",
   "crates/orchestration/erp-supplier-orders",
+  "crates/orchestration/erp-supplier-portal-access",
   "crates/orchestration/erp-supply-settlement",
   # 读模型
   "crates/read-models/erp-read-catalog",
@@ -149,6 +150,7 @@ erp-resource-grants = { path = "crates/orchestration/erp-resource-grants" }
 erp-reverse-flow = { path = "crates/orchestration/erp-reverse-flow" }
 erp-supplier-catalog = { path = "crates/orchestration/erp-supplier-catalog" }
 erp-supplier-orders = { path = "crates/orchestration/erp-supplier-orders" }
+erp-supplier-portal-access = { path = "crates/orchestration/erp-supplier-portal-access" }
 erp-supply-settlement = { path = "crates/orchestration/erp-supply-settlement" }
 # 读模型
 erp-read-catalog = { path = "crates/read-models/erp-read-catalog" }

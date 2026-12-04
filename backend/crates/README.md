@@ -82,6 +82,7 @@
 | --- | --- |
 | [erp-master-data](orchestration/erp-master-data/README.md) | 主体、客户、供应商、商品、仓库、合同及资料交接。 |
 | [erp-data-import](orchestration/erp-data-import/README.md) | 商品、供应商、合同、询价、历史数据导入与持久化文件任务。 |
+| [erp-supplier-portal-access](orchestration/erp-supplier-portal-access/README.md) | 供应商门户和工作流共享申请材料的真实来源、读取与审核资格。 |
 | [erp-supplier-catalog](orchestration/erp-supplier-catalog/README.md) | 供应目录、选品入库、供给治理、供应商门户、媒体与连接同步。 |
 | [erp-supplier-orders](orchestration/erp-supplier-orders/README.md) | 供应商 API 订单、资金保障、跟踪、回调、消息、售后及凭据用例。 |
 | [erp-order-to-cash](orchestration/erp-order-to-cash/README.md) | 销售、询价、选品与销售变更的跨域业务链路。 |

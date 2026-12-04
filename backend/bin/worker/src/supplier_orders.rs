@@ -47,10 +47,16 @@ pub fn spawn(state: Application, suppliers: SupplierWiring) -> SupplierOrderWork
     let (stop, receiver) = watch::channel(false);
     let join = tokio::spawn(async move {
         let services = suppliers.services(&state);
+        let payment_tasks = erp_finance_posting::supplier_payment_tasks(
+            state.db(),
+            state.rbac(),
+            state.authorization(),
+            state.return_finance(),
+        );
         tokio::join!(
             execution_workers(&services, receiver.clone()),
             after_sales_workers(&services, receiver.clone()),
-            integration_workers(&services, receiver),
+            integration_workers(&services, receiver, payment_tasks),
         );
     });
     SupplierOrderWorker { stop, join }
@@ -96,9 +102,13 @@ async fn after_sales_workers(services: &SupplierServices<'_>, receiver: watch::R
     );
 }
 
-async fn integration_workers(services: &SupplierServices<'_>, receiver: watch::Receiver<bool>) {
+async fn integration_workers(
+    services: &SupplierServices<'_>,
+    receiver: watch::Receiver<bool>,
+    payment_tasks: Arc<dyn erp_supplier_orders::supplier_deposits::OrdersPaymentTasks>,
+) {
     let catalog_callbacks = services.supplier_catalog_callback_process();
-    let funds_worker = services.supplier_funds_worker();
+    let funds_worker = services.supplier_funds_worker(payment_tasks);
     let credentials = services.jd_vop_credential_maintenance();
     let message_worker = services.supplier_message_worker().map(|worker| {
         if let Some(funds) = &funds_worker { worker.with_funds_investigation(funds.clone()) } else { worker }

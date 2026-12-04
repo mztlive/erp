@@ -8,6 +8,7 @@ use erp_finance::entity::supplier_deposit::{
     SupplierDepositRechargeRequest, SupplierDepositReconciliation, SupplierDepositReservation,
     SupplierDepositUsage,
 };
+use erp_finance_posting::supplier_payment_tasks;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
@@ -19,13 +20,13 @@ use erp_supplier_orders::supplier_deposits::{
     ReceiveDepositRecharge, ReconcileDepositAccount, RecordDepositDebit, RequestDepositRecharge,
     ReserveDepositExecution, ReturnDepositUsage, SettleDepositUsage, SupplierDepositManagementProcess,
 };
-use erp_supplier_wiring::supplier_payment_tasks;
 fn process(state: &HttpState) -> SupplierDepositManagementProcess {
+    let app = state.application();
     SupplierDepositManagementProcess::new(
-        state.application().db(),
-        state.application().sensitive_data().as_ref().clone(),
-        state.application().authorization(),
-        supplier_payment_tasks(state.application()),
+        app.db(),
+        app.sensitive_data().as_ref().clone(),
+        app.authorization(),
+        supplier_payment_tasks(app.db(), app.rbac(), app.authorization(), app.return_finance()),
     )
 }
 

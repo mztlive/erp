@@ -3,6 +3,7 @@
 //! Handler 只做协议适配：`Validate`（DTO 内联）→ Service 调用 → `ApiResponse`，
 //! 直接复用 `erp_import` 的领域 DTO 与 `erp_data_import::import_apply::dto` 的组合响应，禁止重复定义同构类型、禁止直连数据库。
 
+use crate::http_error;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
@@ -13,7 +14,6 @@ use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
-use erp_http_import::http_error;
 use erp_import::{
     ApplyLegacyImportBatchRequest, CompleteImportBusinessConfirmationCommand, CreateLegacyImportBatchRequest,
     CreateLegacyImportConfirmationRequest, ImportExecutionCommand, ImportExecutionResult,

@@ -18,6 +18,19 @@
         { "name": "erp-read-inventory", "kind": "dev" }
       ]
     },
+    {
+      "name": "erp-approval-runtime",
+      "deps": [{ "name": "erp-supplier-catalog", "kind": "normal" }]
+    },
+    {
+      "name": "erp-supplier-wiring",
+      "deps": [
+        { "name": "erp-approval-runtime", "kind": "normal" },
+        { "name": "erp-finance-posting", "kind": "normal" },
+        { "name": "erp-fulfillment-execution", "kind": "normal" },
+        { "name": "erp-read-supplier", "kind": "build", "rename": "supplier_view" }
+      ]
+    },
     { "name": "erp-read-inventory", "deps": [] },
     { "name": "erp-order-to-cash", "deps": [] },
     { "name": "erp-connector-jd-vop", "deps": [] },

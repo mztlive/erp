@@ -20,11 +20,7 @@ pub async fn read(
     Path(id): Path<String>,
     Query(query): Query<DangaoshushuReadQuery>,
 ) -> Result<Value> {
-    let connection = suppliers
-        .services(state.application())
-        .supplier_api_read_service()
-        .protocol_connection(&id, &actor)
-        .await?;
+    let connection = super::read_service(&state, &suppliers).protocol_connection(&id, &actor).await?;
     let runtime = suppliers.dangaoshushu_runtime().ok_or_else(Error::dangaoshushu_connection_missing)?;
     let value =
         runtime.read(&connection, &query).await.map_err(|failure| Error::Unprocessable(failure.summary))?;
@@ -40,11 +36,7 @@ pub async fn reference_tickets(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<SupplierReferenceTickets> {
-    let connection = suppliers
-        .services(state.application())
-        .supplier_api_read_service()
-        .reference_ticket_connection(&id, &actor)
-        .await?;
+    let connection = super::read_service(&state, &suppliers).reference_ticket_connection(&id, &actor).await?;
     let runtime = suppliers.dangaoshushu_runtime().ok_or_else(Error::dangaoshushu_connection_missing)?;
     let tickets = runtime
         .reference_tickets(&connection, Instant::now())

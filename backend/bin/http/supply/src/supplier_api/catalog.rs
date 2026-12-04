@@ -20,13 +20,7 @@ pub async fn list(
     Path(id): Path<String>,
     Query(query): Query<CatalogQuery>,
 ) -> Result<CatalogView> {
-    Ok(ApiResponse::ok_with_data(
-        suppliers
-            .services(state.application())
-            .supplier_api_read_service()
-            .catalog(&id, query, &actor)
-            .await?,
-    ))
+    Ok(ApiResponse::ok_with_data(super::read_service(&state, &suppliers).catalog(&id, query, &actor).await?))
 }
 
 /// 读取来源关键规格的人工核对资料。
@@ -41,7 +35,7 @@ pub async fn identity_review(
     Ok(ApiResponse::ok_with_data(
         suppliers
             .services(state.application())
-            .supplier_api_governance_process()
+            .supplier_api_governance_process(super::catalog_services(&state))
             .catalog_identity_review(&id, &item, &actor)
             .await?,
     ))
@@ -61,7 +55,7 @@ pub async fn confirm_identity_review(
     Ok(ApiResponse::ok_with_data(
         suppliers
             .services(state.application())
-            .supplier_api_governance_process()
+            .supplier_api_governance_process(super::catalog_services(&state))
             .review_catalog_identity(&id, &item, request, &actor)
             .await?,
     ))

@@ -16,12 +16,9 @@ erp-resource-grants = { workspace = true }
 erp-http-core = { workspace = true }
 erp-audit = { workspace = true }
 erp-core = { workspace = true }
-erp-data-import = { workspace = true }
 erp-http-import = { workspace = true }
-erp-import-wiring = { workspace = true }
 erp-demo-data = { workspace = true }
 erp-identity = { workspace = true }
-erp-import = { workspace = true }
 erp-integration = { workspace = true }
 erp-master-data = { workspace = true }
 erp-notification = { workspace = true }
@@ -31,7 +28,6 @@ erp-procure-to-pay = { workspace = true }
 erp-procurement = { workspace = true }
 erp-query-error = { workspace = true }
 erp-sales = { workspace = true }
-erp-read-import = { workspace = true }
 erp-read-integration = { workspace = true }
 erp-read-purchase = { workspace = true }
 erp-read-sales = { workspace = true }

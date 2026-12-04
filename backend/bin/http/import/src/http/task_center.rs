@@ -2,6 +2,7 @@
 //!
 //! 仅要求 Backoffice JWT 认证，按 `actor.id()` 隔离本人任务，无需全局 `background_job:list` 权限。
 
+use crate::http_error;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
@@ -13,7 +14,6 @@ use erp_http_core::http::errors::Error;
 use erp_http_core::http::extractor::Query;
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
-use erp_http_import::http_error;
 use erp_import_wiring::task_center_service;
 
 /// 分页查询当前认证账号的统一任务中心列表（覆盖 Tier A + Tier B）。

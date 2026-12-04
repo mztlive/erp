@@ -85,7 +85,7 @@
         "erp-returns",
         "erp-sales",
         "erp-supplier",
-        "erp-supplier-catalog",
+        "erp-supplier-portal-access",
         "erp-supply",
         "erp-support",
         "erp-workflow",
@@ -316,6 +316,7 @@
         "erp-runtime-ports",
         "erp-sales",
         "erp-supplier",
+        "erp-supplier-orders",
         "erp-supply",
         "erp-support",
         "erp-workflow",
@@ -783,6 +784,7 @@
         "erp-read-supplier",
         "erp-returns",
         "erp-supplier",
+        "erp-supplier-portal-access",
         "erp-supply",
         "erp-support",
         "erp-workflow",
@@ -852,6 +854,25 @@
         "uuid",
         "validator",
         "zeroize"
+      ]
+    },
+    "erp-supplier-portal-access": {
+      "layer": "orchestration",
+      "paths": [
+        "crates/orchestration/erp-supplier-portal-access"
+      ],
+      "dependencies": [
+        "application-core",
+        "async-trait",
+        "erp-catalog",
+        "erp-core",
+        "erp-identity",
+        "erp-permissions",
+        "erp-query-error",
+        "erp-supplier",
+        "erp-supply",
+        "mongodb",
+        "persistence-core"
       ]
     },
     "erp-supply": {

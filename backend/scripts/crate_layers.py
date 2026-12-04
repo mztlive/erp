@@ -9,6 +9,7 @@ from typing import Any, Mapping
 REGISTRY_PATH = Path(__file__).with_name("crate-layers.json")
 LAYERS = {"domains", "orchestration", "read-models", "adapters", "foundation", "platform", "testing", "bin", "application", "configuration"}
 SHARED_CRATE_ALLOWLISTS = {"erp-app", "erp-http-core"}
+SUPPLIER_WIRING_BUSINESS_DEPS = {"erp-supply", "erp-supplier-catalog", "erp-supplier-orders"}
 
 
 @functools.lru_cache(maxsize=1)
@@ -96,6 +97,10 @@ def dependency_errors(edges: Any) -> list[str]:
                 errors.append(f"共享 crate 直接依赖未登记: {label}")
             if target_layer in {"read-models", "orchestration", "adapters"}:
                 errors.append(f"共享 crate 不得依赖读模型、业务编排或外部协议适配器: {label}")
+        if (src == "erp-supplier-wiring" and kind != "dev"
+                and target_layer in {"domains", "read-models", "orchestration"}
+                and dst not in SUPPLIER_WIRING_BUSINESS_DEPS):
+            errors.append(f"供应商协议装配只可依赖供应域、供应目录与供应订单业务入口: {label}")
         if layer == "domains" and target_layer in {"orchestration", "read-models", "adapters", "bin", "application"}:
             errors.append(f"领域不得依赖编排、读模型、适配器或应用: {label}")
         if layer == "read-models" and target_layer in {"read-models", "orchestration", "adapters", "bin", "application", "configuration"}:

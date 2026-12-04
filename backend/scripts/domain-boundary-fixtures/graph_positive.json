@@ -119,6 +119,15 @@
       ]
     },
     {
+      "name": "erp-supplier-wiring",
+      "deps": [
+        { "name": "erp-supply", "kind": "normal" },
+        { "name": "erp-supplier-catalog", "kind": "normal" },
+        { "name": "erp-supplier-orders", "kind": "normal" },
+        { "name": "erp-integration", "kind": "dev" }
+      ]
+    },
+    {
       "name": "erp-http-core",
       "deps": [
         { "name": "erp-app", "kind": "normal" },

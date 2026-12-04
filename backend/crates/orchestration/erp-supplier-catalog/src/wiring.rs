@@ -6,13 +6,60 @@ use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_catalog::{CatalogAccess, CatalogService};
 use erp_core::ids::WorkItemId;
-use erp_identity::AccessTarget;
+use erp_identity::{AccessTarget, AuthorizationService, SharedRbacService};
 use erp_permissions::internal;
 use erp_supplier::SupplierAccess;
 use erp_supply::service::supplier_offering::{OfferingAccess, SupplierOfferingService};
 use erp_workflow::entity::work_item::{SupplierPortalReviewIdentity, SupplierPortalReviewTaskData, WorkItem};
 use erp_workflow::{Result, WorkItemService};
+use mongodb::Database;
 use persistence_core::Executor;
+
+use crate::supply_governance::SupplierOfferingProcess;
+
+/// 使用共享授权服务构造供给访问器。
+pub fn offering_access(db: Database, authorization: Arc<AuthorizationService>) -> OfferingAccess {
+    OfferingAccess::new(db, authorization)
+}
+
+/// 为供给服务绑定同一数据库的对象范围。
+pub fn scoped_offering_service(
+    db: Database,
+    authorization: Arc<AuthorizationService>,
+) -> SupplierOfferingService {
+    SupplierOfferingService::new(db.clone()).with_data_scope(OfferingAccess::new(db, authorization))
+}
+
+/// 使用入口提供的工作项工厂和当前身份政策装配供给治理流程。
+pub fn scoped_offering_process(
+    db: Database,
+    authorization: Arc<AuthorizationService>,
+    build_work_items: fn(Database, SharedRbacService, Arc<AuthorizationService>) -> WorkItemService,
+) -> SupplierOfferingProcess {
+    let access = OfferingAccess::new(db.clone(), authorization.clone());
+    let tasks_db = db.clone();
+    let work_items = Arc::new(move || -> Arc<dyn CatalogWorkItems> {
+        let rbac = erp_audit::shared_rbac_service(tasks_db.clone());
+        Arc::new(build_work_items(tasks_db.clone(), rbac, authorization.clone()))
+    });
+    SupplierOfferingProcess::new(db, work_items).with_data_scope(access)
+}
+
+/// 为目录命令绑定共享身份政策和调用方提供的正式工作项端口。
+pub fn catalog_services(
+    db: Database,
+    authorization: Arc<AuthorizationService>,
+    work_items: Arc<dyn CatalogWorkItems>,
+) -> Arc<CatalogServices> {
+    Arc::new(CatalogServices {
+        catalog: CatalogService::scoped(db.clone(), authorization.clone()),
+        catalog_access: CatalogAccess::new(db.clone(), authorization.clone()),
+        offerings: scoped_offering_service(db.clone(), authorization.clone()),
+        offering_access: offering_access(db.clone(), authorization.clone()),
+        suppliers: SupplierAccess::new(db, authorization),
+        work_items,
+    })
+}
 
 /// 应用装配的目录用例依赖；所有范围政策仍由拥有领域执行。
 pub struct CatalogServices {

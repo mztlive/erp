@@ -6,7 +6,6 @@ use crate::wiring::CatalogServices;
 mod access;
 mod accounts;
 mod assets;
-pub mod authorization;
 mod batch;
 mod command;
 mod command_recovery;
@@ -17,7 +16,6 @@ mod grants;
 mod new_products;
 mod offerings;
 mod qualification;
-mod request_access;
 mod tasks;
 #[cfg(test)]
 mod testing;
@@ -29,9 +27,13 @@ pub use batch::{
 };
 pub use dto::*;
 use erp_identity::AuthorizationService;
+pub use erp_supplier_portal_access::{material_facts_port, request_reviewable};
 use mongodb::Database;
-pub use qualification::request_reviewable;
-pub use request_access::material_facts_port;
+
+/// 供应商门户申请读取授权的公开入口。
+pub mod authorization {
+    pub use erp_supplier_portal_access::request_readable;
+}
 
 /// 门户跨域用例的组合根；外部账号始终使用真实供应商身份。
 #[derive(Clone)]

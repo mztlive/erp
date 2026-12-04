@@ -22,6 +22,7 @@ erp-resource-grants = { workspace = true }
 erp-returns = { workspace = true }
 erp-sales = { workspace = true }
 erp-supplier = { workspace = true }
+erp-supplier-portal-access = { workspace = true }
 erp-supplier-catalog = { workspace = true }
 erp-supplier-orders = { workspace = true }
 erp-supply = { workspace = true }

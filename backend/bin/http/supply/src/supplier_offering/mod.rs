@@ -10,7 +10,6 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 
-use erp_approval_runtime::supplier_catalog::{offering_access, scoped_offering_service};
 use erp_http_core::http::errors::{Error, Result};
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
@@ -22,6 +21,7 @@ use erp_read_supplier::supplier_center::offering::dto::SupplierOfferingListParam
 use erp_read_supplier::supplier_center::{
     MongoOfferingProcurementOwners, SupplierOfferingListView, SupplierOfferingReadService,
 };
+use erp_supplier_catalog::wiring::{offering_access, scoped_offering_service};
 use erp_supply::dto::supplier_offering::{
     CompleteSupplierSupplyExceptionTaskRequest, CompleteSupplierSupplyExceptionTaskResult,
     CreateSupplierOfferingRequest, CreateSupplierOfferingResult, ReviseSupplierOfferingRequest,
@@ -32,6 +32,14 @@ use erp_supply::{
     HandoverCandidateView, HandoverSupplierOfferingRequest, HandoverSupplierOfferingView, OfferingAccess,
 };
 use persistence_core::NoTransaction;
+
+fn offering_process(state: &HttpState) -> erp_supplier_catalog::supply_governance::SupplierOfferingProcess {
+    erp_supplier_catalog::wiring::scoped_offering_process(
+        state.application().db(),
+        state.application().authorization(),
+        erp_approval_runtime::workflow::work_item_service,
+    )
+}
 
 /// 按请求条件查询供应商供给列表。
 /// 返回供给分页列表；无成本权限时自动清除成本字段。
@@ -62,12 +70,7 @@ pub async fn create(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<CreateSupplierOfferingRequest>,
 ) -> Result<CreateSupplierOfferingResult> {
-    let result = erp_approval_runtime::supplier_catalog::scoped_offering_process(
-        state.application().db(),
-        state.application().authorization(),
-    )
-    .create(req, &actor)
-    .await?;
+    let result = offering_process(&state).create(req, &actor).await?;
     Ok(ApiResponse::ok_with_data(result))
 }
 
@@ -80,12 +83,7 @@ pub async fn revise(
     Path(id): Path<String>,
     Json(req): Json<ReviseSupplierOfferingRequest>,
 ) -> Result<ReviseSupplierOfferingResult> {
-    let result = erp_approval_runtime::supplier_catalog::scoped_offering_process(
-        state.application().db(),
-        state.application().authorization(),
-    )
-    .revise(&id, req, &actor)
-    .await?;
+    let result = offering_process(&state).revise(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(result))
 }
 
@@ -97,12 +95,7 @@ pub async fn update_availability(
     Path(id): Path<String>,
     Json(req): Json<UpdateSupplierOfferingAvailabilityRequest>,
 ) -> Result<UpdateSupplierOfferingAvailabilityResult> {
-    let result = erp_approval_runtime::supplier_catalog::scoped_offering_process(
-        state.application().db(),
-        state.application().authorization(),
-    )
-    .update_availability(&id, req, &actor)
-    .await?;
+    let result = offering_process(&state).update_availability(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(result))
 }
 
@@ -113,12 +106,7 @@ pub async fn complete_supply_exception_task(
     Path(id): Path<String>,
     Json(req): Json<CompleteSupplierSupplyExceptionTaskRequest>,
 ) -> Result<CompleteSupplierSupplyExceptionTaskResult> {
-    let result = erp_approval_runtime::supplier_catalog::scoped_offering_process(
-        state.application().db(),
-        state.application().authorization(),
-    )
-    .complete_supply_exception_task(&id, req, &actor)
-    .await?;
+    let result = offering_process(&state).complete_supply_exception_task(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(result))
 }
 

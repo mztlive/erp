@@ -6,8 +6,9 @@ use application_core::AuditActor;
 use erp_finance::repository::invoice_grants::InvoiceGrantFacts;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::contract;
-use erp_supplier_catalog::supplier_portal::authorization::request_readable as portal_request_readable;
-use erp_supplier_catalog::supplier_portal::request_reviewable as portal_request_reviewable;
+use erp_supplier_portal_access::{
+    request_readable as portal_request_readable, request_reviewable as portal_request_reviewable,
+};
 use erp_workflow::Result as WorkflowResult;
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::ports::{ApprovalBindingFacts, OrderTaskSource, WorkflowAuthorizationPort};

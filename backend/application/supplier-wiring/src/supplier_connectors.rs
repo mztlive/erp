@@ -7,7 +7,7 @@ use erp_connector_jd_vop::JdVopRuntime;
 use erp_connector_jd_vop::authorization_http::ReqwestAuthorizationHttp;
 use erp_connector_jd_vop::http_transport::JdVopHttpTransport;
 use erp_connector_jd_vop::oauth_http::OAuthHttp;
-use erp_party::SensitiveDataCodec;
+use erp_sensitive_data::SensitiveDataCodec;
 use erp_supplier_catalog::supplier_catalog_callbacks::SupplierCatalogCallbackProcess;
 pub use erp_supplier_orders::supplier_credentials::JdVopCredentialMaintenance;
 use erp_supplier_orders::supplier_credentials::MongoJdVopTokenProvider;
@@ -26,7 +26,6 @@ use mongodb::Database;
 
 use super::{ConnectorMode, SupplierServices, SupplierWiring};
 use crate::errors::supplier_callback_missing;
-use erp_approval_runtime::supplier_catalog::scoped_catalog_service;
 
 impl SupplierServices<'_> {
     /// 装配指定京东连接的页面授权入口，复用应用共享任务生命周期。
@@ -74,11 +73,10 @@ impl SupplierServices<'_> {
     /// 配置协议后返回流程，否则返回 None。
     pub fn supplier_catalog_callback_process(&self) -> Option<SupplierCatalogCallbackProcess> {
         self.wiring.order_connectors.as_ref().map(|runtime| {
-            SupplierCatalogCallbackProcess::new(
+            SupplierCatalogCallbackProcess::scoped(
                 self.application.db(),
                 Arc::clone(runtime),
                 self.application.authorization(),
-                scoped_catalog_service(self.application.db(), self.application.authorization()),
             )
         })
     }

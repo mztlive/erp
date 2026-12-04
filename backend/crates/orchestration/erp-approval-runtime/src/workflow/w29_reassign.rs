@@ -9,7 +9,7 @@ use erp_workflow::{Error as WorkflowError, Result as WorkflowResult};
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::errors::messages::work_item_responsibility as workflow_errors;
+use super::errors::work_item_responsibility as workflow_errors;
 
 // 同步 W29 对象当前处理人及其有效内部组织。
 // `executor` 为与任务写入相同的执行器。

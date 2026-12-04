@@ -24,11 +24,7 @@ pub async fn preview(
     Json(request): Json<PreviewAdoptionRequest>,
 ) -> Result<AdoptionPreviewView> {
     Ok(ApiResponse::ok_with_data(
-        suppliers
-            .services(state.application())
-            .supplier_catalog_adoption_process()?
-            .preview(&id, request, &actor)
-            .await?,
+        super::adoption_process(&state, &suppliers)?.preview(&id, request, &actor).await?,
     ))
 }
 
@@ -44,11 +40,7 @@ pub async fn confirm(
     Json(request): Json<ConfirmAdoptionRequest>,
 ) -> Result<AdoptionBatchResult> {
     Ok(ApiResponse::ok_with_data(
-        suppliers
-            .services(state.application())
-            .supplier_catalog_adoption_process()?
-            .confirm(&id, &preview, request, &actor)
-            .await?,
+        super::adoption_process(&state, &suppliers)?.confirm(&id, &preview, request, &actor).await?,
     ))
 }
 
@@ -63,11 +55,7 @@ pub async fn resolve(
     Json(request): Json<ResolveAdoptionRequest>,
 ) -> Result<AdoptionResolution> {
     Ok(ApiResponse::ok_with_data(
-        suppliers
-            .services(state.application())
-            .supplier_catalog_adoption_process()?
-            .resolve(&id, &preview, request, &actor)
-            .await?,
+        super::adoption_process(&state, &suppliers)?.resolve(&id, &preview, request, &actor).await?,
     ))
 }
 
