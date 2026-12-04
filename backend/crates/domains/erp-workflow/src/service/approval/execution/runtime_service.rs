@@ -965,6 +965,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn committed_result_failure_keeps_its_status_without_replaying_the_approval() {
+        let result = super::commit_or_recover(
+            || async { Err::<(), _>(Error::CommittedResultUnavailable("result read source".into())) },
+            |_| async { panic!("已知提交结果不可读时不查证审批收据") },
+        )
+        .await;
+        assert!(matches!(
+            result,
+            Err(Error::CommittedResultUnavailable(detail)) if detail == "result read source"
+        ));
+    }
+
+    #[tokio::test]
     async fn recover_by_replay_polls_until_winner_or_original_error() {
         let winner: crate::error::Result<String> =
             super::recover_by_replay(Error::ConflictError("原始提交错误".to_string()), || async {

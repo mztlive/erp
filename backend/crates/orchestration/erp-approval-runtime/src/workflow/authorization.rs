@@ -175,16 +175,6 @@ mod tests {
     }
 
     #[test]
-    fn workflow_port_rejects_impossible_committed_result() {
-        let error =
-            workflow_port_error(Error::CommittedResultUnavailable("unreadable invoice contents".into()));
-        assert!(matches!(
-            error,
-            WorkflowError::Internal(message) if message == "WORKFLOW_PORT_UNEXPECTED_COMMITTED_RESPONSE"
-        ));
-    }
-
-    #[test]
     fn workflow_error_mapping_preserves_source_variants_and_repository_reclassification() {
         let repository =
             workflow_port_error(Error::RepositoryError(persistence_core::Error::OptimisticLockingError));
@@ -217,6 +207,7 @@ mod tests {
         preserves_message!(Forbidden);
         preserves_message!(Unauthenticated);
         preserves_message!(Rbac);
+        preserves_message!(CommittedResultUnavailable);
         assert!(
             matches!(workflow_port_error(Error::Logic(erp_core::Error::from("original"))), WorkflowError::Logic(error) if error.to_string() == "original")
         );

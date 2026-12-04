@@ -185,14 +185,10 @@ impl ApprovalUpgradeSubjects {
     }
 }
 
-// 无法向审批绑定查询公开的命令错误继续按内部错误处理。
+// 保留审批绑定回读所需的持久化分类。设施与专有错误沿用原内部错误分类。
 fn upgrade_subject_error(error: Error) -> Error {
     match error {
-        Error::ReceiptDuplicate(_)
-        | Error::TransientTransaction(_)
-        | Error::Rbac(_)
-        | Error::CommittedResultUnavailable(_)
-        | Error::Coded(_) => Error::Internal(error.to_string()),
+        Error::Rbac(_) | Error::Coded(_) => Error::Internal(error.to_string()),
         other => other,
     }
 }
@@ -224,11 +220,27 @@ impl erp_workflow::UpgradeSubjectPort for ApprovalUpgradeSubjects {
 #[cfg(test)]
 mod tests {
     use erp_sales::entity::sales_order::BusinessType;
+    use mongodb::error::Error as MongoError;
+    use persistence_core::Error as PersistenceError;
 
     use super::super::upgrade_shared::{
         build_facts, ensure_goods_service_source, ensure_sales_document_type,
     };
     use super::*;
+
+    #[test]
+    fn upgrade_subject_preserves_transient_read_failure_for_replay() {
+        let error = upgrade_subject_error(Error::TransientTransaction(
+            PersistenceError::TransientTransactionConflict(MongoError::custom("upgrade subject read")),
+        ));
+
+        assert!(error.command_may_have_committed());
+        assert!(matches!(
+            error,
+            Error::TransientTransaction(PersistenceError::TransientTransactionConflict(source))
+                if source.get_custom::<&str>().copied() == Some("upgrade subject read")
+        ));
+    }
 
     #[test]
     fn strong_facts_keep_exact_identity_and_context() {

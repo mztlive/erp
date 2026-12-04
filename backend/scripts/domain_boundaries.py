@@ -463,8 +463,6 @@ def scan_service_mongo(path: str, source: str, *, scope: str = "Service/Process"
 
 def application_mongo_errors(path: str, source: str) -> list[str]:
     """应用组合层只构造依赖与转接端口，原始 Mongo 操作归拥有相关数据的业务层。"""
-    if is_excluded_path(path):
-        return []
     code, _ = _code_and_literals(source)
     ranges, _ = find_test_ranges(code)
     return scan_service_mongo(path, mask_ranges(code, ranges), scope="应用组合层")
@@ -757,11 +755,18 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
     require_hit("wiring_opens_transaction", wiring_transaction_errors(
         "wiring.rs", "async fn save() { db.with_transaction(|ex| service.save(command, ex)).await }",
     ))
-    for name, assertion in (
-        ("application_mongo_positive.rs", require_empty),
-        ("application_mongo_negative.rs", require_hit),
+    mongo_positive = "application_mongo_positive.rs"
+    require_empty(mongo_positive, application_mongo_errors(mongo_positive, read_text(fixture_dir / mongo_positive)))
+    mongo_negative = read_text(fixture_dir / "application_mongo_negative.rs")
+    for path in (
+        "application/core/src/module.rs",
+        "application/core/src/module_tests.rs",
+        "application/core/src/tests/module.rs",
     ):
-        assertion(name, application_mongo_errors(name, read_text(fixture_dir / name)))
+        require_hit(path, application_mongo_errors(path, mongo_negative))
+    require_empty("application_cfg_test", application_mongo_errors(
+        "application/core/src/test_fixture.rs", "#![cfg(test)]\n" + mongo_negative,
+    ))
     registered = message_declarations(read_text(fixture_dir / "index_conflict_messages.rs"))["catalog"]
     declared = unique_index_names(read_text(fixture_dir / "index_conflict_declarations.rs"))
     require_empty("index_conflict_declarations", sorted(declared - registered))
