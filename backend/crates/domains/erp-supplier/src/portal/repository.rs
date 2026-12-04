@@ -292,3 +292,11 @@ fn index(name: &str, keys: Document, unique: bool) -> IndexModel {
         .options(IndexOptions::builder().name(name.to_string()).unique(unique).build())
         .build()
 }
+
+/// 为供应商的联合申请列表提供本域集合和未删除记录的精确归属条件。
+pub fn cooperation_list_scope(supplier_id: &str) -> (&'static str, Document) {
+    (
+        COOPERATION_APPLICATIONS,
+        doc! {"supplier_id":supplier_id,"deleted_at":entity_core::NOT_DELETED_TIMESTAMP_BSON},
+    )
+}

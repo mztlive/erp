@@ -14,7 +14,6 @@ use erp_identity::{AccessControlExt, AccountCore, AuthorizationService};
 use erp_inventory::authorization::require_submit;
 use erp_inventory::{InventoryExt, StockAdjustment, SubmitStockAdjustmentRequest};
 use erp_permissions::approval_instance;
-use erp_read_inventory::inventory_center::load_approval_binding;
 use erp_workflow::entity::approval_integration::ApprovalSubjectSnapshot;
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
@@ -32,6 +31,7 @@ use erp_workflow::service::approval::execution::{
 use erp_workflow::service::approval::policy::require_process_required;
 use erp_workflow::service::approval::process_kind::process_kind_of;
 use erp_workflow::service::approval::read;
+use erp_workflow::service::approval::stock_adjustment::load_approval_binding;
 use erp_workflow::{ApprovalIntegrationExt, BpmExt};
 use mongodb::Database;
 use persistence_core::Executor;

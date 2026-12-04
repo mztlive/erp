@@ -2,49 +2,8 @@
 pub mod sales_order {
     use async_trait::async_trait;
     use erp_core::common::time::BusinessDate;
-    use erp_core::ids::SalesOrderId;
-    use erp_core::money::{Amount, Quantity, UnitPrice};
+    use erp_core::money::{Quantity, UnitPrice};
     use persistence_core::Executor;
-
-    /// One receivable account's balances; zero accounts must remain distinguishable from an empty list.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub struct ReceivableBalanceFact {
-        /// Unsettled amount of this individual account.
-        pub open_total: Amount,
-        /// Settled amount of this individual account.
-        pub settled_total: Amount,
-        /// Excess settlement of this individual account.
-        pub over_settled_total: Amount,
-        /// Remaining invoiceable amount of this individual account.
-        pub open_invoiceable_total: Amount,
-        /// Invoiced amount of this individual account.
-        pub invoiced_total: Amount,
-        /// Excess invoiced amount awaiting a red invoice.
-        pub over_invoiced_total: Amount,
-    }
-
-    /// Supply settlement and open after-sales facts within the caller's transaction.
-    #[async_trait]
-    pub trait SalesMoneyProgressPort: Send + Sync {
-        /// 读取该销售单全部未删除应收账户，零余额账户不得被汇总掉。
-        /// 返回逐账户余额。空列表表示没有账户，与余额为零的账户不同。
-        /// 失败条件：供方读取失败时原样传播，且发生在任何销售进度写入之前。
-        ///
-        /// 输入约定：
-        /// - `sales_order_id`：销售单身份。
-        async fn receivable_balances(
-            &self,
-            sales_order_id: &SalesOrderId,
-            executor: &mut dyn Executor,
-        ) -> crate::Result<Vec<ReceivableBalanceFact>>;
-
-        /// 判断该销售单是否仍有未完成、未作废的售后单。
-        async fn has_open_sales_returns(
-            &self,
-            sales_order_id: &SalesOrderId,
-            executor: &mut dyn Executor,
-        ) -> crate::Result<bool>;
-    }
 
     /// Exact SKU and revision identities accepted by the current catalog.
     #[async_trait]
@@ -281,28 +240,4 @@ pub mod sales_selection {
         /// - `storage_object_key`：快照对象键
         async fn load_bytes(&self, storage_object_key: &str) -> Result<(Vec<u8>, String)>;
     }
-}
-
-/// 销售修订和销售变更的冻结材料读取接口。调用方先证明业务来源，并提供原执行器。
-pub mod materials {
-    use erp_core::file_reference::FrozenFileReference;
-    use erp_query_error::Result;
-    use futures_util::future::BoxFuture;
-    use mongodb::Database;
-    use persistence_core::Executor;
-
-    use crate::dto::sales_order::RevisionMaterials;
-    use crate::entity::sales_order::SalesOrderRevision;
-    use crate::entity::sales_review::SalesChangeSubmission;
-
-    pub type RevisionMaterialsReader = for<'a> fn(
-        &'a Database,
-        &'a SalesOrderRevision,
-        &'a mut dyn Executor,
-    ) -> BoxFuture<'a, Result<RevisionMaterials>>;
-    pub type ChangeEvidenceReader = for<'a> fn(
-        &'a Database,
-        &'a SalesChangeSubmission,
-        &'a mut dyn Executor,
-    ) -> BoxFuture<'a, Result<Vec<FrozenFileReference>>>;
 }

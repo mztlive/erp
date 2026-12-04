@@ -126,12 +126,20 @@ impl SalesInquiry {
         self.ensure_state(&[InquiryStatus::AwaitingProcurement, InquiryStatus::ProcurementProcessing])
     }
 
+    /// 任务存在时返回当前冻结需求。未进入或已离开采购处理阶段返回空，活动任务缺少快照时拒绝。
+    pub fn task_requirement(&self) -> Result<Option<&InquiryRequirementSnapshot>> {
+        if matches!(self.status, InquiryStatus::AwaitingProcurement | InquiryStatus::ProcurementProcessing) {
+            self.current_requirement().map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
     /// 读取尚在采购处理阶段的冻结需求，残留任务不得取得关闭后的授权。
     /// 返回当前有效采购任务对应需求。
     /// 非待采购/采购处理中或尚无冻结需求时拒绝。
     pub fn current_procurement_requirement(&self) -> Result<&InquiryRequirementSnapshot> {
-        self.ensure_state(&[InquiryStatus::AwaitingProcurement, InquiryStatus::ProcurementProcessing])?;
-        self.current_requirement()
+        self.task_requirement()?.ok_or_else(crate::error::messages::sales_inquiry::inquiry_status_disallowed)
     }
 
     /// 读取当前责任范围内的单条需求。

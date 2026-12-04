@@ -7,6 +7,10 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
+use erp_app::http::errors::Result;
+use erp_app::http::extractor::{Json, Query};
+use erp_app::http::response::ApiResponse;
+use erp_app::http::state::HttpState;
 use erp_core::ids::WarehouseId;
 use erp_inventory::{
     AdjustmentReasonType, CancelStockAdjustmentApprovalRequest, CreateStockAdjustmentRequest,
@@ -19,10 +23,6 @@ use erp_inventory::{
 use serde::Deserialize;
 
 use crate::approval_instance::error::{ApprovalHttpError, parse_optional_version, parse_version};
-use erp_app::http::errors::Result;
-use erp_app::http::extractor::{Json, Query};
-use erp_app::http::response::ApiResponse;
-use erp_app::http::state::HttpState;
 
 /// 创建库存调整单的 HTTP wire。余额版本必须是十进制字符串。
 #[derive(Debug, Clone, Deserialize)]
@@ -232,12 +232,7 @@ pub async fn stock_adjustment_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<StockAdjustmentDetailView> {
-    let view = state
-        .application()
-        .inventory_adjustment_process()
-        .read_model()
-        .stock_adjustment_detail(&id, &actor)
-        .await?;
+    let view = state.application().inventory_adjustment_read().stock_adjustment_detail(&id, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }

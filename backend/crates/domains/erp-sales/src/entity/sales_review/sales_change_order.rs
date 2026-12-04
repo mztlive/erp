@@ -208,6 +208,14 @@ impl PartialEq for SalesChangeOrder {
 impl Eq for SalesChangeOrder {}
 
 impl SalesChangeOrder {
+    /// 单据自身的版本和状态是否仍允许首次审批。
+    pub fn is_initial_approval_draft(&self) -> bool {
+        self.stable.status == SalesChangeOrderStatus::Draft
+            && self.current_submission_id.is_none()
+            && self.target_content_hash.is_none()
+            && self.effective_revision_id.is_none()
+    }
+
     /// 创建销售变更单（初始 `Draft`；目标提交在提交审批时形成）。
     ///
     /// 完成变更原因的校验与规范化（trim、非空、长度上限）。

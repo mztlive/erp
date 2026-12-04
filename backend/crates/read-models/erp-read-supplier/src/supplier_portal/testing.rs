@@ -63,8 +63,8 @@ impl PortalReadAuthorizationPort for Authorization {
 pub(super) async fn service(outcome: Outcome) -> (SupplierPortalReadService, Arc<Authorization>, AuditActor) {
     let client = Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1").await.unwrap();
     let authorization = Arc::new(Authorization { outcome, calls: Mutex::new(Vec::new()) });
-    let service = SupplierPortalReadService::new(client.database("portal_read_authorization"))
-        .with_authorization(authorization.clone());
+    let mut service = SupplierPortalReadService::new(client.database("portal_read_authorization"));
+    service.authorization = Some(authorization.clone());
     let actor = AuditActor::new("actor".into(), "actor".into(), AccountKind::Admin);
     (service, authorization, actor)
 }

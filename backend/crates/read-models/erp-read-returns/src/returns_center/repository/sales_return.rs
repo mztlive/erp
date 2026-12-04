@@ -1,49 +1,18 @@
 //! 销售退货/履约异常处理单沿来源销售单、来源采购单、授权仓库范围或明确指派待办执行统一查询。
-use std::collections::HashSet;
 
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
-use erp_fulfillment::repository::FulfillmentExt;
-use erp_identity::CompiledAccess;
-use erp_procurement::repository::PurchaseOrderExt;
+use erp_fulfillment::repository::fulfillment::delivery_warehouse_lookup;
 use erp_procurement::repository::purchase_order::scope::PurchaseReadScope;
-use erp_returns::dto::SalesReturnSiblingCaseSummary;
-use erp_returns::entity::returns::ReturnRoute;
-use erp_returns::repository::ReturnsExt;
-use erp_returns::repository::returns::{SalesReturnCaseFilter, SalesReturnCaseRow};
-use erp_sales::repository::SalesOrderExt;
-use erp_sales::repository::sales_order::scope::SalesReadScope;
-use erp_warehouse::WarehouseExt;
-use erp_workflow::WorkItemExt;
-use erp_workflow::entity::work_item::WorkItemType;
+use erp_returns::repository::returns::{SalesReturnCaseFilter, SalesReturnCaseRow, sales_scope};
+use erp_sales::repository::sales_order::scope::{SalesReadScope, customer_order_lookup};
+pub(in crate::returns_center) use erp_warehouse::repository::authorized_warehouse_ids;
+pub(in crate::returns_center) use erp_workflow::repository::work_item::assigned_sales_return_case_ids;
 use mongodb::Database;
 use mongodb::bson::{Document, doc};
-use mongodb::options::FindOptions;
-use persistence_core::{Executor, PageResult, Pagination, QueryFilter, aggregate, mongo_ops};
-use serde::Deserialize;
+use persistence_core::{Executor, PageResult, QueryFilter};
+pub(in crate::returns_center) use sales_scope::{BatchMember, ReturnDutyScope, batch_members};
 
 use crate::Result;
-
-/// 仓储/执行岗位对销售退货单的精确数据范围：
-/// - `authorized_warehouse_ids`：调用方具备入仓验收权且在其仓库数据范围内的仓库 ID 列表（仅匹配关联该仓库的 `company_warehouse` 处理单）；
-/// - `assigned_case_ids`：指派给当前账号的开放或历史售后相关 W10 待办所关联的 `sales_return_case_id` 列表。
-///
-/// 禁止任何全租户无条件 `company_warehouse` 或 `reship` 放行。
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub(in crate::returns_center) struct ReturnDutyScope {
-    pub authorized_warehouse_ids: Vec<String>,
-    pub assigned_case_ids: Vec<String>,
-}
-
-impl ReturnDutyScope {
-    pub(in crate::returns_center) fn is_empty(&self) -> bool {
-        self.authorized_warehouse_ids.is_empty() && self.assigned_case_ids.is_empty()
-    }
-}
-
-#[derive(Deserialize)]
-struct CaseIdentity {
-    id: String,
-}
 
 /// 按来源销售单范围、来源采购单范围与精确仓储/待办职责范围的并集分页查询销售退货/异常处理单。
 /// 调用方须确保单次调用仅携带一个活跃编译凭证（`sales_scope` 与 `purchase_scope` 不可在同一读取阶段同时传入）。
@@ -65,11 +34,10 @@ pub(in crate::returns_center) async fn search_authorized(
     ) else {
         return Ok(PageResult { items: Vec::new(), total: 0 });
     };
-    let collection = db.collection::<SalesReturnCaseRow>(Database::SALES_RETURN_CASES);
-    let items = aggregate::rows(&collection, page_pipeline(prefix.clone(), filter)?, executor).await?;
-    let total = aggregate::count(&collection, doc! {}, prefix, executor).await?;
+    let items = sales_scope::page_rows(db, filter, prefix.clone(), executor).await?;
+    let total = sales_scope::scoped_count(db, prefix, executor).await?;
     ensure_scopes_current(sales_scope, purchase_scope, executor)?;
-    Ok(PageResult { items, total: i64::try_from(total).unwrap_or(i64::MAX) })
+    Ok(PageResult { items, total })
 }
 
 /// 收集当前单一读取阶段内满足业务筛选且在授权范围内的销售退货处理单 ID 列表，
@@ -83,7 +51,7 @@ pub(in crate::returns_center) async fn authorized_ids(
     executor: &mut dyn Executor,
 ) -> Result<Vec<String>> {
     ensure_scopes_current(sales_scope, purchase_scope, executor)?;
-    let Some(mut pipeline) = build_authorized_prefix(
+    let Some(pipeline) = build_authorized_prefix(
         filter.to_doc(),
         filter.customer_id.as_deref(),
         sales_scope,
@@ -92,15 +60,9 @@ pub(in crate::returns_center) async fn authorized_ids(
     ) else {
         return Ok(Vec::new());
     };
-    pipeline.push(doc! { "$project": { "_id": 0, "id": 1 } });
-    let rows = aggregate::rows::<CaseIdentity>(
-        &db.collection::<CaseIdentity>(Database::SALES_RETURN_CASES),
-        pipeline,
-        executor,
-    )
-    .await?;
+    let ids = sales_scope::scoped_ids(db, pipeline, executor).await?;
     ensure_scopes_current(sales_scope, purchase_scope, executor)?;
-    Ok(rows.into_iter().map(|row| row.id).collect())
+    Ok(ids)
 }
 
 /// 按已分阶段校验并去重后的授权 ID 集合执行排序与分页投影。
@@ -120,8 +82,7 @@ pub(in crate::returns_center) async fn search_by_ids(
             "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
         }
     }];
-    let collection = db.collection::<SalesReturnCaseRow>(Database::SALES_RETURN_CASES);
-    let items = aggregate::rows(&collection, page_pipeline(prefix, filter)?, executor).await?;
+    let items = sales_scope::page_rows(db, filter, prefix, executor).await?;
     Ok(PageResult { items, total })
 }
 
@@ -135,56 +96,18 @@ pub(in crate::returns_center) async fn exists_authorized(
     executor: &mut dyn Executor,
 ) -> Result<bool> {
     ensure_scopes_current(sales_scope, purchase_scope, executor)?;
-    let base = doc! { "id": id, "deleted_at": NOT_DELETED_TIMESTAMP_BSON };
-    let Some(mut pipeline) = build_authorized_prefix(base, None, sales_scope, purchase_scope, duty) else {
-        return Ok(false);
-    };
-    pipeline.extend([doc! { "$limit": 1 }, doc! { "$project": { "_id": 0, "id": 1 } }]);
-    let hit = aggregate::rows::<CaseIdentity>(
-        &db.collection::<CaseIdentity>(Database::SALES_RETURN_CASES),
-        pipeline,
-        executor,
-    )
-    .await?;
+    let hit = duty
+        .contains_case(
+            db,
+            id,
+            sales_scope.map(SalesReadScope::return_source_lookup),
+            purchase_scope.map(PurchaseReadScope::return_source_lookup),
+            delivery_warehouse_lookup(),
+            executor,
+        )
+        .await?;
     ensure_scopes_current(sales_scope, purchase_scope, executor)?;
-    Ok(!hit.is_empty())
-}
-
-#[derive(Deserialize)]
-pub(in crate::returns_center) struct BatchMember {
-    pub sales_order_id: String,
-    pub application_batch_id: String,
-    #[serde(flatten)]
-    pub summary: SalesReturnSiblingCaseSummary,
-}
-
-pub(in crate::returns_center) async fn batch_members(
-    db: &Database,
-    groups: HashSet<(String, String)>,
-    executor: &mut dyn Executor,
-) -> Result<Vec<BatchMember>> {
-    if groups.is_empty() {
-        return Ok(Vec::new());
-    }
-    let groups: Vec<_> = groups
-        .into_iter()
-        .map(|(id, sales)| {
-            doc! { "application_batch_id": id, "sales_order_id": sales }
-        })
-        .collect();
-    Ok(aggregate::rows(
-        &db.collection::<BatchMember>(Database::SALES_RETURN_CASES),
-        vec![
-            doc! { "$match": { "deleted_at": NOT_DELETED_TIMESTAMP_BSON, "$or": groups } },
-            doc! { "$sort": { "return_no": 1, "id": 1 } },
-            doc! { "$project": {
-                "_id": 0, "id": 1, "sales_order_id": 1, "application_batch_id": 1, "return_no": 1,
-                "status": 1, "source_purchase_order_id": 1
-            } },
-        ],
-        executor,
-    )
-    .await?)
+    Ok(hit)
 }
 
 // 查询受限身份能打开的同批单据，只遍历候选 ID。
@@ -197,121 +120,12 @@ pub(in crate::returns_center) async fn authorized_batch_member_ids(
 ) -> Result<Vec<String>> {
     ensure_scopes_current(None, purchase_scope, executor)?;
     let base = doc! { "id": { "$in": ids }, "deleted_at": NOT_DELETED_TIMESTAMP_BSON };
-    let Some(mut pipeline) = build_authorized_prefix(base, None, None, purchase_scope, duty) else {
+    let Some(pipeline) = build_authorized_prefix(base, None, None, purchase_scope, duty) else {
         return Ok(Vec::new());
     };
-    pipeline.push(doc! { "$project": { "_id": 0, "id": 1 } });
-    let rows = aggregate::rows::<CaseIdentity>(
-        &db.collection::<CaseIdentity>(Database::SALES_RETURN_CASES),
-        pipeline,
-        executor,
-    )
-    .await?;
+    let ids = sales_scope::scoped_ids(db, pipeline, executor).await?;
     ensure_scopes_current(None, purchase_scope, executor)?;
-    Ok(rows.into_iter().map(|row| row.id).collect())
-}
-
-/// 按仓库授权凭证查询当前账号有权入仓验收的仓库 ID 列表。
-pub(in crate::returns_center) async fn authorized_warehouse_ids(
-    db: &Database,
-    compiled: &CompiledAccess,
-    executor: &mut dyn Executor,
-) -> Result<Vec<String>> {
-    compiled.ensure_current(executor)?;
-    let mut pipeline = vec![doc! { "$match": { "deleted_at": NOT_DELETED_TIMESTAMP_BSON } }];
-    pipeline.extend_from_slice(compiled.stages());
-    pipeline.push(doc! { "$project": { "_id": 0, "id": 1 } });
-    let rows = aggregate::rows::<CaseIdentity>(
-        &db.collection::<CaseIdentity>(<Database as WarehouseExt>::WAREHOUSES),
-        pipeline,
-        executor,
-    )
-    .await?;
-    compiled.ensure_current(executor)?;
-    Ok(rows.into_iter().map(|row| row.id).collect())
-}
-
-/// 查询指派给指定用户的售后相关待办所关联的销售退货处理单 ID 列表。
-pub(in crate::returns_center) async fn assigned_sales_return_case_ids(
-    db: &Database,
-    owner_user_id: &str,
-    executor: &mut dyn Executor,
-) -> Result<Vec<String>> {
-    let assigned_rows: Vec<WorkItemLinksRow> = mongo_ops::find_many(
-        &db.collection::<WorkItemLinksRow>(<Database as WorkItemExt>::WORK_ITEMS),
-        doc! {
-            "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
-            "owner_user_id": owner_user_id,
-            "$or": [
-                {
-                    "work_item_type": {
-                        "$in": [
-                            WorkItemType::SalesReturnWarehouseInspection.as_str(),
-                            WorkItemType::SalesReturnReshipExecution.as_str(),
-                            WorkItemType::PurchaseDirectReturn.as_str(),
-                            WorkItemType::PurchaseReturnArrange.as_str(),
-                            WorkItemType::SalesReturnCustomerRefund.as_str(),
-                            WorkItemType::SalesReturnRedInvoice.as_str(),
-                        ]
-                    }
-                },
-                {
-                    "work_item_type": WorkItemType::DocumentApproval.as_str(),
-                    "business_object_type": "sales_return_case",
-                }
-            ]
-        },
-        FindOptions::builder()
-            .projection(doc! {
-                "_id": 0,
-                "links": 1,
-                "work_item_type": 1,
-                "business_object_type": 1,
-                "business_object_id": 1,
-            })
-            .build(),
-        executor,
-    )
-    .await?;
-    Ok(collect_assigned_case_ids(assigned_rows))
-}
-
-#[derive(Deserialize)]
-struct WorkItemLinksRow {
-    #[serde(default)]
-    links: Vec<WorkItemLinkItem>,
-    #[serde(default)]
-    work_item_type: String,
-    #[serde(default)]
-    business_object_type: String,
-    #[serde(default)]
-    business_object_id: String,
-}
-
-#[derive(Deserialize)]
-struct WorkItemLinkItem {
-    object_type: String,
-    object_id: String,
-}
-
-fn collect_assigned_case_ids(rows: Vec<WorkItemLinksRow>) -> Vec<String> {
-    let mut assigned_case_ids: Vec<String> = Vec::new();
-    let mut seen_cases: HashSet<String> = HashSet::new();
-    for row in rows {
-        if row.work_item_type == WorkItemType::DocumentApproval.as_str()
-            && row.business_object_type == "sales_return_case"
-            && !row.business_object_id.trim().is_empty()
-            && seen_cases.insert(row.business_object_id.clone())
-        {
-            assigned_case_ids.push(row.business_object_id);
-        }
-        for link in row.links {
-            if link.object_type == "sales_return_case" && seen_cases.insert(link.object_id.clone()) {
-                assigned_case_ids.push(link.object_id);
-            }
-        }
-    }
-    assigned_case_ids
+    Ok(ids)
 }
 
 fn ensure_scopes_current(
@@ -335,181 +149,13 @@ fn build_authorized_prefix(
     purchase_scope: Option<&PurchaseReadScope>,
     duty: &ReturnDutyScope,
 ) -> Option<Vec<Document>> {
-    let mut stages = vec![doc! { "$match": base_match }];
-    if let Some(customer_id) = customer_id.map(str::trim).filter(|s| !s.is_empty()) {
-        stages.push(doc! {
-            "$lookup": {
-                "from": Database::SALES_ORDERS,
-                "let": { "sales_source_id": "$sales_order_id" },
-                "pipeline": [
-                    {
-                        "$match": {
-                            "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
-                            "customer_id": customer_id,
-                            "$expr": { "$eq": ["$id", "$$sales_source_id"] },
-                        }
-                    },
-                    { "$project": { "_id": 0, "id": 1 } },
-                    { "$limit": 1 }
-                ],
-                "as": "__filter_customer_so",
-            }
-        });
-        stages.push(doc! { "$match": { "__filter_customer_so.0": { "$exists": true } } });
-        stages.push(doc! { "$unset": "__filter_customer_so" });
-    }
-
-    let mut or_clauses: Vec<Document> = Vec::new();
-    let mut unset_fields: Vec<&'static str> = Vec::new();
-
-    if let Some(sales) = sales_scope {
-        let mut source = vec![doc! { "$match": { "$expr": { "$eq": ["$id", "$$sales_source_id"] } } }];
-        source.extend(sales.stages());
-        source.extend([doc! { "$project": { "_id": 0, "id": 1 } }, doc! { "$limit": 1 }]);
-        stages.push(doc! {
-            "$lookup": {
-                "from": Database::SALES_ORDERS,
-                "let": { "sales_source_id": "$sales_order_id" },
-                "pipeline": source,
-                "as": "__auth_sales_source",
-            }
-        });
-        or_clauses.push(doc! { "__auth_sales_source.0": { "$exists": true } });
-        unset_fields.push("__auth_sales_source");
-    }
-
-    if let Some(purchase) = purchase_scope {
-        let mut source = vec![doc! {
-            "$match": {
-                "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
-                "$expr": { "$eq": ["$sales_order_id", "$$sales_source_id"] },
-            }
-        }];
-        source.extend_from_slice(purchase.stages());
-        source.extend([doc! { "$project": { "_id": 0, "id": 1 } }, doc! { "$limit": 1 }]);
-        stages.push(doc! {
-            "$lookup": {
-                "from": <Database as PurchaseOrderExt>::PURCHASE_ORDERS,
-                "let": { "sales_source_id": "$sales_order_id" },
-                "pipeline": source,
-                "as": "__auth_purchase_source",
-            }
-        });
-        or_clauses.push(doc! { "__auth_purchase_source.0": { "$exists": true } });
-        unset_fields.push("__auth_purchase_source");
-    }
-
-    if !duty.authorized_warehouse_ids.is_empty() {
-        stages.push(doc! {
-            "$lookup": {
-                "from": Database::SALES_RETURN_LINES,
-                "let": { "case_id": "$id" },
-                "pipeline": [
-                    {
-                        "$match": {
-                            "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
-                            "$expr": { "$eq": ["$sales_return_case_id", "$$case_id"] },
-                        }
-                    },
-                    {
-                        "$lookup": {
-                            "from": <Database as FulfillmentExt>::DELIVERIES,
-                            "let": { "delivery_id": "$source_delivery_id" },
-                            "pipeline": [
-                                {
-                                    "$match": {
-                                        "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
-                                        "$expr": { "$eq": ["$id", "$$delivery_id"] },
-                                    }
-                                },
-                                { "$project": { "_id": 0, "warehouse_id": 1 } },
-                                { "$limit": 1 }
-                            ],
-                            "as": "__auth_src_delivery",
-                        }
-                    },
-                    {
-                        "$match": {
-                            "$or": [
-                                { "warehouse_id": { "$in": &duty.authorized_warehouse_ids } },
-                                { "__auth_src_delivery.warehouse_id": { "$in": &duty.authorized_warehouse_ids } },
-                            ]
-                        }
-                    },
-                    { "$project": { "_id": 0, "id": 1 } },
-                    { "$limit": 1 }
-                ],
-                "as": "__auth_warehouse_lines",
-            }
-        });
-        or_clauses.push(doc! {
-            "$and": [
-                { "return_route": ReturnRoute::CompanyWarehouse.as_str() },
-                { "__auth_warehouse_lines.0": { "$exists": true } },
-            ]
-        });
-        unset_fields.push("__auth_warehouse_lines");
-    }
-
-    if !duty.assigned_case_ids.is_empty() {
-        or_clauses.push(doc! { "id": { "$in": &duty.assigned_case_ids } });
-    }
-
-    if or_clauses.is_empty() {
-        return None;
-    }
-    stages.push(doc! { "$match": { "$or": or_clauses } });
-    if !unset_fields.is_empty() {
-        stages.push(doc! { "$unset": unset_fields });
-    }
-    Some(stages)
-}
-
-fn page_pipeline(mut prefix: Vec<Document>, filter: &SalesReturnCaseFilter) -> Result<Vec<Document>> {
-    let direction = if filter.sort_ascending { 1_i32 } else { -1_i32 };
-    let field = filter
-        .sort_by
-        .as_deref()
-        .filter(|field| ["discovered_at", "return_no", "created_at"].contains(field))
-        .unwrap_or("created_at");
-    let skip = i64::try_from(filter.skip()).map_err(|_| crate::errors::return_page_number_limit())?;
-    let limit = filter.limit();
-    prefix.extend([
-        doc! { "$sort": { field: direction, "id": direction } },
-        doc! { "$skip": skip },
-        doc! { "$limit": limit },
-        doc! {
-            "$project": {
-                "_id": 0,
-                "id": 1,
-                "status": 1,
-                "current_revision_id": 1,
-                "created_by": 1,
-                "updated_by": 1,
-                "return_no": 1,
-                "sales_order_id": 1,
-                "source_purchase_order_id": 1,
-                "application_batch_id": 1,
-                "supplier_recovery_waived_at": 1,
-                "supplier_recovery_waived_by": 1,
-                "supplier_recovery_waived_note": 1,
-                "procurement_return_reason": 1,
-                "acceptance_id": 1,
-                "case_type": 1,
-                "resolution_mode": 1,
-                "reason": 1,
-                "discovered_at": 1,
-                "return_route": 1,
-                "evidence_attachment_ids": 1,
-                "void_reason": 1,
-                "inspection_note": 1,
-                "completion_note": 1,
-                "version": 1,
-                "created_at": 1,
-            }
-        },
-    ]);
-    Ok(prefix)
+    duty.authorized_prefix(
+        base_match,
+        customer_id.map(str::trim).filter(|s| !s.is_empty()).map(customer_order_lookup),
+        sales_scope.map(SalesReadScope::return_source_lookup),
+        purchase_scope.map(PurchaseReadScope::return_source_lookup),
+        delivery_warehouse_lookup(),
+    )
 }
 
 #[cfg(test)]
@@ -550,42 +196,5 @@ mod tests {
         assert!(!serialized.contains("__auth_warehouse_lines"));
         assert!(!serialized.contains("\"resolution_mode\":\"reship\""));
         assert!(!serialized.contains("\"return_route\":\"company_warehouse\""));
-    }
-
-    #[test]
-    fn collect_assigned_case_ids_extracts_document_approval_and_dedupes_with_links() {
-        let rows = vec![
-            WorkItemLinksRow {
-                links: Vec::new(),
-                work_item_type: WorkItemType::DocumentApproval.as_str().into(),
-                business_object_type: "sales_return_case".into(),
-                business_object_id: "case-approval-1".into(),
-            },
-            WorkItemLinksRow {
-                links: Vec::new(),
-                work_item_type: WorkItemType::DocumentApproval.as_str().into(),
-                business_object_type: "purchase_order".into(),
-                business_object_id: "po-other".into(),
-            },
-            WorkItemLinksRow {
-                links: vec![
-                    WorkItemLinkItem {
-                        object_type: "sales_return_case".into(),
-                        object_id: "case-approval-1".into(),
-                    },
-                    WorkItemLinkItem {
-                        object_type: "sales_return_case".into(),
-                        object_id: "case-link-2".into(),
-                    },
-                    WorkItemLinkItem { object_type: "sales_order".into(), object_id: "so-ignored".into() },
-                ],
-                work_item_type: WorkItemType::PurchaseReturnArrange.as_str().into(),
-                business_object_type: "purchase_order".into(),
-                business_object_id: "po-1".into(),
-            },
-        ];
-
-        let ids = collect_assigned_case_ids(rows);
-        assert_eq!(ids, vec!["case-approval-1", "case-link-2"]);
     }
 }

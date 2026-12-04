@@ -171,7 +171,7 @@ mod tests {
     use crate::entity::work_item::{
         AssignmentSource, WorkItemData, WorkItemPriority, WorkItemSubjectVersions,
     };
-    use crate::ports::{ObjectFact, ObjectFactMap, ObjectKind};
+    use crate::ports::TaskSubject;
     use crate::service::work_item::access::task_facts_current;
     use crate::service::work_item::testing::unavailable_service;
 
@@ -259,20 +259,20 @@ mod tests {
         )
         .unwrap();
 
-        let mut fact = ObjectFact::new("request", "付款申请", "submitter");
-        fact.subject_versions = WorkItemSubjectVersions::constrained(vec!["2".into()]).unwrap();
-        let key = (ObjectKind::PurchasePaymentRequest, "request".into());
-        assert!(!task_facts_current(&item, &ObjectFactMap::from([(key.clone(), fact.clone())])));
+        let mut fact = TaskSubject {
+            subject_versions: WorkItemSubjectVersions::constrained(vec!["2".into()]).unwrap(),
+            ..Default::default()
+        };
+        assert!(!task_facts_current(&item, Some(&fact)));
         fact.subject_versions.register_rework_history(&ApprovalProcessInstanceId::new("instance-v1"), 1);
-        let facts = ObjectFactMap::from([(key, fact)]);
-        assert!(task_facts_current(&item, &facts));
+        assert!(task_facts_current(&item, Some(&fact)));
 
         verify_abandon_replay(&item, &receipt, &command("不再办理"), "submitter").unwrap();
         assert!(verify_abandon_replay(&item, &receipt, &command("另一说明"), "submitter").is_err());
         assert!(verify_abandon_replay(&item, &receipt, &command("不再办理"), "other").is_err());
 
         item.status = WorkItemStatus::Open;
-        assert!(!task_facts_current(&item, &facts));
+        assert!(!task_facts_current(&item, Some(&fact)));
         assert!(verify_abandon_replay(&item, &receipt, &command("不再办理"), "submitter").is_err());
     }
 }

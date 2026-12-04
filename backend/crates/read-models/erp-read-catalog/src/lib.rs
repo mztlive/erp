@@ -6,3 +6,5 @@ pub mod delivery_coverage;
 pub use erp_query_error::{Error, Result};
 
 mod errors;
+
+pub mod catalog_supply;

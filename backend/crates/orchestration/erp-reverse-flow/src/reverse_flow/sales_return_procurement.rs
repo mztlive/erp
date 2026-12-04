@@ -8,7 +8,6 @@ use erp_core::ids::SalesReturnCaseId;
 use erp_core::validation::{normalize_optional_text, normalize_required_text};
 use erp_identity::AccessTarget;
 use erp_permissions::{purchase_order, returns};
-use erp_read_returns::returns_center::sales_return_disposition::has_active_linked_purchase_return;
 use erp_returns::dto::{
     ProcurementReturnSalesReturnCaseRequest, SalesReturnCaseView, WaiveSupplierRecoveryRequest,
 };
@@ -18,6 +17,7 @@ use erp_returns::entity::returns::{
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::prelude::*;
 use erp_returns::service::command_receipt::ReturnsCommandReceiptService;
+use erp_returns::service::purchase_return::has_active_linked_purchase_return;
 use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::{WorkItem, WorkItemType};
 use erp_workflow::repository::prelude::*;

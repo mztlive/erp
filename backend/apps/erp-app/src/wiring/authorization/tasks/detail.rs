@@ -12,9 +12,10 @@ use erp_procurement::repository::PurchaseOrderExt;
 use erp_returns::repository::ReturnsExt;
 use erp_sales::repository::SalesReviewExt;
 use erp_supplier::portal::COOPERATION_APPLICATIONS;
-use erp_supplier_catalog::supplier_portal::authorization::material_mappings;
+mod material_mapping;
 use erp_supply::portal::PortalSupplyExt;
 use erp_workflow::repository::BpmExt;
+use material_mapping::material_mappings;
 use mongodb::Database;
 use mongodb::bson::{Bson, Document, doc};
 

@@ -5,7 +5,7 @@ mod errors;
 
 pub use customer_center::{
     CustomerCenterContractRow, CustomerCenterContractView, CustomerCenterReadService,
-    CustomerCenterRelatedRow, CustomerCenterRelatedView, CustomerCenterRepository,
-    CustomerCenterSalesOrderRow, CustomerCenterSalesOrderView,
+    CustomerCenterRelatedRow, CustomerCenterRelatedView, CustomerCenterSalesOrderRow,
+    CustomerCenterSalesOrderView,
 };
 pub use erp_query_error::{Error, Result};

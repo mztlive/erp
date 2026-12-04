@@ -4,8 +4,6 @@ use std::collections::HashMap;
 
 use erp_core::money::Amount;
 use erp_finance::entity::receivable::PendingReceiptAllocation;
-use erp_finance::repository::prelude::*;
-use erp_finance::repository::{PayableExt, ReceivableExt};
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
@@ -464,36 +462,18 @@ impl FundsAccess {
         receipt_ids: &[String],
         executor: &mut dyn Executor,
     ) -> Result<HashMap<String, Vec<ReceiptLink>>> {
-        use erp_core::ids::{CustomerReceiptId, ReceivableEntryId};
-        let keys = receipt_ids.iter().map(|id| CustomerReceiptId::new(id.clone())).collect::<Vec<_>>();
-        let allocations = self.db.receipt_allocations().find_allocations_by_receipts(&keys, executor).await?;
-
-        let entry_keys = allocations
-            .iter()
-            .map(|item| ReceivableEntryId::new(item.receivable_entry_id.to_string()))
-            .collect::<Vec<_>>();
-        let entries = self.db.receivable_entries().find_entries_by_ids(&entry_keys, executor).await?;
-        let entry_account = entries
-            .into_iter()
-            .map(|entry| (entry.base.id.clone(), entry.receivable_account_id.to_string()))
-            .collect::<HashMap<_, _>>();
-
-        let account_keys = entry_account.values().cloned().collect::<Vec<_>>();
-        let accounts = self.db.receivable_accounts().find_accounts_by_ids(&account_keys, executor).await?;
-        let account_order = accounts
-            .into_iter()
-            .map(|account| (account.base.id.clone(), account.sales_order_id.to_string()))
-            .collect::<HashMap<_, _>>();
-
+        let allocations = erp_finance::repository::projections::cash_sources::receipt_links(
+            &self.db,
+            receipt_ids,
+            executor,
+        )
+        .await?;
         let mut links: HashMap<String, Vec<ReceiptLink>> = HashMap::new();
-        for item in allocations {
+        for (item, order) in allocations {
             let signed = match item.allocation_action {
                 ReceivableAllocationAction::Apply => item.allocated_amount,
                 ReceivableAllocationAction::Reverse => zero_amount().checked_sub(item.allocated_amount),
             };
-            let order = entry_account
-                .get(&item.receivable_entry_id.to_string())
-                .and_then(|account| account_order.get(account).cloned());
             let view = receipt_allocation_view(&item);
             let id = item.base.id.clone();
             let receipt = item.customer_receipt_id.to_string();
@@ -515,26 +495,18 @@ impl FundsAccess {
         invoice_ids: &[String],
         executor: &mut dyn Executor,
     ) -> Result<HashMap<String, Vec<SalesInvoiceLink>>> {
-        use erp_core::ids::InvoiceId;
-        let keys = invoice_ids.iter().map(|id| InvoiceId::new(id.clone())).collect::<Vec<_>>();
-        let allocations =
-            self.db.sales_invoice_allocations().find_allocations_by_invoices(&keys, executor).await?;
-
-        let account_keys =
-            allocations.iter().map(|item| item.receivable_account_id.to_string()).collect::<Vec<_>>();
-        let accounts = self.db.receivable_accounts().find_accounts_by_ids(&account_keys, executor).await?;
-        let account_order = accounts
-            .into_iter()
-            .map(|account| (account.base.id.clone(), account.sales_order_id.to_string()))
-            .collect::<HashMap<_, _>>();
-
+        let allocations = erp_finance::repository::projections::invoice_sources::sales_links(
+            &self.db,
+            invoice_ids,
+            executor,
+        )
+        .await?;
         let mut links: HashMap<String, Vec<SalesInvoiceLink>> = HashMap::new();
-        for item in allocations {
+        for (item, order) in allocations {
             let signed = match item.allocation_action {
                 ReceivableAllocationAction::Apply => item.allocated_gross_amount,
                 ReceivableAllocationAction::Reverse => zero_amount().checked_sub(item.allocated_gross_amount),
             };
-            let order = account_order.get(&item.receivable_account_id.to_string()).cloned();
             let view = sales_invoice_allocation_view(&item);
             let invoice = item.invoice_id.to_string();
             links.entry(invoice).or_default().push(SalesInvoiceLink { signed, order, view });
@@ -555,23 +527,15 @@ impl FundsAccess {
         payment_ids: &[String],
         executor: &mut dyn Executor,
     ) -> Result<HashMap<String, Vec<PaymentLink>>> {
-        use erp_core::ids::{PayableAccountId, PayableEntryId, SupplierPaymentId};
-        let keys = payment_ids.iter().map(|id| SupplierPaymentId::new(id.clone())).collect::<Vec<_>>();
-        let allocations = self.db.payment_allocations().find_allocations_by_payments(&keys, executor).await?;
-
-        let entry_keys = allocations
-            .iter()
-            .map(|item| PayableEntryId::new(item.payable_entry_id.to_string()))
-            .collect::<Vec<_>>();
-        let entries = self.db.payable_entries().find_entries_by_ids(&entry_keys, executor).await?;
-        let entry_account = entries
-            .into_iter()
-            .map(|entry| (entry.base.id.clone(), entry.payable_account_id.to_string()))
-            .collect::<HashMap<_, _>>();
-
-        let account_keys =
-            entry_account.values().map(|id| PayableAccountId::new(id.clone())).collect::<Vec<_>>();
-        let accounts = self.db.payable_accounts().find_accounts_by_ids(&account_keys, executor).await?;
+        let snapshot = erp_finance::repository::projections::cash_sources::payment_links(
+            &self.db,
+            payment_ids,
+            executor,
+        )
+        .await?;
+        let allocations = snapshot.allocations;
+        let entry_account = snapshot.entry_accounts;
+        let accounts = snapshot.accounts.into_values().collect::<Vec<_>>();
         let document_nos = payment_source_document_nos(&self.db, &accounts, executor).await?;
         let account_info = accounts
             .into_iter()

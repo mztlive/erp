@@ -42,7 +42,7 @@
 
 ## 任务查询与关联链路
 
-- 列表、检索、详情和统计由 [WorkItemReadService](src/service/work_item/read/mod.rs) 提供，复用[工作项 DTO](src/dto/work_item/mod.rs)，调用方保留固定的 `BoxFuture` 边界。
+- 工作流提供详情、授权任务批次和展示动作。工作台按授权批次补齐往来方，再执行列表检索、焦点任务定位、分页和统计。[领域读取](src/service/work_item/read/mod.rs) · [工作台查询](../../read-models/erp-read-workbench/src/workbench/task_queue/mod.rs)
 - `filters.handlers`、`filters.sales_orders` 和 `filters.purchase_orders` 接收稳定 ID 数组。兼容既有逗号分隔参数，同一筛选字段同时收到两种表达时取交集，空交集返回校验错误。处理人姓名仅在授权后的展示批次按账号 ID 向 identity 批量补齐，不参与任务关键词匹配。
 - 来源筛选匹配 `WorkItem.links` 同一元素中的类型与 ID；同字段的多个 ID 取并集，不同字段取交集。它仅收窄已授权的任务，不授予来源单据读取权限，也不在历史链路缺失时回退到跨域查询。
 - 创建任务或更新其业务版本时，写流程在原事务保存直接对象及完整上级链路。每项只保存 `object_type` 和 `object_id`，按这两个字段去重，工作项最多保存 1000 个关联对象。审批入口、后续节点和驳回返工任务继承匹配实例、对象及提交版本的冻结快照，不从当前草稿重建历史链路。

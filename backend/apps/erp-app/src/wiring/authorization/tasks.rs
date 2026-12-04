@@ -1,19 +1,17 @@
 //! 工作项根与精确任务目标复用同一读取器，财务任务追加真实业务来源。
 mod detail;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 pub(super) use detail::TaskDetailMapping;
 use erp_identity::entity::authorization::{AccessContext, ObjectFacts, RelatedObjects, RelationKey};
-use erp_identity::{AccessFactsPort, Error, ResourceTargets, Result};
+use erp_identity::{AccessFactsPort, ResourceTargets, Result};
 use erp_permissions::{
     Permission, internal, payable, purchase_order, purchase_payment_request, receivable, sales_order,
     work_item,
 };
-use erp_query_error::Error as ReadError;
-use erp_read_workbench::workbench::authority::WorkItemFactsReader;
-use erp_workflow::ports::{ObjectFact, ObjectKind, OrderTaskSource};
+use erp_workflow::ports::{ObjectKind, OrderTaskSource};
 use erp_workflow::repository::{BpmExt, WorkItemRepositoryExt};
 use erp_workflow::{WorkItem, WorkItemExt, WorkItemType};
 use mongodb::Database;
@@ -105,12 +103,14 @@ impl TaskFacts {
                         | WorkItemType::SalesReturnRedInvoice
                 )
             {
-                let key = (relation.object_kind, task.business_object_id.clone());
-                let loaded = WorkItemFactsReader::new(self.db.clone())
-                    .load(&HashSet::from([key.clone()]), executor)
-                    .await
-                    .map_err(read_error)?;
-                let source = order_source(relation.object_kind, loaded.get(&key))?;
+                let source = crate::wiring::workflow::order_source::load(
+                    &self.db,
+                    relation.object_kind,
+                    &task.business_object_id,
+                    executor,
+                )
+                .await?;
+                let source = order_source(relation.object_kind, source)?;
                 let (resource, id, permission) = match source {
                     OrderTaskSource::Sales(id) => ("sales_order", id, sales_order::DETAIL),
                     OrderTaskSource::Purchase(id) => ("purchase_order", id, purchase_order::DETAIL),
@@ -190,32 +190,10 @@ impl TaskFacts {
 }
 
 // 从真实业务对象解析订单来源；展示根节点和任务业务主键都不能作为订单授权事实。
-fn order_source(kind: ObjectKind, fact: Option<&ObjectFact>) -> Result<OrderTaskSource> {
-    fact.and_then(|fact| fact.order_scope_source.as_ref())
+fn order_source(kind: ObjectKind, source: Option<OrderTaskSource>) -> Result<OrderTaskSource> {
+    source
         .filter(|source| source.matches_kind(kind))
-        .cloned()
         .ok_or_else(authorization_errors::order_task_source_missing)
-}
-
-// 把任务事实读取错误传回身份边界，区分冲突、基础设施故障与明确的授权拒绝。
-fn read_error(error: ReadError) -> Error {
-    match error {
-        ReadError::Internal(value) => Error::Internal(value),
-        ReadError::NotFound(value) => Error::NotFound(value),
-        ReadError::ValidationError(value) => Error::ValidationError(value),
-        ReadError::InvalidInput(value) => Error::InvalidInput(value),
-        ReadError::BusinessLogicError(value) => Error::BusinessLogicError(value),
-        ReadError::ConflictError(value) => Error::ConflictError(value),
-        ReadError::ReceiptDuplicate(value) => Error::ReceiptDuplicate(value),
-        ReadError::TransientTransaction(value) => Error::TransientTransaction(value),
-        ReadError::Forbidden(value) => Error::Forbidden(value),
-        ReadError::Unauthenticated(value) => Error::Unauthenticated(value),
-        ReadError::Logic(value) => Error::Logic(value),
-        ReadError::Rbac(value) => Error::Rbac(value),
-        ReadError::OutcomeUnknown(value) => Error::OutcomeUnknown(value),
-        ReadError::RepositoryError(value) => Error::RepositoryError(value),
-        ReadError::Coded(value) => Error::BusinessLogicError(value.to_string()),
-    }
 }
 
 fn ensure_subject(task: &WorkItem, resource: &str) -> Result<()> {
@@ -262,6 +240,7 @@ mod tests {
     use erp_core::AccountKind;
     use erp_core::common::time::Instant;
     use erp_core::ids::WorkItemId;
+    use erp_identity::Error;
     use erp_identity::entity::authorization::FactValue;
     use erp_workflow::entity::work_item::SupplierPortalReviewTaskData;
     use mongodb::Client;
@@ -313,26 +292,18 @@ mod tests {
             (ObjectKind::ElectronicDelivery, OrderTaskSource::Purchase("purchase".into())),
             (ObjectKind::ServiceFulfillment, OrderTaskSource::Purchase("purchase".into())),
         ] {
-            let fact = ObjectFact::new("display-root", "title", "creator").with_order_source(source.clone());
-            assert_eq!(order_source(kind, Some(&fact)).unwrap(), source);
+            assert_eq!(order_source(kind, Some(source.clone())).unwrap(), source);
         }
     }
 
     #[test]
     fn missing_empty_or_wrong_order_sources_fail_closed() {
-        for fact in [
+        for source in [
             None,
-            Some(ObjectFact::new("display", "title", "creator")),
-            Some(
-                ObjectFact::new("display", "title", "creator")
-                    .with_order_source(OrderTaskSource::Sales("".into())),
-            ),
-            Some(
-                ObjectFact::new("display", "title", "creator")
-                    .with_order_source(OrderTaskSource::Purchase("wrong-type".into())),
-            ),
+            Some(OrderTaskSource::Sales("".into())),
+            Some(OrderTaskSource::Purchase("wrong-type".into())),
         ] {
-            assert!(matches!(order_source(ObjectKind::Delivery, fact.as_ref()), Err(Error::NotFound(_))));
+            assert!(matches!(order_source(ObjectKind::Delivery, source), Err(Error::NotFound(_))));
         }
     }
 

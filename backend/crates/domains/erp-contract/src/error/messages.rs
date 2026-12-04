@@ -290,3 +290,22 @@ pub(crate) mod template_docx {
         Error::ValidationError("Word 模板无法处理，请重新另存为标准 DOCX 后上传".into())
     }
 }
+
+pub(crate) mod materials {
+    use crate::Error;
+    pub(crate) fn source_sales_locked_contract_revision_missing() -> Error {
+        Error::ConflictError("来源销售锁定的合同版本不存在".into())
+    }
+
+    pub(crate) fn source_sales_locked_contract_missing() -> Error {
+        Error::ConflictError("来源销售锁定的合同不存在".into())
+    }
+
+    pub(crate) fn source_sales_contract_revision_mismatch() -> Error {
+        Error::ConflictError("来源销售与合同版本不匹配".into())
+    }
+
+    pub(crate) fn previous_sales_locked_contract_missing() -> Error {
+        Error::ConflictError("销售原版本锁定合同不存在".into())
+    }
+}

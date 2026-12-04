@@ -2,8 +2,6 @@
 mod access;
 mod dto;
 mod engine;
-mod policy;
-pub use policy::connection_facts_port;
 mod read;
 mod status;
 mod store;

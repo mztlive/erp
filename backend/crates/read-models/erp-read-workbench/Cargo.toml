@@ -18,7 +18,6 @@ erp-finance = { workspace = true }
 erp-fulfillment = { workspace = true }
 erp-identity = { workspace = true }
 erp-import = { workspace = true }
-erp-integration = { workspace = true }
 erp-inventory = { workspace = true }
 erp-party = { workspace = true }
 erp-permissions = { workspace = true }

@@ -252,6 +252,20 @@ impl CompiledAccess {
             .ok_or_else(crate::error::messages::authorization::query_source_invalid)
     }
 
+    /// 来源仓储在固定物理集合运行授权计划前核对资源、集合和业务主键。
+    pub fn source_id_stages(
+        &self,
+        relation: &RelationKey,
+        resource: &str,
+        collection: &str,
+    ) -> Result<&[Document]> {
+        let model = self.source_model(relation)?;
+        if model.resource != resource || model.collection != collection || model.id_field != "id" {
+            return Err(crate::error::messages::authorization::query_source_invalid());
+        }
+        self.source_stages(relation)
+    }
+
     /// 为复合资金入口取得本次整账根过滤；须同时满足完整金额资格及全部真实来源条件。普通入口或份额凭证未登记此计划时拒绝。
     pub fn whole_stages(&self) -> Result<&[Document]> {
         match &self.whole {

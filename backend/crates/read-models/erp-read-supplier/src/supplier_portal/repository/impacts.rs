@@ -2,26 +2,18 @@
 
 use std::collections::HashMap;
 
-use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_fulfillment::entity::fulfillment::delivery::DeliveryState;
 use erp_fulfillment::entity::fulfillment::electronic_delivery::ElectronicDeliveryState;
 use erp_fulfillment::entity::fulfillment::purchase_receipt::PurchaseReceiptState;
 use erp_fulfillment::entity::fulfillment::service_fulfillment::ServiceFulfillmentState;
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_procurement::entity::purchase_order::PurchaseOrder;
-use erp_workflow::{WorkItem, WorkItemExt};
+use erp_workflow::WorkItem;
+use erp_workflow::repository::work_item::fulfillment_queue::open_for_purchase;
 use mongodb::Database;
-use mongodb::bson::{Document, doc};
 use persistence_core::Executor;
-use serde::Deserialize;
 
-use super::query::aggregate;
 use crate::{Result, errors};
-
-#[derive(Deserialize)]
-struct ReceiptId {
-    id: String,
-}
 
 // 处理供给变更采购影响时，精确采购责任键及真正关联入库单定位当前开放任务，最多一千个。
 //
@@ -38,14 +30,14 @@ pub(in crate::supplier_portal) async fn actual_open_tasks(
     order: &PurchaseOrder,
     executor: &mut dyn Executor,
 ) -> Result<Vec<WorkItem>> {
-    let receipts=aggregate::<ReceiptId>(db.purchase_receipts().collection().clone_with_type::<Document>(),vec![doc! {"$match":{"purchase_order_id":&order.base.id,"status":"DRAFT","deleted_at":NOT_DELETED_TIMESTAMP_BSON}},doc! {"$project":{"_id":0,"id":1}},doc! {"$limit":1001}],executor).await?;
-    if receipts.len() > 1000 {
+    const MAX_ITEMS: u32 = 1_000;
+    let receipt_ids = db.fulfillment().draft_receipt_ids(&order.base.id, MAX_ITEMS, executor).await?;
+    if receipt_ids.len() > MAX_ITEMS as usize {
         return Err(errors::purchase_impact_open_restock_limit());
     }
 
-    let receipt_ids = receipts.into_iter().map(|receipt| receipt.id).collect::<Vec<_>>();
-    let tasks=aggregate::<WorkItem>(db.work_items().collection().clone_with_type::<Document>(),vec![doc! {"$match":{"work_item_type":"FULFILLMENT_OPERATION","status":"OPEN","deleted_at":NOT_DELETED_TIMESTAMP_BSON,"$or":[{"responsibility_key":format!("purchase_order:{}",order.base.id)},{"business_object_type":"purchase_receipt","business_object_id":{"$in":receipt_ids}}]}},doc! {"$sort":{"created_at":1,"id":1}},doc! {"$limit":1001}],executor).await?;
-    if tasks.len() > 1000 {
+    let tasks = open_for_purchase(db, &order.base.id, &receipt_ids, MAX_ITEMS, executor).await?;
+    if tasks.len() > MAX_ITEMS as usize {
         return Err(errors::purchase_impact_open_fulfillment_limit());
     }
 

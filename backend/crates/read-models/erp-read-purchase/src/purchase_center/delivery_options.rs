@@ -14,7 +14,6 @@ use erp_procurement::entity::purchase_order::{
     ChangeQuantityBound, FulfillmentResponsibility, ProcurementCoverageFacts, PurchaseOrder,
     business_date_of, remaining_delivery_capacity,
 };
-use erp_procurement::ports::coverage::ProcurementCoveragePort;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::purchase_order::scope::{
     PurchaseOrderRepositoryScopeExt, PurchaseReadScope,
@@ -47,16 +46,13 @@ impl PurchaseOrderReadService {
         actor: &AuditActor,
         id: &str,
     ) -> Result<PurchaseDeliveryOptionsView> {
-        let coverage = self.coverage.clone();
         let (db, authorization, actor, id) =
             (self.db.clone(), self.rbac.clone(), actor.clone(), id.to_owned());
         self.db
             .client()
             .clone()
             .with_transaction(move |executor| {
-                Box::pin(async move {
-                    delivery_snapshot(&db, coverage.as_ref(), authorization, &actor, &id, executor).await
-                })
+                Box::pin(async move { delivery_snapshot(&db, authorization, &actor, &id, executor).await })
             })
             .await
     }
@@ -65,7 +61,6 @@ impl PurchaseOrderReadService {
 // 处理采购交付选项时，授权、来源地址和数量上限均使用原事务，完整投影后交付原查询凭证。
 async fn delivery_snapshot(
     db: &Database,
-    coverage: &dyn ProcurementCoveragePort,
     authorization: Arc<AuthorizationService>,
     actor: &AuditActor,
     id: &str,
@@ -85,7 +80,7 @@ async fn delivery_snapshot(
         .await?
         .ok_or_else(erp_procurement::query_errors::purchase_order_not_visible)?;
 
-    let view = delivery_options_view(db, coverage, &order, executor).await?;
+    let view = delivery_options_view(db, &order, executor).await?;
     scope.validate(executor).await?;
     Ok(view)
 }
@@ -93,15 +88,14 @@ async fn delivery_snapshot(
 // 依据销售当前版本装配交付安排范围；已生效采购附带改单数量范围。
 async fn delivery_options_view(
     db: &Database,
-    coverage: &dyn ProcurementCoveragePort,
     order: &PurchaseOrder,
     executor: &mut dyn Executor,
 ) -> Result<PurchaseDeliveryOptionsView> {
     if !order.stable.status.allows_change() {
-        return draft_delivery_options_view(db, coverage, order, executor).await;
+        return draft_delivery_options_view(db, order, executor).await;
     }
 
-    let facts = load_change_quantity_facts(db, coverage, order, executor).await?;
+    let facts = load_change_quantity_facts(db, order, executor).await?;
     let mut view = delivery_options(order, &facts.state.facts)?;
     attach_quantity_bounds(&mut view, &facts.bounds)?;
     Ok(view)
@@ -110,7 +104,6 @@ async fn delivery_options_view(
 // 生成采购交付选项视图时，采购草稿只需交付安排范围。
 async fn draft_delivery_options_view(
     db: &Database,
-    coverage: &dyn ProcurementCoveragePort,
     order: &PurchaseOrder,
     executor: &mut dyn Executor,
 ) -> Result<PurchaseDeliveryOptionsView> {
@@ -122,13 +115,13 @@ async fn draft_delivery_options_view(
     let revision_id =
         sales.current_revision_id().ok_or_else(crate::errors::delivery_source_revision_missing)?;
 
-    let facts = coverage
-        .load_procurement_coverage_facts(
-            &SalesOrderRevisionId::new(revision_id),
-            &order.sales_order_id,
-            executor,
-        )
-        .await?;
+    let facts = crate::purchase_center::coverage::load_procurement_coverage_facts(
+        db,
+        &SalesOrderRevisionId::new(revision_id),
+        &order.sales_order_id,
+        executor,
+    )
+    .await?;
     delivery_options(order, &facts)
 }
 
@@ -273,30 +266,16 @@ mod tests {
             .database("purchase_delivery_options_test");
         let actor = AuditActor::new("actor".into(), "actor".into(), AccountKind::Admin);
         let authorization = unavailable_authorization();
-        let coverage = crate::purchase_center::unused_coverage();
 
-        let result = delivery_snapshot(
-            &db,
-            coverage.as_ref(),
-            authorization.clone(),
-            &actor,
-            "purchase",
-            &mut ReadExecutor::default(),
-        )
-        .await;
+        let result =
+            delivery_snapshot(&db, authorization.clone(), &actor, "purchase", &mut ReadExecutor::default())
+                .await;
         assert!(
             matches!(result, Err(Error::ValidationError(reason)) if reason == "暂时无法查看采购交付安排，请从采购单详情重新打开")
         );
 
-        let result = delivery_snapshot(
-            &db,
-            coverage.as_ref(),
-            authorization,
-            &actor,
-            "purchase",
-            &mut SnapshotExecutor::default(),
-        )
-        .await;
+        let result =
+            delivery_snapshot(&db, authorization, &actor, "purchase", &mut SnapshotExecutor::default()).await;
         assert!(matches!(result, Err(Error::Internal(reason)) if reason == "测试授权设施不可用"));
     }
 

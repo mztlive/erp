@@ -47,6 +47,34 @@ pub const PORTAL_MATERIAL_REVIEW_OFFERING_UPDATE: Permission =
 pub const PORTAL_MATERIAL_REVIEW_NEW_PRODUCT: Permission =
     Permission::new("supplier_portal_material", "review_new_product");
 
+/// 门户材料按操作与持久化申请种类选择固定权限。
+#[derive(Clone, Copy)]
+pub enum PortalMaterialAction {
+    Read,
+    Review,
+}
+impl PortalMaterialAction {
+    /// 返回读写两侧共用的材料授权入口。
+    pub fn permission(self, kind: PortalMaterialKind) -> Permission {
+        match (self, kind) {
+            (Self::Read, PortalMaterialKind::OfferingUpdate) => PORTAL_MATERIAL_READ_OFFERING,
+            (Self::Read, _) => PORTAL_MATERIAL_READ,
+            (Self::Review, PortalMaterialKind::OfferingCreate) => PORTAL_MATERIAL_REVIEW_OFFERING_CREATE,
+            (Self::Review, PortalMaterialKind::OfferingUpdate) => PORTAL_MATERIAL_REVIEW_OFFERING_UPDATE,
+            (Self::Review, PortalMaterialKind::NewProduct) => PORTAL_MATERIAL_REVIEW_NEW_PRODUCT,
+            (Self::Review, PortalMaterialKind::Cooperation) => PORTAL_MATERIAL_REVIEW_COOPERATION,
+        }
+    }
+}
+/// 门户材料的持久化对象种类。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PortalMaterialKind {
+    OfferingCreate,
+    OfferingUpdate,
+    NewProduct,
+    Cooperation,
+}
+
 /// 既有内部流程的具体功能资格。
 pub const SUPPLIER_OFFERING_COST_DETAIL: Permission = Permission::new("supplier_offering_cost", "detail");
 

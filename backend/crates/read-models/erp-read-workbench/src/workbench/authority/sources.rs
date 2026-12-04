@@ -1,5 +1,4 @@
 //! 命令和显示复用的原子来源读取；调用者决定空输入护栏与执行顺序。
-use erp_integration::repository::IntegrationOpsExt;
 use erp_inventory::InventoryExt;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_sales::repository::{SalesOrderExt, SalesReviewExt};
@@ -87,58 +86,6 @@ impl WorkItemFactsReader {
         executor: &mut dyn Executor,
     ) -> Result<Vec<erp_procurement::entity::purchase_order::PurchaseChangeOrder>> {
         Ok(self.db.purchase_change_orders().list_active_by_ids(ids, executor).await?)
-    }
-    // 工作项授权或展示引用销售变更提交时，按 ID 沿用调用方执行器查询领域仓储；不另开事务，不在本层改变空批次行为。
-    //
-    // 调用参数：
-    // * `ids` - 销售变更提交 ID。
-    //
-    // 返回仓储读到的有效销售变更提交。
-    pub(in crate::workbench) async fn read_sales_change_submissions(
-        &self,
-        ids: &[String],
-        executor: &mut dyn Executor,
-    ) -> Result<Vec<erp_sales::entity::sales_review::SalesChangeSubmission>> {
-        Ok(self.db.sales_change_submissions().list_active_by_ids(ids, executor).await?)
-    }
-    // 工作项授权或展示引用采购变更提交时，按 ID 沿用调用方执行器查询领域仓储；不另开事务，不在本层改变空批次行为。
-    //
-    // 调用参数：
-    // * `ids` - 采购变更提交 ID。
-    //
-    // 返回仓储读到的有效采购变更提交。
-    pub(in crate::workbench) async fn read_purchase_change_submissions(
-        &self,
-        ids: &[String],
-        executor: &mut dyn Executor,
-    ) -> Result<Vec<erp_procurement::entity::purchase_order::PurchaseChangeSubmission>> {
-        Ok(self.db.purchase_change_submissions().list_active_by_ids(ids, executor).await?)
-    }
-    // 工作项授权或展示引用集成异常任务时，按 ID 沿用调用方执行器查询领域仓储；不另开事务，不在本层改变空批次行为。
-    //
-    // 调用参数：
-    // * `ids` - 集成异常任务 ID。
-    //
-    // 返回仓储读到的有效集成异常任务。
-    pub(in crate::workbench) async fn read_integration_errors(
-        &self,
-        ids: &[String],
-        executor: &mut dyn Executor,
-    ) -> Result<Vec<erp_integration::entity::integration_ops::IntegrationErrorTask>> {
-        Ok(self.db.integration_error_tasks().list_active_by_ids(ids, executor).await?)
-    }
-    // 工作项授权或展示引用对账差异时，按 ID 沿用调用方执行器查询领域仓储；不另开事务，不在本层改变空批次行为。
-    //
-    // 调用参数：
-    // * `ids` - 对账差异 ID。
-    //
-    // 返回仓储读到的有效对账差异。
-    pub(in crate::workbench) async fn read_reconciliation_differences(
-        &self,
-        ids: &[String],
-        executor: &mut dyn Executor,
-    ) -> Result<Vec<erp_integration::entity::integration_ops::ReconciliationDifference>> {
-        Ok(self.db.reconciliation_differences().list_active_by_ids(ids, executor).await?)
     }
     // 工作项授权或展示引用库存调整单时，按 ID 沿用调用方执行器查询领域仓储；不另开事务，不在本层改变空批次行为。
     //

@@ -1,8 +1,5 @@
-//! 资金权威读取 recipe、唯一来源与纯映射。
-mod accounts;
+//! 读取工作台展示所需的资金单据与来源。
 pub(in crate::workbench) mod mapping;
 pub(in crate::workbench) mod origins;
-mod payments;
 mod query;
-mod receipts;
 mod sources;

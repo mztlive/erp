@@ -11,6 +11,7 @@ use erp_integration::entity::integration_ops::{
 };
 use erp_integration::ports::evidence::EvidenceSubject;
 use erp_integration::repository::IntegrationOpsExt;
+use erp_integration::repository::detail::difference as authorized_difference;
 use erp_integration::repository::integration_ops::ResolutionHistoryRow;
 use erp_integration::repository::prelude::*;
 use erp_integration::service::evidence::{
@@ -23,7 +24,6 @@ use persistence_core::{Executor, Transactional};
 
 use super::IntegrationCenterReadService;
 use super::display::evidence_label;
-use super::repository::difference as authorized_difference;
 use crate::Result;
 
 impl IntegrationCenterReadService {
@@ -88,7 +88,7 @@ impl IntegrationCenterReadService {
 
         let terminal = view.status.is_some_and(|status| status.is_terminal());
         let has_work_item = self.has_difference_work_item(&view.id, executor).await?;
-        let linked_evidence = self.evidence.discover_evidence(&subject, executor).await?;
+        let linked_evidence = super::evidence::discover(&self.db, &subject, executor).await?;
 
         self.difference_names(slice::from_mut(&mut view), executor).await?;
         view.left_fact_label = evidence_label(view.left_fact_reference.as_deref(), &linked_evidence);

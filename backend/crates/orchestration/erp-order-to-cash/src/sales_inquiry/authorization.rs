@@ -5,13 +5,13 @@ use application_core::AuditActor;
 use erp_identity::{AccessTarget, AuthorizationService, CompiledAccess};
 use erp_permissions::{Permission, internal, sales_inquiry};
 use erp_sales::entity::sales_inquiry::SalesInquiry;
+use erp_sales::repository::sales_inquiry::authorization::inquiry_candidate;
 use erp_workflow::entity::work_item::WorkItem;
 use persistence_core::Executor;
 
 #[cfg(test)]
 use crate::Error;
 use crate::Result;
-use crate::repository::sales_inquiry_access::inquiry_candidate;
 
 // 检查询价的当前对象或创建候选。
 //

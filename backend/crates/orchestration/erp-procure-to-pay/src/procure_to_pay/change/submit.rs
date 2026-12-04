@@ -1,6 +1,5 @@
 use std::slice;
 
-use erp_approval_runtime::sales_materials::revision_materials;
 use erp_audit::AuditLog;
 use erp_party::PartyExt;
 use erp_permissions::{Permission, internal};
@@ -216,8 +215,6 @@ impl PurchaseOrderProcess {
             self.db.clone(),
             self.authorization.clone(),
             self.ports.scope.clone(),
-            revision_materials,
-            crate::coverage::DatabaseCoverageSource::shared(&self.db),
         );
         let id = change_id.to_owned();
         let actor = actor.clone();

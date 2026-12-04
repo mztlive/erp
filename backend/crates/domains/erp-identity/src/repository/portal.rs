@@ -1,4 +1,5 @@
 //! 供应商账号绑定集合及其固定归属查询。
+pub mod management;
 
 use mongodb::Database;
 use mongodb::bson::doc;

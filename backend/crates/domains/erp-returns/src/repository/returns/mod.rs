@@ -28,3 +28,9 @@ pub use sales_return::{
     SalesReturnCaseFilter, SalesReturnCaseRepositoryExt, SalesReturnCaseRow, SalesReturnLineRepositoryExt,
 };
 pub use supplier_refund::SupplierRefundRepositoryExt;
+
+pub mod purchase_scope;
+
+pub mod sales_scope;
+
+pub mod refund_scope;

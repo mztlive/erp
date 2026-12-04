@@ -1,12 +1,9 @@
 //! 绑定升级按精确主体读取订单事实，并保留非订单主体及其父链存在性检查。
 
-use std::collections::HashSet;
-
 use erp_customer::CustomerExt;
 use erp_finance::repository::{PayableExt, PurchasePaymentRequestExt, ReceivableExt};
 use erp_inventory::InventoryExt;
 use erp_procurement::repository::PurchaseOrderExt;
-use erp_read_workbench::workbench::authority::WorkItemFactsReader;
 use erp_returns::repository::ReturnsExt;
 use erp_sales::repository::SalesOrderExt;
 use erp_supplier::SupplierExt;
@@ -58,15 +55,11 @@ async fn order(
     executor: &mut dyn Executor,
 ) -> Result<Option<ApprovalBindingFacts>> {
     let Some(fact_kind) = OrderTaskSource::approval_kind(kind) else { return Ok(None) };
-    let key = (fact_kind, id.to_owned());
-    let facts = WorkItemFactsReader::new(db.clone()).load(&HashSet::from([key.clone()]), executor).await?;
-    let Some(fact) = facts.get(&key) else { return Ok(None) };
-    let source = fact
-        .order_scope_source
-        .as_ref()
-        .filter(|source| source.matches_kind(fact_kind))
-        .ok_or_else(Error::authoritative_approval_order_missing)?;
-    let result = match source {
+    let Some(source) = super::order_source::load(db, fact_kind, id, executor).await? else { return Ok(None) };
+    if !source.matches_kind(fact_kind) {
+        return Err(Error::authoritative_approval_order_missing());
+    }
+    let result = match &source {
         OrderTaskSource::Sales(id) => {
             db.sales_orders().find_by_id(id, executor).await?.map(|row| ApprovalBindingFacts {
                 order_source: Some(source.clone()),

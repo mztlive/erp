@@ -228,6 +228,31 @@ fn query_doc(query: &PurchasePaymentRequestQuery) -> Document {
     filter
 }
 
+/// 读取申请的全部采购来源，旧版申请沿应付子账解析。
+pub async fn request_source_ids(
+    db: &Database,
+    request: &PurchasePaymentRequest,
+    executor: &mut dyn Executor,
+) -> persistence_core::Result<Vec<String>> {
+    use crate::entity::payable::PayableSourceType;
+    use crate::repository::PayableExt;
+    if !request.lines.is_empty() {
+        return Ok(request.lines.iter().map(|line| line.purchase_order_id.clone()).collect());
+    }
+    let mut ids = Vec::new();
+    for line in &request.data.lines {
+        let Some(account) = db.payable_accounts().find_by_id(&line.payable_account_id, executor).await?
+        else {
+            return Ok(Vec::new());
+        };
+        if account.source_type != PayableSourceType::PurchaseOrder {
+            return Ok(Vec::new());
+        }
+        ids.push(account.source_document_id);
+    }
+    Ok(ids)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

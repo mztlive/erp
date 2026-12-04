@@ -1,0 +1,21 @@
+//! 商品与供给跨域聚合的唯一 Mongo 实现。
+mod sellable_search;
+
+pub struct CatalogSupplyRepository<'a> {
+    db: &'a mongodb::Database,
+}
+impl<'a> CatalogSupplyRepository<'a> {
+    /// 装配商品与供给聚合时，借用调用方数据库；构造不打开连接或事务。
+    ///
+    /// # 参数
+    /// * `db` - 商品与供给集合所在数据库。
+    ///
+    /// # 返回
+    /// 返回绑定该借用的聚合仓库。
+    pub fn new(db: &'a mongodb::Database) -> Self {
+        Self { db }
+    }
+}
+
+mod query;
+pub(crate) use query::CatalogSupplyQuery;

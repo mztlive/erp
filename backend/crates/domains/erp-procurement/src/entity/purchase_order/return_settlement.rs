@@ -14,6 +14,13 @@ pub struct ReturnSettlementDecision {
     pub credit_amount: Amount,
     pub supplier_confirmation: String,
 }
+/// 复核历史退货款处置时使用的当前采购依据。
+pub struct ReturnSettlementBasis {
+    pub sales_revision_id: String,
+    pub target_gross: Amount,
+    pub physical_complete: bool,
+}
+
 impl ReturnSettlementDecision {
     /// 判断当前采购是否可交接财务办理。方案与当前依据匹配且实物已完成时返回真。
     ///
@@ -27,10 +34,12 @@ impl ReturnSettlementDecision {
         pending: bool,
         physical_complete: bool,
     ) -> bool {
-        pending
-            && physical_complete
-            && decision
-                .is_some_and(|value| value.sales_revision_id == revision && value.target_gross == target)
+        pending && physical_complete && decision.is_some_and(|value| value.matches_source(revision, target))
+    }
+
+    /// 实物已退完并且来源版本、采购目标金额与已确认方案一致时才允许继续结算。
+    pub fn accepts_basis(&self, basis: &ReturnSettlementBasis) -> bool {
+        basis.physical_complete && self.matches_source(&basis.sales_revision_id, basis.target_gross)
     }
 
     /// 计算本次需处理的款票差额。大于目标的部分，否则为零。
@@ -48,7 +57,7 @@ impl ReturnSettlementDecision {
     ///
     /// `excess` 为当前需退款或转留抵的金额。
     pub fn validate(&self, revision: &str, target: Amount, excess: Amount) -> Result<()> {
-        if self.sales_revision_id != revision || self.target_gross != target {
+        if !self.matches_source(revision, target) {
             return Err(Error::from(crate::error::messages::purchase_order::SALES_ORDER_AMOUNT_CHANGED));
         }
 
@@ -68,6 +77,10 @@ impl ReturnSettlementDecision {
             return Err(Error::from(crate::error::messages::purchase_order::REFUND_AMOUNT_REQUIRED));
         }
         Ok(())
+    }
+
+    fn matches_source(&self, revision: &str, target: Amount) -> bool {
+        self.sales_revision_id == revision && self.target_gross == target
     }
 }
 
@@ -111,6 +124,25 @@ mod tests {
         assert_eq!(ReturnSettlementDecision::excess(amount("1175"), amount("1000")), amount("175"));
         assert_eq!(ReturnSettlementDecision::excess(amount("900"), amount("1000")), amount("0"));
     }
+    #[test]
+    fn settlement_requires_the_frozen_revision_amount_and_completed_returns() {
+        let plan = decision();
+        let mut basis = ReturnSettlementBasis {
+            sales_revision_id: "r2".into(),
+            target_gross: amount("1000"),
+            physical_complete: true,
+        };
+        assert!(plan.accepts_basis(&basis));
+        basis.physical_complete = false;
+        assert!(!plan.accepts_basis(&basis));
+        basis.physical_complete = true;
+        basis.target_gross = amount("999");
+        assert!(!plan.accepts_basis(&basis));
+        basis.target_gross = plan.target_gross;
+        basis.sales_revision_id = "r3".into();
+        assert!(!plan.accepts_basis(&basis));
+    }
+
     #[test]
     fn split_cash_and_credit_must_conserve_excess() {
         let mut plan = decision();

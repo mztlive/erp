@@ -11,9 +11,7 @@ mod statement_result;
 pub use statement_result::SettlementStatementResult;
 mod list;
 mod query;
-mod review_access;
 use mongodb::Database;
-pub use review_access::require_reviewer;
 /// 供应链快照与正式财务复核任务的读取入口。
 pub struct SupplierSettlementReadService {
     db: Database,

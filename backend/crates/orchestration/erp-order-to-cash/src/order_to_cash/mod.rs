@@ -45,11 +45,7 @@ impl SalesOrderCommandProcess {
         SalesOrderService::new(self.db.clone())
     }
     fn read_model(&self) -> SalesOrderReadService {
-        SalesOrderReadService::new(
-            self.db.clone(),
-            self.authorization.clone(),
-            erp_procure_to_pay::coverage::DatabaseCoverageSource::shared(&self.db),
-        )
+        SalesOrderReadService::new(self.db.clone(), self.authorization.clone())
     }
     fn catalog(&self) -> adapters::catalog::CatalogQualificationAdapter {
         adapters::catalog::CatalogQualificationAdapter::new(self.services.catalog.clone())

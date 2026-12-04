@@ -38,11 +38,7 @@ pub struct SalesChangeProcess {
 }
 impl SalesChangeProcess {
     fn read_model(&self) -> SalesChangeReadService {
-        SalesChangeReadService::new(
-            self.db.clone(),
-            self.authorization.clone(),
-            erp_procure_to_pay::coverage::DatabaseCoverageSource::shared(&self.db),
-        )
+        SalesChangeReadService::new(self.db.clone(), self.authorization.clone())
     }
 
     /// 使用组合根数据库和授权源创建流程。

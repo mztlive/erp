@@ -10,10 +10,10 @@ use erp_core::common::time::Instant;
 use erp_identity::AccessTarget;
 use erp_inventory::{CancelStockAdjustmentApprovalRequest, StockAdjustment, StockAdjustmentView};
 use erp_permissions::inventory;
-use erp_read_inventory::inventory_center::load_approval_binding;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
 use erp_workflow::service::approval::execution::idempotency::normalize_idempotency_key;
 use erp_workflow::service::approval::execution::{PreparedExecution, prepare_document_cancel};
+use erp_workflow::service::approval::stock_adjustment::load_approval_binding;
 use persistence_core::{Executor, Transactional};
 use validator::Validate;
 

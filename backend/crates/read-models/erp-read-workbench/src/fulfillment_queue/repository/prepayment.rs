@@ -1,57 +1,5 @@
 //! 先款门槛查询投影：冻结采购版本 + 正式付款核销净额，筛选及分页前计算。
-use entity_core::NOT_DELETED_TIMESTAMP_BSON;
-use erp_finance::repository::PayableExt;
-use erp_procurement::repository::PurchaseOrderExt;
-use mongodb::Database;
 use mongodb::bson::{Document, doc};
-
-// 依据采购单当前版本查找未删除修订，只投影付款条件快照和含税金额。
-//
-// 返回写入 `_gate_revisions` 的 `$lookup` 阶段。
-pub(super) fn revision_lookup() -> Document {
-    doc! { "$lookup": {
-        "from": <Database as PurchaseOrderExt>::PURCHASE_ORDER_REVISIONS,
-        "let": { "revision_id": "$_purchase_order.current_revision_id" },
-        "pipeline": [
-            { "$match": { "deleted_at": NOT_DELETED_TIMESTAMP_BSON, "$expr": { "$eq": ["$id", "$$revision_id"] } } },
-            { "$project": { "_id": 0, "payment_term_snapshot": 1, "gross_amount": 1 } },
-        ],
-        "as": "_gate_revisions",
-    } }
-}
-
-// 依据来源采购单分录汇总 APPLY − REVERSE，与正式履约校验使用同一事实链。
-// 返回聚合阶段；没有付款事实时由外层补 Decimal 零。
-//
-// 返回写入 `_gate_payments` 的 `$lookup` 阶段。
-pub(super) fn payments_lookup() -> Document {
-    doc! { "$lookup": {
-        "from": <Database as PayableExt>::PAYABLE_ENTRIES,
-        "let": { "purchase_order_id": "$operation.purchase_order_id" },
-        "pipeline": [
-            { "$match": { "deleted_at": NOT_DELETED_TIMESTAMP_BSON, "$expr": { "$eq": ["$source_document_id", "$$purchase_order_id"] } } },
-            allocation_lookup(),
-            { "$unwind": "$_payments" },
-            { "$group": { "_id": null, "paid": { "$sum": "$_payments.paid" } } },
-        ],
-        "as": "_gate_payments",
-    } }
-}
-
-fn allocation_lookup() -> Document {
-    doc! { "$lookup": {
-        "from": <Database as PayableExt>::PAYMENT_ALLOCATIONS,
-        "let": { "entry_id": "$id" },
-        "pipeline": [
-            { "$match": { "deleted_at": NOT_DELETED_TIMESTAMP_BSON, "$expr": { "$eq": ["$payable_entry_id", "$$entry_id"] } } },
-            { "$group": { "_id": null, "paid": { "$sum": { "$cond": [
-                { "$eq": ["$allocation_action", "apply"] }, "$allocated_amount",
-                { "$multiply": ["$allocated_amount", -1] },
-            ] } } } },
-        ],
-        "as": "_payments",
-    } }
-}
 
 // 处理履约先款门槛时，取第一条修订，并把付款净额缺省为 Decimal 零。
 //
@@ -101,6 +49,9 @@ pub(super) fn required_amount() -> Document {
 
 #[cfg(test)]
 mod tests {
+    use erp_finance::repository::fulfillment_queue::payments_lookup;
+    use erp_procurement::repository::fulfillment_queue::revision_lookup;
+
     use super::*;
 
     #[test]

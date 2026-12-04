@@ -10,8 +10,6 @@ use erp_finance::dto::payable::{
     PurchaseInvoiceAllocationListParams, PurchaseInvoiceAllocationListQuery, PurchaseInvoiceAllocationView,
 };
 use erp_finance::entity::payable::AllocationAction as PayableAllocationAction;
-use erp_finance::repository::PayableExt;
-use erp_finance::repository::prelude::*;
 use erp_permissions::{Permission as AccessPermission, payable as payable_permissions};
 use persistence_core::{Executor, Transactional};
 use validator::Validate;
@@ -68,31 +66,19 @@ impl FundsAccess {
         invoice_ids: &[String],
         executor: &mut dyn Executor,
     ) -> Result<HashMap<String, Vec<PurchaseInvoiceLink>>> {
-        use erp_core::ids::{InvoiceId, PayableAccountId};
-
-        let keys = invoice_ids.iter().map(|id| InvoiceId::new(id.clone())).collect::<Vec<_>>();
-        let allocations =
-            self.db.purchase_invoice_allocations().find_allocations_by_invoices(&keys, executor).await?;
-        let account_keys = allocations
-            .iter()
-            .map(|item| PayableAccountId::new(item.payable_account_id.to_string()))
-            .collect::<Vec<_>>();
-        let accounts = self.db.payable_accounts().find_accounts_by_ids(&account_keys, executor).await?;
-        let account_order = accounts
-            .into_iter()
-            .map(|account| {
-                let order = Some(source_key(account.source_type, &account.source_document_id));
-                (account.base.id.clone(), order)
-            })
-            .collect::<HashMap<_, _>>();
-
+        let allocations = erp_finance::repository::projections::invoice_sources::purchase_links(
+            &self.db,
+            invoice_ids,
+            executor,
+        )
+        .await?;
         let mut links: HashMap<String, Vec<PurchaseInvoiceLink>> = HashMap::new();
-        for item in allocations {
+        for (item, source) in allocations {
             let signed = match item.allocation_action {
                 PayableAllocationAction::Apply => item.allocated_gross_amount,
                 PayableAllocationAction::Reverse => zero_amount().checked_sub(item.allocated_gross_amount),
             };
-            let order = account_order.get(&item.payable_account_id.to_string()).cloned().flatten();
+            let order = source.map(|(kind, id)| source_key(kind, &id));
             let view = PurchaseInvoiceAllocationView {
                 id: item.base.id.clone(),
                 invoice_id: item.invoice_id.to_string(),

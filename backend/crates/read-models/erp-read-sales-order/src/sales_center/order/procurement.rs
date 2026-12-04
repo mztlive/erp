@@ -62,14 +62,13 @@ impl SalesOrderReadService {
             return Ok((empty_coverage()?, Vec::new()));
         };
 
-        let facts = self
-            .coverage
-            .load_procurement_coverage_facts(
-                &SalesOrderRevisionId::new(revision_id),
-                &SalesOrderId::new(&order.base.id),
-                executor,
-            )
-            .await?;
+        let facts = crate::sales_center::coverage::load_procurement_coverage_facts(
+            &self.db,
+            &SalesOrderRevisionId::new(revision_id),
+            &SalesOrderId::new(&order.base.id),
+            executor,
+        )
+        .await?;
         let state = PurchaseSourceState::from_facts(facts).map_err(crate::Error::Logic)?;
         let records = list_by_sales_order(&self.db, &order.base.id, executor).await?;
         let pending = pending_purchases(&state, &records);

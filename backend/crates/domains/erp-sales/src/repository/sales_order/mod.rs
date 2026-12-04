@@ -13,12 +13,14 @@
 //!
 //! 两者都必须收到事务执行器（P2 §2.1）。
 
+pub mod customer_activity;
 mod order;
 mod pending_amounts;
 pub mod profit_loss;
 pub mod quality;
 mod revision;
 pub mod scope;
+pub mod sourcing;
 mod submission;
 mod working_copy;
 
@@ -85,3 +87,5 @@ impl<'a> SalesOrderDomainRepository<'a> {
 pub mod inquiry_source;
 
 pub mod authorization;
+
+pub mod funds_scope;

@@ -2,7 +2,7 @@
 #![allow(async_fn_in_trait)]
 use erp_identity::entity::authorization::{QueryModel, QueryOutput};
 use mongodb::Database;
-use mongodb::bson::doc;
+use mongodb::bson::{Document, doc};
 use mongodb::options::FindOptions;
 use persistence_core::{Executor, PageResult, QueryFilter, aggregate};
 use serde::Deserialize;
@@ -128,6 +128,26 @@ pub async fn authorized_versions(
 
     compiled.ensure_current(executor)?;
     Ok(rows)
+}
+
+/// 生成退款记录到其客户账户的完整授权关联阶段。
+pub fn refund_customer_lookup(customer_stages: &[Document]) -> Document {
+    let mut source = vec![doc! {
+        "$match": {
+            "deleted_at": entity_core::NOT_DELETED_TIMESTAMP_BSON,
+            "$expr": { "$eq": ["$id", "$$refund_customer_id"] },
+        }
+    }];
+    source.extend_from_slice(customer_stages);
+    source.extend([doc! { "$project": { "_id": 0, "id": 1 } }, doc! { "$limit": 1 }]);
+    doc! {
+        "$lookup": {
+            "from": <Database as CustomerExt>::CUSTOMER_ACCOUNTS,
+            "let": { "refund_customer_id": "$customer_id" },
+            "pipeline": source,
+            "as": "__auth_customer",
+        }
+    }
 }
 
 #[cfg(test)]

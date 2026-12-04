@@ -16,6 +16,7 @@ use erp_supply::repository::supplier_settlement::{
 use erp_supply::service::supplier_settlement::difference::settlement_difference_view;
 use erp_supply::service::supplier_settlement::evidence::evidence_view;
 use erp_supply::service::supplier_settlement::query::{settlement_item_view, settlement_object_actions};
+use erp_supply::service::supplier_settlement::require_reviewer;
 use erp_supply::service::supplier_settlement::review::{
     review_blocker, review_task_identity_matches, settlement_review_access,
 };
@@ -27,7 +28,7 @@ use persistence_core::{Executor, Transactional};
 use view_dto::SupplierSettlementStatementDetailView;
 
 use super::display_dto::SettlementStatementDisplayDetail;
-use super::{SupplierSettlementReadService, dto as view_dto, require_reviewer};
+use super::{SupplierSettlementReadService, dto as view_dto};
 use crate::{Error, Result, errors};
 /// 动作检查产生的展示资格，不携带已读取的根、金额、明细或凭证。
 struct DetailPresentation {
@@ -256,7 +257,9 @@ impl SupplierSettlementReadService {
         item: &WorkItem,
         executor: &mut dyn Executor,
     ) -> Result<(Vec<String>, Vec<dto::SettlementReviewActionBlockerView>)> {
-        let result = require_reviewer(&self.db, &self.identity, actor, item, executor).await;
+        let result = require_reviewer(&self.identity, actor, &item.base.id, item.base.version, executor)
+            .await
+            .map_err(Error::from);
         let authorized = match result {
             Ok(()) => true,
             Err(Error::Forbidden(_) | Error::NotFound(_)) => false,

@@ -182,6 +182,9 @@ pub trait CustomerAccountRepositoryExt {
     /// 当 MongoDB 查询失败时返回错误。
     async fn find_customer(&self, id: &str, executor: &mut dyn Executor) -> Result<Option<CustomerAccount>>;
 
+    /// 判断未删除的客户是否存在，供不读取资料字段的关联查询使用。
+    async fn customer_exists(&self, id: &str, executor: &mut dyn Executor) -> Result<bool>;
+
     /// 分页检索客户角色列表（投影查询）。
     ///
     /// 只返回 [`CustomerAccountRow`] 所需的列表字段，不加载整文档；排序字段
@@ -287,6 +290,10 @@ impl CustomerAccountRepositoryExt for Repository<'_, CustomerAccount> {
 
     async fn find_customer(&self, id: &str, executor: &mut dyn Executor) -> Result<Option<CustomerAccount>> {
         self.find_by_id(id, executor).await
+    }
+
+    async fn customer_exists(&self, id: &str, executor: &mut dyn Executor) -> Result<bool> {
+        self.exists(doc! {"id":id}, executor).await
     }
 
     async fn search_customer_accounts(

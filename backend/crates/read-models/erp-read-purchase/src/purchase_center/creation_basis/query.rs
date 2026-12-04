@@ -136,7 +136,7 @@ impl BasisList {
         let orders = orders.into_iter().map(|order| (order.base.id.clone(), order)).collect();
 
         let (coverages, sku_ids) =
-            load_coverages(service.coverage.as_ref(), &orders, &tasks, &task_indexes, executor).await?;
+            load_coverages(&service.db, &orders, &tasks, &task_indexes, executor).await?;
         let facts = load_creation_basis_facts(&service.db, &sku_ids, executor).await?;
         let warehouses = active_warehouse_regions(&service.db, executor).await?;
         Ok(Self { tasks, orders, owner_names, task_indexes, coverages, facts, warehouses })
@@ -205,7 +205,7 @@ fn group_tasks(tasks: &[WorkItem]) -> Result<Vec<(String, Vec<usize>)>> {
 
 // 读取采购创建依据时，每张销售单读取一次覆盖，只为任务范围内尚待分配的 SKU 加载供给。
 async fn load_coverages(
-    coverage_source: &dyn erp_procurement::ports::coverage::ProcurementCoveragePort,
+    db: &mongodb::Database,
     orders: &HashMap<String, SalesOrder>,
     tasks: &[WorkItem],
     indexes: &[(String, Vec<usize>)],
@@ -215,7 +215,7 @@ async fn load_coverages(
     let mut sku_ids = HashSet::new();
     for (id, task_indexes) in indexes {
         let Some(order) = orders.get(id) else { continue };
-        let coverage = load_sales_procurement_coverage(coverage_source, order, executor).await?;
+        let coverage = load_sales_procurement_coverage(db, order, executor).await?;
         let scope = task_indexes
             .iter()
             .flat_map(|&index| tasks[index].responsibility_scope_ids().iter().map(String::as_str))

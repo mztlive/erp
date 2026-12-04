@@ -36,6 +36,14 @@ impl WorkItemSubjectVersions {
         Self::default()
     }
 
+    /// 退货单首次提交前按存量无版本方式核验，首次提交起只接受当前审批版本。
+    pub fn return_approval(version: u32) -> Result<Self> {
+        if version == 0 {
+            return Ok(Self::unrestricted());
+        }
+        Self::constrained(vec![version.to_string()])
+    }
+
     /// 创建只接受指定权威版本的关系。
     /// 返回已规范化、排序并去重的版本约束。
     ///
@@ -755,6 +763,15 @@ mod tests {
 #[cfg(test)]
 mod rework_history_tests {
     use super::*;
+
+    #[test]
+    fn returns_accept_legacy_unversioned_and_then_only_the_current_approval() {
+        assert!(WorkItemSubjectVersions::return_approval(0).unwrap().accepts("historical"));
+        let current = WorkItemSubjectVersions::return_approval(3).unwrap();
+        assert!(current.accepts("3"));
+        assert!(!current.accepts("2"));
+        assert!(!current.accepts("historical"));
+    }
 
     #[test]
     fn archived_rework_identity_never_authorizes_old_open_or_execution_tasks() {

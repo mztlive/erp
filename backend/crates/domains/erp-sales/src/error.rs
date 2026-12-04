@@ -93,7 +93,8 @@ impl From<erp_identity::Error> for Error {
 }
 
 impl Error {
-    pub(crate) fn order_not_found() -> Self {
+    /// 指定销售单不存在。
+    pub fn order_not_found() -> Self {
         Self::NotFound("销售单不存在".into())
     }
 

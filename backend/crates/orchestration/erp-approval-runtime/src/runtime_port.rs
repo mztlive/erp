@@ -6,8 +6,8 @@ use application_core::AuditActor;
 use async_trait::async_trait;
 use bpm::engine::DefinitionGraph;
 use erp_identity::{AuthorizationService, SharedRbacService};
-use erp_read_workbench::workbench::authorize_material_transfer;
 use erp_support::FileAsset;
+use erp_support::authorization::files::require_asset_transfer;
 use erp_workflow::WorkflowAuthorizationPort;
 use erp_workflow::entity::approval_integration::ApprovalSubjectSnapshot;
 use erp_workflow::entity::document_registry::DocumentType;
@@ -159,7 +159,7 @@ impl<A: WorkflowAuthorizationPort + Send + Sync> ApprovalRuntimePort for Approva
         files: &[FileAsset],
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(authorize_material_transfer(&self.identity, &self.db, actor, files, executor).await?)
+        Ok(require_asset_transfer(&self.identity, actor, files, executor).await?)
     }
     async fn source_readable(
         &self,

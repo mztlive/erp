@@ -9,7 +9,7 @@ use erp_core::money::Amount;
 use erp_finance::repository::prelude::*;
 use erp_finance::repository::{PayableExt, ReceivableExt};
 use erp_read_returns::returns_center::sales_return_disposition::purchase_return_arrange_targets;
-use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
+use erp_read_sales::sales_money_progress;
 use erp_returns::entity::returns::{
     PurchaseReturnOrder, PurchaseReturnStatus, ResolutionMode, ReturnMode, ReturnRoute, SalesReturnCase,
     SalesReturnCaseStatus,
@@ -134,15 +134,8 @@ pub(super) async fn refresh_sales_money_progress(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    update_sales_order_money_progress(
-        db,
-        &SalesMoneyProgressReader::new(db.clone()),
-        executor,
-        sales_order_id,
-        actor.id().to_owned(),
-        None,
-    )
-    .await?;
+    let money_progress = sales_money_progress::load(db, sales_order_id, executor).await?;
+    update_sales_order_money_progress(db, money_progress, actor.id().to_owned(), None, executor).await?;
     Ok(())
 }
 

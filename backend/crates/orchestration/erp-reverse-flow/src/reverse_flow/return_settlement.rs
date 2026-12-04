@@ -10,11 +10,10 @@ use erp_finance::repository::supplier_credit::supplier_credits;
 use erp_finance::service::payable::supplier_refund::{
     load_posted_payment_for_refund, validate_return_refund_allocation,
 };
-use erp_procure_to_pay::coverage::DatabaseCoverageSource;
 use erp_procurement::entity::purchase_order::{PurchaseOrder, ReturnSettlementDecision};
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::purchase_source_update::find_open_for_purchase;
-use erp_read_purchase::purchase_center::direct_return::direct_return_plan;
+use erp_read_purchase::purchase_center::direct_return::settlement_basis;
 use erp_returns::entity::returns::{
     PaymentReversal, PaymentReversalStatus, PurchaseReturnOrder, PurchaseReturnStatus, SupplierRefund,
     SupplierRefundStatus, SupplierSettlementMethod,
@@ -296,11 +295,8 @@ async fn validate_legacy_settlement(
     decision: &ReturnSettlementDecision,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let plan = direct_return_plan(db, &DatabaseCoverageSource::new(db), order, executor).await?;
-    if plan.sales_revision_id != decision.sales_revision_id
-        || plan.target_gross != decision.target_gross
-        || plan.lines.iter().any(|line| !line.required_return.to_decimal().is_zero())
-    {
+    let basis = settlement_basis(db, order, executor).await?;
+    if !decision.accepts_basis(&basis) {
         return Err(crate::errors::messages::reverse_flow::source_return_changed());
     }
 

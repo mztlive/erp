@@ -58,6 +58,26 @@ impl ChangeQuantityBound {
         quantity(upper.max(self.fulfilled_quantity.to_decimal()))
     }
 
+    /// 销售减量后应保留的采购数量；不受影响的行保留原数量。
+    pub fn direct_return_target(&self) -> Result<Quantity> {
+        if self.quantity_affected {
+            return Quantity::try_from(self.capacity().min(self.base_quantity.to_decimal()));
+        }
+        Ok(self.base_quantity)
+    }
+
+    /// 根据已履约数量确定应退数量，并按实发扣除实退限制本次可退量。
+    pub fn direct_return_limits(
+        &self,
+        target: Quantity,
+        shipped: Decimal,
+        returned: Decimal,
+    ) -> Result<(Quantity, Quantity)> {
+        let required = (self.fulfilled_quantity.to_decimal() - target.to_decimal()).max(Decimal::ZERO);
+        let remaining = (shipped - returned).max(Decimal::ZERO);
+        Ok((Quantity::try_from(required)?, Quantity::try_from(required.min(remaining))?))
+    }
+
     /// 返回改为指定数量后该销售行仍待覆盖的数量。
     ///
     /// 返回非负的缺口数量；缺口生效后进入供给分配。数量超出精度范围时返回错误。
@@ -246,6 +266,18 @@ mod tests {
             fulfilled_quantity: qty(fulfilled),
             quantity_affected: affected,
         }
+    }
+
+    #[test]
+    fn direct_returns_cap_the_target_and_remaining_shipped_quantity() {
+        let line = bound("10", "6", "2", "9", true);
+        let target = line.direct_return_target().unwrap();
+        assert_eq!(target, qty("4"));
+        assert_eq!(
+            line.direct_return_limits(target, Decimal::from(8), Decimal::from(5)).unwrap(),
+            (qty("5"), qty("3"))
+        );
+        assert_eq!(bound("10", "6", "2", "9", false).direct_return_target().unwrap(), qty("10"));
     }
 
     // 未受影响行可保持或调减原数量，增加不能超过销售剩余量；改为 0 形成缺口。

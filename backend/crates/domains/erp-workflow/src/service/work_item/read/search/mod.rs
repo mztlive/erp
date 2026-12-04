@@ -1,5 +1,4 @@
 mod blockers;
-mod queue;
 use std::collections::BTreeMap;
 
 use crate::entity::document_registry::DocumentType;
@@ -132,7 +131,7 @@ pub fn collect_options(options: &mut SearchOptions, document: &SearchDocument, f
 // 返回日期、筛选维度和可读检索文本。
 //
 // `field` 为已授权任务；姓名不参与关键词匹配。
-pub(super) fn task_document(field: &WorkItemFields) -> SearchDocument {
+pub fn task_document(field: &WorkItemFields) -> SearchDocument {
     let mut doc = SearchDocument {
         created_at: i64::try_from(field.created_at).ok(),
         due_at: field.due_at.map(|d| d.unix_secs()),

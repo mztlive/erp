@@ -1,9 +1,5 @@
 use crate::Error;
 
-pub(crate) fn account_access_account_not_found() -> Error {
-    Error::NotFound("预存款账户不存在".into())
-}
-
 pub(crate) fn account_binding_missing() -> Error {
     Error::BusinessLogicError("资金消息缺少财务账户绑定".into())
 }
@@ -169,7 +165,6 @@ pub(crate) fn from_inbox_blocked() -> Error {
     Error::BusinessLogicError("资金证据尚未解释为真实交易".into())
 }
 
-pub(crate) const IDENTITY_FACTS_PAYMENT_NOT_FOUND: &str = "我方付款主体不存在";
 pub(crate) fn investigate_blocked() -> Error {
     Error::BusinessLogicError("消息尚未提供可精确关联的资金交易，继续调查".into())
 }
@@ -198,7 +193,6 @@ pub(crate) fn payment_not_found() -> Error {
     Error::NotFound("付款申请不存在".into())
 }
 
-pub(crate) const PAYMENT_REQUIRED: &str = "预存款付款主体必须是有效的我方公司";
 pub(crate) const PREDICATE_INVALID: &str = "预存款模型不支持该事实维度";
 pub(crate) fn prepare_execution_funds_replacement_payment_not_found() -> Error {
     Error::NotFound("原付款申请不存在".into())
@@ -352,7 +346,6 @@ pub(crate) fn supplier_line_unsupported() -> Error {
     Error::BusinessLogicError("当前供应商对接方式尚不支持资金明细查询，原消息已保留待人工核对".into())
 }
 
-pub(crate) const SUPPLIER_NOT_FOUND: &str = "供应商不存在";
 pub(crate) fn supplier_query_blocked() -> Error {
     Error::BusinessLogicError("原消息供应商订单仍待查询".into())
 }

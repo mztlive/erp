@@ -157,3 +157,11 @@ mod tests {
         assert_eq!(error.to_string(), "数据冲突: 当前资料已有更新版本，请刷新核对后再试");
     }
 }
+
+pub(crate) fn integration_detail_authorization_model_mismatch() -> Error {
+    Error::ValidationError("集成详情授权模型与仓储不匹配".into())
+}
+
+pub(crate) fn integration_object_not_visible() -> Error {
+    Error::NotFound("集成对象不存在或无权查看".into())
+}

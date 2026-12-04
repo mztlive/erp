@@ -6,8 +6,6 @@ pub(super) mod flow;
 pub(super) mod invoice;
 pub(super) mod invoice_sources;
 pub(super) mod invoice_summary;
-pub(super) mod management;
-pub(super) mod mapping;
 mod page;
 pub(super) mod payment;
 pub(super) mod receipt;
@@ -16,14 +14,12 @@ mod root_guard;
 mod source;
 
 pub(super) mod payable_source;
-pub(super) mod settlement_mapping;
 pub(super) mod source_access;
 pub(super) mod whole_access;
 pub(super) mod whole_facts;
 pub(super) mod whole_read;
 
-pub(super) use page::{aggregate, page_facet, page_only_facet, sort_document};
-pub(super) use source::{linked_condition_document, source_stages};
+pub(super) use page::{page_facet, page_only_facet, sort_document};
 
 #[cfg(test)]
 pub(super) mod tests {
@@ -55,15 +51,7 @@ pub(super) mod tests {
 
         let authorization = authorization();
         assert!(matches!(authorization.sales_scope(), Err(crate::Error::Forbidden(_))));
-        let stages = super::source_stages(
-            "sales_orders",
-            Bson::String("$sales_order_id".into()),
-            "source",
-            doc! {},
-            "sales_owner_user_id",
-            "order_no",
-            &authorization.sales_stages(),
-        );
+        let stages = authorization.sales_lookup("$sales_order_id".into(), "source", None);
 
         let lookup = stages[0].get_document("$lookup").unwrap();
         let pipeline = lookup.get_array("pipeline").unwrap();

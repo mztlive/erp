@@ -42,3 +42,5 @@ mod serialization_contract;
 
 mod address_arrangement;
 pub use address_arrangement::AddressArrangementExt;
+
+pub mod fulfillment_queue;

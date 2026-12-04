@@ -14,7 +14,6 @@ use erp_procurement::entity::purchase_order::{
     ChangeQuantityBound, PurchaseLineType, PurchaseOrder, PurchaseOrderRevisionLine,
     build_change_quantity_bounds, rollup_by_stable_key,
 };
-use erp_procurement::ports::coverage::ProcurementCoveragePort;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
 use erp_sales::repository::SalesOrderExt;
@@ -58,26 +57,23 @@ pub struct ChangeQuantityFacts {
 /// 来源销售或当前版本缺失、覆盖事实不一致或仓储失败时返回错误。
 pub async fn load_change_quantity_facts(
     db: &Database,
-    coverage: &dyn ProcurementCoveragePort,
     order: &PurchaseOrder,
     executor: &mut dyn Executor,
 ) -> Result<ChangeQuantityFacts> {
-    load_quantity_facts(db, coverage, order, QuantityBasis::OriginalFulfillment, executor).await
+    load_quantity_facts(db, order, QuantityBasis::OriginalFulfillment, executor).await
 }
 
 /// 历史采购直退方案的读取与执行复用旧结算数量口径。
 pub(super) async fn load_legacy_quantity_facts(
     db: &Database,
-    coverage: &dyn ProcurementCoveragePort,
     order: &PurchaseOrder,
     executor: &mut dyn Executor,
 ) -> Result<ChangeQuantityFacts> {
-    load_quantity_facts(db, coverage, order, QuantityBasis::LegacySettlement, executor).await
+    load_quantity_facts(db, order, QuantityBasis::LegacySettlement, executor).await
 }
 
 async fn load_quantity_facts(
     db: &Database,
-    coverage: &dyn ProcurementCoveragePort,
     order: &PurchaseOrder,
     basis: QuantityBasis,
     executor: &mut dyn Executor,
@@ -88,10 +84,8 @@ async fn load_quantity_facts(
         .await?
         .ok_or_else(erp_sales::query_errors::source_sales_order_not_found)?;
     let state = match basis {
-        QuantityBasis::OriginalFulfillment => load_purchase_source_state(coverage, &sales, executor).await?,
-        QuantityBasis::LegacySettlement => {
-            load_legacy_purchase_source_state(coverage, &sales, executor).await?
-        },
+        QuantityBasis::OriginalFulfillment => load_purchase_source_state(db, &sales, executor).await?,
+        QuantityBasis::LegacySettlement => load_legacy_purchase_source_state(db, &sales, executor).await?,
     };
 
     let current = order

@@ -4,7 +4,6 @@
 
 use erp_core::ids::{SalesOrderId, SalesOrderRevisionId};
 pub use erp_procurement::entity::purchase_order::PurchaseSourceState;
-use erp_procurement::ports::coverage::ProcurementCoveragePort;
 use erp_sales::entity::sales_order::SalesOrder;
 use persistence_core::Executor;
 
@@ -22,37 +21,37 @@ use crate::{Error, Result};
 /// # 错误
 /// 销售单缺少当前版本、来源事实不完整、履约期限无法换算或仓储读取失败时返回错误。
 pub async fn load_purchase_source_state(
-    coverage: &dyn ProcurementCoveragePort,
+    db: &mongodb::Database,
     order: &SalesOrder,
     executor: &mut dyn Executor,
 ) -> Result<PurchaseSourceState> {
-    source_state(coverage, order, false, executor).await
+    source_state(db, order, false, executor).await
 }
 
 // 历史直退处置的确认金额基于销售与采购正式版本的原数量。
 pub(super) async fn load_legacy_purchase_source_state(
-    coverage: &dyn ProcurementCoveragePort,
+    db: &mongodb::Database,
     order: &SalesOrder,
     executor: &mut dyn Executor,
 ) -> Result<PurchaseSourceState> {
-    source_state(coverage, order, true, executor).await
+    source_state(db, order, true, executor).await
 }
 
 async fn source_state(
-    coverage: &dyn ProcurementCoveragePort,
+    db: &mongodb::Database,
     order: &SalesOrder,
     legacy_settlement: bool,
     executor: &mut dyn Executor,
 ) -> Result<PurchaseSourceState> {
     let revision_id =
         order.current_revision_id().ok_or_else(crate::errors::purchase_remaining_sales_revision_missing)?;
-    let mut facts = coverage
-        .load_procurement_coverage_facts(
-            &SalesOrderRevisionId::new(revision_id),
-            &SalesOrderId::new(&order.base.id),
-            executor,
-        )
-        .await?;
+    let mut facts = crate::purchase_center::coverage::load_procurement_coverage_facts(
+        db,
+        &SalesOrderRevisionId::new(revision_id),
+        &SalesOrderId::new(&order.base.id),
+        executor,
+    )
+    .await?;
     if legacy_settlement {
         facts.sales_returned.clear();
         facts.purchase_returned.clear();
@@ -62,16 +61,18 @@ async fn source_state(
 }
 
 pub async fn load_sales_procurement_coverage(
-    coverage: &dyn ProcurementCoveragePort,
+    db: &mongodb::Database,
     order: &SalesOrder,
     executor: &mut dyn Executor,
 ) -> Result<erp_procurement::entity::purchase_order::SalesProcurementCoverage> {
-    erp_procurement::service::purchase_order::coverage::load_sales_procurement_coverage(
-        coverage,
-        order.current_revision_id(),
+    let revision =
+        order.current_revision_id().ok_or_else(crate::errors::purchase_remaining_sales_revision_missing)?;
+    let facts = super::coverage::load_procurement_coverage_facts(
+        db,
+        &SalesOrderRevisionId::new(revision),
         &SalesOrderId::new(&order.base.id),
         executor,
     )
-    .await
-    .map_err(Into::into)
+    .await?;
+    Ok(erp_procurement::entity::purchase_order::build_procurement_coverage(facts)?)
 }

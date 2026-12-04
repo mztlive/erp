@@ -12,7 +12,7 @@ use erp_invoice_task_sync::{SalesInvoiceTaskChange, sync_sales_invoice_task};
 use erp_read_fulfillment::fulfillment_center::repository::{
     AcceptanceFulfillmentProgress, load_customer_acceptance_progress,
 };
-use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
+use erp_read_sales::sales_money_progress;
 use erp_sales::entity::sales_order::FulfillmentProgress;
 use erp_sales::service::sales_order::progress::update_sales_order_money_progress;
 use erp_sales::service::sales_review::EffectiveChangeWrite;
@@ -118,15 +118,9 @@ async fn sync_acceptance_after_sales_change(
         AcceptanceFulfillmentProgress::PartiallyFulfilled => FulfillmentProgress::PartiallyFulfilled,
         AcceptanceFulfillmentProgress::Completed => FulfillmentProgress::Completed,
     };
-    update_sales_order_money_progress(
-        db,
-        &SalesMoneyProgressReader::new(db.clone()),
-        executor,
-        sales_order_id,
-        actor_id.to_string(),
-        Some(fulfillment),
-    )
-    .await?;
+    let money_progress = sales_money_progress::load(db, sales_order_id, executor).await?;
+    update_sales_order_money_progress(db, money_progress, actor_id.to_string(), Some(fulfillment), executor)
+        .await?;
 
     if !progress.has_remaining_eligible {
         let active =

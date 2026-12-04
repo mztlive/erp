@@ -228,8 +228,8 @@ fn unresolved_owner(id: &str) -> WorkItemPartyView {
 ///
 /// Identity and status fields are [`crate::dto::work_item::WorkItemFields`].
 #[derive(Debug, Clone)]
-pub(crate) struct WorkItemFields {
-    pub(crate) search: crate::service::work_item::read::search::SearchDocument,
+pub struct WorkItemFields {
+    pub search: crate::service::work_item::read::search::SearchDocument,
     pub search_matches: Vec<String>,
     inner: crate::dto::work_item::WorkItemFields,
     /// 由持久化责任键提取的原审批实例。
@@ -241,7 +241,7 @@ impl WorkItemFields {
     // 任务开放且当前负责人是该账号时返回 `true`。
     //
     // `actor_id` 为当前已认证账号；字段来自已排除软删除的仓储结果。
-    pub(crate) fn is_pending_for(&self, actor_id: &str) -> bool {
+    pub fn is_pending_for(&self, actor_id: &str) -> bool {
         self.status == WorkItemStatus::Open && self.owner_user_id.as_deref() == Some(actor_id)
     }
 }

@@ -131,3 +131,11 @@ pub use supplier_deposit::SupplierDepositExt;
 
 pub mod funds_evidence;
 pub use funds_evidence::FundsEvidenceExt;
+
+pub mod authorization;
+
+pub mod fulfillment_queue;
+
+pub mod approval_sources;
+
+pub mod projections;

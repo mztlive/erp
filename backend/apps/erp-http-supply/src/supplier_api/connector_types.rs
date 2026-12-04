@@ -2,11 +2,10 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::State;
-use erp_supply::dto::supplier_api::SupplierConnectorTypeOption;
-
 use erp_app::http::errors::Result;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_supply::dto::supplier_api::SupplierConnectorTypeOption;
 
 /// 在创建连接资格内列出当前已实现的接口类型。
 /// 稳定协议代码及中文名称，不表示对应部署已配置凭据。
@@ -15,6 +14,10 @@ pub async fn options(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
 ) -> Result<Vec<SupplierConnectorTypeOption>> {
-    let options = state.application().supplier_api_read_service().connector_types(&actor).await?;
+    let options = state
+        .application()
+        .supplier_api_service()
+        .connector_types(state.application().authorization(), &actor)
+        .await?;
     Ok(ApiResponse::ok_with_data(options))
 }

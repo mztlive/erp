@@ -104,3 +104,7 @@ pub mod sales_inquiry;
 pub use extensions::SalesInquiryExt;
 
 pub mod sales_inquiry_import;
+
+pub mod fulfillment_queue;
+
+pub mod approval_sources;

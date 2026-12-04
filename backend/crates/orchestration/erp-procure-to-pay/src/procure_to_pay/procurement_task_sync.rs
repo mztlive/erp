@@ -7,10 +7,9 @@ use application_core::AuditActor;
 use erp_core::common::time::Instant;
 use erp_core::ids::{SalesOrderId, WorkItemId};
 use erp_core::money::Quantity;
-use erp_identity::AuthorizationService;
+use erp_identity::{AccessTarget, AuthorizationService};
+use erp_permissions::purchase_order;
 use erp_procurement::entity::purchase_order::SalesProcurementCoverage;
-use erp_query_error::Error as ReadModelError;
-use erp_read_purchase::purchase_center::require_creation_task;
 use erp_read_purchase::purchase_center::source_impact::{
     load_purchase_source_state, load_sales_procurement_coverage,
 };
@@ -44,8 +43,15 @@ pub(super) async fn load_owned_open_procurement_task(
 ) -> Result<WorkItem> {
     let item =
         db.work_items().find_by_id(work_item_id, executor).await?.ok_or_else(procurement_task_not_found)?;
-    require_creation_task(db, rbac, actor, &item, executor).await.map_err(|error| match error {
-        ReadModelError::Forbidden(_) => procurement_task_not_found(),
+    rbac.require(
+        actor,
+        &purchase_order::CREATE,
+        AccessTarget::Task { id: item.base.id.clone(), version: item.base.version.to_string() },
+        executor,
+    )
+    .await
+    .map_err(|error| match error {
+        erp_identity::Error::Forbidden(_) => procurement_task_not_found(),
         other => other.into(),
     })?;
     validate_procurement_task_access(&item, sales_order_id)?;
@@ -113,14 +119,7 @@ pub async fn sync_procurement_coverage_after_return(
     let remaining = if order.close_status == CloseStatus::Closed {
         HashMap::new()
     } else {
-        remaining_by_line(
-            &load_sales_procurement_coverage(
-                &crate::coverage::DatabaseCoverageSource::new(db),
-                &order,
-                executor,
-            )
-            .await?,
-        )
+        remaining_by_line(&load_sales_procurement_coverage(db, &order, executor).await?)
     };
     sync_coverage_tasks(db, &order, revision_id, &remaining, executor).await
 }
@@ -154,9 +153,7 @@ pub(crate) async fn sync_purchase_source_updates(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     let order = load_sales_order(db, sales_order_id, executor).await?;
-    let state =
-        load_purchase_source_state(&crate::coverage::DatabaseCoverageSource::new(db), &order, executor)
-            .await?;
+    let state = load_purchase_source_state(db, &order, executor).await?;
     SourceUpdateSync { db, responsibility, order: &order, state: &state, trigger: None, now: Instant::now() }
         .run(executor)
         .await
@@ -182,9 +179,7 @@ async fn sync_sales_order_supply(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     let order = load_sales_order(db, sales_order_id, executor).await?;
-    let state =
-        load_purchase_source_state(&crate::coverage::DatabaseCoverageSource::new(db), &order, executor)
-            .await?;
+    let state = load_purchase_source_state(db, &order, executor).await?;
 
     sync_coverage_tasks(
         db,

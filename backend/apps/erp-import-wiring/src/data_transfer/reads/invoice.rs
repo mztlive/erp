@@ -12,10 +12,11 @@ use erp_party::{AddressType, PartyAddress, PartyBankAccount, PartyContact, Party
 use erp_permissions::{customer, party, payable};
 use erp_query_error::Error as FundsError;
 use erp_read_finance::finance::funds_scope::ScopedInvoiceRequestRow;
+use erp_read_workbench::workbench::TaskQueue;
 use erp_sales::repository::SalesOrderExt;
 use erp_workflow::entity::work_item::WorkItemType;
 use erp_workflow::service::work_item::read::WorkItemSearchParams;
-use erp_workflow::{ErrorCode, WorkItemListParams, WorkItemReadService, WorkItemView};
+use erp_workflow::{ErrorCode, WorkItemListParams, WorkItemView};
 use persistence_core::{Executor, Transactional};
 use serde_json::{Value, json};
 
@@ -30,7 +31,7 @@ pub(super) async fn request_page(state: &Application, query: &Value, actor: &Aud
 }
 
 pub(super) async fn task_page(state: &Application, query: &Value, actor: &AuditActor) -> Result<Value> {
-    let page = WorkItemReadService::new(state.db(), state.authorization())
+    let page = TaskQueue::tasks_only(state.db(), state.authorization())
         .work_item_search(task_params(query)?, actor.clone())
         .await?;
     Ok(json!({"total": page.total, "scope_version": page.scope_version,

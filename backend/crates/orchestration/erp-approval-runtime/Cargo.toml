@@ -10,8 +10,13 @@ application-core = { workspace = true }
 async-trait = { workspace = true }
 bpm = { workspace = true }
 erp-contract = { workspace = true }
+erp-customer = { workspace = true }
+erp-finance = { workspace = true }
+erp-inventory = { workspace = true }
+erp-procurement = { workspace = true }
+erp-returns = { workspace = true }
+erp-supplier = { workspace = true }
 erp-sales = { workspace = true }
-futures-util = { workspace = true }
 erp-core = { workspace = true }
 erp-identity = { workspace = true }
 erp-query-error = { workspace = true }
@@ -27,5 +32,4 @@ tokio = { workspace = true, features = ["rt", "macros", "time"] }
 validator = { workspace = true }
 
 [dev-dependencies]
-entity-core = { workspace = true }
 serde_json = { workspace = true }

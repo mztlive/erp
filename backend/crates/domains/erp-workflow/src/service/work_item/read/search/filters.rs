@@ -123,7 +123,7 @@ impl WorkspaceFilters {
     }
 
     // 统计分类拆解时先应用除 `item_types` 之外的全部结构化筛选。
-    pub(crate) fn matches_without_item_types(&self, document: &SearchDocument) -> bool {
+    pub fn matches_without_item_types(&self, document: &SearchDocument) -> bool {
         let facets = [
             (&self.counterparties, "counterparties"),
             (&self.handlers, "handlers"),
@@ -139,7 +139,7 @@ impl WorkspaceFilters {
     }
 
     // 仅检查 `item_types` 维度，供统计汇总选中集使用。
-    pub(crate) fn matches_item_types(&self, document: &SearchDocument) -> bool {
+    pub fn matches_item_types(&self, document: &SearchDocument) -> bool {
         matches_facet(document, &self.item_types, "item_types")
     }
 

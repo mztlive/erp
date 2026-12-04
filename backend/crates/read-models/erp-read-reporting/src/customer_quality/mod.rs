@@ -184,4 +184,3 @@ fn ensure_version(expected: Option<&str>, current: &str) -> Result<()> {
 }
 
 mod repository;
-pub use repository::authorization::QualitySalesMapping;

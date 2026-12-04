@@ -13,4 +13,7 @@ pub use application::{CooperationApplication, CooperationDecision, CooperationSt
 pub use confirmed::{ConfirmedCooperation, plan_confirmed_cooperation};
 pub use dto::{CooperationRequest, CooperationResult, CooperationSubmissionView, CooperationView};
 pub use receipt::{CooperationReceipt, cooperation_command};
-pub use repository::{COOPERATION_APPLICATIONS, COOPERATION_RECEIPTS, CooperationRepository, ensure_indexes};
+pub use repository::{
+    COOPERATION_APPLICATIONS, COOPERATION_RECEIPTS, CooperationRepository, cooperation_list_scope,
+    ensure_indexes,
+};

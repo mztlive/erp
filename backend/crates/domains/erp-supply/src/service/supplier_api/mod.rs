@@ -3,6 +3,7 @@ use mongodb::Database;
 pub mod capability;
 pub mod command;
 pub mod confirmation;
+mod connector_types;
 pub mod context;
 pub mod creation;
 pub mod intent;

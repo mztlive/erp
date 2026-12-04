@@ -4,12 +4,10 @@ pub mod context;
 mod party_names;
 mod query;
 pub mod search;
-mod stats;
-pub use query::WorkItemReadService;
+pub use query::{AUTHORIZED_SCAN_BATCH_SIZE, WorkItemReadService, matches_counterparty, matches_handler};
 pub use search::{SearchOption, SearchOptions, WorkItemSearchParams, WorkspaceFilters};
 
 use crate::dto::work_item::{read as dto, *};
-use crate::entity::work_item::WorkItemDueFilter;
 use crate::repository::WorkItemFilter;
 
 mod identity;

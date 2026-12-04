@@ -1,6 +1,7 @@
 //! 集成域查询投影与本域持久化。
 
 pub mod authorization;
+pub mod detail;
 mod extensions;
 pub mod integration_ops;
 pub mod organization;

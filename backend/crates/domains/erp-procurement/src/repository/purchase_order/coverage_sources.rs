@@ -26,7 +26,49 @@ pub struct PurchaseCoverageSources {
     pub allocations: Vec<PurchaseLineSalesAllocation>,
 }
 
+impl PurchaseCoverageSources {
+    pub fn revisioned_order_ids(&self) -> Vec<erp_core::ids::PurchaseOrderId> {
+        self.purchase_orders
+            .iter()
+            .filter(|order| order.stable.current_revision_id.is_some())
+            .map(|order| erp_core::ids::PurchaseOrderId::new(&order.base.id))
+            .collect()
+    }
+
+    pub fn into_facts(self) -> crate::entity::purchase_order::ProcurementCoverageFacts {
+        crate::entity::purchase_order::ProcurementCoverageFacts {
+            purchase_orders: self.purchase_orders,
+            submission_lines: self.submission_lines,
+            purchase_revision_lines: self.purchase_revision_lines,
+            allocations: self.allocations,
+            ..Default::default()
+        }
+    }
+}
+
 impl PurchaseOrderDomainRepository<'_> {
+    /// 采购单引用的销售修订，加上采购维持登记时锁定的销售修订。
+    pub async fn historical_sales_revisions(
+        &self,
+        sales_order_id: &SalesOrderId,
+        orders: &[PurchaseOrder],
+        executor: &mut dyn Executor,
+    ) -> Result<(Vec<String>, std::collections::HashMap<String, String>)> {
+        let updates = crate::repository::purchase_source_update::list_by_sales_order(
+            self.db,
+            sales_order_id.as_ref(),
+            executor,
+        )
+        .await?;
+        let maintained = crate::entity::purchase_order::maintained_baselines(orders, &updates);
+        let revisions = orders
+            .iter()
+            .map(|order| order.sales_order_revision_id.to_string())
+            .chain(maintained.values().cloned())
+            .collect();
+        Ok((revisions, maintained))
+    }
+
     /// 计算销售单的当前采购覆盖前，沿调用方执行器批量读取采购单、当前提交行、当前版本行及商品行分配。
     /// 只按状态关联当前指针，不把历史提交或修订算入当前来源；缺失指针由领域规则判定，仓储错误原样返回。
     pub async fn coverage_sources(

@@ -133,9 +133,27 @@ pub(crate) async fn authorized_ids_in(
     ids: &[String],
     executor: &mut dyn Executor,
 ) -> IdentityResult<Vec<String>> {
+    scoped_ids(db, access, doc! {"id": {"$in": ids}}, executor).await
+}
+
+/// 在原快照返回已授权的全部未删除仓库身份。
+pub async fn authorized_warehouse_ids(
+    db: &Database,
+    access: &CompiledAccess,
+    executor: &mut dyn Executor,
+) -> IdentityResult<Vec<String>> {
+    scoped_ids(db, access, doc! {"deleted_at": 0_i64}, executor).await
+}
+
+async fn scoped_ids(
+    db: &Database,
+    access: &CompiledAccess,
+    filter: Document,
+    executor: &mut dyn Executor,
+) -> IdentityResult<Vec<String>> {
     ensure_warehouse_query(access, executor)?;
     let collection = db.collection::<Document>(<Database as WarehouseExt>::WAREHOUSES);
-    let mut pipeline = vec![doc! {"$match": {"id": {"$in": ids}}}];
+    let mut pipeline = vec![doc! {"$match": filter}];
     pipeline.extend_from_slice(access.stages());
     pipeline.push(doc! {"$project":{"_id":0,"id":1}});
     let rows = aggregate::rows(&collection, pipeline, executor).await?;

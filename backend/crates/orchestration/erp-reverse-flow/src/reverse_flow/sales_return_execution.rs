@@ -37,7 +37,7 @@ use erp_read_returns::returns_center::sales_return_disposition::purchase_return_
 use erp_read_returns::returns_center::{
     enrich_sales_return_case_views, evaluate_customer_settlement_coverage,
 };
-use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
+use erp_read_sales::sales_money_progress;
 use erp_returns::dto::{
     CompleteSalesReturnCaseRequest, ReshipSalesReturnCaseRequest, SalesReturnCaseView,
     VoidSalesReturnCaseRequest, WarehouseInspectSalesReturnRequest,
@@ -1012,15 +1012,9 @@ pub(super) async fn sync_sales_order_acceptance_after_return_change(
         AcceptanceFulfillmentProgress::PartiallyFulfilled => FulfillmentProgress::PartiallyFulfilled,
         AcceptanceFulfillmentProgress::Completed => FulfillmentProgress::Completed,
     };
-    update_sales_order_money_progress(
-        db,
-        &SalesMoneyProgressReader::new(db.clone()),
-        executor,
-        sales_order_id,
-        actor_id.to_string(),
-        Some(fulfillment),
-    )
-    .await?;
+    let money_progress = sales_money_progress::load(db, sales_order_id, executor).await?;
+    update_sales_order_money_progress(db, money_progress, actor_id.to_string(), Some(fulfillment), executor)
+        .await?;
 
     let active: Vec<WorkItem> = db
         .work_items()

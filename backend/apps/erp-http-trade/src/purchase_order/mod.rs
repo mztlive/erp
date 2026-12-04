@@ -22,7 +22,6 @@ use erp_app::http::extractor::{Json, Query};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
 use erp_app::wiring::purchase_ports;
-use erp_approval_runtime::sales_materials::revision_materials;
 use erp_procure_to_pay::procure_to_pay::PurchaseOrderProcess;
 use erp_procurement::PurchaseDataScope;
 use erp_procurement::dto::purchase_order::{
@@ -49,8 +48,6 @@ fn purchase_reads(state: &HttpState) -> PurchaseOrderReadService {
         state.application().db(),
         state.application().authorization(),
         PurchaseDataScope::shared(state.application().db(), state.application().authorization()),
-        revision_materials,
-        state.application().procurement_coverage(),
     )
 }
 

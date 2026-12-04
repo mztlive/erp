@@ -496,9 +496,6 @@ pub(crate) mod purchase_order {
     pub(crate) const ROLLUP_BY_STABLE_KEY_QUANTITY_SCOPE_OUT_OF_RANGE: &str = "累计数量超出范围";
     pub(crate) const SALES_ORDER_ADDRESS_INVALID: &str = "销售单未指定交付地址，请先补齐销售交付要求";
     pub(crate) const SALES_ORDER_AMOUNT_CHANGED: &str = "关联销售单或调整金额已变化，请重新核对处置方案";
-    pub(crate) fn sales_order_current_revision_missing() -> Error {
-        Error::BusinessLogicError("销售单缺少当前版本，无法计算采购剩余量".into())
-    }
 
     pub(crate) const SALES_ORDER_CURRENT_REVISION_NOT_FOUND: &str =
         "销售单当前版本不存在，无法计算采购剩余量";

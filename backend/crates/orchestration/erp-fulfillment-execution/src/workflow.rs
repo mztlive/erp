@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use bpm::model::ApprovalProcessInstance;
 use erp_approval_runtime::ApprovalRuntimePort;
 use erp_inventory::StockAdjustment;
-use erp_read_workbench::workbench::authorize_material_transfer;
 use erp_support::FileAsset;
+use erp_support::authorization::files::require_asset_transfer;
 use erp_workflow::entity::approval_integration::ApprovalSubjectSnapshot;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
 use erp_workflow::entity::work_item::WorkItem;
@@ -152,14 +152,7 @@ where
         assets: &[FileAsset],
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(authorize_material_transfer(
-            &self.service.authorization.service,
-            &self.service.db,
-            actor,
-            assets,
-            executor,
-        )
-        .await?)
+        Ok(require_asset_transfer(&self.service.authorization.service, actor, assets, executor).await?)
     }
 
     async fn authorize_stock_adjustment_cancel(

@@ -1,6 +1,8 @@
 //! 独立门户的跨域允许列表投影；正式规则及写入仍由所属领域执行。
 
 mod applications;
+mod authorization;
+use authorization::PortalReadAuthorization;
 mod catalog;
 mod impacts;
 mod management;
@@ -66,7 +68,7 @@ pub struct PortalAdminListParams {
 
 /// 内部请求读取资格，由组合层复用供应商及供给对象规则。
 #[async_trait]
-pub trait PortalReadAuthorizationPort: Send + Sync {
+trait PortalReadAuthorizationPort: Send + Sync {
     /// 读取供应商门户时，在调用方执行器上重验精确申请及其供应商、供给对象资格。
     ///
     /// # 参数
@@ -145,8 +147,8 @@ impl SupplierPortalReadService {
     ///
     /// # 返回
     /// 支持已授权内部读取的同一服务。
-    pub fn with_authorization(mut self, authorization: Arc<dyn PortalReadAuthorizationPort>) -> Self {
-        self.authorization = Some(authorization);
+    pub fn with_authorization(mut self, authorization: Arc<erp_identity::AuthorizationService>) -> Self {
+        self.authorization = Some(Arc::new(PortalReadAuthorization::new(self.db.clone(), authorization)));
         self
     }
 }

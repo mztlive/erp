@@ -10,6 +10,7 @@ use erp_customer::CustomerExt;
 use erp_finance::entity::receivable::SalesBusinessTypeFact;
 use erp_finance::service::receivable::initial_account::{InitialReceivableInput, create_initial_receivable};
 use erp_procure_to_pay::procure_to_pay::responsibility::ProcurementResponsibilityProcess;
+use erp_read_sales::sales_attribution::sales_attribution;
 use erp_sales::entity::sales_order::{BusinessType, SalesOrder};
 use erp_workflow::DocumentRegistryExt;
 use persistence_core::Executor;
@@ -146,7 +147,15 @@ async fn persist_sales_revision(
     write: &mut FormalizedSubmissionWrite,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    erp_read_sales::sales_attribution::ensure_attribution(&write.db, &write.order, executor).await?;
+    let frozen = write
+        .order
+        .attribution
+        .as_ref()
+        .ok_or_else(crate::errors::messages::order_to_cash::sales_effective_attribution_missing)?;
+    let current = sales_attribution(&write.db, &write.order, frozen.attributed_at, executor).await?;
+    if current != *frozen {
+        return Err(crate::errors::messages::order_to_cash::sales_attribution_changed());
+    }
 
     erp_sales::service::sales_order::formalize::persist_revision(
         &write.db,

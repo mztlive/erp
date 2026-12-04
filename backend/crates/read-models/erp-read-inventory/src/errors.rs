@@ -8,10 +8,6 @@ pub(crate) fn stock_adjustment_approval_definition_missing() -> Error {
     Error::ConflictError("找不到库存调整单所用的审批流程，请联系管理员核对流程设置".into())
 }
 
-pub(crate) fn stock_adjustment_approval_route_not_found() -> Error {
-    Error::NotFound("没有找到库存调整单可用的审批流程，请联系管理员核对流程设置".into())
-}
-
 pub(crate) fn stock_adjustment_approval_snapshot_mismatch() -> Error {
     Error::ConflictError("本次库存调整的审批记录与提交资料不一致，请联系管理员核对".into())
 }

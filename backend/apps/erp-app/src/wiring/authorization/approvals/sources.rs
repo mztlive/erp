@@ -1,5 +1,5 @@
 //! 将冻结审批对象沿权威业务外键解析到已有根事实读取器。
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -7,8 +7,6 @@ use erp_core::ids::{CustomerRefundId, PaymentReversalId, ReceiptReversalId, Supp
 use erp_finance::repository::{PayableExt, ReceivableExt};
 use erp_identity::entity::authorization::{AccessContext, RelatedObjects};
 use erp_identity::{AccessFactsPort, Error, ResourceTargets, Result};
-use erp_query_error::Error as ReadError;
-use erp_read_workbench::workbench::authority::WorkItemFactsReader;
 use erp_returns::repository::ReturnsExt;
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::ports::{ApprovalSubjectFactsPort, OrderTaskSource};
@@ -72,18 +70,12 @@ impl SubjectFacts {
     ) -> Result<(&'static str, String)> {
         let kind = OrderTaskSource::approval_kind(kind)
             .ok_or_else(authorization_errors::approval_not_order_source)?;
-        let key = (kind, id.to_string());
-        let facts = WorkItemFactsReader::new(self.db.clone())
-            .load(&HashSet::from([key.clone()]), executor)
-            .await
-            .map_err(read_error)?;
-        match facts
-            .get(&key)
-            .and_then(|fact| fact.order_scope_source.as_ref())
+        match crate::wiring::workflow::order_source::load(&self.db, kind, id, executor)
+            .await?
             .filter(|source| source.matches_kind(kind))
         {
-            Some(OrderTaskSource::Sales(id)) => Ok(("sales_order", id.clone())),
-            Some(OrderTaskSource::Purchase(id)) => Ok(("purchase_order", id.clone())),
+            Some(OrderTaskSource::Sales(id)) => Ok(("sales_order", id)),
+            Some(OrderTaskSource::Purchase(id)) => Ok(("purchase_order", id)),
             None => Err(authorization_errors::approval_order_source_missing()),
         }
     }
@@ -152,25 +144,5 @@ impl ApprovalSubjectFactsPort for SubjectFacts {
         let ids = ResourceTargets::new(&[id.as_str()])?;
         let objects = reader.load(&source_context, &ids, executor).await?;
         Ok(RelatedObjects { expected_ids: [id].into(), objects })
-    }
-}
-
-fn read_error(error: ReadError) -> Error {
-    match error {
-        ReadError::Internal(value) => Error::Internal(value),
-        ReadError::NotFound(value) => Error::NotFound(value),
-        ReadError::ValidationError(value) => Error::ValidationError(value),
-        ReadError::InvalidInput(value) => Error::InvalidInput(value),
-        ReadError::BusinessLogicError(value) => Error::BusinessLogicError(value),
-        ReadError::ConflictError(value) => Error::ConflictError(value),
-        ReadError::ReceiptDuplicate(value) => Error::ReceiptDuplicate(value),
-        ReadError::TransientTransaction(value) => Error::TransientTransaction(value),
-        ReadError::Forbidden(value) => Error::Forbidden(value),
-        ReadError::Unauthenticated(value) => Error::Unauthenticated(value),
-        ReadError::Logic(value) => Error::Logic(value),
-        ReadError::Rbac(value) => Error::Rbac(value),
-        ReadError::OutcomeUnknown(value) => Error::OutcomeUnknown(value),
-        ReadError::RepositoryError(value) => Error::RepositoryError(value),
-        ReadError::Coded(value) => Error::BusinessLogicError(value.to_string()),
     }
 }

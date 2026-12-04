@@ -13,7 +13,8 @@ use erp_app::http::extractor::{Json, Query};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
 use erp_app::wiring::errors::Error as ProcessError;
-use erp_app::wiring::workflow::{work_item_counterparties, work_item_service};
+use erp_app::wiring::workflow::work_item_service;
+use erp_read_workbench::workbench::TaskQueue;
 use erp_read_workbench::{
     Error as ReadModelError, FulfillmentQueueListParams, FulfillmentQueuePageView, WorkbenchReadService,
 };
@@ -227,10 +228,8 @@ impl HttpWorkItemConflict {
     }
 }
 
-fn work_item_read_service(state: &HttpState) -> WorkItemReadService {
-    let db = state.application().db();
-    WorkItemReadService::new(db.clone(), state.application().authorization())
-        .with_counterparty_port(work_item_counterparties(db))
+fn task_queue(state: &HttpState) -> TaskQueue {
+    TaskQueue::new(state.application().db(), state.application().authorization())
 }
 
 /// 查询服务端责任过滤后的待办队列。
@@ -242,7 +241,7 @@ pub async fn work_item_list(
     Query(params): Query<WorkItemListParams>,
     Query(search): Query<WorkItemSearchQuery>,
 ) -> Result<WorkItemHttpPageView> {
-    let page = work_item_read_service(&state)
+    let page = task_queue(&state)
         .work_item_search(WorkItemSearchParams { base: params, filters: search.filters }, actor)
         .await?;
     Ok(ApiResponse::ok_with_data(wrap_page(page)))
@@ -274,7 +273,7 @@ pub async fn work_item_stats(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<WorkItemStatsParams>,
 ) -> Result<WorkItemStatsView> {
-    let stats = work_item_read_service(&state).work_item_stats(params, actor).await?;
+    let stats = task_queue(&state).work_item_stats(params, actor).await?;
     Ok(ApiResponse::ok_with_data(stats))
 }
 

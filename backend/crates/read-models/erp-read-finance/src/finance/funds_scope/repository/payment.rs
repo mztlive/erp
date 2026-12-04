@@ -1,18 +1,16 @@
 //! 付款按采购或供应商结算真实来源完成授权后执行数据库分页。
-
 use erp_finance::dto::payable::SupplierPaymentListQuery;
+use erp_finance::repository::authorization::FundsRoot;
+use erp_finance::repository::projections::payment::{allocation_lookup, operator_stages, projection};
 use erp_finance::repository::{
-    FinancialSummaryLink, FundsSummaryRepository, PayableExt, SupplierPaymentFilter, SupplierPaymentRow,
+    FinancialSummaryLink, FundsSummaryRepository, SupplierPaymentFilter, SupplierPaymentRow,
 };
-use erp_procurement::repository::PurchaseOrderExt;
-use erp_supply::repository::SupplierSettlementExt;
 use mongodb::Database;
 use mongodb::bson::{Bson, Document, doc};
 use persistence_core::{Executor, QueryFilter};
 
 use super::super::{FundsAuthorization, FundsLinkedCondition};
-use super::flow::{self, FlowHeader, FlowPage, FlowVersion, first, lookup};
-use super::{aggregate, linked_condition_document, source_stages};
+use super::flow::{self, FlowHeader, FlowPage, FlowVersion};
 use crate::{Error, Result};
 
 // 处理供应商付款时，银行回单等整单附件只接收完整读取资格，部分核销份额不能取得整单资格。
@@ -34,8 +32,7 @@ pub(in crate::finance::funds_scope) async fn full_read_qualification(
     authorization.validate(executor).await?;
     let result: crate::Result<_> = async {
         let stages = full_read_pipeline(id, authorization);
-        let rows: Vec<FlowVersion> =
-            aggregate(db.collection(Database::SUPPLIER_PAYMENTS), stages, executor).await?;
+        let rows: Vec<FlowVersion> = FundsRoot::Payment.project(db, stages, executor).await?;
         full_read_version(&authorization.context.scope_version, rows)
     }
     .await;
@@ -87,7 +84,7 @@ pub(in crate::finance::funds_scope) async fn page(
     let result: crate::Result<_> = async {
         let mut stages = pipeline(filter, authorization, condition);
         stages.push(flow::facet(query.paging.page, query.paging.page_size, projection(), sort(query))?);
-        let mut rows = aggregate(db.collection(Database::SUPPLIER_PAYMENTS), stages, executor).await?;
+        let mut rows = FundsRoot::Payment.project(db, stages, executor).await?;
         let snapshot = rows.pop().unwrap_or_else(|| FlowPage {
             items: vec![],
             versions: vec![],
@@ -100,8 +97,7 @@ pub(in crate::finance::funds_scope) async fn page(
 
         let mut stages = pipeline(filter, authorization, condition);
         stages.extend(flow::header_stages(sort(query)));
-        let headers: Vec<FlowHeader> =
-            aggregate(db.collection(Database::SUPPLIER_PAYMENTS), stages, executor).await?;
+        let headers: Vec<FlowHeader> = FundsRoot::Payment.project(db, stages, executor).await?;
         let ids = headers.iter().map(|row| row.version.id.clone()).collect::<Vec<_>>();
         let links = FundsSummaryRepository::new(db).payment_links(&ids, executor).await?;
         finish_page(snapshot, headers, links)
@@ -137,7 +133,7 @@ pub(in crate::finance::funds_scope) async fn versions(
     let result: crate::Result<_> = async {
         let mut stages = pipeline(filter, authorization, condition);
         stages.extend(flow::recheck_stages(sort(query)));
-        aggregate(db.collection(Database::SUPPLIER_PAYMENTS), stages, executor).await
+        FundsRoot::Payment.project(db, stages, executor).await
     }
     .await;
 
@@ -174,10 +170,10 @@ fn pipeline(
     condition: &FundsLinkedCondition,
 ) -> Vec<Document> {
     let mut stages = vec![doc! { "$match": filter.to_doc() }];
-    stages.extend(operator_stages(condition));
+    stages.extend(operator_stages(condition.operator_user_ids.as_deref()));
     stages.extend(authorization.guard_stages());
 
-    stages.push(allocation_lookup(authorization, condition));
+    stages.push(allocation_lookup(source_lookups(authorization, condition)));
     stages.push(super::whole_facts::fields(Bson::Array(vec![]), "$scope_links.order".into(),
         doc! { "$allElementsTrue": [{ "$map": { "input": "$scope_links", "as": "link", "in": "$$link.exists" } }] }.into()));
     stages.extend(authorization.whole.stages());
@@ -185,57 +181,14 @@ fn pipeline(
     stages
 }
 
-// 组装供应商付款的聚合管道时，核销通过应付分录和子账识别实际来源类型，身份相同不能跨域串权。
-fn allocation_lookup(authorization: &FundsAuthorization, condition: &FundsLinkedCondition) -> Document {
-    let mut stages = vec![
-        doc! { "$match": { "deleted_at": 0_i64, "$expr": { "$eq": ["$supplier_payment_id", "$$payment"] } } },
-        lookup(
-            Database::PAYABLE_ENTRIES,
-            "payable_entry_id",
-            "id",
-            "scope_entry",
-            doc! {},
-            doc! { "id": 1, "payable_account_id": 1 },
-        ),
-        doc! { "$set": { "scope_account_id": first("scope_entry.payable_account_id") } },
-        lookup(
-            Database::PAYABLE_ACCOUNTS,
-            "scope_account_id",
-            "id",
-            "scope_account",
-            doc! {},
-            doc! { "id": 1, "source_type": 1, "source_document_id": 1 },
-        ),
-        doc! { "$set": { "scope_source_id": first("scope_account.source_document_id"), "scope_source_type": first("scope_account.source_type") } },
-    ];
-    stages.extend(source_lookups(authorization, condition));
-    let projection = doc! { "_id": 0, "id": 1, "order": "$scope_order_id", "owner": "$scope_source.owner_user_id", "source_version": "$scope_source.version",
-    "exists": { "$ne": [{ "$ifNull": ["$scope_source.id", Bson::Null] }, Bson::Null] }, "matched": "$scope_source_allowed" };
-    stages.push(doc! { "$project": projection });
-    doc! { "$lookup": { "from": Database::PAYMENT_ALLOCATIONS, "let": { "payment": "$id" }, "pipeline": stages, "as": "scope_links" } }
-}
-
 // 组装供应商付款的聚合管道时，采购与结算分别采用各自已经解析的来源范围及负责人字段。
 fn source_lookups(authorization: &FundsAuthorization, condition: &FundsLinkedCondition) -> Vec<Document> {
-    let purchase = authorization.purchase_scope.as_ref().map_or_else(|| doc! { "$expr": false }, |_| doc! {});
-    let settlement = authorization.settlement.as_ref().map_or_else(|| doc! { "$expr": false }, |_| doc! {});
-    let mut stages = source_stages(
-        Database::PURCHASE_ORDERS,
-        source_id("purchase_order"),
-        "scope_purchase",
-        doc! { "$and": [purchase, linked_condition_document(condition, "owner_user_id")] },
-        "owner_user_id",
-        "purchase_no",
-        authorization.purchase_scope.as_ref().map_or(&[], |scope| scope.stages()),
-    );
-    stages.extend(source_stages(
-        Database::SUPPLIER_SETTLEMENT_STATEMENTS,
+    let mut stages =
+        authorization.purchase_lookup(source_id("purchase_order"), "scope_purchase", Some(condition));
+    stages.extend(authorization.settlement_lookup(
         source_id("supplier_settlement"),
         "scope_settlement",
-        doc! { "$and": [settlement, linked_condition_document(condition, "prepared_by")] },
-        "prepared_by",
-        "statement_no",
-        authorization.settlement.as_ref().map_or(&[], |scope| scope.stages()),
+        Some(condition),
     ));
 
     stages.push(doc! { "$set": {
@@ -251,23 +204,6 @@ fn source_id(kind: &str) -> Bson {
     doc! { "$cond": [{ "$eq": ["$scope_source_type", kind] }, "$scope_source_id", Bson::Null] }.into()
 }
 
-// 组装供应商付款的聚合管道时，付款经办人来自已提交的不可变过账执行事实，不使用创建人或采购负责人替代。
-fn operator_stages(condition: &FundsLinkedCondition) -> Vec<Document> {
-    let Some(operators) = &condition.operator_user_ids else {
-        return Vec::new();
-    };
-    vec![doc! { "$match": {
-        "posted_by": { "$in": operators }, "posted_at": { "$exists": true, "$ne": Bson::Null },
-        "status": { "$in": ["posted", "reversed"] }
-    } }]
-}
-
-// 处理供应商付款时，页内付款行仅装载正式裁剪所需主表字段。
-fn projection() -> Document {
-    doc! { "_id": 0, "id": 1, "status": 1, "payment_no": 1, "supplier_id": 1, "paid_at": 1,
-    "amount": 1, "bank_reference": 1, "version": 1, "created_at": 1 }
-}
-
 // 生成供应商付款分页时，保留领域排序字段及 ID 尾键，最终授权不改变顺序。
 fn sort(query: &SupplierPaymentListQuery) -> Document {
     flow::sort(query.paging.sort_by, matches!(query.paging.sort_dir, application_core::SortDir::Asc))
@@ -278,6 +214,7 @@ mod tests {
     use erp_core::money::Amount;
     use erp_finance::entity::payable::PayableSourceType;
     use erp_finance::entity::receivable::AllocationAction;
+    use erp_finance::repository::PayableExt;
 
     use super::super::tests::authorization;
     use super::flow::{FlowCount, SourceOwner, SourceVersion};

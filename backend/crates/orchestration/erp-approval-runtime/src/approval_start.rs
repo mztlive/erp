@@ -11,7 +11,7 @@ use bpm::model::ApprovalNodeExecution;
 use erp_core::common::time::Instant;
 use erp_core::ids::{ApprovalSubjectSnapshotId, WorkItemId};
 use erp_identity::{AuthorizationService, SharedRbacService};
-use erp_read_workbench::workbench::freeze_approval_materials;
+mod freeze;
 use erp_workflow::entity::approval_integration::{
     ApprovalSubjectSnapshot, ApprovalSubjectSnapshotPayload, resolve_runtime_document_type,
 };
@@ -22,6 +22,7 @@ use erp_workflow::repository::bpm::ApprovalInstanceListProjection;
 use erp_workflow::service::approval::copies::persist_started_copy;
 use erp_workflow::service::approval::execution::PlannedWrites;
 use erp_workflow::{ApprovalIntegrationExt, BpmExt, WorkItemExt, WorkflowAuthorizationPort};
+use freeze::freeze_approval_materials;
 use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::Executor;
@@ -118,16 +119,7 @@ pub async fn persist_start_snapshot<A: WorkflowAuthorizationPort>(
     auth: &A,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let mut snapshot = freeze_approval_materials(
-        identity_service,
-        db,
-        auth,
-        snapshot,
-        crate::sales_materials::revision_materials,
-        crate::sales_materials::change_evidence,
-        executor,
-    )
-    .await?;
+    let mut snapshot = freeze_approval_materials(identity_service, db, auth, snapshot, executor).await?;
     snapshot.freeze_resubmission_display()?;
 
     db.approval_subject_snapshots().create_immutable_snapshot(&snapshot, executor).await?;

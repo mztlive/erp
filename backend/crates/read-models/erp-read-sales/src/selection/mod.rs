@@ -1,19 +1,18 @@
 //! 销售选品册和方案的跨域授权读取。
 mod list;
 mod read;
-use std::sync::Arc;
 
 use application_core::{AuditActor, PageView};
-use erp_catalog::ports::supply::CatalogSupplyQueryPort;
+use erp_catalog::repository::CatalogExt;
 use erp_core::common::time::BusinessDate;
 use erp_permissions::sales_selection;
 use erp_sales::dto::sales_selection::{
     SalesSelectionBookletListItemView, SalesSelectionBookletListParams, SalesSelectionBookletView,
-    SalesSelectionProposalListItemView, SalesSelectionProposalListParams, SalesSelectionProposalView,
-    SelectionSourceSkuView,
+    SalesSelectionProposalListItemView, SalesSelectionProposalListParams, SelectionSourceSkuView,
 };
 use erp_sales::repository::sales_selection::SalesSelectionDomainRepository;
 use erp_sales::service::sales_selection::{SalesSelectionService, SelectionAccess};
+use erp_supply::repository::supplier_offering::catalog_lookup::sellable_offering_lookup;
 use list::{booklet_list_snapshot, owner_display_names, proposal_list_snapshot};
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
@@ -24,20 +23,19 @@ use crate::{Result, errors};
 pub struct SalesSelectionReadService {
     db: Database,
     access: SelectionAccess,
-    catalog: Arc<dyn CatalogSupplyQueryPort>,
 }
 impl SalesSelectionReadService {
-    /// 装配销售选品读取时接入领域授权和商品目录端口，供选品册与方案入口使用。
+    /// 为选品册和方案列表绑定销售授权与业务数据库。
     ///
     /// # 参数
-    /// db 为原数据库，access 为选品授权，catalog 为当前目录事实 Port。
+    /// db 为原数据库，access 为选品授权。
     ///
     /// # 返回
     /// 不缓存授权结果的读取入口。
     ///
     /// 构造不执行 I/O。
-    pub fn new(db: Database, access: SelectionAccess, catalog: Arc<dyn CatalogSupplyQueryPort>) -> Self {
-        Self { db, access, catalog }
+    pub fn new(db: Database, access: SelectionAccess) -> Self {
+        Self { db, access }
     }
 
     /// 打开销售选品册列表时，按已授权范围分页查询并补齐当前页负责人显示名，返回供后续请求回传的范围版本。
@@ -81,7 +79,6 @@ impl SalesSelectionReadService {
         let db = self.db.clone();
         let access = self.access.clone();
         let authorization = access.authorization();
-        let catalog = self.catalog.clone();
         let id = id.to_owned();
         let actor = actor.clone();
         self.db
@@ -108,8 +105,7 @@ impl SalesSelectionReadService {
                                     owner_display_names(&db, &[view.sales_owner_user_id.clone()], executor)
                                         .await?
                                         .remove(&view.sales_owner_user_id);
-                                view.source_skus =
-                                    source_skus(catalog.as_ref(), &view.sku_ids, executor).await?;
+                                view.source_skus = source_skus(&db, &view.sku_ids, executor).await?;
                                 enrich_selection_prices(&db, &mut view, executor).await?;
                                 Ok(view)
                             })
@@ -145,48 +141,6 @@ impl SalesSelectionReadService {
             .clone()
             .with_transaction(move |executor| {
                 Box::pin(async move { proposal_list_snapshot(&access, &db, &params, &actor, executor).await })
-            })
-            .await
-    }
-
-    /// 打开单个销售方案时在原快照检查方案详情资格、读取并组装可见方案，最后复验原查询凭证。
-    ///
-    /// 授权与方案详情共用同一快照执行器。
-    ///
-    /// # 参数
-    /// * `id` - 方案
-    ///
-    /// # 错误
-    /// 不存在或无权查看。
-    pub async fn proposal_detail(&self, id: &str, actor: &AuditActor) -> Result<SalesSelectionProposalView> {
-        let access = self.access.clone();
-        let authorization = access.authorization();
-        let db = self.db.clone();
-        let id = id.to_owned();
-        let actor = actor.clone();
-        self.db
-            .client()
-            .with_transaction(move |executor| {
-                Box::pin(async move {
-                    read::checked(
-                        &access,
-                        &actor,
-                        &sales_selection::PROPOSAL_DETAIL,
-                        executor,
-                        move |scope, executor| {
-                            Box::pin(async move {
-                                let proposal = SalesSelectionDomainRepository::new(&db)
-                                    .find_authorized_proposal(&id, scope, executor)
-                                    .await?
-                                    .ok_or_else(errors::sales_proposal_not_visible)?;
-                                Ok(SalesSelectionService::new(db, authorization)
-                                    .proposal_view_of(&proposal, executor)
-                                    .await?)
-                            })
-                        },
-                    )
-                    .await
-                })
             })
             .await
     }
@@ -238,20 +192,22 @@ pub struct SelectionProposalListView {
 // 处理销售选品册与方案时，回显已通过册详情权限验证的来源，不扩大来源或返回采购价格。
 //
 // 调用参数：
-// `query` 为已装配目录读取 Port，`ids` 仅允许来自已授权册。
+// `ids` 来自已授权选品册；目录仓储沿原执行器关联当前有效供给。
 //
 // 当前仍可售来源的名称与业务编号。
 //
 // 查询失败时返回错误。
 async fn source_skus(
-    query: &dyn CatalogSupplyQueryPort,
+    db: &Database,
     ids: &[String],
     executor: &mut dyn Executor,
 ) -> Result<Vec<SelectionSourceSkuView>> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows = query.find_sellable_skus_by_ids(ids, BusinessDate::today(), executor).await?;
+    let date = BusinessDate::today();
+    let rows =
+        db.catalog().find_sellable_skus_by_ids(ids, date, sellable_offering_lookup(date), executor).await?;
     Ok(rows
         .into_iter()
         .map(|row| SelectionSourceSkuView { sku_id: row.sku_id, name: row.name, sku_no: row.sku_no })

@@ -1,11 +1,11 @@
 //! 原采购及财务账号的双重授权查询；所有金额在同一只读事务内取得。
 
-use std::sync::Arc;
-
 use application_core::AuditActor;
-use async_trait::async_trait;
-use erp_finance::entity::supplier_deposit::{DepositExecutionFundsSummary, SupplierDepositAccount};
+use erp_finance::entity::supplier_deposit::DepositExecutionFundsSummary;
 use erp_finance::repository::supplier_deposit_query::{reservation_for_execution, usages_for_reservation};
+use erp_finance::service::supplier_deposit::SupplierDepositService;
+use erp_identity::AuthorizationService;
+use erp_permissions::supplier_deposit;
 use erp_procurement::entity::purchase_order::{PurchaseOrder, PurchaseOrderRevision};
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_supply::api_order::{ApiOrderExecution, for_purchase};
@@ -15,33 +15,11 @@ use persistence_core::{Executor, Transactional};
 use crate::purchase_center::PurchaseOrderReadService;
 use crate::{Error, Result};
 
-/// 由组合层对真实资金账号执行主体、供应商组织与财务明细资格核验。
-#[async_trait]
-pub trait PurchaseDepositAccessPort: Send + Sync {
-    /// 检查采购预存款资格时，在原读取事务内核验资金账号归属及当前操作人范围。
-    ///
-    /// # 参数
-    /// `account_id` 来自原执行组占用，`actor` 为认证人员，`executor` 为原事务。
-    ///
-    /// # 返回
-    /// 已获账号、主体及组织许可的账户。
-    ///
-    /// # 错误
-    /// 缺财务明细资格、跨主体或供应商范围时拒绝，不返回金额。
-    async fn authorize(
-        &self,
-        account_id: &str,
-        actor: &AuditActor,
-        executor: &mut dyn Executor,
-    ) -> Result<SupplierDepositAccount>;
-}
-
 impl PurchaseOrderReadService {
     /// 准备采购预存款时，在采购及逐账号财务范围内读取当前执行组资金阶段。
     ///
     /// # 参数
     /// `id`、`expected_version` 来自已授权原采购视图；`actor` 为当前人员。
-    /// `funds_access` 必须由组合根装配真实财务权限实现。
     ///
     /// # 返回
     /// 占用、扣款、核销及返款分别计量的安全摘要，不返回外部账号或资金凭据。
@@ -53,9 +31,9 @@ impl PurchaseOrderReadService {
         id: &str,
         expected_version: u64,
         actor: &AuditActor,
-        funds_access: Arc<dyn PurchaseDepositAccessPort>,
     ) -> Result<Vec<DepositExecutionFundsSummary>> {
         let (db, access, id, actor) = (self.db.clone(), self.access(), id.to_owned(), actor.clone());
+        let authorization = self.rbac.clone();
         self.db
             .client()
             .clone()
@@ -83,7 +61,7 @@ impl PurchaseOrderReadService {
                         order: &order,
                         revision: &revision,
                         actor: &actor,
-                        access: funds_access.as_ref(),
+                        authorization: &authorization,
                     };
                     let mut summaries = Vec::new();
                     for execution in executions {
@@ -102,7 +80,7 @@ struct DepositPurchaseContext<'a> {
     order: &'a PurchaseOrder,
     revision: &'a PurchaseOrderRevision,
     actor: &'a AuditActor,
-    access: &'a dyn PurchaseDepositAccessPort,
+    authorization: &'a AuthorizationService,
 }
 
 impl DepositPurchaseContext<'_> {
@@ -119,7 +97,15 @@ impl DepositPurchaseContext<'_> {
         let Some(reservation) = reservation_for_execution(db, &execution.base.id, executor).await? else {
             return Ok(None);
         };
-        let account = self.access.authorize(&reservation.account_id, self.actor, executor).await?;
+        let account = SupplierDepositService::new(db.clone())
+            .authorized_account(
+                self.authorization,
+                &supplier_deposit::DETAIL,
+                &reservation.account_id,
+                self.actor,
+                executor,
+            )
+            .await?;
         if reservation.basis.purchase_order_id != self.order.base.id
             || reservation.basis.purchase_revision_id != self.revision.base.id
             || account.identity.supplier_id != self.order.supplier_id.as_ref()

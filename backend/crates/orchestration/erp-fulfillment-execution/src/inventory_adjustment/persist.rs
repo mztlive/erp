@@ -19,7 +19,6 @@ use erp_inventory::{
     ExpectedStockBalanceVersion, InventoryExt, StockAdjustment, StockAdjustmentLine, StockAdjustmentState,
     StockAdjustmentView,
 };
-use erp_read_inventory::inventory_center::load_approval_binding;
 use erp_read_workbench::workbench::capture_stock_adjustment_display;
 use erp_workflow::entity::approval_integration::{
     ApprovalNotificationEventKind, ApprovalNotificationOutbox, ApprovalNotificationTemplateParams,
@@ -32,6 +31,7 @@ use erp_workflow::service::approval::execution::apply_plan::PlannedWrites;
 use erp_workflow::service::approval::execution::map_receipt_first_write_error;
 use erp_workflow::service::approval::process_kind::process_kind_of;
 use erp_workflow::service::approval::resubmission::complete_resubmission;
+use erp_workflow::service::approval::stock_adjustment::load_approval_binding;
 use erp_workflow::{ApprovalIntegrationExt, BpmExt, DocumentRegistryExt};
 use mongodb::Database;
 use persistence_core::Executor;

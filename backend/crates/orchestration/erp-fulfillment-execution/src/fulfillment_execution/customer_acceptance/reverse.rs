@@ -9,7 +9,6 @@ use erp_fulfillment::repository::FulfillmentExt;
 use erp_fulfillment::service::FulfillmentService;
 use erp_identity::AuthorizationService;
 use erp_read_fulfillment::fulfillment_center::repository::load_sales_return_quantity_by_fact;
-use erp_read_returns::returns_center::ensure_acceptance_reverse_not_breaking_completed_reship;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 use validator::Validate;
@@ -17,6 +16,7 @@ use validator::Validate;
 use super::CustomerAcceptanceProcess;
 use super::completion::{CompletionKind, complete_acceptance};
 use super::replay::{ReplayReader, recover, reversed};
+use super::reship_guard::ensure_acceptance_reverse_not_breaking_completed_reship;
 use crate::{Error, Result};
 impl CustomerAcceptanceProcess {
     /// 冲正客户验收（已过账 → 已冲正；§8.2 第 5 条反向分配事务）。

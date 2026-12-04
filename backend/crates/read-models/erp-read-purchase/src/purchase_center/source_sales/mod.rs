@@ -12,7 +12,6 @@ use erp_identity::repository::prelude::*;
 use erp_procurement::dto::purchase_order::{PurchaseOrderLineView, TotalsView};
 use erp_procurement::entity::purchase_order::PurchaseOrder;
 use erp_sales::entity::sales_order::SalesOrderRevision;
-use erp_sales::ports::materials::RevisionMaterialsReader;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use erp_sales::repository::sales_order::revision_lines;
@@ -39,7 +38,6 @@ pub async fn source_sales(
     db: &Database,
     order: &PurchaseOrder,
     purchase_lines: &[PurchaseOrderLineView],
-    read_materials: RevisionMaterialsReader,
     executor: &mut dyn Executor,
 ) -> Result<PurchaseSourceSalesOrderView> {
     let revision = source_revision(db, order, purchase_lines, executor).await?;
@@ -52,7 +50,7 @@ pub async fn source_sales(
         db.accounts().names_by_ids(std::slice::from_ref(&sales.sales_owner_user_id), executor).await?;
 
     let lines = sales_lines(db, &revision, executor).await?;
-    let (materials, materials_unavailable) = source_materials(db, &revision, read_materials, executor).await;
+    let (materials, materials_unavailable) = source_materials(db, &revision, executor).await;
 
     let view = PurchaseSourceSalesOrderView {
         sales_order_id: sales.base.id,
@@ -79,10 +77,9 @@ pub async fn source_sales(
 async fn source_materials(
     db: &Database,
     revision: &SalesOrderRevision,
-    revision_materials: RevisionMaterialsReader,
     executor: &mut dyn Executor,
 ) -> (Vec<PurchaseSourceSalesMaterialView>, bool) {
-    match revision_materials(db, revision, executor).await {
+    match super::revision_materials(db, revision, executor).await {
         Ok(materials) => {
             let contract_file = materials.contract_pdf_id.as_deref();
             (materials.files.iter().map(|file| mapping::material_view(file, contract_file)).collect(), false)

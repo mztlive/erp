@@ -424,8 +424,6 @@ mod detail_authorization_tests {
             client.database("purchase_detail_authorization"),
             unavailable_authorization(),
             FailClosedPurchaseDataScopePort::shared(),
-            |_, _, _| panic!("授权失败时不得读取销售修订材料"),
-            crate::purchase_center::unused_coverage(),
         )
     }
 

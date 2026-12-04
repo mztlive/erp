@@ -10,7 +10,7 @@ pub use command::*;
 pub use status::*;
 pub use view::{WorkItemFields, *};
 
-pub(crate) mod read;
+pub mod read;
 pub use read::{
     WorkItemFamilyCountsView, WorkItemListParams, WorkItemPageView, WorkItemRouteContext,
     WorkItemStatsParams, WorkItemStatsView, WorkItemTypeTiming, WorkItemView, work_item_destination,

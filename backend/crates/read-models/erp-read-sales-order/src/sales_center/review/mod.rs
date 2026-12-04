@@ -19,7 +19,6 @@ pub use query::SalesChangeListView;
 pub struct SalesChangeReadService {
     db: mongodb::Database,
     rbac: Arc<AuthorizationService>,
-    coverage: Arc<dyn erp_procurement::ports::coverage::ProcurementCoveragePort>,
 }
 impl SalesChangeReadService {
     /// 装配销售变更时，使用数据库句柄和共享授权服务构造只读查询服务。
@@ -32,11 +31,7 @@ impl SalesChangeReadService {
     ///
     /// # 关键业务约束
     /// 变更单沿原销售单当前负责人和 `business_org_unit_id` 接入。
-    pub fn new(
-        db: mongodb::Database,
-        rbac: Arc<AuthorizationService>,
-        coverage: Arc<dyn erp_procurement::ports::coverage::ProcurementCoveragePort>,
-    ) -> Self {
-        Self { db, rbac, coverage }
+    pub fn new(db: mongodb::Database, rbac: Arc<AuthorizationService>) -> Self {
+        Self { db, rbac }
     }
 }

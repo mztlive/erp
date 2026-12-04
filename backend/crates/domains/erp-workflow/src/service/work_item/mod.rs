@@ -51,7 +51,7 @@ use crate::ports::{
     WorkflowAuthorizationPort,
 };
 #[cfg(test)]
-use crate::ports::{ObjectFact, ObjectFactMap, ObjectKind};
+use crate::ports::{ObjectKind, TaskSubject};
 use crate::repository::WorkItemExt;
 
 pub type WorkItemFilter = <mongodb::Database as WorkItemExt>::WorkItemFilter;
@@ -102,14 +102,14 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashSet;
 
     use erp_core::common::time::Instant;
     use erp_core::ids::WorkItemId;
 
     use super::{
-        AssignmentSeparationPolicy, ObjectFact, ObjectFactMap, ObjectKind, WorkItemAllowedAction,
-        WorkItemScope, approval_assignment_separated, audited_fact_operator_actors, candidate_facts_current,
+        AssignmentSeparationPolicy, ObjectKind, TaskSubject, WorkItemAllowedAction, WorkItemScope,
+        approval_assignment_separated, audited_fact_operator_actors, candidate_facts_current,
         ensure_generic_work_item_mutation, expected_task_version, non_empty_assignment_actors,
         purchase_order_fulfillment_responsibility_id, task_facts_current,
     };
@@ -126,13 +126,6 @@ mod tests {
         actor_id: &str,
     ) -> crate::ports::WorkflowAuditFact {
         crate::ports::WorkflowAuditFact::successful(actor_id, action, resource_type, resource_id)
-    }
-
-    fn procurement_facts() -> ObjectFactMap {
-        HashMap::from([(
-            (ObjectKind::SalesOrder, "sales-order-1".to_string()),
-            ObjectFact::new("sales-order-1", "销售单 SO-1", "sales-user"),
-        )])
     }
 
     fn procurement_item(owner_user_id: &str) -> WorkItem {
@@ -603,24 +596,60 @@ mod tests {
     fn authorized_task_business_facts_require_existing_root_and_current_version() {
         use crate::entity::work_item::WorkItemSubjectVersions;
         let item = procurement_item("buyer-1");
-        let mut facts = procurement_facts();
-        let fact = facts.values_mut().next().unwrap();
-        fact.created_by = "unrelated-creator".into();
-        fact.subject_versions = WorkItemSubjectVersions::constrained(vec!["submission-1".into()]).unwrap();
-        assert!(task_facts_current(&item, &facts));
-        assert!(candidate_facts_current(&item, &facts));
+        let mut fact = TaskSubject {
+            subject_versions: WorkItemSubjectVersions::constrained(vec!["submission-1".into()]).unwrap(),
+            ..Default::default()
+        };
+        assert!(task_facts_current(&item, Some(&fact)));
+        assert!(candidate_facts_current(&item, Some(&fact)));
 
-        facts.values_mut().next().unwrap().subject_versions =
-            WorkItemSubjectVersions::constrained(vec!["submission-2".into()]).unwrap();
-        assert!(!task_facts_current(&item, &facts));
-        assert!(!candidate_facts_current(&item, &facts));
-        assert!(!task_facts_current(&item, &ObjectFactMap::new()));
+        fact.subject_versions = WorkItemSubjectVersions::constrained(vec!["submission-2".into()]).unwrap();
+        assert!(!task_facts_current(&item, Some(&fact)));
+        assert!(!candidate_facts_current(&item, Some(&fact)));
+        assert!(!task_facts_current(&item, None));
     }
+    #[test]
+    fn inquiry_task_checks_current_responsibility_and_frozen_version() {
+        use crate::entity::work_item::{WorkItemSubjectVersions, inquiry_subject_version};
+        let item = WorkItem::new_with_responsibility_scope(
+            WorkItemId::new("task"),
+            WorkItemData {
+                work_item_type: WorkItemType::SalesInquiryProcessing,
+                business_object_type: "sales_inquiry".into(),
+                business_object_id: "inquiry".into(),
+                subject_version: inquiry_subject_version(2),
+                owner_role: "inquiry_buyer".into(),
+                owner_organization_id: "org".into(),
+                owner_user_id: "buyer".into(),
+                assignment_source: AssignmentSource::SystemRule,
+                priority: WorkItemPriority::Normal,
+                due_at: None,
+                reason_code: None,
+                impact_summary: None,
+            },
+            "inquiry:buyer",
+            vec!["a".into()],
+        )
+        .unwrap();
+        let mut subject = TaskSubject {
+            subject_versions: WorkItemSubjectVersions::constrained(vec![inquiry_subject_version(2)]).unwrap(),
+            responsibility_scope_ids: Some(vec!["a".into(), "b".into()]),
+        };
+        assert!(task_facts_current(&item, Some(&subject)));
+        assert!(candidate_facts_current(&item, Some(&subject)));
+        subject.responsibility_scope_ids = Some(vec!["b".into()]);
+        assert!(!task_facts_current(&item, Some(&subject)));
+        assert!(!candidate_facts_current(&item, Some(&subject)));
+        subject.responsibility_scope_ids = None;
+        assert!(!task_facts_current(&item, Some(&subject)));
+        assert!(!task_facts_current(&item, None));
+    }
+
     #[test]
     fn closed_procurement_task_cannot_accept_a_new_candidate() {
         let mut item = procurement_item("buyer-1");
         item.status = crate::entity::work_item::WorkItemStatus::Completed;
-        assert!(!candidate_facts_current(&item, &procurement_facts()));
+        assert!(!candidate_facts_current(&item, Some(&TaskSubject::default())));
     }
 }
 

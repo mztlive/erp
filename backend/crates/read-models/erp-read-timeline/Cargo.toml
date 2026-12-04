@@ -17,6 +17,8 @@ erp-procurement = { workspace = true }
 erp-query-error = { workspace = true }
 erp-returns = { workspace = true }
 erp-sales = { workspace = true }
+erp-supply = { workspace = true }
+erp-warehouse = { workspace = true }
 erp-workflow = { workspace = true }
 mongodb = { workspace = true }
 persistence-core = { workspace = true }

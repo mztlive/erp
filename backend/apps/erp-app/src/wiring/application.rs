@@ -2,6 +2,7 @@
 use std::sync::Arc;
 
 use config::{Config, SafeConfig};
+use erp_approval_runtime::upgrade::ApprovalUpgradeSubjects;
 use erp_connector_dangaoshushu::DangaoshushuRuntime;
 use erp_contract::ContractTemplateService;
 use erp_customer::CustomerAccess;
@@ -12,7 +13,6 @@ use erp_integration::ports::evidence::IntegrationEvidenceAuthority;
 use erp_notification::NotificationService;
 use erp_order_to_cash::sales_inquiry::SalesInquiryProcess;
 use erp_party::SensitiveDataCodec;
-use erp_read_approval::approval_subject::ApprovalUpgradeReadModel;
 use erp_read_contract::contract_attachment::ContractAttachmentReadService;
 use erp_read_customer::customer_center::profile::CustomerProfileReadService;
 use erp_read_integration::integration_center::IntegrationCenterReadService;
@@ -144,33 +144,18 @@ pub struct Application {
     notifications: NotificationService,
     external_connectors: ExternalConnectorPorts,
     integration_evidence: Arc<dyn IntegrationEvidenceAuthority>,
-    catalog_supply_query: Arc<dyn erp_catalog::ports::supply::CatalogSupplyQueryPort>,
     return_finance: Arc<dyn ReturnFinancePort>,
 }
 
 impl Application {
-    pub fn procurement_coverage(&self) -> Arc<dyn erp_procurement::ports::coverage::ProcurementCoveragePort> {
-        erp_procure_to_pay::coverage::DatabaseCoverageSource::shared(&self.db)
-    }
-
     pub fn sales_order_read(&self) -> erp_read_sales_order::sales_center::order::SalesOrderReadService {
         let db = self.db();
-        let coverage = self.procurement_coverage();
-        erp_read_sales_order::sales_center::order::SalesOrderReadService::new(
-            db,
-            self.authorization(),
-            coverage,
-        )
+        erp_read_sales_order::sales_center::order::SalesOrderReadService::new(db, self.authorization())
     }
 
     pub fn sales_change_read(&self) -> erp_read_sales_order::sales_center::review::SalesChangeReadService {
         let db = self.db();
-        let coverage = self.procurement_coverage();
-        erp_read_sales_order::sales_center::review::SalesChangeReadService::new(
-            db,
-            self.authorization(),
-            coverage,
-        )
+        erp_read_sales_order::sales_center::review::SalesChangeReadService::new(db, self.authorization())
     }
 
     /// 返回进程共享的统一授权服务。
@@ -225,7 +210,7 @@ impl Application {
             Arc::clone(&authorization),
             workflow_auth(db.clone(), Arc::clone(&rbac), Arc::clone(&authorization)),
             approval_action_port,
-            Arc::new(ApprovalUpgradeReadModel::new(db.clone())),
+            Arc::new(ApprovalUpgradeSubjects::new(db.clone())),
             workflow_audit(db.clone()),
         ));
         let notifications = NotificationService::new(db.clone(), Default::default());
@@ -235,8 +220,6 @@ impl Application {
         ));
         let integration_evidence: Arc<dyn IntegrationEvidenceAuthority> =
             Arc::new(MongoIntegrationEvidenceAuthority::new(db.clone()));
-        let catalog_supply_query: Arc<dyn erp_catalog::ports::supply::CatalogSupplyQueryPort> =
-            Arc::new(crate::wiring::catalog_supply_query::MongoCatalogSupplyQuery::new(db.clone()));
         Self {
             db,
             config,
@@ -250,7 +233,6 @@ impl Application {
             notifications,
             external_connectors,
             integration_evidence,
-            catalog_supply_query,
             return_finance,
         }
     }
@@ -361,12 +343,7 @@ impl Application {
     /// 装配共享权威证据与本域统一授权的集成详情读取。
     /// 在原读取阶段执行授权与复验的集成读取服务。
     pub fn integration_center(&self) -> IntegrationCenterReadService {
-        IntegrationCenterReadService::new(
-            self.db(),
-            Arc::clone(&self.integration_evidence),
-            Arc::new(crate::wiring::workflow::MongoIntegrationLabels(self.db())),
-            IntegrationAccess::new(self.db(), self.authorization()),
-        )
+        IntegrationCenterReadService::new(self.db(), IntegrationAccess::new(self.db(), self.authorization()))
     }
 
     /// 为供应商连接与 API 事实提供本域服务；外部执行和跨域治理使用独立 Process。
@@ -415,7 +392,6 @@ impl Application {
     pub fn catalog_center(&self) -> erp_read_catalog::catalog_center::CatalogCenterReadService {
         erp_read_catalog::catalog_center::CatalogCenterReadService::new(
             self.db(),
-            Arc::clone(&self.catalog_supply_query),
             crate::wiring::catalog_access(self.db(), self.authorization()),
             erp_read_catalog::catalog_center::MongoProductProcurementOwners::shared(self.db()),
             self.authorization(),
@@ -679,6 +655,17 @@ impl Application {
     /// 为库存查询装配领域服务，复用共享授权和仓库、商品等外域事实适配器。
     pub fn inventory_service(&self) -> erp_inventory::InventoryService {
         crate::wiring::inventory_service(self.db(), self.authorization())
+    }
+
+    /// 读取库存调整详情时，接入库存服务、流程事实和共享授权。
+    pub fn inventory_adjustment_read(
+        &self,
+    ) -> erp_read_inventory::inventory_center::InventoryAdjustmentReadService {
+        erp_read_inventory::inventory_center::InventoryAdjustmentReadService::new(
+            self.db(),
+            Arc::new(self.inventory_service()),
+            self.authorization(),
+        )
     }
 
     /// 为库存调整单提交、撤回及过账装配编排流程，使用共享 RBAC 与授权服务。

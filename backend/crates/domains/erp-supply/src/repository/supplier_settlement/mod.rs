@@ -69,3 +69,5 @@ const STATEMENT_SORT_FIELDS: &[&str] = &["created_at", "period_start", "period_e
 const ITEM_SORT_FIELDS: &[&str] = &["created_at", "erp_calculated_amount", "supplier_billed_amount"];
 /// 结算差异列表排序白名单（白名单外一律回退 `created_at`）。
 const DIFFERENCE_SORT_FIELDS: &[&str] = &["created_at", "difference_amount", "resolved_at"];
+
+pub mod funds_scope;

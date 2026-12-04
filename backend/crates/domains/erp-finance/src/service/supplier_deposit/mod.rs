@@ -1,5 +1,6 @@
 //! 预存款事务步骤；跨域 Process 提供唯一事务，外部 HTTP 在事务外。
 
+mod account_scope;
 mod auto_settlement;
 mod coverage;
 mod funds_evidence;

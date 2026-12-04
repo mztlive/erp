@@ -7,6 +7,8 @@ pub mod evidence;
 mod item;
 pub mod query;
 pub mod review;
+mod review_access;
+pub use review_access::require_reviewer;
 pub mod shared;
 pub mod source;
 mod void;

@@ -13,6 +13,23 @@ pub use runtime_read::{
 };
 
 use crate::entity::approval_integration::ApprovalSubjectSnapshot;
+use crate::entity::document_registry::DocumentType;
+use crate::repository::ApprovalIntegrationExt;
+
+/// 仅保留客户回款中由指定经办人提交过核销审批的单据。
+pub fn receipt_settlement_submitter_stages(operators: &[String]) -> Vec<Document> {
+    vec![
+        doc! { "$lookup": { "from": mongodb::Database::APPROVAL_SUBJECT_SNAPSHOTS, "let": { "linked": "$id" },
+        "pipeline": [
+            { "$match": { "$and": [
+                { "$expr": { "$eq": ["$business_object_id", "$$linked"] } },
+                { "document_type": DocumentType::CustomerReceipt.as_str(), "payload.submitted_by": { "$in": operators }, "deleted_at": NOT_DELETED_TIMESTAMP_BSON }
+            ] } },
+            { "$project": { "id": 1 } }
+        ], "as": "scope_operators" } },
+        doc! { "$match": { "scope_operators.0": { "$exists": true } } },
+    ]
+}
 
 // 从 facet `total` 段提取计数（`items`/`total` 两段式分页拼装的共用入口）。
 //

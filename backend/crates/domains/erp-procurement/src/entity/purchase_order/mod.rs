@@ -135,4 +135,4 @@ pub use command_result::{
 pub use sourcing_quantity::ensure_sourcing_quantity;
 
 mod return_settlement;
-pub use return_settlement::ReturnSettlementDecision;
+pub use return_settlement::{ReturnSettlementBasis, ReturnSettlementDecision};

@@ -14,7 +14,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use crate::repository::prelude::*;
-use crate::{FileAssetExt, Result};
+use crate::{FileAsset, FileAssetExt, Result};
 
 /// 转授文件材料前，在原业务快照内通过共享授权逐一检查当前有效账号和完整文件集合的固定转授权限。
 /// 空集合仍校验账号；非快照、缺文件、无权或身份/事实读取失败时拒绝。
@@ -25,6 +25,17 @@ pub async fn require_transfer(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     require_files(authorization, actor, ids, &file_asset::TRANSFER, executor).await
+}
+
+/// 在原事务中核验已读取文件的转授资格，空集合仍校验账号。
+pub async fn require_asset_transfer(
+    authorization: &AuthorizationService,
+    actor: &AuditActor,
+    files: &[FileAsset],
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let ids = files.iter().map(|file| file.base.id.as_str()).collect::<Vec<_>>();
+    require_transfer(authorization, actor, &ids, executor).await
 }
 
 /// 仅允许使用本人上传材料的写入用例，用原事务向共享授权核对完整文件集合的真实上传人。

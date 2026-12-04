@@ -14,12 +14,14 @@ pub mod definition_dto;
 use crate::dto::approval as dto;
 pub mod document_runtime;
 pub mod execution;
+pub mod frozen_materials;
 pub mod policy;
 pub mod process_kind;
 pub mod read;
 pub mod resubmission;
 pub mod runtime_summary;
 mod scope;
+pub mod stock_adjustment;
 pub mod upgrade_subject;
 
 pub use action::{

@@ -300,3 +300,5 @@ pub(crate) mod work_item_command {
         Error::ConflictError("同一操作号已用于不同提交，请重新发起操作".into())
     }
 }
+
+pub(crate) mod stock_adjustment;

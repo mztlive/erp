@@ -8,8 +8,8 @@ use erp_permissions::{
     approval_instance, internal, inventory, payable, purchase_order, purchase_payment_request, receivable,
     sales_order,
 };
-use erp_read_approval::approval_subject::ApprovalManagementMapping;
 use erp_workflow::authorization::approval_instances;
+use erp_workflow::authorization::approval_management::{ApprovalManagementMapping, ApprovalSourceFields};
 use mongodb::Database;
 use sources::SubjectFacts;
 
@@ -26,7 +26,7 @@ pub(super) fn bindings(
     let subjects = Arc::new(SubjectFacts::new(db.clone(), roots));
     let (facts, mapping) = approval_instances::bindings(db, subjects)?;
     let sources = source_mappings(mappings)?;
-    let management = Arc::new(ApprovalManagementMapping::new(mapping.clone(), &sources)?);
+    let management = Arc::new(ApprovalManagementMapping::new(mapping.clone(), &sources, &source_fields())?);
     Ok((
         vec![("approval_instance".into(), facts)],
         vec![
@@ -38,7 +38,23 @@ pub(super) fn bindings(
     ))
 }
 
-// 为审批来源绑定实际业务对象的固定查询实现，不让同资源下的任务投影覆盖订单授权模型。
+// 所属领域提供每类来源的集合与外键。
+fn source_fields() -> ApprovalSourceFields {
+    ApprovalSourceFields {
+        sales_change: erp_sales::repository::approval_sources::SALES_CHANGE,
+        purchase_change: erp_procurement::repository::approval_sources::PURCHASE_CHANGE,
+        sales_return_case: erp_returns::repository::approval_sources::SALES_RETURN_CASE,
+        purchase_return_order: erp_returns::repository::approval_sources::PURCHASE_RETURN_ORDER,
+        receipt_reversal: erp_returns::repository::approval_sources::RECEIPT_REVERSAL,
+        payment_reversal: erp_returns::repository::approval_sources::PAYMENT_REVERSAL,
+        customer_refund: erp_returns::repository::approval_sources::CUSTOMER_REFUND,
+        supplier_refund: erp_returns::repository::approval_sources::SUPPLIER_REFUND,
+        receivable_entry: erp_finance::repository::approval_sources::RECEIVABLE_ENTRY,
+        payable_entry: erp_finance::repository::approval_sources::PAYABLE_ENTRY,
+    }
+}
+
+// 订单详情使用业务对象的固定查询实现。
 fn source_mappings(mappings: &MappingBindings) -> Result<BTreeMap<String, Arc<dyn AccessMapping>>> {
     [
         sales_order::DETAIL,

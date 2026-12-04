@@ -6,10 +6,10 @@ use erp_inventory::{
     StockAdjustmentDetailView, StockAdjustmentLineView, StockAdjustmentView,
 };
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
+use erp_workflow::service::approval::stock_adjustment::load_approval_binding;
 use persistence_core::{Executor, Transactional};
 
-use super::InventoryAdjustmentReadService;
-use super::approval::{self, load_approval_binding};
+use super::{InventoryAdjustmentReadService, approval};
 use crate::Result;
 
 impl InventoryAdjustmentReadService {

@@ -6,7 +6,6 @@ autotests = false
 
 [dependencies]
 application-core = { workspace = true }
-entity-core = { workspace = true }
 erp-contract = { workspace = true }
 erp-core = { workspace = true }
 erp-customer = { workspace = true }

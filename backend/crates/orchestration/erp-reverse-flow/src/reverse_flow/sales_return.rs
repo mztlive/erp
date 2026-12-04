@@ -23,7 +23,7 @@ use erp_read_fulfillment::fulfillment_center::purchase_source::{
 use erp_read_fulfillment::fulfillment_center::repository::load_sales_return_quantity_by_fact;
 use erp_read_returns::returns_center::dto::SalesReturnCaseApprovalView;
 use erp_read_returns::returns_center::{ReturnsReadService, evaluate_sales_return_gross_valuation};
-use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
+use erp_read_sales::sales_money_progress;
 use erp_returns::dto::{
     CancelSalesReturnCaseApprovalRequest, CreateSalesReturnCaseRequest, SubmitSalesReturnCaseRequest,
     UpdateSalesReturnCaseDraftRequest,
@@ -1154,13 +1154,13 @@ async fn persist_created_sales_return_case(
                     audit: &audit,
                 };
                 persist_creation(&mut creation, executor).await?;
+                let money_progress = sales_money_progress::load(&db, &case.sales_order_id, executor).await?;
                 update_sales_order_money_progress(
                     &db,
-                    &SalesMoneyProgressReader::new(db.clone()),
-                    executor,
-                    &case.sales_order_id,
+                    money_progress,
                     actor.id().to_string(),
                     None,
+                    executor,
                 )
                 .await?;
                 if let Some(cmd) = command.as_ref() {

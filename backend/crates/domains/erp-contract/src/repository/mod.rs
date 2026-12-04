@@ -2,6 +2,7 @@
 
 pub mod authorization;
 pub mod contract;
+pub mod customer_activity;
 pub mod extensions;
 /// [`persistence_core::Repository`] 的集合范围别名。
 ///

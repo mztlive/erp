@@ -6,7 +6,6 @@ use std::sync::Arc;
 use application_core::AuditActor;
 use config::PurchaseMailConfig;
 use entity_core::BaseModel;
-use erp_approval_runtime::sales_materials::revision_materials;
 use erp_audit::execution::recover_command;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::purchase_order;
@@ -117,13 +116,7 @@ async fn reserve_email(
     command: Arc<EmailIntent>,
 ) -> Result<EmailReservation> {
     let transaction_db = db.clone();
-    let source = PurchaseOrderReadService::new(
-        db.clone(),
-        authorization.clone(),
-        scope,
-        revision_materials,
-        crate::coverage::DatabaseCoverageSource::shared(db),
-    );
+    let source = PurchaseOrderReadService::new(db.clone(), authorization.clone(), scope);
     let transaction_command = command.clone();
     let result = db
         .client()
@@ -253,15 +246,7 @@ async fn read_order(
     id: &str,
     actor: &AuditActor,
 ) -> Result<PurchaseOrderCenterView> {
-    Ok(PurchaseOrderReadService::new(
-        db.clone(),
-        rbac,
-        scope,
-        revision_materials,
-        crate::coverage::DatabaseCoverageSource::shared(db),
-    )
-    .purchase_order_detail(id, Some(actor))
-    .await?)
+    Ok(PurchaseOrderReadService::new(db.clone(), rbac, scope).purchase_order_detail(id, Some(actor)).await?)
 }
 fn digest(value: &impl Serialize) -> Result<String> {
     Ok(hex::encode(Sha256::digest(serde_json::to_vec(value).map_err(|_| {
@@ -519,13 +504,8 @@ mod tests {
                 entries: Mutex::default(),
                 unavailable,
             });
-            let source = PurchaseOrderReadService::new(
-                db.clone(),
-                unavailable_authorization(),
-                scope.clone(),
-                revision_materials,
-                crate::coverage::DatabaseCoverageSource::shared(&db),
-            );
+            let source =
+                PurchaseOrderReadService::new(db.clone(), unavailable_authorization(), scope.clone());
 
             let error = create_intent(&db, &source, &command(), &mut executor).await.err().unwrap();
             if unavailable {

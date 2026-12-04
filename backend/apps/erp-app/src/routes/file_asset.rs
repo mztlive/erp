@@ -9,9 +9,8 @@ use axum::routing::{get, post, put};
 use erp_permissions as permissions;
 
 use crate::http::handler::file_asset;
-use crate::http::permission_route;
 use crate::http::state::HttpState;
-use crate::http::upload;
+use crate::http::{permission_route, upload};
 
 /// 为管理端挂载文件资产接口，按操作登记公共权限目录信息；文件入口保留对应的上传限制。
 pub fn routes() -> Router<HttpState> {

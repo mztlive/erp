@@ -46,18 +46,12 @@ fn process(state: &HttpState) -> SalesSelectionProcess {
     )
 }
 
-// 为只读入口复用当前选品范围与目录 Port。
-// 只读选品册及方案查询服务。
+// 选品列表和选品册详情共用当前销售授权。
 fn read_service(state: &HttpState) -> SalesSelectionReadService {
-    let services = sales_services(
-        state.application().db(),
-        state.application().rbac(),
-        state.application().authorization(),
-    );
+    let app = state.application();
     SalesSelectionReadService::new(
-        state.application().db(),
-        services.selections.clone(),
-        services.catalog.clone(),
+        app.db(),
+        erp_sales::service::sales_selection::SelectionAccess::new(app.db(), app.authorization()),
     )
 }
 
@@ -220,7 +214,11 @@ pub async fn proposal_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<SalesSelectionProposalView> {
-    let proposal = read_service(&state).proposal_detail(&id, &actor).await?;
+    let app = state.application();
+    let proposal =
+        erp_sales::service::sales_selection::SalesSelectionService::new(app.db(), app.authorization())
+            .proposal_detail(&id, &actor)
+            .await?;
     Ok(ApiResponse::ok_with_data(proposal))
 }
 

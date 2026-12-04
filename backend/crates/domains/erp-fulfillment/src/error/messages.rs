@@ -98,6 +98,14 @@ pub(crate) mod electronic_delivery {
 }
 
 pub(crate) mod fulfillment {
+    pub(crate) fn acceptance_page_offset_limit() -> erp_query_error::Error {
+        erp_query_error::Error::ValidationError("验收分页偏移超过上限".into())
+    }
+
+    pub(crate) fn acceptance_total_limit() -> erp_query_error::Error {
+        erp_query_error::Error::ValidationError("验收总数超过上限".into())
+    }
+
     pub(crate) const ACCEPTANCE_DISALLOWED: &str = "反向验收不能引用自身";
     pub(crate) const ACCEPTANCE_FULFILLMENT_MISSING: &str = "验收行缺少履约分配";
     pub(crate) const ACCEPTANCE_MISSING: &str = "过账分配缺少验收行";

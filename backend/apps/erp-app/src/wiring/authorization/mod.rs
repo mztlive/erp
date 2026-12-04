@@ -185,6 +185,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn finance_detail_bindings_preserve_whole_and_object_outputs() {
+        use erp_finance::repository::{PayableExt, PurchasePaymentRequestExt, ReceivableExt};
+        use erp_permissions::{payable, purchase_payment_request, receivable};
+
+        let options = ClientOptions::builder()
+            .hosts(vec![ServerAddress::Tcp { host: "127.0.0.1".into(), port: Some(1) }])
+            .build();
+        let db = Client::with_options(options).unwrap().database("finance_detail_binding_unit");
+        let (_, mappings) = bindings(db).unwrap();
+        let membership = QueryOutput::Existence { fields: ["id".into()].into() };
+        for (permission, collection, output) in [
+            (receivable::CUSTOMER_RECEIPT_DETAIL, Database::CUSTOMER_RECEIPTS, &membership),
+            (payable::SUPPLIER_PAYMENT_DETAIL, Database::SUPPLIER_PAYMENTS, &membership),
+            (receivable::INVOICE_DETAIL, Database::INVOICES, &membership),
+            (receivable::ACCOUNT_DETAIL, Database::RECEIVABLE_ACCOUNTS, &QueryOutput::Object),
+            (payable::ACCOUNT_DETAIL, Database::PAYABLE_ACCOUNTS, &QueryOutput::Object),
+            (
+                receivable::INVOICE_REQUEST_INVOICE_REQUEST_DETAIL,
+                Database::SALES_INVOICE_REQUESTS,
+                &QueryOutput::Object,
+            ),
+            (purchase_payment_request::DETAIL, Database::PURCHASE_PAYMENT_REQUESTS, &QueryOutput::Object),
+        ] {
+            let detail = mapping(&mappings, &permission).unwrap();
+            let model = detail.model();
+            assert_eq!(model.resource, permission.resource());
+            assert_eq!(model.collection, collection);
+            assert_eq!(model.id_field, "id");
+            assert_eq!(&model.output, output);
+        }
+    }
+
+    #[tokio::test]
     async fn approval_management_sources_keep_purchase_orders_after_creation_task_binding() {
         let options = ClientOptions::builder()
             .hosts(vec![ServerAddress::Tcp { host: "127.0.0.1".into(), port: Some(1) }])

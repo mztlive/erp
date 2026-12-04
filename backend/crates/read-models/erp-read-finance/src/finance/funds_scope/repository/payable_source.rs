@@ -5,13 +5,10 @@ use std::collections::{BTreeSet, HashMap};
 use erp_finance::entity::payable::PayableSourceType;
 use erp_supply::repository::SupplierSettlementExt;
 use erp_supply::repository::prelude::*;
-use mongodb::Database;
-use mongodb::bson::{Document, doc};
 use persistence_core::Executor;
 
 use super::super::authorization::{FundsAccess, FundsAuthorization};
 use super::super::rows::LinkedPurchaseFact;
-use super::aggregate;
 use super::source_access::SourceQuery;
 use crate::Result;
 
@@ -107,19 +104,6 @@ impl FundsAccess {
         let Some(id) = id.strip_prefix(SETTLEMENT_PREFIX) else {
             return Ok(false);
         };
-        scope.validate(executor).await?;
-
-        let mut pipeline = vec![doc! { "$match": { "id": id } }];
-        pipeline.extend_from_slice(scope.stages());
-        pipeline.push(doc! { "$project": { "id": 1 } });
-        let rows: Vec<Document> = aggregate(
-            self.db.collection(<Database as SupplierSettlementExt>::SUPPLIER_SETTLEMENT_STATEMENTS),
-            pipeline,
-            executor,
-        )
-        .await?;
-
-        scope.validate(executor).await?;
-        Ok(!rows.is_empty())
+        Ok(!scope.ids_in(&self.db, &[id.to_owned()], executor).await?.is_empty())
     }
 }

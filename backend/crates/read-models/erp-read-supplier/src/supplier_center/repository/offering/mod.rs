@@ -1,18 +1,14 @@
 //! 供给列表的唯一跨域批量读取，沿原当前指针装配展示事实。
 use application_core::dedup_sorted;
 use erp_catalog::{CatalogExt, Product, Sku, SkuRevision};
-use erp_party::{Party, PartyExt, PartyRepository, PartyRevision, PartyRevisionRepository};
-use erp_supplier::{SupplierAccount, SupplierAccountRepository, SupplierExt};
+use erp_party::{Party, PartyExt, PartyRevision};
+use erp_supplier::{SupplierAccount, SupplierExt};
 use erp_supply::repository::supplier_offering::SupplierOfferingRow;
 use mongodb::Database;
-use mongodb::bson::{Bson, Document, doc};
 use persistence_core::{Executor, Result};
 
 mod list_filter;
 pub use list_filter::{SupplierOfferingListBundle, SupplierOfferingListQuery};
-const SUPPLIER_ACCOUNTS: &str = <Database as SupplierExt>::SUPPLIER_ACCOUNTS;
-const PARTIES: &str = <Database as PartyExt>::PARTIES;
-const PARTY_REVISIONS: &str = <Database as PartyExt>::PARTY_REVISIONS;
 /// 供给跨域只读仓储，不持有事务边界。
 pub struct SupplierOfferingReadRepository<'a> {
     db: &'a Database,
@@ -44,26 +40,21 @@ impl<'a> SupplierOfferingReadRepository<'a> {
         executor: &mut dyn Executor,
     ) -> Result<SupplierOfferingDisplayEntities> {
         let sku_ids = dedup_sorted(rows.iter().map(|row| row.sku_id.to_string()));
-        let skus = self.db.skus().find_many(in_filter("id", sku_ids), executor).await?;
+        let skus = self.db.skus().list_active_by_ids(&sku_ids, executor).await?;
         let sku_revision_ids =
             dedup_sorted(skus.iter().filter_map(|sku| sku.stable.current_revision_id.clone()));
         let product_ids = dedup_sorted(skus.iter().map(|sku| sku.product_id.to_string()));
-        let sku_revisions =
-            self.db.sku_revisions().find_many(in_filter("id", sku_revision_ids), executor).await?;
-        let products = self.db.products().find_many(in_filter("id", product_ids), executor).await?;
+        let sku_revisions = self.db.sku_revisions().list_active_by_ids(&sku_revision_ids, executor).await?;
+        let products = self.db.products().list_active_by_ids(&product_ids, executor).await?;
 
         let supplier_ids = dedup_sorted(rows.iter().map(|row| row.supplier_id.to_string()));
-        let suppliers = SupplierAccountRepository::new(self.db, SUPPLIER_ACCOUNTS)
-            .find_many(in_filter("id", supplier_ids), executor)
-            .await?;
+        let suppliers = self.db.supplier_accounts().list_active_by_ids(&supplier_ids, executor).await?;
         let party_ids = dedup_sorted(suppliers.iter().map(|supplier| supplier.party_id.to_string()));
-        let parties =
-            PartyRepository::new(self.db, PARTIES).find_many(in_filter("id", party_ids), executor).await?;
+        let parties = self.db.parties().list_active_by_ids(&party_ids, executor).await?;
         let party_revision_ids =
             dedup_sorted(parties.iter().filter_map(|party| party.stable.current_revision_id.clone()));
-        let party_revisions = PartyRevisionRepository::new(self.db, PARTY_REVISIONS)
-            .find_many(in_filter("id", party_revision_ids), executor)
-            .await?;
+        let party_revisions =
+            self.db.party_revisions().list_active_by_ids(&party_revision_ids, executor).await?;
 
         Ok(SupplierOfferingDisplayEntities {
             skus,
@@ -90,8 +81,4 @@ pub struct SupplierOfferingDisplayEntities {
     pub parties: Vec<Party>,
     /// 主体当前修订。
     pub party_revisions: Vec<PartyRevision>,
-}
-fn in_filter(field: &str, values: impl IntoIterator<Item = String>) -> Document {
-    let values = values.into_iter().map(Bson::String).collect::<Vec<_>>();
-    doc! { field: { "$in": values } }
 }

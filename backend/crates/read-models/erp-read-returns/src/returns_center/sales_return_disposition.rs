@@ -3,14 +3,12 @@
 use std::collections::{BTreeSet, HashSet};
 
 use application_core::AuditActor;
-use erp_core::ids::SalesReturnCaseId;
 use erp_identity::{AccessTarget, AuthorizationService, Permission};
 use erp_permissions::{purchase_order, returns, sales_order};
 use erp_procurement::entity::purchase_order::PurchaseOrder;
 use erp_procurement::repository::PurchaseOrderExt;
-use erp_returns::entity::returns::{PurchaseReturnStatus, SalesReturnCase, SalesReturnLine};
-use erp_returns::repository::ReturnsExt;
-use erp_returns::repository::prelude::*;
+use erp_returns::entity::returns::{SalesReturnCase, SalesReturnLine};
+use erp_returns::service::purchase_return::has_active_linked_purchase_return;
 use erp_sales::repository::SalesOrderExt;
 use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::WorkItemType;
@@ -191,21 +189,6 @@ pub async fn warehouse_inspection_complete(
             .is_empty())
 }
 
-/// 非作废采购退货单占用其关联售后单的采购处置。
-pub async fn has_active_linked_purchase_return(
-    db: &Database,
-    id: &str,
-    executor: &mut dyn Executor,
-) -> Result<bool> {
-    let orders =
-        db.purchase_return_orders().find_by_sales_return_case(&SalesReturnCaseId::new(id), executor).await?;
-    Ok(any_active_purchase_return(&orders))
-}
-
-fn any_active_purchase_return(orders: &[erp_returns::entity::returns::PurchaseReturnOrder]) -> bool {
-    orders.iter().any(|order| order.stable.status() != PurchaseReturnStatus::Voided)
-}
-
 /// 汇总留仓处置需逐单授权的采购来源，保留已派发待办的来源。
 pub async fn purchase_return_disposition_purchase_ids(
     db: &Database,
@@ -288,7 +271,7 @@ mod tests {
     use erp_core::AccountKind;
     use erp_core::common::time::Instant;
     use erp_core::ids::{
-        PurchaseOrderId, PurchaseReturnOrderId, SalesOrderId, SalesOrderLineId, SalesReturnLineId,
+        PurchaseOrderId, SalesOrderId, SalesOrderLineId, SalesReturnCaseId, SalesReturnLineId,
     };
     use erp_core::money::Quantity;
     use erp_identity::entity::access_control::{ResolvedScope, ScopeClause};
@@ -296,8 +279,8 @@ mod tests {
     use erp_identity::testing::{fixed_authorization, unavailable_authorization};
     use erp_procurement::authorization::PurchaseMapping;
     use erp_returns::entity::returns::{
-        CaseType, PurchaseReturnOrder, PurchaseReturnOrderData, ResolutionMode, ReturnMode, ReturnRoute,
-        SalesReturnCaseData, SalesReturnCaseStatus, SalesReturnLineData,
+        CaseType, ResolutionMode, ReturnRoute, SalesReturnCaseData, SalesReturnCaseStatus,
+        SalesReturnLineData,
     };
     use persistence_core::testing::SnapshotExecutor;
 
@@ -343,22 +326,6 @@ mod tests {
             },
         )
         .unwrap()
-    }
-
-    fn sample_purchase_return(status: PurchaseReturnStatus) -> PurchaseReturnOrder {
-        let mut order = PurchaseReturnOrder::new(
-            PurchaseReturnOrderId::new("pr-1"),
-            PurchaseReturnOrderData {
-                purchase_return_no: "PR-1".into(),
-                purchase_order_id: PurchaseOrderId::new("po-1"),
-                sales_return_case_id: Some(SalesReturnCaseId::new("src-1")),
-                return_mode: ReturnMode::NoPhysicalReturn,
-            },
-            "buyer-1",
-        )
-        .unwrap();
-        order.stable.status = status;
-        order
     }
 
     #[tokio::test]
@@ -432,16 +399,5 @@ mod tests {
             .await
             .unwrap();
         assert!(!po_denied_view.can_waive_supplier_recovery);
-    }
-
-    #[test]
-    fn any_active_purchase_return_ignores_voided_orders_only() {
-        assert!(!any_active_purchase_return(&[]));
-        assert!(!any_active_purchase_return(&[sample_purchase_return(PurchaseReturnStatus::Voided)]));
-        assert!(any_active_purchase_return(&[
-            sample_purchase_return(PurchaseReturnStatus::Voided),
-            sample_purchase_return(PurchaseReturnStatus::Draft),
-        ]));
-        assert!(any_active_purchase_return(&[sample_purchase_return(PurchaseReturnStatus::Completed)]));
     }
 }

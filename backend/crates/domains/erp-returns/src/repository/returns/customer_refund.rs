@@ -282,7 +282,7 @@ fn customer_refund_originals_filter(
 }
 
 // 客户退款列表投影字段。
-fn customer_refund_projection() -> Document {
+pub(super) fn customer_refund_projection() -> Document {
     doc! {
         "id": 1,
         "status": 1,

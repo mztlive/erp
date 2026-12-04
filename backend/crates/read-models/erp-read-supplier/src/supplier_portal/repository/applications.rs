@@ -1,39 +1,25 @@
 //! 三域申请的固定供应商过滤、联合分页与领域根读取。
 
-use entity_core::NOT_DELETED_TIMESTAMP_BSON;
-use erp_catalog::portal::{CatalogPortalExt, NewProductDraft};
-use erp_supplier::portal::{COOPERATION_APPLICATIONS, CooperationApplication, CooperationRepository};
+use erp_catalog::portal::{CatalogPortalExt, NewProductDraft, draft_list_scope};
+use erp_supplier::portal::{CooperationApplication, CooperationRepository, cooperation_list_scope};
+use erp_supply::portal::application_list::ApplicationSearch;
 use erp_supply::portal::{OfferingApplication, PortalSupplyExt};
+use mongodb::Database;
 use mongodb::bson::{Document, deserialize_from_document, doc};
-use mongodb::{Collection, Database};
 use persistence_core::Executor;
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::super::PortalApplicationView;
 use super::super::views::value;
-use super::query::{PortalQuery, aggregate};
+use super::query::PortalQuery;
 use crate::{Error, Result, errors};
 
-#[derive(Deserialize)]
-struct ApplicationPage {
-    items: Vec<ApplicationRecord>,
-    count: Vec<ApplicationCount>,
-}
-#[derive(Deserialize)]
-struct ApplicationCount {
-    total: i64,
-}
 #[derive(Deserialize)]
 struct ApplicationRecord {
     domain: String,
     record: Document,
 }
-#[derive(Deserialize)]
-struct ApplicationId {
-    id: String,
-}
-
 pub(in crate::supplier_portal) enum Application {
     Offering(Box<OfferingApplication>),
     NewProduct(Box<NewProductDraft>),
@@ -66,14 +52,11 @@ impl<'a> PortalApplicationRepository<'a> {
         query: &PortalQuery,
         executor: &mut dyn Executor,
     ) -> Result<Vec<String>> {
-        let mut pipeline = application_pipeline(supplier_id, query);
-        pipeline.push(doc! {"$project":{"_id":0,"id":"$record.id"}});
-        pipeline.push(doc! {"$limit":10_001});
-        let ids = aggregate::<ApplicationId>(self.application_collection(), pipeline, executor).await?;
+        let ids = application_search(supplier_id, query).candidate_ids(self.db, executor).await?;
         if ids.len() > 10_000 {
             return Err(errors::supplier_application_query_limit());
         }
-        Ok(ids.into_iter().map(|row| row.id).collect())
+        Ok(ids)
     }
 
     // 处理门户供应商申请时，固定供应商与申请身份，未命中各域均保持同一不可见语义。
@@ -111,22 +94,22 @@ impl<'a> PortalApplicationRepository<'a> {
     //
     // 返回任一域中的申请，不按供应商预过滤。
     //
-    // 三个域都未命中时返回 `NotFound`。仓储读取失败时返回对应错误。
+    // 三个域都未命中时返回 `None`。仓储读取失败时返回对应错误。
     pub(in crate::supplier_portal) async fn any_application(
         &self,
         id: &str,
         executor: &mut dyn Executor,
-    ) -> Result<Application> {
+    ) -> Result<Option<Application>> {
         if let Some(app) = self.db.portal_applications().find_by_id(id, executor).await? {
-            return Ok(Application::Offering(Box::new(app)));
+            return Ok(Some(Application::Offering(Box::new(app))));
         }
         if let Some(app) = self.db.new_product_drafts().find_by_id(id, executor).await? {
-            return Ok(Application::NewProduct(Box::new(app)));
+            return Ok(Some(Application::NewProduct(Box::new(app))));
         }
         if let Some(app) = CooperationRepository::new(self.db).find_any(id, executor).await? {
-            return Ok(Application::Cooperation(Box::new(app)));
+            return Ok(Some(Application::Cooperation(Box::new(app))));
         }
-        Err(errors::supplier_application_not_visible())
+        Ok(None)
     }
 
     // 处理门户供应商申请时，同一阶段过滤集合再分页，授权后页总数保持一致。
@@ -146,27 +129,19 @@ impl<'a> PortalApplicationRepository<'a> {
         allowed: Option<&[String]>,
         executor: &mut dyn Executor,
     ) -> Result<(Vec<Application>, i64)> {
-        let mut pipeline = application_pipeline(supplier_id, query);
-        if let Some(ids) = allowed {
-            pipeline.push(doc! {"$match":{"record.id":{"$in":ids}}});
-        }
-        pipeline.push(doc! {"$sort":{"sort_at":-1,"sort_id":-1,"domain":1}});
-        pipeline.push(doc! {"$facet":{"items":[{"$skip":query.skip},{"$limit":i64::from(query.page_size)}],"count":[{"$count":"total"}]}});
-
-        let page = aggregate::<ApplicationPage>(self.application_collection(), pipeline, executor)
-            .await?
+        let page = application_search(supplier_id, query)
+            .page(self.db, allowed, query.skip, query.page_size, executor)
+            .await?;
+        let items = page
+            .items
             .into_iter()
-            .next();
-        let (rows, total) = page
-            .map(|page| (page.items, page.count.first().map_or(0, |count| count.total)))
-            .unwrap_or_default();
-        let items = rows.into_iter().map(Application::from_record).collect::<Result<Vec<_>>>()?;
-        Ok((items, total))
-    }
-
-    // 从供给领域公开仓储提取集合，其他域由公开集合名参与只读联合。
-    fn application_collection(&self) -> Collection<Document> {
-        self.db.portal_applications().collection().clone_with_type::<Document>()
+            .map(|document| {
+                let row = deserialize_from_document(document)
+                    .map_err(|error| Error::Internal(error.to_string()))?;
+                Application::from_record(row)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok((items, page.total))
     }
 }
 
@@ -235,26 +210,30 @@ impl Application {
     }
 }
 
-// 组装门户供应商申请的聚合管道时，对每个所属集合先应用相同的供应商边界，不扫描全库请求。
-fn application_pipeline(supplier_id: &str, query: &PortalQuery) -> Vec<Document> {
-    let mut pipeline = domain_pipeline(supplier_id, "offering");
-    pipeline.push(doc! {"$unionWith":{"coll":<Database as CatalogPortalExt>::NEW_PRODUCT_DRAFTS,"pipeline":domain_pipeline(supplier_id,"new_product")}});
-    pipeline.push(doc! {"$unionWith":{"coll":COOPERATION_APPLICATIONS,"pipeline":domain_pipeline(supplier_id,"cooperation")}});
-
+// 三个来源均固定供应商；搜索条件针对联合后的统一视图。
+fn application_search<'a>(supplier_id: &'a str, query: &PortalQuery) -> ApplicationSearch<'a> {
+    let (drafts, draft_scope) = draft_list_scope(supplier_id);
+    let (cooperation, cooperation_scope) = cooperation_list_scope(supplier_id);
+    let mut filter = Document::new();
     if let Some(status) = &query.status {
-        pipeline.push(doc! {"$match":{"status":status}});
+        filter.insert("status", status);
     }
     if let Some(q) = &query.q {
-        let regex = regex::escape(q);
-        pipeline.push(doc! {"$match":{"$or":[{"record.id":{"$regex":&regex,"$options":"i"}},{"record.reason":{"$regex":&regex,"$options":"i"}},{"record.draft.name":{"$regex":&regex,"$options":"i"}},{"record.proposal.reason":{"$regex":&regex,"$options":"i"}},{"record.snapshot.supplier_sku_code":{"$regex":regex,"$options":"i"}}]}});
+        let pattern = regex::escape(q);
+        let fields = [
+            "record.id",
+            "record.reason",
+            "record.draft.name",
+            "record.proposal.reason",
+            "record.snapshot.supplier_sku_code",
+        ];
+        let values =
+            fields.iter().map(|field| doc! {*field:{"$regex":&pattern,"$options":"i"}}).collect::<Vec<_>>();
+        filter.insert("$or", values);
     }
-    pipeline
-}
-
-// 组装门户供应商申请的聚合管道时，保存完整领域记录于内部载荷，统一状态只用于过滤和排序。
-fn domain_pipeline(supplier_id: &str, domain: &str) -> Vec<Document> {
-    vec![
-        doc! {"$match":{"supplier_id":supplier_id,"deleted_at":NOT_DELETED_TIMESTAMP_BSON}},
-        doc! {"$project":{"_id":0,"domain":{"$literal":domain},"record":"$$ROOT","sort_at":"$created_at","sort_id":"$id","status":{"$cond":[{"$eq":[{"$toUpper":"$status"},"PENDING"]},"SUBMITTED",{"$toUpper":"$status"}]}}},
-    ]
+    ApplicationSearch {
+        supplier_id,
+        filter,
+        sources: [("new_product", drafts, draft_scope), ("cooperation", cooperation, cooperation_scope)],
+    }
 }

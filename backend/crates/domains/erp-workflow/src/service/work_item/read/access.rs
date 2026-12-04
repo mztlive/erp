@@ -23,7 +23,7 @@ impl QueueAccess {
     // 所有视图先应用 list 授权；Mine 和 History 只追加本人及历史筛选。
     //
     // 缺少列表权限时返回 `Error::Forbidden`。
-    pub(super) fn scope_filter(&self, query: &dto::WorkItemListQuery) -> Result<WorkItemFilter> {
+    pub fn scope_filter(&self, query: &dto::WorkItemListQuery) -> Result<WorkItemFilter> {
         if self.read.permission() != &work_item::LIST.clone() {
             return Err(crate::error::messages::work_item::work_item_permission_forbidden());
         }

@@ -687,3 +687,27 @@ impl Error {
         Self::ConflictError("当前审批环节的待办数量异常，请联系管理员核对审批待办".into())
     }
 }
+
+pub(crate) fn sales_approval_material_ambiguous() -> Error {
+    Error::ConflictError("本次销售提交关联了多份审批材料，请联系管理员核对后再处理".into())
+}
+
+pub(crate) fn approval_instance_model_incomplete() -> erp_identity::Error {
+    erp_identity::Error::ValidationError("审批管理必须绑定完整实例模型".into())
+}
+
+pub(crate) fn approval_source_document_unavailable() -> erp_identity::Error {
+    erp_identity::Error::ValidationError("暂时无法查看关联的审批单据，请联系管理员核对审批管理设置".into())
+}
+
+pub(crate) fn approval_source_model_incomplete() -> erp_identity::Error {
+    erp_identity::Error::ValidationError("审批来源必须是完整对象模型".into())
+}
+
+pub(crate) fn approval_source_reference_unregistered() -> erp_identity::Error {
+    erp_identity::Error::ValidationError("审批管理来源引用未登记".into())
+}
+
+pub(crate) fn approval_source_relation_unregistered() -> erp_identity::Error {
+    erp_identity::Error::ValidationError("审批管理来源关系未登记".into())
+}

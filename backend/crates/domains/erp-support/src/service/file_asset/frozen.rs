@@ -89,6 +89,43 @@ fn validate_asset(file: &FrozenFileReference, asset: &FileAsset) -> Result<()> {
     Ok(())
 }
 
+/// 去重同一文件的相同冻结版本，并验证继承凭证上限。
+pub fn finish_inherited_files(files: &mut Vec<FrozenFileReference>) -> Result<()> {
+    files.sort_by(|left, right| left.file_asset_id.as_ref().cmp(right.file_asset_id.as_ref()));
+    files.dedup();
+    if files.len() > 100 {
+        return Err(Error::sales_inherited_material_limit());
+    }
+    Ok(())
+}
+
+/// 将锁定正文加入冻结附件并核验整个文件集。
+pub async fn include_contract(
+    db: &Database,
+    files: &mut Vec<FrozenFileReference>,
+    pdf: Option<&FileAssetId>,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    if let Some(id) = pdf {
+        if files.iter().any(|file| file.file_asset_id == *id && file.content_type != "application/pdf") {
+            return Err(Error::source_sales_contract_not_pdf());
+        }
+        if !files.iter().any(|file| file.file_asset_id == *id) {
+            let asset = db
+                .file_assets()
+                .find_by_id(id.as_ref(), executor)
+                .await?
+                .ok_or_else(Error::source_sales_contract_pdf_not_found)?;
+            require_contract_pdf(&asset)?;
+            files.push(FrozenFileReference::from(&asset));
+        }
+    }
+    if files.len() > 100 {
+        return Err(Error::sales_contract_and_evidence_limit());
+    }
+    validate_materials(db, files, executor).await
+}
+
 #[cfg(test)]
 mod tests {
     use entity_core::BaseModel;
@@ -129,5 +166,31 @@ mod tests {
         changed = original;
         changed.security_scan_status = SecurityScanStatus::Quarantined;
         assert!(matches!(validate_asset(&file, &changed), Err(Error::Forbidden(_))));
+    }
+
+    #[test]
+    fn inherited_limit_counts_distinct_frozen_files() {
+        let file = FrozenFileReference::from(&asset());
+        let mut repeated = vec![file.clone(); 101];
+        finish_inherited_files(&mut repeated).unwrap();
+        assert_eq!(repeated, [file.clone()]);
+
+        let mut distinct = (0..100)
+            .map(|index| FrozenFileReference {
+                file_asset_id: FileAssetId::new(index.to_string()),
+                ..file.clone()
+            })
+            .collect();
+        finish_inherited_files(&mut distinct).unwrap();
+        distinct.push(file);
+        assert!(matches!(finish_inherited_files(&mut distinct), Err(Error::ConflictError(_))));
+    }
+
+    #[test]
+    fn contract_material_must_be_pdf() {
+        let mut file = asset();
+        require_contract_pdf(&file).unwrap();
+        file.content_type = "text/html".into();
+        assert!(matches!(require_contract_pdf(&file), Err(Error::ConflictError(_))));
     }
 }

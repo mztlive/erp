@@ -271,3 +271,5 @@ mod draft_line_tests {
         assert!(matches!(error, RepositoryError::DatabaseError(_)));
     }
 }
+
+pub mod funds_scope;

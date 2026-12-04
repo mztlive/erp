@@ -8,7 +8,6 @@ use erp_integration::ports::evidence::{
     EvidenceFuture, EvidenceSubject, IntegrationEvidenceAuthority, OriginalResultFact, VerifiedEvidence,
 };
 use erp_integration::repository::IntegrationOpsExt;
-use erp_integration::repository::prelude::*;
 use erp_integration::service::evidence::evidence_reference_grammar;
 use erp_integration::{Error, Result};
 use erp_returns::entity::returns::{CustomerRefundStatus, SupplierRefundStatus};
@@ -155,50 +154,7 @@ impl IntegrationEvidenceAuthority for MongoIntegrationEvidenceAuthority {
         subject: &'a EvidenceSubject,
         executor: &'a mut dyn Executor,
     ) -> EvidenceFuture<'a, Vec<ControlledEvidenceRef>> {
-        Box::pin(async move {
-            let mut evidence = Vec::new();
-            if let Some(message_id) = subject.message_id.as_deref()
-                && let Some(message) = self.db.inbox_messages().find_by_id(message_id, executor).await?
-                && message.status == InboxMessageStatus::Processed
-                && message.processed_at.is_some()
-            {
-                evidence.push(controlled_ref(
-                    ControlledEvidenceKind::ExternalCaseResult,
-                    "inbox_message",
-                    &message.base.id,
-                    "已处理入站结果",
-                )?);
-            }
-
-            if subject.business_object_type.as_deref() == Some("reconciliation_difference")
-                || !subject.fact_references.is_empty()
-            {
-                let records = self
-                    .db
-                    .reconciliation_difference_resolutions()
-                    .search_resolutions(
-                        &erp_core::ids::ReconciliationDifferenceId::new(subject.item_id.clone()),
-                        executor,
-                    )
-                    .await?;
-                for record in records {
-                    if record.resolution_action == ResolutionAction::AddEvidence
-                        && record.evidence_reference.is_some()
-                    {
-                        evidence.push(controlled_ref(
-                            ControlledEvidenceKind::DistinctReview,
-                            "reconciliation_difference_resolution",
-                            &record.id,
-                            "差异独立复核记录",
-                        )?);
-                    }
-                }
-            }
-
-            self.discover_connection_recovery(subject, executor, &mut evidence).await?;
-            discover_compensation(&self.db, subject, executor, &mut evidence).await?;
-            Ok(evidence)
-        })
+        Box::pin(erp_read_integration::integration_center::evidence::discover(&self.db, subject, executor))
     }
 }
 
@@ -426,75 +382,6 @@ fn replay_adapter_registered(message_type: MessageType, payload_reference: Optio
             | MessageType::CardBalanceRestored
     ) || (message_type == MessageType::SupplierCallback
         && payload_reference.is_some_and(|value| value.starts_with("supplier-refund-order:")))
-}
-
-async fn discover_compensation(
-    db: &Database,
-    subject: &EvidenceSubject,
-    executor: &mut dyn Executor,
-    evidence: &mut Vec<ControlledEvidenceRef>,
-) -> Result<()> {
-    let Some(id) = subject.business_object_id.as_deref() else {
-        return Ok(());
-    };
-    let kind = subject.business_object_type.as_deref().unwrap_or_default().to_ascii_lowercase();
-
-    if (kind.is_empty() || kind == "customer_refund")
-        && let Some(refund) = db.customer_refunds().find_by_id(id, executor).await?
-        && refund.status == CustomerRefundStatus::Posted
-    {
-        push_compensation_refs(evidence, "customer_refund", &refund.base.id, "已过账客户退款")?;
-        return Ok(());
-    }
-
-    if (kind.is_empty() || kind == "supplier_refund")
-        && let Some(refund) = db.supplier_refunds().find_by_id(id, executor).await?
-        && refund.status == SupplierRefundStatus::Posted
-    {
-        push_compensation_refs(evidence, "supplier_refund", &refund.base.id, "已过账供应商退款")?;
-        return Ok(());
-    }
-
-    if (kind.is_empty() || kind == "supplier_refund_fact")
-        && let Some(refund) = db.supplier_refund_facts().find_by_id(id, executor).await?
-    {
-        push_compensation_refs(evidence, "supplier_refund_fact", &refund.base.id, "供应商退款成功事实")?;
-        return Ok(());
-    }
-    Ok(())
-}
-
-fn push_compensation_refs(
-    refs: &mut Vec<ControlledEvidenceRef>,
-    kind: &str,
-    id: &str,
-    label: &str,
-) -> Result<()> {
-    refs.push(controlled_ref(ControlledEvidenceKind::CompensationResult, kind, id, label)?);
-    refs.push(controlled_ref(ControlledEvidenceKind::FinancialReconciliation, kind, id, label)?);
-    Ok(())
-}
-
-// 由权威对象类型与记录 ID 构造客户端证据引用。
-//
-// `evidence_kind`：受控证据类型；`record_kind`：权威对象类型；`id`：记录身份 ID；`label`：展示标签。
-//
-// 返回 `type:id` 记录引用。
-//
-// 对象类型或 ID 不符合精确 grammar 时返回校验错误。
-//
-// 语法由 [`EvidenceRecordRef`] 独占；本函数只做 Service DTO 装配。
-pub(super) fn controlled_ref(
-    evidence_kind: ControlledEvidenceKind,
-    record_kind: &str,
-    id: &str,
-    label: &str,
-) -> Result<ControlledEvidenceRef> {
-    Ok(ControlledEvidenceRef {
-        kind: evidence_kind,
-        record_id: evidence_reference_grammar(EvidenceRecordRef::new(record_kind, id))?.to_string(),
-        label: label.to_string(),
-    })
 }
 
 fn ensure_association(subject: &EvidenceSubject, ids: &[String]) -> Result<()> {

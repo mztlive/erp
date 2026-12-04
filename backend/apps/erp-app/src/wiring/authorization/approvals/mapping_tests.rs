@@ -1,9 +1,9 @@
 use async_trait::async_trait;
+use erp_finance::repository::authorization::FundsMapping;
 use erp_identity::entity::authorization::{AccessContext, QueryOutput, RelatedObjects, RelationKey};
 use erp_inventory::InventoryAction;
 use erp_inventory::repository::inventory::authorization::InventoryMapping;
 use erp_procurement::authorization::PurchaseMapping;
-use erp_read_finance::finance::funds_scope::FundsMapping;
 use erp_sales::repository::sales_order::authorization::SalesMapping;
 use erp_warehouse::authorization::WarehouseMapping;
 use erp_workflow::authorization::approval_instances;
@@ -62,10 +62,22 @@ async fn real_financial_sources_get_separate_complete_models_without_widening_ex
         "purchase_payment_request",
         "sales_invoice_request",
     ] {
-        roots.insert(resource.into(), Arc::new(FundsMapping::new(resource).unwrap()));
+        roots.insert(
+            resource.into(),
+            Arc::new(
+                FundsMapping::new(
+                    resource,
+                    roots["sales_order"].clone(),
+                    roots["purchase_order"].clone(),
+                    erp_supply::authorization::mapping("supplier_settlement_statement").unwrap(),
+                    erp_workflow::repository::work_item::payment_request_assignee,
+                )
+                .unwrap(),
+            ),
+        );
     }
 
-    let management = ApprovalManagementMapping::new(base, &roots).unwrap();
+    let management = ApprovalManagementMapping::new(base, &roots, &super::source_fields()).unwrap();
     let relations = management.relations();
     assert_eq!(relations.len(), 17);
     for (kind, resource) in

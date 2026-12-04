@@ -2,7 +2,7 @@
 mod command;
 mod frozen;
 mod governance;
-pub use frozen::{require_contract_pdf, validate_materials};
+pub use frozen::{finish_inherited_files, include_contract, require_contract_pdf, validate_materials};
 mod upload;
 
 use std::sync::Arc;

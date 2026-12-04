@@ -1,26 +1,21 @@
 //! 单一来源应收/应付：先形成真实来源条件，再分页计数及投影完整轻量版本。
-
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use erp_core::money::Amount;
 use erp_finance::dto::payable::PayableAccountListQuery;
 use erp_finance::dto::receivable::ReceivableAccountListQuery;
+use erp_finance::repository::PayableAccountRow;
+use erp_finance::repository::authorization::FundsRoot;
 use erp_finance::repository::keyword::FinanceSearchTarget;
+use erp_finance::repository::projections::accounts::{account_projection, payable_filter, receivable_filter};
 use erp_finance::repository::receivable::ReceivableAccountRow;
-use erp_finance::repository::{
-    PayableAccountFilter, PayableAccountRow, PayableExt, ReceivableAccountFilter, ReceivableExt,
-};
-use erp_procurement::repository::PurchaseOrderExt;
-use erp_sales::repository::SalesOrderExt;
-use erp_supply::repository::SupplierSettlementExt;
-use mongodb::Database;
 use mongodb::bson::{Bson, Document, doc};
 use persistence_core::{Executor, QueryFilter};
 use serde::Deserialize;
 
 use super::super::{FundsAccess, FundsAuthorization, FundsLinkedCondition};
-use super::{aggregate, linked_condition_document, page_facet, sort_document, source_stages};
+use super::{page_facet, sort_document};
 use crate::Result;
 use crate::finance::search::keyword_ids;
 
@@ -142,21 +137,12 @@ impl FundsAccess {
                 keyword_ids(&self.db, query.q.as_deref(), FinanceSearchTarget::Receivable, executor).await?,
             );
 
-            let scope = linked_condition_document(condition, "sales_owner_user_id");
             let mut pipeline = vec![doc! { "$match": filter.to_doc() }];
             pipeline.extend(authorization.guard_stages());
             if let Some(ids) = &condition.operator_user_ids {
                 pipeline.push(doc! { "$match": { "created_by": { "$in": ids } } });
             }
-            pipeline.extend(source_stages(
-                <Database as SalesOrderExt>::SALES_ORDERS,
-                Bson::String("$sales_order_id".into()),
-                "_source",
-                scope,
-                "sales_owner_user_id",
-                "order_no",
-                &authorization.sales_stages(),
-            ));
+            pipeline.extend(authorization.sales_lookup("$sales_order_id".into(), "_source", Some(condition)));
             pipeline.push(doc! { "$match": { "_source_allowed": true } });
 
             let sort = sort_document(
@@ -172,7 +158,7 @@ impl FundsAccess {
                 ],
             );
             self.account_snapshot(
-                <Database as ReceivableExt>::RECEIVABLE_ACCOUNTS,
+                FundsRoot::ReceivableAccount,
                 pipeline,
                 sort,
                 query.paging.page,
@@ -227,7 +213,7 @@ impl FundsAccess {
                 &["gross_total", "settled_total", "open_total", "open_invoiceable_total", "created_at"],
             );
             self.account_snapshot(
-                <Database as PayableExt>::PAYABLE_ACCOUNTS,
+                FundsRoot::PayableAccount,
                 pipeline,
                 sort,
                 query.paging.page,
@@ -249,7 +235,7 @@ impl FundsAccess {
     #[allow(clippy::too_many_arguments)]
     async fn account_snapshot<T: for<'de> Deserialize<'de> + Send + Sync>(
         &self,
-        collection: &str,
+        root: FundsRoot,
         mut pipeline: Vec<Document>,
         sort: Document,
         page: u64,
@@ -275,7 +261,7 @@ impl FundsAccess {
         };
         pipeline.push(facet);
 
-        aggregate(self.db.collection(collection), pipeline, executor)
+        root.project(&self.db, pipeline, executor)
             .await?
             .into_iter()
             .next()
@@ -283,76 +269,17 @@ impl FundsAccess {
     }
 }
 
-// 应用应收与应付子账筛选时，保留应收领域原业务条件，分页由最终范围管道执行。
-fn receivable_filter(
-    query: &ReceivableAccountListQuery,
-    keyword_ids: Option<Vec<String>>,
-) -> ReceivableAccountFilter {
-    ReceivableAccountFilter {
-        keyword_ids,
-        account_id: query.account_id.clone(),
-        customer_id: query.customer_id.clone(),
-        counterparty_party_id: query.counterparty_party_id.clone(),
-        status: query.status,
-        sales_order_id: query.sales_order_id.clone(),
-        sort_by: Some(query.paging.sort_by.to_string()),
-        sort_ascending: matches!(query.paging.sort_dir, application_core::SortDir::Asc),
-        ..Default::default()
-    }
-}
-
-// 应用应收与应付子账筛选时，保留应付领域业务条件，不把来源授权解释放入财务领域仓储。
-fn payable_filter(query: &PayableAccountListQuery, keyword_ids: Option<Vec<String>>) -> PayableAccountFilter {
-    PayableAccountFilter {
-        source_document_id: query.source_document_id.clone(),
-        keyword_ids,
-        supplier_id: query.supplier_id.clone(),
-        source_type: query.source_type,
-        status: query.status,
-        page: query.paging.page,
-        page_size: query.paging.page_size,
-        sort_by: Some(query.paging.sort_by.to_string()),
-        sort_ascending: matches!(query.paging.sort_dir, application_core::SortDir::Asc),
-    }
-}
-
-// 组装应收与应付子账的聚合管道时，当前页投影沿用财务领域列表字段，附带最小真实来源事实。
-fn account_projection() -> Document {
-    doc! { "_id": 0, "id": 1, "status": 1, "current_revision_id": 1,
-    "created_by": 1, "updated_by": 1, "sales_order_id": 1, "account_seq": 1,
-    "source_document_id": 1, "source_type": 1, "supplier_id": 1,
-    "customer_id": 1, "counterparty_party_id": 1, "gross_total": 1,
-    "settled_total": 1, "open_total": 1, "over_settled_total": 1, "invoiceable_total": 1,
-    "invoiced_total": 1, "open_invoiceable_total": 1, "over_invoiced_total": 1,
-    "version": 1, "created_at": 1, "_source": 1 }
-}
-
 // 组装应收与应付子账的聚合管道时，两种来源独立授权后按真实类型选择；未知类型保持不可见。
 fn payable_source_stages(
     authorization: &FundsAuthorization,
     condition: &FundsLinkedCondition,
 ) -> Vec<Document> {
-    let scope = authorization.purchase_scope.as_ref().map_or_else(|| doc! { "$expr": false }, |_| doc! {});
-    let mut stages = source_stages(
-        <Database as PurchaseOrderExt>::PURCHASE_ORDERS,
-        Bson::String("$source_document_id".into()),
-        "_purchase",
-        doc! { "$and": [scope, linked_condition_document(condition, "owner_user_id")] },
-        "owner_user_id",
-        "purchase_no",
-        authorization.purchase_scope.as_ref().map_or(&[], |scope| scope.stages()),
-    );
-
-    let settlement_scope =
-        authorization.settlement.as_ref().map_or_else(|| doc! { "$expr": false }, |_| doc! {});
-    stages.extend(source_stages(
-        <Database as SupplierSettlementExt>::SUPPLIER_SETTLEMENT_STATEMENTS,
-        Bson::String("$source_document_id".into()),
+    let mut stages =
+        authorization.purchase_lookup("$source_document_id".into(), "_purchase", Some(condition));
+    stages.extend(authorization.settlement_lookup(
+        "$source_document_id".into(),
         "_settlement",
-        doc! { "$and": [settlement_scope, linked_condition_document(condition, "prepared_by")] },
-        "prepared_by",
-        "statement_no",
-        authorization.settlement.as_ref().map_or(&[], |scope| scope.stages()),
+        Some(condition),
     ));
 
     stages.push(doc! { "$set": {

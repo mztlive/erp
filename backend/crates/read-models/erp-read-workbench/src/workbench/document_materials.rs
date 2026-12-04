@@ -9,7 +9,6 @@ use erp_catalog::repository::catalog::sku_reference_prices;
 use erp_core::ids::{SalesOrderId, SalesOrderSubmissionId};
 use erp_sales::dto::sales_order::{SalesOrderWorkingCopyLineView, SubmissionView};
 use erp_sales::entity::sales_order::BusinessType;
-use erp_sales::ports::materials::RevisionMaterialsReader;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use erp_sales::service::sales_order::mapper::submission_view;
@@ -67,16 +66,13 @@ pub async fn materials<A: WorkflowAuthorizationPort>(
     runtime: &ApprovalRuntimeService<A>,
     actor: &AuditActor,
     instance_id: &str,
-    revision_materials: RevisionMaterialsReader,
 ) -> Result<ApprovalDocumentMaterials> {
     let (db, runtime, actor, instance_id) =
         (db.clone(), runtime.clone(), actor.clone(), instance_id.to_owned());
     db.client()
         .clone()
         .with_transaction(move |executor| {
-            Box::pin(async move {
-                materials_read(&db, &runtime, &actor, &instance_id, revision_materials, executor).await
-            })
+            Box::pin(async move { materials_read(&db, &runtime, &actor, &instance_id, executor).await })
         })
         .await
 }
@@ -87,7 +83,6 @@ async fn materials_read<A: WorkflowAuthorizationPort>(
     runtime: &ApprovalRuntimeService<A>,
     actor: &AuditActor,
     instance_id: &str,
-    revision_materials: RevisionMaterialsReader,
     executor: &mut dyn Executor,
 ) -> Result<ApprovalDocumentMaterials> {
     let materials = runtime.materials_with(actor, instance_id, executor).await?;
@@ -109,7 +104,7 @@ async fn materials_read<A: WorkflowAuthorizationPort>(
         };
     let source_sales_orders = source_sales_orders(db, &materials, executor).await?;
     let (current_sales_basis, current_sales_basis_error) =
-        optional_sales_basis(db, &materials, revision_materials, executor).await?;
+        optional_sales_basis(db, &materials, executor).await?;
     let latest_supplier_rating = supplier_rating(db, &materials, executor).await?;
 
     Ok(ApprovalDocumentMaterials {
@@ -355,16 +350,9 @@ mod tests {
         let actor = AuditActor::new("reader".into(), "reader".into(), AccountKind::Admin);
 
         for result in [
-            materials_read(
-                &db,
-                &runtime,
-                &actor,
-                "instance",
-                |_, _, _| panic!("审批授权失败时不得读取销售材料"),
-                &mut SnapshotExecutor::default(),
-            )
-            .await
-            .map(|_| ()),
+            materials_read(&db, &runtime, &actor, "instance", &mut SnapshotExecutor::default())
+                .await
+                .map(|_| ()),
             copy_read(&db, &runtime, &actor, "receipt", None, &mut SnapshotExecutor::default())
                 .await
                 .map(|_| ()),
@@ -373,15 +361,7 @@ mod tests {
         }
 
         assert!(matches!(
-            materials_read(
-                &db,
-                &runtime,
-                &actor,
-                "instance",
-                |_, _, _| panic!("审批授权失败时不得读取销售材料"),
-                &mut ReadExecutor::default()
-            )
-            .await,
+            materials_read(&db, &runtime, &actor, "instance", &mut ReadExecutor::default()).await,
             Err(Error::ValidationError(_))
         ));
         assert!(matches!(

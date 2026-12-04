@@ -6,6 +6,14 @@ pub(crate) mod company {
     pub(crate) fn try_from_not_found() -> Error {
         Error::NotFound("公司主体不存在".into())
     }
+
+    pub(crate) fn deposit_payer_missing() -> erp_identity::Error {
+        erp_identity::Error::NotFound("我方付款主体不存在".into())
+    }
+
+    pub(crate) fn deposit_payer_inactive() -> erp_identity::Error {
+        erp_identity::Error::BusinessLogicError("预存款付款主体必须是有效的我方公司".into())
+    }
 }
 
 pub(crate) mod directory {

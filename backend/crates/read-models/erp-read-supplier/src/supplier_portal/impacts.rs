@@ -73,7 +73,7 @@ pub struct PortalOfferingImpactView {
 pub struct PortalOfferingImpactReadService {
     db: Database,
     purchase: PurchaseAccess,
-    authorization: Arc<dyn PortalReadAuthorizationPort>,
+    authorization: Arc<super::PortalReadAuthorization>,
     workflow: WorkItemReadService,
 }
 
@@ -88,9 +88,10 @@ impl PortalOfferingImpactReadService {
     pub fn new(
         db: Database,
         purchase: PurchaseAccess,
-        authorization: Arc<dyn PortalReadAuthorizationPort>,
+        authorization: Arc<erp_identity::AuthorizationService>,
         workflow: WorkItemReadService,
     ) -> Self {
+        let authorization = Arc::new(super::PortalReadAuthorization::new(db.clone(), authorization));
         Self { db, purchase, authorization, workflow }
     }
 

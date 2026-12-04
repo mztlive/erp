@@ -88,3 +88,7 @@ pub use product_row::ProductRow;
 mod source_unit;
 
 pub mod sku_product_units;
+
+mod product_pipeline;
+mod product_query;
+mod sellable_query;

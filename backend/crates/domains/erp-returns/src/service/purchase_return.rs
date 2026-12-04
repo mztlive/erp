@@ -1,7 +1,7 @@
 //! PurchaseReturnOrder 的本域构造与头、全部明细持久化。
 use std::collections::HashSet;
 
-use erp_core::ids::{PurchaseReturnLineId, PurchaseReturnOrderId};
+use erp_core::ids::{PurchaseReturnLineId, PurchaseReturnOrderId, SalesReturnCaseId};
 use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::Executor;
@@ -9,9 +9,10 @@ use persistence_core::Executor;
 use crate::Result;
 use crate::dto::CreatePurchaseReturnOrderRequest;
 use crate::entity::returns::{
-    PurchaseReturnLine, PurchaseReturnLineData, PurchaseReturnOrder, PurchaseReturnOrderData, ReturnMode,
+    PurchaseReturnLine, PurchaseReturnLineData, PurchaseReturnOrder, PurchaseReturnOrderData,
+    PurchaseReturnStatus, ReturnMode,
 };
-use crate::repository::ReturnsExt;
+use crate::repository::{PurchaseReturnOrderRepositoryExt, ReturnsExt};
 
 /// 由已校验请求构造采购退货单及全部明细；初始状态固定为 `Draft`（须经 BPM 审批通过后才进入执行态），公司仓退供应商要求每行指定仓库。
 pub fn build_purchase_return_order_and_lines(
@@ -86,17 +87,36 @@ pub async fn persist_purchase_return_order_with_lines(
     Ok(())
 }
 
+/// 非作废采购退货单占用其关联售后单的采购处置。
+pub async fn has_active_linked_purchase_return(
+    db: &Database,
+    id: &str,
+    executor: &mut dyn Executor,
+) -> Result<bool> {
+    let orders =
+        db.purchase_return_orders().find_by_sales_return_case(&SalesReturnCaseId::new(id), executor).await?;
+    Ok(any_active_purchase_return(&orders))
+}
+
+fn any_active_purchase_return(orders: &[PurchaseReturnOrder]) -> bool {
+    orders.iter().any(|order| order.stable.status() != PurchaseReturnStatus::Voided)
+}
+
 #[cfg(test)]
 mod tests {
     use std::str::FromStr;
 
-    use erp_core::ids::{PurchaseOrderId, PurchaseOrderRevisionLineId, WarehouseId};
+    use erp_core::ids::{
+        PurchaseOrderId, PurchaseOrderRevisionLineId, PurchaseReturnOrderId, SalesReturnCaseId, WarehouseId,
+    };
     use erp_core::money::Quantity;
     use validator::Validate;
 
-    use super::build_purchase_return_order_and_lines;
+    use super::{any_active_purchase_return, build_purchase_return_order_and_lines};
     use crate::dto::{CreatePurchaseReturnLineRequest, CreatePurchaseReturnOrderRequest};
-    use crate::entity::returns::{PurchaseReturnStatus, ReturnMode};
+    use crate::entity::returns::{
+        PurchaseReturnOrder, PurchaseReturnOrderData, PurchaseReturnStatus, ReturnMode,
+    };
 
     #[test]
     fn creation_builds_all_lines_and_requires_warehouse_for_company_warehouse_mode() {
@@ -133,5 +153,31 @@ mod tests {
         assert_eq!(order.stable.status(), PurchaseReturnStatus::Draft);
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[1].return_quantity, Quantity::from_str("3").unwrap());
+    }
+    fn sample_purchase_return(status: PurchaseReturnStatus) -> PurchaseReturnOrder {
+        let mut order = PurchaseReturnOrder::new(
+            PurchaseReturnOrderId::new("pr-1"),
+            PurchaseReturnOrderData {
+                purchase_return_no: "PR-1".into(),
+                purchase_order_id: PurchaseOrderId::new("po-1"),
+                sales_return_case_id: Some(SalesReturnCaseId::new("src-1")),
+                return_mode: ReturnMode::NoPhysicalReturn,
+            },
+            "buyer-1",
+        )
+        .unwrap();
+        order.stable.status = status;
+        order
+    }
+
+    #[test]
+    fn any_active_purchase_return_ignores_voided_orders_only() {
+        assert!(!any_active_purchase_return(&[]));
+        assert!(!any_active_purchase_return(&[sample_purchase_return(PurchaseReturnStatus::Voided)]));
+        assert!(any_active_purchase_return(&[
+            sample_purchase_return(PurchaseReturnStatus::Voided),
+            sample_purchase_return(PurchaseReturnStatus::Draft),
+        ]));
+        assert!(any_active_purchase_return(&[sample_purchase_return(PurchaseReturnStatus::Completed)]));
     }
 }

@@ -1,5 +1,4 @@
 //! 发票最终授权份额、稳定页面与完整轻量版本投影。
-
 use std::hash::{Hash, Hasher};
 
 use erp_core::money::Amount;
@@ -7,19 +6,24 @@ use erp_finance::dto::payable::PurchaseInvoiceAllocationView;
 use erp_finance::dto::receivable::{InvoiceListQuery, SortDir};
 use erp_finance::entity::payable::{AllocationAction as PurchaseAction, PurchaseInvoiceAllocation};
 use erp_finance::entity::receivable::{AllocationAction as SalesAction, SalesInvoiceAllocation};
-use erp_finance::repository::{InvoiceFilter, InvoiceRow, PayableExt, ReceivableExt};
+use erp_finance::repository::authorization::FundsRoot;
+use erp_finance::repository::projections::invoice::{header_filter, item_projection};
+use erp_finance::repository::projections::invoice_sources::{
+    purchase_allocation_lookup, sales_allocation_lookup,
+};
+use erp_finance::repository::{InvoiceFilter, InvoiceRow};
 use mongodb::Database;
 use mongodb::bson::{Document, doc};
-use persistence_core::{Executor, QueryFilter};
+use persistence_core::Executor;
 use serde::Deserialize;
 
 use super::super::allocation::PurchaseInvoiceLink;
 use super::super::invoice::sales_invoice_allocation_view;
 use super::super::rows::{FundsSummaryView, SalesInvoiceLink, zero_amount};
 use super::super::{FundsAuthorization, FundsLinkedCondition};
-use super::invoice_sources::{allocation_lookup, purchase_stages, sales_stages};
+use super::invoice_sources::{purchase_stages, sales_stages};
 use super::invoice_summary::{InvoiceSummaryHeader, InvoiceSummaryRow, invoice_summary, summary_rows};
-use super::{aggregate, page_only_facet, sort_document};
+use super::{page_only_facet, sort_document};
 use crate::Result;
 
 /// 一拍数据库结果；完整实体只在当前页，完整金额流只用于汇总。
@@ -231,9 +235,7 @@ pub(in crate::finance::funds_scope) async fn invoice_snapshot(
             doc! { "$limit": 10000 },
             doc! { "$project": version_projection(materialize) },
         ]);
-        let versions =
-            aggregate(db.collection::<Document>(<Database as ReceivableExt>::INVOICES), pipeline, executor)
-                .await?;
+        let versions = FundsRoot::Invoice.project(db, pipeline, executor).await?;
         let mut snapshot = InvoiceSnapshot { versions, ..Default::default() };
         snapshot.ensure_bounded()?;
 
@@ -261,9 +263,7 @@ async fn invoice_page(
     executor: &mut dyn Executor,
 ) -> Result<InvoiceSnapshot> {
     pipeline.push(page_only_facet(query.paging.page, query.paging.page_size, sort, item_projection()));
-    let mut result =
-        aggregate(db.collection::<Document>(<Database as ReceivableExt>::INVOICES), pipeline, executor)
-            .await?;
+    let mut result = FundsRoot::Invoice.project(db, pipeline, executor).await?;
     result.pop().ok_or_else(crate::errors::invoice_page_projection_missing)
 }
 
@@ -274,22 +274,14 @@ fn invoice_pipeline(
     authorization: &FundsAuthorization,
     condition: &FundsLinkedCondition,
 ) -> Vec<Document> {
-    let mut pipeline = vec![doc! { "$match": header_filter(filter, condition) }];
+    let mut pipeline = vec![doc! { "$match": header_filter(filter, condition.operator_user_ids.as_deref()) }];
     pipeline.extend(authorization.guard_stages());
-    pipeline.push(allocation_lookup(
-        <Database as ReceivableExt>::SALES_INVOICE_ALLOCATIONS,
-        sales_stages(authorization, condition),
-        "_sales",
-    ));
-    pipeline.push(allocation_lookup(
-        <Database as PayableExt>::PURCHASE_INVOICE_ALLOCATIONS,
-        purchase_stages(
-            authorization,
-            condition.secondary_operator_user_ids.as_deref(),
-            condition.org_unit_ids.as_deref(),
-        ),
-        "_purchase",
-    ));
+    pipeline.push(sales_allocation_lookup(sales_stages(authorization, condition)));
+    pipeline.push(purchase_allocation_lookup(purchase_stages(
+        authorization,
+        condition.secondary_operator_user_ids.as_deref(),
+        condition.org_unit_ids.as_deref(),
+    )));
     pipeline.push(doc! { "$match": { "$expr": { "$allElementsTrue": [{ "$map": {
         "input": { "$concatArrays": ["$_sales", "$_purchase"] }, "as": "link", "in": "$$link.source_exists",
     } }] } } });
@@ -299,15 +291,6 @@ fn invoice_pipeline(
     pipeline.push(doc! { "$set": { "_sales_sources": matched_sources("$_sales"), "_purchase_sources": matched_sources("$_purchase"), "_whole": "$scope_whole" } });
     pipeline.push(doc! { "$match": final_match(query, condition) });
     pipeline
-}
-
-// 应用发票授权分页筛选时，登记人直接收窄发票主表，未命中的发票不读取分配与真实来源。
-fn header_filter(filter: &InvoiceFilter, condition: &FundsLinkedCondition) -> Document {
-    let mut document = filter.to_doc();
-    if let Some(ids) = &condition.operator_user_ids {
-        document.insert("created_by", doc! { "$in": ids });
-    }
-    document
 }
 
 // 应用发票授权分页筛选时，来源去重和稳定键排序对应原 BTreeSet，不能只绑定当前页来源。
@@ -347,37 +330,6 @@ fn final_match(query: &InvoiceListQuery, condition: &FundsLinkedCondition) -> Do
     doc! { "$and": conditions }
 }
 
-// 生成发票授权分页展示时，当前页保留原票面字段；完整分配仅解码当前页，再执行原金额裁剪。
-fn item_projection() -> Document {
-    let mut projection = doc! { "_id": 0, "sales": "$_sales", "purchase": "$_purchase", "whole": "$_whole",
-    "sales_matched": "$_sales_sources.key", "purchase_matched": "$_purchase_sources.key" };
-    for field in [
-        "id",
-        "status",
-        "current_revision_id",
-        "created_by",
-        "updated_by",
-        "invoice_direction",
-        "invoice_kind",
-        "party_id",
-        "invoice_code",
-        "invoice_no",
-        "invoice_date",
-        "gross_amount",
-        "net_amount",
-        "tax_amount",
-        "rounding_adjustment_amount",
-        "rounding_reason",
-        "sales_invoice_request_id",
-        "original_invoice_id",
-        "version",
-        "created_at",
-    ] {
-        projection.insert(field, 1);
-    }
-    projection
-}
-
 // 组装发票授权分页的聚合管道时，完整结果指纹材料保留原哈希字段和来源顺序。
 fn version_projection(materialize: bool) -> Document {
     let mut projection = doc! { "_id": 0, "id": 1, "version": 1, "sales_versions": "$_sales_sources.version",
@@ -405,6 +357,8 @@ fn all_sources(links: &str) -> Document {
 mod tests {
     use std::collections::hash_map::DefaultHasher;
 
+    use persistence_core::QueryFilter;
+
     use super::*;
     use crate::Error;
 
@@ -413,7 +367,7 @@ mod tests {
     fn header_operator_filter_keeps_original_constraints_and_empty_set() {
         let filter = InvoiceFilter { keyword_ids: Some(vec!["invoice".into()]), ..Default::default() };
         let original = filter.to_doc();
-        assert_eq!(header_filter(&filter, &FundsLinkedCondition::default()), original);
+        assert_eq!(header_filter(&filter, None), original);
 
         let condition = FundsLinkedCondition {
             operator_user_ids: Some(vec!["registrar".into(), "second".into()]),
@@ -421,12 +375,12 @@ mod tests {
         };
         let mut expected = original.clone();
         expected.insert("created_by", doc! { "$in": ["registrar", "second"] });
-        assert_eq!(header_filter(&filter, &condition), expected);
+        assert_eq!(header_filter(&filter, condition.operator_user_ids.as_deref()), expected);
 
         let condition = FundsLinkedCondition { operator_user_ids: Some(vec![]), ..Default::default() };
         let mut expected = original;
         expected.insert("created_by", doc! { "$in": [] });
-        assert_eq!(header_filter(&filter, &condition), expected);
+        assert_eq!(header_filter(&filter, condition.operator_user_ids.as_deref()), expected);
     }
 
     // 验证发票授权分页：轻量完整指纹与旧逐票协议一致，并检测非当前页来源责任版本变化。

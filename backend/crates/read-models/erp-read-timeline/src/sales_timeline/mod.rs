@@ -1,9 +1,12 @@
 //! 销售全流程及任务办理动态；只读归集，不从展示事件反推业务状态。
 use erp_identity::AuthorizationService;
+mod access;
 mod approval;
 mod dto;
 mod finance;
 mod history;
+mod invoice_access;
+mod policy;
 mod query;
 mod repository;
 mod sources;
@@ -25,9 +28,9 @@ pub use sources::TimelineDocument;
 
 use crate::Result;
 
-/// 由组合层接入各拥有领域的详情权限；不以销售单可见替代财务整单权限。
+/// 时间线对每个关联对象的详情授权。
 #[async_trait]
-pub trait TimelineAccessPort: Send + Sync {
+trait TimelineAccessPort: Send + Sync {
     /// 处理销售全流程动态时，重验精确单据的详情范围。
     ///
     /// # 参数
@@ -58,13 +61,27 @@ impl SalesTimelineReadService {
     /// 装配销售全流程动态时，接入数据库与各领域授权入口，不缓存授权结论。
     ///
     /// # 参数
-    /// `db`、`rbac`、`access` 由组合根提供。
+    /// `db`、`rbac` 和工作流来源授权由组合根提供。
     ///
     /// # 返回
     /// 返回只读服务。
     ///
     /// 构造不执行 I/O。
-    pub fn new(db: Database, rbac: Arc<AuthorizationService>, access: Arc<dyn TimelineAccessPort>) -> Self {
+    pub fn new<A: erp_workflow::WorkflowAuthorizationPort>(
+        db: Database,
+        rbac: Arc<AuthorizationService>,
+        approval: A,
+    ) -> Self {
+        let purchase = erp_procurement::service::purchase_order::access::PurchaseAccess::new(
+            db.clone(),
+            erp_procurement::PurchaseDataScope::shared(db.clone(), rbac.clone()),
+        );
+        let access = Arc::new(access::DocumentAccess {
+            db: db.clone(),
+            authorization: rbac.clone(),
+            purchase,
+            approval,
+        });
         Self { db, rbac, access }
     }
 }

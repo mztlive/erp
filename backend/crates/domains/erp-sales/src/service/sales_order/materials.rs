@@ -91,6 +91,54 @@ pub async fn revision_source(
     }))
 }
 
+/// 当前提交材料读取完成后，沿其变更来源取回前一正式销售修订并核对继承关系。
+pub async fn previous_material_revision(
+    db: &Database,
+    child: &SalesOrderRevision,
+    id: &SalesOrderRevisionId,
+    visited: &mut BTreeSet<String>,
+    executor: &mut dyn Executor,
+) -> Result<SalesOrderRevision> {
+    let base = db
+        .sales_order_revisions()
+        .find_by_id(id.as_ref(), executor)
+        .await?
+        .ok_or_else(sales_order::sales_change_original_revision_missing)?;
+    validate_inheritance(child, &base, visited)?;
+    Ok(base)
+}
+
+/// 返回精确变更提交的原销售版本。
+pub async fn change_base(
+    db: &Database,
+    submission: &crate::entity::sales_review::SalesChangeSubmission,
+    executor: &mut dyn Executor,
+) -> Result<SalesOrderRevision> {
+    db.sales_order_revisions()
+        .find_by_id(submission.base_revision_id.as_ref(), executor)
+        .await?
+        .filter(|base| base.sales_order_id == submission.sales_order_id)
+        .ok_or_else(sales_order::sales_change_base_revision_mismatch)
+}
+
+/// 合同校验优先使用提交时的客户，导入修订沿单据取回客户身份。
+pub async fn material_customer(
+    db: &Database,
+    revision: &SalesOrderRevision,
+    source: Option<&SalesApprovalSource>,
+    executor: &mut dyn Executor,
+) -> Result<CustomerAccountId> {
+    if let Some(source) = source {
+        return Ok(source.customer_id.clone());
+    }
+    Ok(db
+        .sales_orders()
+        .find_by_id(revision.sales_order_id.as_ref(), executor)
+        .await?
+        .ok_or_else(sales_order::source_sales_order_missing_conflict)?
+        .customer_id)
+}
+
 #[cfg(test)]
 mod tests {
     use erp_core::common::time::Instant;

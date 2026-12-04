@@ -476,3 +476,7 @@ pub(crate) fn task_plan_product_changed() -> Error {
 pub(crate) fn update_acceptance_required() -> Error {
     Error::ValidationError("更新已有验收草稿时必须同时提供草稿信息与当前版本，请刷新后重试".into())
 }
+
+pub(crate) fn acceptance_cannot_reverse_completed_reship(return_no: &str) -> Error {
+    Error::ConflictError(format!("该验收单已支撑补发/重做售后单「{}」结案，不能冲正验收", return_no))
+}

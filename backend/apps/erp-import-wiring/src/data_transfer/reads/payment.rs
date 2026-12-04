@@ -15,10 +15,11 @@ use erp_permissions::{party, payable};
 use erp_read_finance::finance::payment_request::{
     PaymentRequestCurrentLine, PurchasePaymentRequestReadService, PurchasePaymentRequestView,
 };
+use erp_read_workbench::workbench::TaskQueue;
 use erp_workflow::dto::work_item::WorkItemScope;
 use erp_workflow::entity::work_item::WorkItemType;
 use erp_workflow::service::work_item::read::WorkItemSearchParams;
-use erp_workflow::{WorkItemListParams, WorkItemReadService, WorkItemView};
+use erp_workflow::{WorkItemListParams, WorkItemView};
 use persistence_core::{Executor, Transactional};
 use serde_json::{Value, json};
 
@@ -26,7 +27,7 @@ use super::invoice::{format_bank_label, select_default_bank};
 use super::{Application, Error, Result, input};
 
 pub(super) async fn task_page(state: &Application, query: &Value, actor: &AuditActor) -> Result<Value> {
-    let page = WorkItemReadService::new(state.db(), state.authorization())
+    let page = TaskQueue::tasks_only(state.db(), state.authorization())
         .work_item_search(task_params(query)?, actor.clone())
         .await?;
     Ok(json!({

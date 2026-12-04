@@ -25,7 +25,6 @@ use crate::Result;
 pub struct SalesOrderReadService {
     db: Database,
     authorization: Arc<AuthorizationService>,
-    coverage: Arc<dyn erp_procurement::ports::coverage::ProcurementCoveragePort>,
 }
 impl SalesOrderReadService {
     /// 装配销售单时，使用数据库句柄及共享授权服务构造只读查询服务。
@@ -35,12 +34,8 @@ impl SalesOrderReadService {
     ///
     /// # 返回
     /// 返回可执行完整授权读取的服务；构造不执行查询。
-    pub fn new(
-        db: Database,
-        authorization: Arc<AuthorizationService>,
-        coverage: Arc<dyn erp_procurement::ports::coverage::ProcurementCoveragePort>,
-    ) -> Self {
-        Self { db, authorization, coverage }
+    pub fn new(db: Database, authorization: Arc<AuthorizationService>) -> Self {
+        Self { db, authorization }
     }
     fn sales(&self) -> erp_sales::service::sales_order::SalesOrderService {
         erp_sales::service::sales_order::SalesOrderService::new(self.db.clone())

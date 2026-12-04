@@ -65,7 +65,7 @@ pub struct WorkItemListParams {
 
 /// Service 使用的规范化队列查询。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct WorkItemListQuery {
+pub struct WorkItemListQuery {
     pub filters: crate::service::work_item::read::WorkspaceFilters,
     pub scope: WorkItemScope,
     pub work_item_types: Vec<WorkItemType>,
@@ -92,7 +92,7 @@ impl WorkItemListParams {
     // 返回不包含客户端责任过滤条件的服务端查询事实。
     //
     // 开放范围与历史状态不兼容、任务类型已退役或不属于所选任务族、优先级不是 1 至 4、时区不是 `Asia/Shanghai`，或处理人与来源订单 ID 为空、过长或超过 100 项时，返回 `Error::ValidationError`。
-    pub(crate) fn normalized(&self) -> Result<WorkItemListQuery> {
+    pub fn normalized(&self) -> Result<WorkItemListQuery> {
         let statuses = normalize_statuses(self.scope, self.status)?;
         let work_item_types = normalize_work_item_types(self.family, self.work_item_type)?;
         let priorities = parse_priorities(self.priorities.as_deref())?;
@@ -185,7 +185,7 @@ impl WorkItemStatsParams {
     // 返回固定第 1 页、每页 100 条、按创建时间倒序，且合并结构化 `filters` 的队列查询。
     //
     // 任务类型已退役或不属于所选任务族、时区不是 `Asia/Shanghai`、`filters` 非法，或筛选 ID 越界时返回 `Error::ValidationError`。
-    pub(crate) fn normalized(&self) -> Result<WorkItemListQuery> {
+    pub fn normalized(&self) -> Result<WorkItemListQuery> {
         let mut query = WorkItemListParams {
             scope: self.scope,
             family: self.family,
@@ -385,7 +385,7 @@ impl WorkItemListQuery {
     // 同一维度两种筛选相互矛盾时拒绝。
     //
     // 字段已经分别完成输入规范化。
-    pub(crate) fn merge_filters(&mut self) -> Result<()> {
+    pub fn merge_filters(&mut self) -> Result<()> {
         for ids in [&self.filters.handlers, &self.filters.sales_orders, &self.filters.purchase_orders] {
             if ids.iter().any(|id| id.len() > 128) {
                 return Err(crate::error::messages::work_item::ids_iter_any_invalid());

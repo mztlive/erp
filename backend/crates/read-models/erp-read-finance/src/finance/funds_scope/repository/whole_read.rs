@@ -1,5 +1,6 @@
 //! 对当前已读取的完整实际引用执行统一完整单据视图。
 
+use erp_finance::repository::authorization::FundsRoot;
 use mongodb::bson::{Bson, Document, doc};
 use persistence_core::Executor;
 
@@ -24,10 +25,10 @@ impl FundsAccess {
         purchases: &[String],
         executor: &mut dyn Executor,
     ) -> Result<bool> {
-        let collection = match authorization.context.resource.as_str() {
-            "customer_receipt" => "customer_receipts",
-            "supplier_payment" => "supplier_payments",
-            "invoice" => "invoices",
+        let root = match authorization.context.resource.as_str() {
+            "customer_receipt" => FundsRoot::Receipt,
+            "supplier_payment" => FundsRoot::Payment,
+            "invoice" => FundsRoot::Invoice,
             _ => return Err(crate::errors::whole_funds_model_unknown()),
         };
         authorization.validate(executor).await?;
@@ -42,8 +43,7 @@ impl FundsAccess {
         ];
         pipeline.extend(authorization.whole.stages());
         pipeline.extend([doc! { "$match": { "scope_whole": true } }, doc! { "$project": { "id": 1 } }]);
-        let rows: Vec<Document> =
-            super::aggregate(self.db.collection(collection), pipeline, executor).await?;
+        let rows: Vec<Document> = root.project(&self.db, pipeline, executor).await?;
 
         authorization.validate(executor).await?;
         Ok(!rows.is_empty())

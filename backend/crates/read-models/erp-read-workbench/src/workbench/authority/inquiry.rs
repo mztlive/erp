@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use erp_sales::entity::sales_inquiry::{InquiryStatus, SalesInquiry};
+use erp_sales::entity::sales_inquiry::SalesInquiry;
 use erp_sales::repository::sales_inquiry::SalesInquiryRepository;
 use erp_workflow::entity::work_item::{WorkItemSubjectVersions, inquiry_subject_version};
 use persistence_core::Executor;
@@ -39,10 +39,7 @@ impl super::WorkItemFactsReader {
 }
 
 fn inquiry_fact(inquiry: &SalesInquiry) -> Result<Option<ObjectFact>> {
-    if !matches!(inquiry.status, InquiryStatus::AwaitingProcurement | InquiryStatus::ProcurementProcessing) {
-        return Ok(None);
-    }
-    let requirement = inquiry.current_requirement()?;
+    let Some(requirement) = inquiry.task_requirement()? else { return Ok(None) };
     let mut fact = ObjectFact::new(
         &inquiry.base.id,
         format!("询价 {}", inquiry.inquiry_no),

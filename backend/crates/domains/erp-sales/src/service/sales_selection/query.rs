@@ -26,6 +26,39 @@ use crate::repository::sales_selection::{
 };
 
 impl SalesSelectionService {
+    /// 在同一授权快照内读取销售方案，交付前复验凭证。
+    pub async fn proposal_detail(
+        &self,
+        id: &str,
+        actor: &application_core::AuditActor,
+    ) -> Result<SalesSelectionProposalView> {
+        use persistence_core::Transactional;
+        let service = self.clone();
+        let id = id.to_owned();
+        let actor = actor.clone();
+        self.db
+            .client()
+            .with_transaction(move |executor| {
+                Box::pin(async move {
+                    let access =
+                        super::SelectionAccess::new(service.db.clone(), service.authorization.clone());
+                    let scope = access
+                        .resolve(&actor, &erp_permissions::sales_selection::PROPOSAL_DETAIL, executor)
+                        .await?;
+                    let proposal = SalesSelectionDomainRepository::new(&service.db)
+                        .find_authorized_proposal(&id, &scope, executor)
+                        .await?
+                        .ok_or_else(
+                            crate::error::messages::sales_selection::sales_proposal_not_found_or_inaccessible,
+                        )?;
+                    let view = service.proposal_view_of(&proposal, executor).await?;
+                    scope.validate(executor).await?;
+                    Ok(view)
+                })
+            })
+            .await
+    }
+
     /// 在调用方已解析的授权范围和读取边界内查询方案列表，分页不绕开来源限制。
     ///
     /// 调用方先通过统一授权查询生成范围；计数与取数使用同一条件，交付前由调用方复验。

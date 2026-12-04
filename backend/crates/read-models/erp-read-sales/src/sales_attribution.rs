@@ -1,4 +1,4 @@
-//! 按冻结责任事实读取销售首次生效归属，并核对原执行器内的版本。
+//! 在调用方执行器内读取销售首次生效所需的归属事实。
 
 use erp_core::common::time::Instant;
 use erp_identity::AccessControlExt;
@@ -60,29 +60,4 @@ pub async fn sales_attribution(
     };
     snapshot.validate(&order.sales_owner_user_id, &order.business_org_unit_id)?;
     Ok(snapshot)
-}
-
-/// 核对销售归属边界时，生效事务重验准备阶段的归属事实，快照不一致时不允许提交单据生效。
-///
-/// # 参数
-/// * `db` - 账号与组织所在数据库。
-/// * `order` - 已带归属快照的销售单。
-/// * `executor` - 生效事务的执行器。
-///
-/// # 返回
-/// 按原归属时刻重算的快照与冻结快照一致时返回。
-///
-/// # 错误
-/// 缺少冻结快照、重算失败，或人员、组织、路径等事实已变化时返回错误。
-pub async fn ensure_attribution(
-    db: &Database,
-    order: &SalesOrder,
-    executor: &mut dyn Executor,
-) -> Result<()> {
-    let frozen = order.attribution.as_ref().ok_or_else(crate::errors::sales_effective_attribution_missing)?;
-    let current = sales_attribution(db, order, frozen.attributed_at, executor).await?;
-    if current != *frozen {
-        return Err(crate::errors::sales_attribution_changed());
-    }
-    Ok(())
 }

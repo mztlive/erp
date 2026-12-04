@@ -26,7 +26,7 @@ impl IntegrationCenterReadService {
     ) -> Result<()> {
         let ids = items.iter().filter_map(|item| item.owner_user_id.clone()).collect::<Vec<_>>();
         let names = self.db.accounts().names_by_ids(&ids, executor).await?;
-        let mut labels = self.labels.error_labels(items, executor).await?;
+        let mut labels = super::error_labels::integration_error_labels(&self.db, items, executor).await?;
 
         for item in items {
             item.last_attempt_summary = item.last_attempt_summary.as_deref().map(|summary| {
@@ -57,7 +57,7 @@ impl IntegrationCenterReadService {
     ) -> Result<()> {
         let ids = items.iter().map(|item| item.owner_user_id.clone()).collect::<Vec<_>>();
         let names = self.db.accounts().names_by_ids(&ids, executor).await?;
-        let labels = self.labels.difference_labels(items, executor).await?;
+        let labels = super::object_labels::object_labels(&self.db, items, executor).await?;
 
         for item in items {
             item.owner_user_name = names.get(&item.owner_user_id).cloned();

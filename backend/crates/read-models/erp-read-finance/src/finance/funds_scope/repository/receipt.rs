@@ -1,18 +1,15 @@
 //! 回款的最终来源授权、经办筛选及数据库分页查询。
-
 use erp_finance::dto::receivable::{CustomerReceiptListQuery, ReceiptOperatorKind, SortDir};
-use erp_finance::repository::{
-    CustomerReceiptFilter, CustomerReceiptRow, FundsSummaryRepository, ReceivableExt,
-};
-use erp_sales::repository::SalesOrderExt;
-use erp_workflow::repository::ApprovalIntegrationExt;
+use erp_finance::repository::authorization::FundsRoot;
+use erp_finance::repository::projections::receipt::{allocation_lookup, pending_lookup, projection};
+use erp_finance::repository::{CustomerReceiptFilter, CustomerReceiptRow, FundsSummaryRepository};
+use erp_workflow::repository::approval_integration::receipt_settlement_submitter_stages;
 use mongodb::Database;
 use mongodb::bson::{Bson, Document, doc};
 use persistence_core::{Executor, QueryFilter};
 
 use super::super::{FundsAuthorization, FundsLinkedCondition};
-use super::flow::{self, FlowHeader, FlowPage, FlowVersion, first, lookup};
-use super::{aggregate, linked_condition_document, source_stages};
+use super::flow::{self, FlowHeader, FlowPage, FlowVersion};
 use crate::Result;
 
 // 读取回款列表时，从最终授权与筛选的同一集合取当前页、总数、完整窄版本和份额汇总。
@@ -39,7 +36,7 @@ pub(in crate::finance::funds_scope) async fn page(
     let result: crate::Result<_> = async {
         let mut stages = pipeline(query, filter, authorization, condition, false);
         stages.push(flow::facet(query.paging.page, query.paging.page_size, projection(), sort(query))?);
-        let mut rows = aggregate(db.collection(Database::CUSTOMER_RECEIPTS), stages, executor).await?;
+        let mut rows = FundsRoot::Receipt.project(db, stages, executor).await?;
         let mut snapshot = rows.pop().unwrap_or_else(|| FlowPage {
             items: vec![],
             versions: vec![],
@@ -50,8 +47,7 @@ pub(in crate::finance::funds_scope) async fn page(
 
         let mut stages = pipeline(query, filter, authorization, condition, false);
         stages.extend(flow::header_stages(sort(query)));
-        let headers: Vec<FlowHeader> =
-            aggregate(db.collection(Database::CUSTOMER_RECEIPTS), stages, executor).await?;
+        let headers: Vec<FlowHeader> = FundsRoot::Receipt.project(db, stages, executor).await?;
         let ids = headers.iter().map(|header| header.version.id.clone()).collect::<Vec<_>>();
         let links = FundsSummaryRepository::new(db).receipt_links(&ids, executor).await?;
         (snapshot.versions, snapshot.summary) = flow::summaries(headers, links);
@@ -88,7 +84,7 @@ pub(in crate::finance::funds_scope) async fn versions(
     let result: crate::Result<_> = async {
         let mut stages = pipeline(query, filter, authorization, condition, false);
         stages.extend(flow::recheck_stages(sort(query)));
-        aggregate(db.collection(Database::CUSTOMER_RECEIPTS), stages, executor).await
+        FundsRoot::Receipt.project(db, stages, executor).await
     }
     .await;
 
@@ -109,7 +105,11 @@ fn pipeline(
     stages.extend(operator_stages(query, condition));
     stages.extend(authorization.guard_stages());
 
-    stages.push(allocation_lookup(query, authorization, condition, summary));
+    stages.push(allocation_lookup(
+        query,
+        authorization.sales_lookup("$scope_order_id".into(), "scope_source", Some(condition)),
+        summary,
+    ));
     if query.sales_order_id.is_some() || query.receivable_account_id.is_some() {
         stages.push(pending_lookup(query));
         stages.push(doc! { "$match": { "$expr": { "$or": [
@@ -125,90 +125,6 @@ fn pipeline(
     stages
 }
 
-// 处理回款核销份额前，沿分录和应收子账确认真实销售来源；无法解析的引用不授予份额资格。
-fn allocation_lookup(
-    query: &CustomerReceiptListQuery,
-    authorization: &FundsAuthorization,
-    condition: &FundsLinkedCondition,
-    summary: bool,
-) -> Document {
-    let scope = linked_condition_document(condition, "sales_owner_user_id");
-    let mut stages = vec![
-        doc! { "$match": { "deleted_at": 0_i64, "$expr": { "$eq": ["$customer_receipt_id", "$$receipt"] } } },
-        lookup(
-            Database::RECEIVABLE_ENTRIES,
-            "receivable_entry_id",
-            "id",
-            "scope_entry",
-            doc! {},
-            doc! { "id": 1, "receivable_account_id": 1 },
-        ),
-        doc! { "$set": { "scope_account_id": first("scope_entry.receivable_account_id") } },
-        lookup(
-            Database::RECEIVABLE_ACCOUNTS,
-            "scope_account_id",
-            "id",
-            "scope_account",
-            doc! {},
-            doc! { "id": 1, "sales_order_id": 1 },
-        ),
-        doc! { "$set": { "scope_order_id": first("scope_account.sales_order_id") } },
-    ];
-    stages.extend(source_stages(
-        Database::SALES_ORDERS,
-        "$scope_order_id".into(),
-        "scope_source",
-        scope,
-        "sales_owner_user_id",
-        "order_no",
-        &authorization.sales_stages(),
-    ));
-
-    let mut project = doc! { "_id": 0, "id": 1, "order": "$scope_order_id", "owner": "$scope_source.owner_user_id", "source_version": "$scope_source.version",
-    "exists": { "$ne": [{ "$ifNull": ["$scope_source.id", Bson::Null] }, Bson::Null] },
-    "matched": "$scope_source_allowed", "scope_match": scope_match(query, "$scope_account_id", "$scope_order_id") };
-    if summary {
-        project.insert("allocated_amount", 1);
-        project.insert("allocation_action", 1);
-    }
-    stages.push(doc! { "$project": project });
-    doc! { "$lookup": { "from": Database::RECEIPT_ALLOCATIONS, "let": { "receipt": "$id" }, "pipeline": stages, "as": "scope_links" } }
-}
-
-// 筛选回款来源单据时交集匹配精确销售单与应收子账；结果只选择单据，不证明各核销份额可读。
-fn scope_match(query: &CustomerReceiptListQuery, account: &str, order: &str) -> Bson {
-    let mut conditions = Vec::<Bson>::new();
-    if let Some(id) = &query.sales_order_id {
-        conditions.push(doc! { "$eq": [order, id] }.into());
-    }
-    if let Some(id) = &query.receivable_account_id {
-        conditions.push(doc! { "$eq": [account, id.as_ref()] }.into());
-    }
-    doc! { "$and": conditions }.into()
-}
-
-// 按应收子账搜索回款时联查拟核销分录，使具备整账资格的草稿也能命中，不将拟核销当作过账份额。
-fn pending_lookup(query: &CustomerReceiptListQuery) -> Document {
-    let stages = vec![
-        doc! { "$match": { "deleted_at": 0_i64, "$expr": { "$in": ["$id", "$$entries"] } } },
-        lookup(
-            Database::RECEIVABLE_ACCOUNTS,
-            "receivable_account_id",
-            "id",
-            "scope_account",
-            doc! {},
-            doc! { "id": 1, "sales_order_id": 1 },
-        ),
-        doc! { "$match": { "scope_account.0": { "$exists": true } } },
-        doc! { "$set": { "scope_order_id": first("scope_account.sales_order_id") } },
-        doc! { "$match": { "$expr": scope_match(query, "$receivable_account_id", "$scope_order_id") } },
-        doc! { "$project": { "_id": 0, "id": 1 } },
-    ];
-    doc! { "$lookup": { "from": Database::RECEIVABLE_ENTRIES,
-    "let": { "entries": { "$ifNull": ["$pending_allocations.receivable_entry_id", []] } },
-    "pipeline": stages, "as": "scope_pending" } }
-}
-
 // 筛选回款经办人时区分登记人与核销人：前者取领域实体创建人，后者取已提交的审批快照。
 fn operator_stages(query: &CustomerReceiptListQuery, condition: &FundsLinkedCondition) -> Vec<Document> {
     let Some(operators) = &condition.operator_user_ids else {
@@ -221,24 +137,7 @@ fn operator_stages(query: &CustomerReceiptListQuery, condition: &FundsLinkedCond
         Some(ReceiptOperatorKind::Settle) => {},
         None => return vec![doc! { "$match": { "$expr": false } }],
     }
-    let filter = doc! { "document_type": "customer_receipt", "payload.submitted_by": { "$in": operators }, "deleted_at": 0_i64 };
-    vec![
-        lookup(
-            Database::APPROVAL_SUBJECT_SNAPSHOTS,
-            "id",
-            "business_object_id",
-            "scope_operators",
-            filter,
-            doc! { "id": 1 },
-        ),
-        doc! { "$match": { "scope_operators.0": { "$exists": true } } },
-    ]
-}
-
-// 准备回款当前页时仅投影公开行需要的主表字段，不对页外单据装配分配详情。
-fn projection() -> Document {
-    doc! { "_id": 0, "id": 1, "status": 1, "receipt_no": 1, "counterparty_party_id": 1, "customer_id": 1,
-    "received_at": 1, "amount": 1, "bank_reference": 1, "version": 1, "created_at": 1, "pending_allocations": 1 }
+    receipt_settlement_submitter_stages(operators)
 }
 
 // 排序回款页面和完整匹配版本时沿用规范化的领域字段，并用单据 ID 保持同值排序稳定。
@@ -249,6 +148,8 @@ fn sort(query: &CustomerReceiptListQuery) -> Document {
 #[cfg(test)]
 mod tests {
     use erp_finance::dto::receivable::CustomerReceiptListParams;
+    use erp_finance::repository::ReceivableExt;
+    use erp_workflow::repository::ApprovalIntegrationExt;
 
     use super::super::tests::authorization;
     use super::*;

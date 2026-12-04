@@ -243,14 +243,7 @@ async fn create_from_basis_apply(
     )
     .await?;
     let mut order = load_effective_sales_order(db, command.sales_order_id, executor).await?;
-    let groups = basis_groups_for_order(
-        &crate::coverage::DatabaseCoverageSource::new(db),
-        db,
-        &order,
-        task.responsibility_scope_ids(),
-        executor,
-    )
-    .await?;
+    let groups = basis_groups_for_order(db, &order, task.responsibility_scope_ids(), executor).await?;
     let selected = find_requested_group(
         &sales_order_basis_fact(&order),
         &groups,
@@ -263,14 +256,8 @@ async fn create_from_basis_apply(
     order.advance_procurement_guard(command.actor.id())?;
     db.sales_orders().update(&mut order, executor).await?;
 
-    let (latest_groups, latest_facts) = basis_groups_and_facts(
-        &crate::coverage::DatabaseCoverageSource::new(db),
-        db,
-        &order,
-        task.responsibility_scope_ids(),
-        executor,
-    )
-    .await?;
+    let (latest_groups, latest_facts) =
+        basis_groups_and_facts(db, &order, task.responsibility_scope_ids(), executor).await?;
     let latest = latest_groups
         .into_iter()
         .find(|group| group.scope == selected.scope)

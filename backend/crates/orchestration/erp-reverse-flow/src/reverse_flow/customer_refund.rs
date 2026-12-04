@@ -1,6 +1,6 @@
 use erp_identity::AccessTarget;
 use erp_permissions::returns;
-use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
+use erp_read_sales::sales_money_progress;
 use erp_sales::service::sales_order::progress::update_sales_order_money_progress;
 
 use crate::ReverseFlowPorts;
@@ -328,13 +328,13 @@ impl RefundPostingSteps for MongoRefundPosting<'_> {
                 }
                 for sales_id in &self.affected_orders {
                     super::sync_sales_return_finance(db, sales_id, actor, executor).await?;
+                    let money_progress = sales_money_progress::load(db, sales_id, executor).await?;
                     update_sales_order_money_progress(
                         db,
-                        &SalesMoneyProgressReader::new(db.clone()),
-                        executor,
-                        sales_id,
+                        money_progress,
                         actor_id.to_string(),
                         None,
+                        executor,
                     )
                     .await?;
                 }

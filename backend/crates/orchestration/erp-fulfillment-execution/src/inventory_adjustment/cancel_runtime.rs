@@ -17,9 +17,8 @@ use erp_identity::{AccessTarget, AuthorizationService};
 use erp_inventory::{CancelStockAdjustmentApprovalRequest, InventoryExt, StockAdjustmentView};
 use erp_permissions::inventory;
 use erp_workflow::entity::approval_integration::ApprovalNotificationEventKind;
-use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
-use erp_workflow::entity::work_item::{AssignmentSource, WorkItem, WorkItemType};
+use erp_workflow::entity::work_item::WorkItem;
 use erp_workflow::repository::prelude::*;
 use erp_workflow::service::approval::execution::authorization::{
     converge_eligibility, requires_blocked_cancel,
@@ -31,14 +30,16 @@ use erp_workflow::service::approval::execution::idempotency::{
 use erp_workflow::service::approval::execution::{
     CancelExecutionInput, ExecutionCommandInput, PlannedWrites,
 };
-use erp_workflow::service::approval::process_kind::process_kind_of;
+pub(crate) use erp_workflow::service::approval::stock_adjustment::{
+    ensure_cancel_instance_binding, ensure_cancel_instance_subject,
+    ensure_stock_adjustment_open_task_identity,
+};
 use erp_workflow::{BpmExt, WorkItemExt};
 use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
 use super::InventoryAdjustmentProcess;
-use super::adapter::stock_adjustment_adapter;
 use super::approval_prepare::load_bound_definition_graph_with_executor;
 pub(crate) use super::cancel_authorization::{CancelAuthority, CancelAuthorization, cancel_authority_facts};
 use super::cancel_facts::{cancellation_fact, ensure_receipt};
@@ -300,44 +301,6 @@ pub(crate) async fn recover_cancel_replay(
     Ok(None)
 }
 
-// 校验实例确实属于路径中的库存调整单和命令冻结版本。
-//
-// `instance` 为已加载的审批实例；`adjustment_id` 为路径中的库存调整单主键；`expected_subject_version` 为命令冻结的主题版本。
-//
-// 流程种类、主体和主题版本一致时无返回值。任一身份不一致时返回 `ConflictError`。
-pub(crate) fn ensure_cancel_instance_subject(
-    instance: &ApprovalProcessInstance,
-    adjustment_id: &str,
-    expected_subject_version: u32,
-) -> Result<()> {
-    if instance.process_kind != process_kind_of(DocumentType::StockAdjustment)
-        || instance.subject.subject_kind() != DocumentType::StockAdjustment.as_str()
-        || instance.subject.subject_id() != adjustment_id
-        || instance.subject_version != expected_subject_version
-    {
-        return Err(crate::errors::messages::inventory_adjustment::approval_record_withdraw_conflict());
-    }
-    Ok(())
-}
-
-// 校验实例流程种类与单据创建时冻结的定义绑定。
-//
-// `instance` 为已加载的审批实例；`binding` 为单据创建时冻结的定义绑定。流程种类、定义标识和定义版本一致时无返回值。
-//
-// 任一绑定不一致时返回 `ConflictError`。
-pub(crate) fn ensure_cancel_instance_binding(
-    instance: &ApprovalProcessInstance,
-    binding: &ApprovalDefinitionBinding,
-) -> Result<()> {
-    if instance.process_kind != process_kind_of(DocumentType::StockAdjustment)
-        || instance.process_definition_id != binding.approval_process_definition_id
-        || instance.definition_version != binding.approval_definition_version
-    {
-        return Err(crate::errors::messages::inventory_adjustment::ensure_cancel_instance_binding_inventory_approval_conflict());
-    }
-    Ok(())
-}
-
 // 把普通业务撤回的唯一引擎通知意图规范为普通取消事件。
 //
 // 人员失效实例仍走普通业务撤回，不得沿用受阻管理员取消的通知种类。
@@ -434,39 +397,7 @@ pub(crate) fn ensure_open_task_matches_runtime(
         &runtime.instance,
         &runtime.current,
         &authorization.responsible_org_id,
-    )
-}
-
-// 校验开放审批任务、当前执行、实例和冻结责任快照构成同一责任链。
-//
-// `task` 为开放审批任务；`instance` 为运行中的审批实例；`current` 为当前节点执行；`responsible_org_id` 为冻结快照中的责任组织。
-//
-// 任务类型、状态、执行、对象、责任人和组织全部一致时无返回值。适配器登记不完整时返回对应错误；任一身份不一致时返回 `ConflictError`。
-pub(crate) fn ensure_stock_adjustment_open_task_identity(
-    task: &WorkItem,
-    instance: &ApprovalProcessInstance,
-    current: &ApprovalNodeExecution,
-    responsible_org_id: &str,
-) -> Result<()> {
-    let adapter = stock_adjustment_adapter()?;
-    if instance.status != ApprovalProcessInstanceStatus::Running
-        || instance.current_node_execution_id.as_ref().map(AsRef::as_ref) != Some(current.base.id.as_str())
-        || current.status != bpm::model::types::ApprovalNodeExecutionStatus::Active
-        || current.process_instance_id.as_ref() != instance.base.id
-        || current.round_no != instance.current_round_no
-        || task.work_item_type != WorkItemType::DocumentApproval
-        || task.status != erp_workflow::entity::work_item::WorkItemStatus::Open
-        || task.assignment_source != AssignmentSource::ApprovalRuntime
-        || task.approval_node_execution_id.as_ref().map(AsRef::as_ref) != Some(current.base.id.as_str())
-        || task.business_object_type != DocumentType::StockAdjustment.as_str()
-        || task.business_object_id != instance.subject.subject_id()
-        || task.subject_version != instance.subject_version.to_string()
-        || !task.owner_user_id.as_deref().is_some_and(|id| current.has_participant(id))
-        || task.owner_role != adapter.owner_role
-        || task.owner_organization_id != responsible_org_id
-    {
-        return Err(crate::errors::messages::inventory_adjustment::inventory_work_item_conflict());
-    }
+    )?;
     Ok(())
 }
 

@@ -345,11 +345,7 @@ mod tests {
         let client = mongodb::Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1")
             .await
             .expect("合法测试地址");
-        SalesOrderReadService::new(
-            client.database("sales_detail_authorization"),
-            unavailable_authorization(),
-            crate::sales_center::unused_coverage(),
-        )
+        SalesOrderReadService::new(client.database("sales_detail_authorization"), unavailable_authorization())
     }
 
     #[tokio::test]

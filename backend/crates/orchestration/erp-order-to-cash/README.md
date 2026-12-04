@@ -33,7 +33,7 @@
 ### 身份与授权
 
 - `AuditActor` 表示已认证的实际操作人，不等同于业务负责人或组织。创建销售单、询价和选品册时从服务端取得业务组织；交接时显式校验接收人及目标业务组织，只转交开放验收任务，不改写历史归属或开放审批任务。审批绑定、提交及来源快照保留当时的身份和版本，不能在重试时换成当前版本。
-- 权限常量由 `erp-permissions` 定义，判断由共享的 [AuthorizationService](../../domains/erp-identity/README.md#业务授权-api)执行。询价的 [Facts 与 Mapping](src/repository/sales_inquiry_access.rs)由[应用授权装配](../../../apps/erp-server/src/wiring/authorization/inquiries.rs)注册。写入按本次动作在原事务重验范围和版本：销售单分别校验单据、客户、合同等对象，变更沿来源销售单授权；询价销售侧按询价范围，采购侧按当前责任任务、任务版本及责任行办理，历史任务不会授予写权限。路由认证或事前检查不能替代事务内授权；查询在同一读取阶段完成 `query`、取数并在交付前复验凭证。选品访客走链接、密码及个人授权，不沿用管理端权限。
+- 权限常量由 `erp-permissions` 定义，判断由共享的 [AuthorizationService](../../domains/erp-identity/README.md#业务授权-api)执行。询价的 [Facts 与 Mapping](../../domains/erp-sales/src/repository/sales_inquiry/authorization.rs)由[应用授权装配](../../../apps/erp-app/src/wiring/authorization/inquiries.rs)注册。写入按本次动作在原事务重验范围和版本：销售单分别校验单据、客户、合同等对象，变更沿来源销售单授权；询价销售侧按询价范围，采购侧按当前责任任务、任务版本及责任行办理，历史任务不会授予写权限。路由认证或事前检查不能替代事务内授权；查询在同一读取阶段完成 `query`、取数并在交付前复验凭证。选品访客走链接、密码及个人授权，不沿用管理端权限。
 
 ### 事务、审批与外部动作
 

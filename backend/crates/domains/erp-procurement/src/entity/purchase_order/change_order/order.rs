@@ -131,6 +131,15 @@ impl PartialEq for PurchaseChangeOrder {
 impl Eq for PurchaseChangeOrder {}
 
 impl PurchaseChangeOrder {
+    /// 单据自身的版本和状态是否仍允许首次审批。
+    pub fn is_initial_approval_draft(&self) -> bool {
+        self.stable.status == PurchaseChangeOrderStatus::Draft
+            && self.approval_subject_version == 0
+            && self.current_submission_id.is_none()
+            && self.target_content_hash.is_none()
+            && self.effective_revision_id.is_none()
+    }
+
     /// 创建采购变更单。
     ///
     /// 完成变更原因校验与规范化；初始状态为 `Draft`。

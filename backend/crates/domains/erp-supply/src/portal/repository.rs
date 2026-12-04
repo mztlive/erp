@@ -1,4 +1,7 @@
 //! 门户申请、开放资格与独立成功回执的集合访问器。
+pub mod application_list;
+pub mod portal_grants;
+
 use application_core::{CommandFingerprint, CommandReceipt};
 use entity_core::BaseModel;
 use entity_macros::Entity;
@@ -123,5 +126,52 @@ impl PortalSupplyExt for Database {
     }
     fn portal_command_receipts(&self) -> Repository<'_, PortalCommandReceipt> {
         Repository::new(self, Self::PORTAL_COMMAND_RECEIPTS)
+    }
+}
+
+/// 读取同一供应商和供给待确认的调价、停供申请，多取一条用于判断是否超限。
+pub async fn pending_offering_changes(
+    db: &Database,
+    supplier_id: &str,
+    offering_id: &str,
+    max_items: u32,
+    executor: &mut dyn persistence_core::Executor,
+) -> persistence_core::Result<Vec<OfferingApplication>> {
+    persistence_core::mongo_ops::find_many(
+        &db.portal_applications().collection(),
+        pending_filter(supplier_id, offering_id),
+        mongodb::options::FindOptions::builder()
+            .sort(mongodb::bson::doc! {"created_at":-1,"id":1})
+            .limit(i64::from(max_items) + 1)
+            .build(),
+        executor,
+    )
+    .await
+}
+
+fn pending_filter(supplier_id: &str, offering_id: &str) -> mongodb::bson::Document {
+    mongodb::bson::doc! {
+        "supplier_id": supplier_id,
+        "snapshot.offering_id": offering_id,
+        "status": "SUBMITTED",
+        "snapshot.kind": {"$in": ["TERMS_CHANGE", "STOP_SUPPLY"]},
+        "deleted_at": entity_core::NOT_DELETED_TIMESTAMP_BSON,
+    }
+}
+
+#[cfg(test)]
+mod pending_tests {
+    use entity_core::NOT_DELETED_TIMESTAMP_BSON;
+
+    use super::pending_filter;
+    #[test]
+    fn pending_filter_requires_exact_source_and_submitted_change_kind() {
+        let filter = pending_filter("supplier-a", "offering-a");
+        assert_eq!(filter.get_str("supplier_id").unwrap(), "supplier-a");
+        assert_eq!(filter.get_str("snapshot.offering_id").unwrap(), "offering-a");
+        assert_eq!(filter.get_str("status").unwrap(), "SUBMITTED");
+        assert_eq!(filter.get_document("snapshot.kind").unwrap().get_array("$in").unwrap().len(), 2);
+        assert_eq!(filter.get_i64("deleted_at").unwrap(), NOT_DELETED_TIMESTAMP_BSON);
+        assert!(!filter.contains_key("$or"));
     }
 }

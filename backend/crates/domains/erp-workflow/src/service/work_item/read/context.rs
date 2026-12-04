@@ -3,7 +3,7 @@ use application_core::{EmptyScopeVersion, ScopeVersion};
 use super::dto;
 use crate::Result;
 use crate::entity::work_item::{QueueContextField, QueueContextIdentity, WorkItemDueFilter};
-pub(crate) fn queue_context_id(
+pub fn queue_context_id(
     actor_id: &str,
     query: &dto::WorkItemListQuery,
     authorization_version: &str,

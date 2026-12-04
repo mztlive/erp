@@ -234,6 +234,28 @@ pub struct PurchaseVersion {
     pub version: u64,
 }
 
+impl PurchaseReadScope {
+    /// 通过退货单上的销售来源匹配有权查看的采购单。
+    pub fn return_source_lookup(&self) -> Document {
+        let mut source = vec![doc! {
+            "$match": {
+                "deleted_at": entity_core::NOT_DELETED_TIMESTAMP_BSON,
+                "$expr": { "$eq": ["$sales_order_id", "$$sales_source_id"] },
+            }
+        }];
+        source.extend_from_slice(self.stages());
+        source.extend([doc! { "$project": { "_id": 0, "id": 1 } }, doc! { "$limit": 1 }]);
+        doc! {
+            "$lookup": {
+                "from": PURCHASE_ORDERS,
+                "let": { "sales_source_id": "$sales_order_id" },
+                "pipeline": source,
+                "as": "__auth_purchase_source",
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use mongodb::bson::{Bson, doc};

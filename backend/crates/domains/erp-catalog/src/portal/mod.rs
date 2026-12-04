@@ -16,5 +16,5 @@ pub use category_mapping::{
 pub use materialize::{CatalogMaterializeCommand, ExistingProductRef};
 pub use model::*;
 pub use query::{DictionaryCandidate, DictionaryKind, DuplicateCandidate, DuplicateSkuCandidate};
-pub use repository::{CatalogDraftFilter, CatalogPortalExt};
+pub use repository::{CatalogDraftFilter, CatalogPortalExt, draft_list_scope, portal_sku};
 pub use service::{CatalogDraftSubmitCommand, CatalogPortalService, PortalSupplyTermsPort};

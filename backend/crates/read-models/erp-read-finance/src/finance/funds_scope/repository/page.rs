@@ -1,31 +1,8 @@
 //! 同一最终条件的页面、总数、完整版本和轻量汇总分支。
 
-use mongodb::Collection;
 use mongodb::bson::{Document, doc};
-use persistence_core::Executor;
-use serde::de::DeserializeOwned;
 
 use crate::Result;
-
-// 执行资金列表及其窄投影的聚合时，沿用调用方执行器，以目标行类型解码结果；不另开事务。
-//
-// 调用参数：
-// * `collection` - 要聚合的集合。
-// * `pipeline` - 已形成最终条件的管道。
-// * `executor` - 调用方执行器；有会话时沿用该会话。
-//
-// 返回聚合投影结果。
-//
-// 聚合执行或类型化解码失败时返回对应错误。
-pub(crate) async fn aggregate<T: DeserializeOwned + Send + Sync>(
-    collection: Collection<Document>,
-    pipeline: Vec<Document>,
-    executor: &mut dyn Executor,
-) -> Result<Vec<T>> {
-    let rows =
-        persistence_core::aggregate::rows(&collection.clone_with_type::<T>(), pipeline, executor).await?;
-    Ok(rows)
-}
 
 // 资金列表从同一最终匹配条件生成页、计数、版本和汇总；只给 `items` 分支应用页面偏移和页大小。
 //

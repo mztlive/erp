@@ -10,14 +10,6 @@ pub(crate) fn account_query_limit(receivable: bool) -> Error {
     ))
 }
 
-pub(crate) fn actual_finance_source_refs_incomplete() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("财务实际来源引用不完整".into())
-}
-
-pub(crate) fn actual_finance_source_unknown() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("未知财务实际来源".into())
-}
-
 pub(crate) fn actual_payment_source_mismatch() -> Error {
     Error::ConflictError("实际付款记录与付款申请批准来源不一致".into())
 }
@@ -54,22 +46,6 @@ pub(crate) fn finance_command_result_unavailable() -> Error {
     Error::ValidationError("暂时无法查看本次财务处理结果，请打开原单据核对当前状态，勿重复操作".into())
 }
 
-pub(crate) fn finance_root_identity_missing() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("财务对象缺少身份".into())
-}
-
-pub(crate) fn finance_root_version_invalid() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("财务对象缺少有效版本".into())
-}
-
-pub(crate) fn finance_source_identity_invalid() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("财务来源身份非法".into())
-}
-
-pub(crate) fn finance_sources_not_loaded() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("财务来源集合未读取".into())
-}
-
 pub(crate) fn financial_file_not_downloadable() -> Error {
     Error::NotFound("财务文件不存在或无权下载".into())
 }
@@ -90,44 +66,20 @@ pub(crate) fn funds_query_limit() -> Error {
     Error::ValidationError("资金查询超过上限，请收窄业务条件".into())
 }
 
-pub(crate) fn funds_query_resource_unsupported() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("未支持的资金查询资源".into())
-}
-
 pub(crate) fn funds_query_snapshot_missing() -> Error {
     Error::ValidationError("资金查询快照缺失".into())
-}
-
-pub(crate) fn funds_reversal_resource_unknown() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("未知资金冲正资源".into())
 }
 
 pub(crate) fn funds_root_access_proof_missing() -> Error {
     Error::ValidationError("缺少资金根查询凭证".into())
 }
 
-pub(crate) fn funds_root_fact_unsupported() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("资金根不提供该授权事实".into())
+pub(crate) fn funds_source_model_mismatch() -> Error {
+    Error::ValidationError("资金来源模型错配".into())
 }
 
 pub(crate) fn funds_sales_source_model_mismatch() -> Error {
     Error::ValidationError("资金销售来源模型错配".into())
-}
-
-pub(crate) fn funds_source_projection_unknown() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("未知资金关联投影".into())
-}
-
-pub(crate) fn funds_source_relation_unknown() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("未知资金来源关系".into())
-}
-
-pub(crate) fn funds_source_resource_mismatch() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("资金来源资源不匹配".into())
-}
-
-pub(crate) fn funds_source_unknown() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("未知资金来源".into())
 }
 
 pub(crate) fn input_invoice_query_limit() -> Error {
@@ -162,20 +114,12 @@ pub(crate) fn invoice_query_limit() -> Error {
     Error::ValidationError("发票查询超过上限，请收窄组织或负责人条件".into())
 }
 
-pub(crate) fn invoice_registration_state_invalid() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("发票真实登记状态无效".into())
-}
-
 pub(crate) fn invoice_request_not_found() -> Error {
     Error::NotFound("开票申请不存在".into())
 }
 
 pub(crate) fn invoice_request_query_limit() -> Error {
     Error::ValidationError("开票申请查询超过上限，请收窄组织或负责人条件".into())
-}
-
-pub(crate) fn invoice_result_state_forbidden() -> erp_identity::Error {
-    erp_identity::Error::Forbidden("只有已登记或已红冲发票可读取登记结果".into())
 }
 
 pub(crate) fn invoice_summary_access_missing() -> Error {
@@ -414,28 +358,8 @@ pub(crate) fn receivable_source_revision_not_found() -> Error {
     Error::NotFound("应收来源版本不存在或不匹配".into())
 }
 
-pub(crate) fn refund_original_entry_not_found() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("退款原资金分录不存在".into())
-}
-
-pub(crate) fn refund_source_unknown() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("未知退款来源".into())
-}
-
-pub(crate) fn reversal_original_funds_identity_invalid() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("冲正原款单身份缺失或无效".into())
-}
-
 pub(crate) fn sales_receivable_not_found() -> Error {
     Error::NotFound("销售应收不存在".into())
-}
-
-pub(crate) fn settlement_fact_unsupported() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("结算单不支持该授权事实".into())
-}
-
-pub(crate) fn settlement_source_descendant_relation_missing() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("结算来源不存在下级授权关系".into())
 }
 
 pub(crate) fn source_sales_current_revision_not_found() -> Error {
@@ -478,10 +402,6 @@ pub(crate) fn supplier_payment_not_found() -> Error {
 
 pub(crate) fn supplier_payment_query_limit() -> Error {
     Error::ValidationError("付款查询超过上限，请收窄组织或负责人条件".into())
-}
-
-pub(crate) fn unsupported_financial_source_type() -> Error {
-    Error::ValidationError("不支持的财务来源类型".into())
 }
 
 pub(crate) fn whole_funds_model_unknown() -> Error {

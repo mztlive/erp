@@ -105,9 +105,6 @@ pub(crate) fn finance_owner_qualified_task_not_registered() -> Error {
 
 pub(crate) const FINANCE_RESPONSIBILITY_NORMALIZE_REQUIRED_TEXT: &str = "财务责任规则ID过长";
 pub(crate) const FINANCE_RESPONSIBILITY_NORMALIZE_REQUIRED_TEXT_REF: &str = "财务责任往来方过长";
-pub(crate) fn focused_fields_task_not_found() -> Error {
-    Error::NotFound("当前焦点任务不在授权队列中".into())
-}
 
 pub(crate) const FULFILLMENT_KEY_INVALID: &str = "履约责任键无效";
 pub(crate) const FULFILLMENT_TASK_FAILED: &str = "履约异常补发任务必须绑定原销售单和售后处理单";
@@ -445,4 +442,12 @@ pub(crate) fn purchase_creation_task_fact_unsupported() -> erp_identity::Error {
 
 pub(crate) fn purchase_creation_task_source_relation_missing() -> erp_identity::Error {
     erp_identity::Error::ValidationError("采购创建任务没有来源授权关系".into())
+}
+
+pub(crate) fn queue_model_mismatch() -> Error {
+    persistence_core::Error::UnsupportedDeployment("履约队列任务授权模型不匹配").into()
+}
+
+pub(crate) fn queue_projection_invalid() -> Error {
+    persistence_core::Error::UnsupportedDeployment("履约队列投影阶段无效").into()
 }

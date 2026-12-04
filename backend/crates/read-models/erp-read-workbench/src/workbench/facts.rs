@@ -53,7 +53,6 @@ pub(crate) struct WorkbenchObjectDisplay {
     pub(super) root_document_id: String,
     /// 无独立提交表的单据只证明当前非草稿审批版本。
     pub(super) approval_subject_version: Option<u32>,
-    pub(super) label: String,
     pub(super) counterparty_label: Option<String>,
     pub(super) impact_summary: Option<String>,
     pub(super) delivery_lines: Vec<super::DeliveryTaskLine>,
@@ -66,14 +65,12 @@ impl WorkbenchObjectDisplay {
     //
     // 调用参数：
     // * `root_document_id` - 页面跳转的父单据
-    // * `label` - 对象标题
     //
     // 返回展示覆盖全空的显示。
-    pub(crate) fn new(root_document_id: String, label: String) -> Self {
+    pub(crate) fn new(root_document_id: String) -> Self {
         Self {
             root_document_id,
             approval_subject_version: None,
-            label,
             counterparty_label: None,
             impact_summary: None,
             brief_source: None,
@@ -126,30 +123,29 @@ impl WorkbenchObjectFact {
     // 调用参数：
     // * `authority` - 命令侧对象事实。
     //
-    // 展示的根单据、标题、往来方、影响和提交摘要均复制自 `authority`；简报源保持为空。
+    // 展示的根单据、往来方、影响和提交摘要均复制自 `authority`；简报源保持为空。
     pub(super) fn from_authority(authority: erp_workflow::ports::ObjectFact) -> Self {
-        let display =
-            WorkbenchObjectDisplay::new(authority.root_document_id.clone(), authority.label.clone())
-                .with_counterparty_and_impact(
-                    authority.counterparty_label.clone(),
-                    authority.impact_summary.clone(),
-                )
-                .with_subject_briefs(
-                    authority
-                        .subject_briefs
-                        .iter()
-                        .map(|(key, value)| {
-                            (
-                                key.clone(),
-                                WorkbenchSubjectDisplay {
-                                    counterparty_label: value.counterparty_label.clone(),
-                                    impact_summary: value.impact_summary.clone(),
-                                    brief_source: None,
-                                },
-                            )
-                        })
-                        .collect(),
-                );
+        let display = WorkbenchObjectDisplay::new(authority.root_document_id.clone())
+            .with_counterparty_and_impact(
+                authority.counterparty_label.clone(),
+                authority.impact_summary.clone(),
+            )
+            .with_subject_briefs(
+                authority
+                    .subject_briefs
+                    .iter()
+                    .map(|(key, value)| {
+                        (
+                            key.clone(),
+                            WorkbenchSubjectDisplay {
+                                counterparty_label: value.counterparty_label.clone(),
+                                impact_summary: value.impact_summary.clone(),
+                                brief_source: None,
+                            },
+                        )
+                    })
+                    .collect(),
+            );
         Self { authority, display }
     }
 }

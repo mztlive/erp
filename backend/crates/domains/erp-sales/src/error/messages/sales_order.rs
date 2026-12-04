@@ -341,3 +341,15 @@ pub(crate) fn sales_revision_approval_submission_missing() -> Error {
 pub(crate) fn sales_revision_change_submission_mismatch() -> Error {
     Error::ConflictError("销售版本与原变更审批提交不一致".into())
 }
+
+pub(crate) fn sales_change_original_revision_missing() -> Error {
+    Error::ConflictError("销售变更原版本不存在".into())
+}
+
+pub(crate) fn sales_change_base_revision_mismatch() -> Error {
+    Error::ConflictError("销售变更基准版本与销售单不匹配".into())
+}
+
+pub(crate) fn source_sales_order_missing_conflict() -> Error {
+    Error::ConflictError("来源销售单不存在".into())
+}

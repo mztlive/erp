@@ -76,6 +76,19 @@ impl SupplierDepositService {
         Ok(reservation)
     }
 
+    /// 在原事务内按当前账号的对象权限读取预存款账户。
+    pub async fn authorized_account(
+        &self,
+        authorization: &erp_identity::AuthorizationService,
+        permission: &erp_identity::Permission,
+        id: &str,
+        actor: &application_core::AuditActor,
+        executor: &mut dyn Executor,
+    ) -> erp_query_error::Result<SupplierDepositAccount> {
+        authorization.require(actor, permission, erp_identity::AccessTarget::record(id)?, executor).await?;
+        Ok(self.account(id, executor).await?)
+    }
+
     pub(super) async fn account(
         &self,
         id: &str,

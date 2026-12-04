@@ -12,10 +12,10 @@ use erp_inventory::{
     StockAdjustmentLine, StockAdjustmentSubmitResultQuery, StockAdjustmentUpdate,
     SubmitStockAdjustmentRequest,
 };
-use erp_read_inventory::inventory_center::load_approval_binding;
 use erp_workflow::entity::approval_integration::ApprovalSubjectSnapshotPayload;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
 use erp_workflow::service::approval::execution::{PlannedWrites, PreparedExecution};
+use erp_workflow::service::approval::stock_adjustment::load_approval_binding;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 use validator::Validate;

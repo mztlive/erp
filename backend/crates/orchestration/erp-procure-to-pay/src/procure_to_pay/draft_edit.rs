@@ -273,9 +273,7 @@ pub(super) async fn advance_guard_and_load_coverage(
         .ok_or_else(crate::errors::messages::procure_to_pay::enrich_change_lines_with_current_sales_revision_source_sales_order_not_found)?;
     sales_order.advance_procurement_guard(actor_id)?;
     db.sales_orders().update(&mut sales_order, executor).await?;
-    load_sales_procurement_coverage(&crate::coverage::DatabaseCoverageSource::new(db), &sales_order, executor)
-        .await
-        .map_err(crate::Error::from)
+    load_sales_procurement_coverage(db, &sales_order, executor).await.map_err(crate::Error::from)
 }
 
 // 持久化草稿替换、同步任务并写入稳定命令收据。

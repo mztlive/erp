@@ -1,12 +1,14 @@
 //! 进项分配先按真实来源授权，页面与计数同口径，版本和金额独立游标读取。
-
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
-use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_finance::dto::payable::PurchaseInvoiceAllocationListQuery;
 use erp_finance::entity::payable::{PayableSourceType, PurchaseInvoiceAllocation};
-use erp_finance::repository::{PayableExt, PurchaseInvoiceAllocationFilter, ReceivableExt};
+use erp_finance::repository::PurchaseInvoiceAllocationFilter;
+use erp_finance::repository::authorization::FundsRoot;
+use erp_finance::repository::projections::allocation::{
+    invoice_header_stages, page_projection, summary_projection,
+};
 use mongodb::Database;
 use mongodb::bson::{Document, doc};
 use persistence_core::{Executor, QueryFilter};
@@ -16,7 +18,7 @@ use super::super::rows::{FundsSummaryView, build_summary, zero_amount};
 use super::super::{FundsAuthorization, FundsLinkedCondition};
 use super::invoice_sources::purchase_stages;
 use super::invoice_summary::InvoiceShare;
-use super::{aggregate, page_only_facet};
+use super::page_only_facet;
 use crate::Result;
 
 /// 一拍最终授权分配；第二拍只装载相同口径的完整轻量版本。
@@ -151,8 +153,7 @@ pub(in crate::finance::funds_scope) async fn allocation_snapshot(
             doc! { "$limit": 10000 },
             doc! { "$project": projection },
         ]);
-        let collection = db.collection::<Document>(<Database as PayableExt>::PURCHASE_INVOICE_ALLOCATIONS);
-        let versions = aggregate(collection.clone(), pipeline, executor).await?;
+        let versions = FundsRoot::InvoiceAllocation.project(db, pipeline, executor).await?;
         let mut snapshot = AllocationSnapshot { versions, ..Default::default() };
         snapshot.ensure_bounded()?;
 
@@ -167,7 +168,7 @@ pub(in crate::finance::funds_scope) async fn allocation_snapshot(
                 doc! { "$limit": 10000 },
                 doc! { "$project": summary_projection() },
             ]);
-            snapshot.summary = aggregate(collection, summary, executor).await?;
+            snapshot.summary = FundsRoot::InvoiceAllocation.project(db, summary, executor).await?;
         }
         Ok(snapshot)
     }
@@ -187,12 +188,7 @@ async fn allocation_page(
     executor: &mut dyn Executor,
 ) -> Result<AllocationSnapshot> {
     pipeline.push(page_only_facet(query.paging.page, query.paging.page_size, sort, page_projection()));
-    let mut result = aggregate(
-        db.collection::<Document>(<Database as PayableExt>::PURCHASE_INVOICE_ALLOCATIONS),
-        pipeline,
-        executor,
-    )
-    .await?;
+    let mut result = FundsRoot::InvoiceAllocation.project(db, pipeline, executor).await?;
     result.pop().ok_or_else(crate::errors::allocation_page_projection_missing)
 }
 
@@ -226,42 +222,12 @@ fn allocation_pipeline(
     pipeline
 }
 
-// 组装进项发票分配的聚合管道时，票号与收票经办人取当前登记发票，缺失发票保留原空票号语义。
-fn invoice_header_stages() -> Vec<Document> {
-    vec![
-        doc! { "$lookup": { "from": <Database as ReceivableExt>::INVOICES,
-        "let": { "invoice_id": "$invoice_id" }, "pipeline": [
-            { "$match": { "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
-                "$expr": { "$eq": ["$id", "$$invoice_id"] } } },
-            { "$project": { "_id": 0, "id": 1, "created_by": 1, "invoice_no": 1 } },
-        ], "as": "_invoice" } },
-        doc! { "$set": { "_invoice": { "$arrayElemAt": ["$_invoice", 0] } } },
-    ]
-}
-
-// 组装进项发票分配的聚合管道时，页面只携带当前分配实体、票号与已授权来源单号，保留原解码校验。
-fn page_projection() -> Document {
-    doc! { "_id": 0, "invoice_no": { "$ifNull": ["$_invoice.invoice_no", null] },
-    "source_document_no": { "$ifNull": ["$_source.document_no", null] }, "item": {
-        "id": "$id", "version": "$version", "created_at": "$created_at", "updated_at": "$updated_at",
-        "deleted_at": "$deleted_at", "invoice_id": "$invoice_id", "payable_account_id": "$payable_account_id",
-        "allocation_seq": "$allocation_seq", "allocation_action": "$allocation_action",
-        "allocated_gross_amount": "$allocated_gross_amount", "allocated_net_amount": "$allocated_net_amount",
-        "allocated_tax_amount": "$allocated_tax_amount", "reverses_allocation_id": "$reverses_allocation_id",
-    } }
-}
-
-// 汇总进项发票分配时，完整金额流只保留原求和必须字段，不传输全量分配实体。
-fn summary_projection() -> Document {
-    doc! { "_id": 0, "id": 1, "order": 1, "owner": { "$ifNull": ["$_source.owner_user_id", null] },
-    "allocated_gross_amount": 1, "allocation_action": 1, "source_type": "$_account.source_type" }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::hash_map::DefaultHasher;
 
     use erp_finance::dto::payable::PurchaseInvoiceAllocationListParams;
+    use erp_finance::repository::{PayableExt, ReceivableExt};
 
     use super::super::tests::authorization;
     use super::*;

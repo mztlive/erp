@@ -4,7 +4,6 @@ mod allocation;
 mod authorization;
 mod cost;
 pub use cost::{CostReadAction, CostReadScope, CostVisibility};
-mod guard;
 mod invoice;
 mod invoice_files;
 mod invoice_rows;
@@ -25,7 +24,6 @@ mod request;
 mod request_invoices;
 mod rows;
 mod source_authorization;
-mod source_read;
 pub use authorization::{
     FundsAccess, FundsAuthorization, FundsLinkedCondition, FundsLinkedFacts, FundsReadContext,
     FundsScopedResult, ensure_page, ensure_version, matches_linked_condition, scope_version,
@@ -42,5 +40,3 @@ pub use rows::{
 
 mod allocation_source;
 pub use allocation_source::{AllocationSource, AllocationSourceKind};
-pub use repository::management::FinancialFacts;
-pub use repository::mapping::FundsMapping;

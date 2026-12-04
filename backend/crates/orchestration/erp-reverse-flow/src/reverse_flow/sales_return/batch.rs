@@ -11,7 +11,7 @@ use erp_core::ids::{PurchaseOrderId, SalesReturnCaseId};
 use erp_read_fulfillment::fulfillment_center::purchase_source::resolve_lines_purchase_sources;
 use erp_read_returns::returns_center::ReturnsReadService;
 use erp_read_returns::returns_center::dto::BatchCreateSalesReturnCasesView;
-use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
+use erp_read_sales::sales_money_progress;
 use erp_returns::dto::{BatchCreateSalesReturnCasesRequest, CreateSalesReturnCaseRequest};
 use erp_returns::entity::command_receipt::SalesReturnCaseBatchResult;
 use erp_returns::entity::returns::{SalesReturnCase, SalesReturnLine};
@@ -253,15 +253,10 @@ impl ReturnsProcess {
             )
             .await?;
         }
-        update_sales_order_money_progress(
-            &self.db,
-            &SalesMoneyProgressReader::new(self.db.clone()),
-            executor,
-            &order.base.id.clone().into(),
-            actor.id().to_owned(),
-            None,
-        )
-        .await?;
+        let money_progress =
+            sales_money_progress::load(&self.db, &order.base.id.clone().into(), executor).await?;
+        update_sales_order_money_progress(&self.db, money_progress, actor.id().to_owned(), None, executor)
+            .await?;
         Ok(())
     }
 

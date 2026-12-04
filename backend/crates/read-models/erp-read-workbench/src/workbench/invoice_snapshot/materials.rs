@@ -1,7 +1,5 @@
 //! 开票审批唯一来源的当前生效销售资料，不改写历史申请快照。
-
 use application_core::AuditActor;
-use erp_sales::ports::materials::RevisionMaterialsReader;
 use erp_workflow::WorkflowAuthorizationPort;
 use erp_workflow::entity::approval_integration::ApprovalMaterialFile;
 use erp_workflow::entity::approval_integration::display_snapshot::ApprovalRelatedSalesSnapshot;
@@ -17,6 +15,7 @@ use super::source;
 use crate::Result;
 use crate::workbench::approval_materials::related_sales::material_unavailable;
 use crate::workbench::approval_source_sales::{ApprovalSourceSalesOrder, sources};
+use crate::workbench::sales_materials::revision_materials;
 
 /// 当前生效版本的完整单据和受限附件目录，明确独立于提交快照。
 #[derive(Debug, Serialize)]
@@ -58,13 +57,12 @@ fn reference(
 pub(in crate::workbench) async fn optional_sales_basis(
     db: &Database,
     materials: &ApprovalMaterialsView,
-    revision_materials: RevisionMaterialsReader,
     executor: &mut dyn Executor,
 ) -> Result<(Option<InvoiceSalesBasis>, Option<String>)> {
     if materials.document_type != "sales_invoice_request" {
         return Ok((None, None));
     }
-    match sales_basis(db, materials, revision_materials, executor).await {
+    match sales_basis(db, materials, executor).await {
         Ok(basis) => Ok((Some(basis), None)),
         Err(error) => {
             material_unavailable(error)?;
@@ -84,7 +82,6 @@ pub(in crate::workbench) async fn optional_sales_basis(
 pub(crate) async fn sales_basis(
     db: &Database,
     materials: &ApprovalMaterialsView,
-    revision_materials: RevisionMaterialsReader,
     executor: &mut dyn Executor,
 ) -> Result<InvoiceSalesBasis> {
     let (request, _) = source::bound_request(db, materials, executor).await?;
@@ -129,7 +126,6 @@ pub async fn invoice_sales_reference<A: WorkflowAuthorizationPort>(
     instance_id: &str,
     revision_id: &str,
     file_id: &str,
-    revision_materials: RevisionMaterialsReader,
 ) -> Result<ApprovalMaterialFile> {
     let (db, runtime, actor) = (db.clone(), runtime.clone(), actor.clone());
     let (instance_id, revision_id, file_id) =
@@ -139,7 +135,7 @@ pub async fn invoice_sales_reference<A: WorkflowAuthorizationPort>(
         .with_transaction(move |executor| {
             Box::pin(async move {
                 let materials = runtime.materials_with(&actor, &instance_id, executor).await?;
-                let basis = sales_basis(&db, &materials, revision_materials, executor).await?;
+                let basis = sales_basis(&db, &materials, executor).await?;
                 reference(&basis.source.revision_id, &basis.files, &revision_id, &file_id)
             })
         })

@@ -340,11 +340,7 @@ mod authorization_tests {
             sales_review::SALES_CHANGE_ORDER_VOID,
         ] {
             let result = load_change_snapshot(
-                &SalesChangeReadService::new(
-                    db.clone(),
-                    authorization.clone(),
-                    crate::sales_center::unused_coverage(),
-                ),
+                &SalesChangeReadService::new(db.clone(), authorization.clone()),
                 &actor,
                 "change",
                 &entry,

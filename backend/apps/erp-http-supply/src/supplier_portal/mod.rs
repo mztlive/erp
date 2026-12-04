@@ -4,13 +4,11 @@ mod asset_pdf;
 pub mod assets;
 pub mod auth;
 pub mod read;
-mod read_authorization;
 pub mod write;
-
-use erp_supplier_catalog::supplier_portal::SupplierPortalProcess;
 
 use erp_app::http::state::HttpState;
 use erp_app::wiring::catalog_services;
+use erp_supplier_catalog::supplier_portal::SupplierPortalProcess;
 
 fn process(state: &HttpState) -> SupplierPortalProcess {
     SupplierPortalProcess::new(

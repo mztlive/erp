@@ -1,8 +1,9 @@
 //! 同次资金查询生成的完整对象存在性计划。
 use std::sync::Arc;
 
+use erp_finance::repository::authorization::FundsRoot;
 use erp_identity::CompiledAccess;
-use mongodb::bson::{Bson, Document, doc};
+use mongodb::bson::Document;
 use persistence_core::Executor;
 
 /// 完整金额资格只消费统一服务给出的完整对象计划。
@@ -30,17 +31,7 @@ impl WholeAccess {
     // 失败边界：
     // 无完整计划时固定false。
     pub(crate) fn stages(&self) -> Vec<Document> {
-        let Some(access) = &self.access else {
-            return membership_stages(Vec::new());
-        };
-        let Ok(stages) = access.whole_stages() else {
-            return membership_stages(Vec::new());
-        };
-
-        let alias = "__funds_whole_view";
-        let mut pipeline = vec![root_lookup(&access.model().collection, alias, stages.to_vec())];
-        pipeline.extend(membership_stages(vec![alias.into()]));
-        pipeline
+        FundsRoot::whole_stages(self.access.as_deref())
     }
     // 核对资金整单授权边界时，检查共享根凭证的执行边界及有效期。
     //
@@ -73,40 +64,11 @@ impl WholeAccess {
         self.access.as_ref().map_or_else(|| "empty-whole".into(), |access| access.version())
     }
 }
-const SOURCE_FIELDS: [&str; 3] = ["__funds_sales_ids", "__funds_purchase_ids", "__funds_settlement_ids"];
-// 组装资金整单授权的聚合管道时，关联只读取同一个实际根，恢复的预投影变量不能改变根的业务身份。
-fn root_lookup(collection: &str, alias: &str, authorized: Vec<Document>) -> Document {
-    let mut bindings = doc! { "root_id": "$id", "sources_valid": "$__funds_sources_valid" };
-    let mut fields = doc! { "__funds_sources_valid": "$$sources_valid" };
-    for (index, field) in SOURCE_FIELDS.iter().enumerate() {
-        let variable = format!("source_ids_{index}");
-        bindings.insert(&variable, format!("${field}"));
-        fields.insert(*field, format!("$${variable}"));
-    }
-
-    let mut pipeline =
-        vec![doc! { "$match": { "$expr": { "$eq": ["$id", "$$root_id"] } } }, doc! { "$set": fields }];
-    pipeline.extend(authorized);
-    doc! { "$lookup": { "from": collection, "let": bindings, "pipeline": pipeline, "as": alias } }
-}
-
-// 组装资金整单授权的聚合管道时，合并已经通过 identity 的只读视图会员结果，不重新解释来源或人员范围。
-fn membership_stages(aliases: Vec<String>) -> Vec<Document> {
-    let conditions = aliases
-        .iter()
-        .map(|alias| Bson::Document(doc! { "$gt": [{ "$size": format!("${alias}") }, 0] }))
-        .collect::<Vec<_>>();
-    let mut stages = vec![
-        doc! { "$set": { "scope_whole": if conditions.is_empty() { Bson::Boolean(false) } else { Bson::Document(doc! { "$or": conditions }) } } },
-    ];
-    if !aliases.is_empty() {
-        stages.push(doc! { "$unset": aliases });
-    }
-    stages
-}
 
 #[cfg(test)]
 mod tests {
+    use mongodb::bson::doc;
+
     use super::*;
     #[test]
     fn missing_whole_qualification_denies_full_amount() {

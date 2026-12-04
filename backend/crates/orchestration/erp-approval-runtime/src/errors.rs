@@ -1,7 +1,7 @@
 //! 应用边界拥有的错误类型；领域错误载荷与命令恢复分类保持冻结合同。
 
 pub(crate) mod formatting;
-pub(crate) mod frozen_materials;
+pub(crate) mod freeze;
 
 pub(crate) mod messages;
 

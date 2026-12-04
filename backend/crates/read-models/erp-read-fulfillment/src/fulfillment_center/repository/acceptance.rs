@@ -1,13 +1,12 @@
 //! 验收业务筛选与来源销售完整授权在数据库内求交。
 use application_core::{SortDir, normalize_paging};
 use erp_fulfillment::dto::{CustomerAcceptanceListParams, CustomerAcceptanceView, PageView};
-use erp_fulfillment::repository::FulfillmentExt;
-use erp_fulfillment::repository::fulfillment::{CustomerAcceptanceFilter, CustomerAcceptanceRow};
+use erp_fulfillment::repository::fulfillment::{
+    CustomerAcceptanceFilter, CustomerAcceptanceRow, acceptance_scope,
+};
 use erp_sales::repository::sales_order::scope::SalesReadScope;
 use mongodb::Database;
-use mongodb::bson::{Document, doc};
-use persistence_core::{Executor, Pagination, QueryFilter, aggregate};
-use serde::Deserialize;
+use persistence_core::Executor;
 use validator::Validate;
 
 use crate::Result;
@@ -29,16 +28,11 @@ pub(crate) async fn acceptance_list(
     let filter = acceptance_filter(params)?;
     scope.ensure_current(executor)?;
 
-    let prefix = acceptance_prefix(&filter, scope.related_stages("sales_order_id"));
-    let collection = db.collection::<CustomerAcceptanceRow>(Database::CUSTOMER_ACCEPTANCES);
-    let rows = aggregate::rows(&collection, page_pipeline(prefix.clone(), &filter)?, executor).await?;
-    let total = aggregate::count(&collection, doc! {}, prefix, executor).await?;
-
+    let page = acceptance_scope::page(db, &filter, scope.related_stages("sales_order_id"), executor).await?;
     scope.ensure_current(executor)?;
-    let total = i64::try_from(total).map_err(|_| crate::errors::acceptance_total_limit())?;
     Ok(PageView {
-        items: rows.into_iter().map(acceptance_view).collect(),
-        total,
+        items: page.items.into_iter().map(acceptance_view).collect(),
+        total: page.total,
         page: filter.page,
         page_size: filter.page_size,
     })
@@ -59,28 +53,10 @@ pub(crate) async fn acceptance_identity(
     executor: &mut dyn Executor,
 ) -> Result<Option<String>> {
     scope.ensure_current(executor)?;
-    let identities = aggregate::rows(
-        &db.collection::<AcceptanceIdentity>(Database::CUSTOMER_ACCEPTANCES),
-        acceptance_identity_pipeline(id, scope),
-        executor,
-    )
-    .await?;
+    let identity =
+        acceptance_scope::identity(db, id, scope.related_stages("sales_order_id"), executor).await?;
     scope.ensure_current(executor)?;
-    Ok(identities.into_iter().next().map(|identity| identity.id))
-}
-
-/// 只在来源对象授权命中后交付验收身份，不携带验收业务字段。
-#[derive(Deserialize)]
-struct AcceptanceIdentity {
-    id: String,
-}
-
-// 组装客户验收列表的聚合管道时，绑定精确验收身份及真实来源，完整授权先于身份投影。
-fn acceptance_identity_pipeline(id: &str, scope: &SalesReadScope) -> Vec<Document> {
-    let mut pipeline = vec![doc! { "$match": { "id": id, "deleted_at": 0_i64 } }];
-    pipeline.extend(scope.related_stages("sales_order_id"));
-    pipeline.extend([doc! { "$limit": 1 }, doc! { "$project": { "_id": 0, "id": 1 } }]);
-    pipeline
+    Ok(identity)
 }
 
 fn acceptance_filter(params: &CustomerAcceptanceListParams) -> Result<CustomerAcceptanceFilter> {
@@ -100,23 +76,6 @@ fn acceptance_filter(params: &CustomerAcceptanceListParams) -> Result<CustomerAc
         sort_by: Some(paging.sort_by.into()),
         sort_ascending: matches!(paging.sort_dir, SortDir::Asc),
     })
-}
-
-fn acceptance_prefix(filter: &CustomerAcceptanceFilter, authorization: Vec<Document>) -> Vec<Document> {
-    let mut pipeline = vec![doc! { "$match": filter.to_doc() }];
-    pipeline.extend(authorization);
-    pipeline
-}
-
-fn page_pipeline(mut prefix: Vec<Document>, filter: &CustomerAcceptanceFilter) -> Result<Vec<Document>> {
-    let skip = i64::try_from(filter.skip()).map_err(|_| crate::errors::acceptance_page_offset_limit())?;
-    prefix.extend([
-        doc! { "$sort": { filter.sort_by.as_deref().unwrap_or("created_at"): if filter.sort_ascending {1} else {-1} } },
-        doc! { "$skip": skip },
-        doc! { "$limit": filter.limit() },
-        doc! { "$project": CustomerAcceptanceRow::projection() },
-    ]);
-    Ok(prefix)
 }
 
 fn acceptance_view(row: CustomerAcceptanceRow) -> CustomerAcceptanceView {
@@ -146,14 +105,14 @@ mod tests {
     use erp_permissions::sales_order as sales_order_permissions;
     use erp_sales::repository::sales_order::authorization::SalesMapping;
     use erp_sales::service::sales_order::access::SalesAccess;
-    use mongodb::bson::{Bson, deserialize_from_document};
+    use mongodb::bson::{Bson, deserialize_from_document, doc};
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
 
     // 验证客户验收列表：成功编译的详情凭证只连接当前验收的真实销售来源，授权后仅投影身份。
     #[tokio::test]
-    async fn acceptance_identity_applies_complete_detail_authorization_before_projection() {
+    async fn acceptance_detail_correlates_complete_authorization_to_sales_source() {
         let client =
             mongodb::Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1").await.unwrap();
         let db = client.database("acceptance_query");
@@ -183,12 +142,8 @@ mod tests {
             .await
             .unwrap();
 
-        let pipeline = acceptance_identity_pipeline("acceptance", &scope);
-        assert_eq!(pipeline[0], doc! { "$match": { "id": "acceptance", "deleted_at": 0_i64 } });
-        assert_eq!(&pipeline[1..pipeline.len() - 2], scope.related_stages("sales_order_id").as_slice());
-        assert_eq!(pipeline.last(), Some(&doc! { "$project": { "_id": 0, "id": 1 } }));
-
-        let lookup = pipeline[1].get_document("$lookup").unwrap();
+        let source_stages = scope.related_stages("sales_order_id");
+        let lookup = source_stages[0].get_document("$lookup").unwrap();
         assert_eq!(lookup.get_document("let").unwrap(), &doc! { "sales_source_id": "$sales_order_id" });
         let source = lookup.get_array("pipeline").unwrap();
         let authorization: Vec<_> = scope.stages().into_iter().map(Bson::Document).collect();
@@ -204,25 +159,6 @@ mod tests {
             sort_by: Some("accepted_at".into()),
             sort_dir: Some("asc".into()),
         }
-    }
-
-    #[test]
-    fn acceptance_query_filters_actual_source_before_authorization_and_pagination() {
-        let filter = acceptance_filter(&params()).unwrap();
-        let authorization = vec![doc! {"$match": {"authorized_source": true}}];
-        let prefix = acceptance_prefix(&filter, authorization.clone());
-
-        assert_eq!(
-            prefix[0],
-            doc! { "$match": { "deleted_at": 0_i64, "sales_order_id": "sales-one", "status": "POSTED" } }
-        );
-        assert_eq!(&prefix[1..], authorization.as_slice());
-
-        let page = page_pipeline(prefix.clone(), &filter).unwrap();
-        assert_eq!(&page[..prefix.len()], prefix.as_slice());
-        assert_eq!(page[page.len() - 3], doc! { "$skip": 20_i64 });
-        assert_eq!(page[page.len() - 2], doc! { "$limit": 20_i64 });
-        assert_eq!(page.last().unwrap(), &doc! { "$project": CustomerAcceptanceRow::projection() });
     }
 
     #[test]

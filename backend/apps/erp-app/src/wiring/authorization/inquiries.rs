@@ -1,10 +1,10 @@
 //! 询价和导入预览的事实及静态查询实现绑定。
 use erp_identity::Result;
-use erp_order_to_cash::authorization_bindings::{
-    inquiry_facts, inquiry_mapping, procurement_facts, procurement_mapping,
-};
+use erp_sales::repository::sales_inquiry::authorization::{inquiry_facts, inquiry_mapping};
+mod procurement;
 use erp_permissions::{internal, resources, sales_inquiry};
 use mongodb::Database;
+use procurement::{procurement_facts, procurement_mapping};
 
 use super::{FactsBindings, MappingBindings};
 

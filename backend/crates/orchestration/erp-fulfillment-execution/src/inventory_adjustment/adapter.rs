@@ -10,13 +10,11 @@ use erp_workflow::entity::approval_integration::{
 };
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
-use erp_workflow::service::approval::business_adapter::{
-    AdapterReadScope, ApprovalAdapterSpec, adapter_spec_of, ensure_adapter_spec_complete,
-};
+use erp_workflow::service::approval::business_adapter::AdapterReadScope;
 use erp_workflow::service::approval::policy::{
-    ApprovalDomainAction, ApprovalSubjectSnapshotField, ApprovalSubjectVersionSource, OwnerOrganizationSource,
+    ApprovalDomainAction, ApprovalSubjectVersionSource, OwnerOrganizationSource,
 };
-use erp_workflow::service::approval::process_kind::process_kind_of;
+use erp_workflow::service::approval::stock_adjustment::stock_adjustment_spec;
 
 use crate::{Error, Result};
 
@@ -65,27 +63,7 @@ pub struct StockAdjustmentAdapter {
 
 /// 装配库存调整单的审批适配器，启动、通过和撤回时按已登记的动作分派。政策缺失或动作重复时拒绝装配。
 pub fn stock_adjustment_adapter() -> Result<StockAdjustmentAdapter> {
-    let spec = adapter_spec_of(DocumentType::StockAdjustment)?;
-    ensure_adapter_spec_complete(&spec)?;
-    adapter_from_spec(spec)
-}
-
-// 由政策规格填充显式 Adapter 字段。字段与合同签署值不一致时返回错误。
-fn adapter_from_spec(spec: ApprovalAdapterSpec) -> Result<StockAdjustmentAdapter> {
-    if spec.document_type != DocumentType::StockAdjustment
-        || spec.process_kind != process_kind_of(DocumentType::StockAdjustment)
-        || spec.subject_version_source != ApprovalSubjectVersionSource::EntityApprovalSubjectVersion
-        || spec.on_approval_start != ApprovalDomainAction::StockAdjustmentSubmit
-        || spec.on_final_approve != ApprovalDomainAction::StockAdjustmentPost
-        || spec.cancel_action != ApprovalDomainAction::StockAdjustmentCancelApproval
-        || spec.owner_role.as_str() != "stock_adjustment_approver"
-        || spec.owner_organization_source != OwnerOrganizationSource::SubjectSnapshotResponsibleOrgId
-        || spec.read_scope != AdapterReadScope::DocumentOrganizationAndCreator
-        || !spec.subject_snapshot_fields.contains(&ApprovalSubjectSnapshotField::TotalQuantity)
-    {
-        return Err(crate::errors::messages::inventory_adjustment::inventory_approval_failed());
-    }
-
+    let spec = stock_adjustment_spec()?;
     Ok(StockAdjustmentAdapter {
         document_type: spec.document_type,
         process_kind: spec.process_kind,

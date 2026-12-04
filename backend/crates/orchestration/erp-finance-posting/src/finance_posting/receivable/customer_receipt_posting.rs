@@ -17,7 +17,7 @@ use erp_finance::service::receivable::receipt_capacity::release_receipt;
 use erp_identity::AccessTarget;
 use erp_permissions::receivable;
 use erp_read_finance::finance::dto::CustomerReceiptView;
-use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
+use erp_read_sales::sales_money_progress;
 use erp_sales::service::sales_order::progress::update_sales_order_money_progress;
 use erp_workflow::DocumentRegistryExt;
 use erp_workflow::entity::approval_integration::ApprovalSubjectSnapshotPayload;
@@ -178,15 +178,9 @@ pub async fn post_customer_receipt_apply(
     sales_order_ids.sort();
     sales_order_ids.dedup();
     for sales_order_id in sales_order_ids {
-        update_sales_order_money_progress(
-            db,
-            &SalesMoneyProgressReader::new(db.clone()),
-            executor,
-            &SalesOrderId::new(sales_order_id),
-            actor_id.clone(),
-            None,
-        )
-        .await?;
+        let money_progress =
+            sales_money_progress::load(db, &SalesOrderId::new(sales_order_id), executor).await?;
+        update_sales_order_money_progress(db, money_progress, actor_id.clone(), None, executor).await?;
     }
     Ok(())
 }

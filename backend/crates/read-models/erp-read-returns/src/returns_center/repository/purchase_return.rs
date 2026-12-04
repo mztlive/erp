@@ -1,15 +1,12 @@
 //! 采购退货沿实际采购来源执行完整统一授权，分页和版本上限共享同一条件。
 
 use erp_procurement::repository::purchase_order::scope::PurchaseReadScope;
-use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::returns::{
-    PurchaseReturnOrderFilter, PurchaseReturnOrderRow, PurchaseReturnVersion,
+    PurchaseReturnOrderFilter, PurchaseReturnOrderRow, PurchaseReturnVersion, purchase_scope,
 };
 use mongodb::Database;
-use mongodb::bson::{Document, doc};
-use mongodb::options::FindOptions;
-use persistence_core::{Executor, PageResult, Pagination, QueryFilter, aggregate};
-use serde::Deserialize;
+use mongodb::bson::doc;
+use persistence_core::{Executor, PageResult, QueryFilter};
 
 use crate::Result;
 
@@ -28,16 +25,15 @@ pub(in crate::returns_center) async fn search(
     executor: &mut dyn Executor,
 ) -> Result<PageResult<PurchaseReturnOrderRow>> {
     scope.ensure_current(executor)?;
-
-    let collection = db.collection::<PurchaseReturnOrderRow>(Database::PURCHASE_RETURN_ORDERS);
-    let stages = scope.related_stages(filter.to_doc(), "$purchase_order_id");
-    let items =
-        aggregate::find(&collection, filter.to_doc(), page_options(filter), stages.clone(), executor).await?;
-    let total = aggregate::count(&collection, filter.to_doc(), stages, executor).await?;
-
+    let result = purchase_scope::search(
+        db,
+        filter,
+        scope.related_stages(filter.to_doc(), "$purchase_order_id"),
+        executor,
+    )
+    .await?;
     scope.ensure_current(executor)?;
-    let total = i64::try_from(total).map_err(|_| crate::errors::purchase_return_total_overflow())?;
-    Ok(PageResult { items, total })
+    Ok(result)
 }
 
 // 处理采购退货时，仅对业务筛选与来源授权的交集应用退货版本数量上限。
@@ -55,20 +51,15 @@ pub(in crate::returns_center) async fn versions(
     executor: &mut dyn Executor,
 ) -> Result<Vec<PurchaseReturnVersion>> {
     scope.ensure_current(executor)?;
-    let rows = aggregate::find(
-        &db.collection::<PurchaseReturnVersion>(Database::PURCHASE_RETURN_ORDERS),
-        filter.to_doc(),
-        FindOptions::builder()
-            .projection(doc! { "id": 1, "version": 1 })
-            .sort(doc! { "id": 1 })
-            .limit(10001)
-            .build(),
+    let result = purchase_scope::versions(
+        db,
+        filter,
         scope.related_stages(filter.to_doc(), "$purchase_order_id"),
         executor,
     )
     .await?;
     scope.ensure_current(executor)?;
-    Ok(rows)
+    Ok(result)
 }
 
 // 处理采购退货时，仅给出已通过实际采购来源完整授权的退货身份及来源身份。
@@ -86,54 +77,14 @@ pub(in crate::returns_center) async fn identity(
     executor: &mut dyn Executor,
 ) -> Result<Option<(String, String)>> {
     scope.ensure_current(executor)?;
-    let identities = aggregate::rows(
-        &db.collection::<PurchaseReturnSource>(Database::PURCHASE_RETURN_ORDERS),
-        purchase_return_identity_pipeline(id, scope),
+    let result = purchase_scope::identity(
+        db,
+        scope.related_stages(doc! { "id": id, "deleted_at": 0_i64 }, "$purchase_order_id"),
         executor,
     )
     .await?;
     scope.ensure_current(executor)?;
-    Ok(identities.into_iter().next().map(|identity| (identity.id, identity.purchase_order_id)))
-}
-
-/// 在来源授权后的最小投影中交付退货身份及其实际采购来源。
-#[derive(Deserialize)]
-struct PurchaseReturnSource {
-    id: String,
-    purchase_order_id: String,
-}
-
-// 组装采购退货的聚合管道时，业务详情读取前只读取已命中完整来源授权的退货身份与来源身份。
-fn purchase_return_identity_pipeline(id: &str, scope: &PurchaseReadScope) -> Vec<Document> {
-    let mut pipeline = scope.related_stages(doc! { "id": id, "deleted_at": 0_i64 }, "$purchase_order_id");
-    pipeline
-        .extend([doc! { "$limit": 1 }, doc! { "$project": { "_id": 0, "id": 1, "purchase_order_id": 1 } }]);
-    pipeline
-}
-
-// 处理采购退货时，保持退货列表既有字段投影、排序白名单及稳定次键。
-fn page_options(filter: &PurchaseReturnOrderFilter) -> FindOptions {
-    let direction = if filter.sort_ascending { 1 } else { -1 };
-    let field = filter
-        .sort_by
-        .as_deref()
-        .filter(|field| ["purchase_return_no", "created_at"].contains(field))
-        .unwrap_or("created_at");
-    FindOptions::builder()
-        .sort(doc! { field: direction, "id": direction })
-        .skip(filter.skip())
-        .limit(filter.limit())
-        .projection(projection())
-        .build()
-}
-
-fn projection() -> Document {
-    doc! {
-        "id": 1, "status": 1, "current_revision_id": 1, "created_by": 1, "updated_by": 1,
-        "purchase_return_no": 1, "purchase_order_id": 1, "sales_return_case_id": 1,
-        "return_mode": 1, "void_reason": 1, "outbound_note": 1, "completion_note": 1,
-        "version": 1, "created_at": 1,
-    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -155,7 +106,7 @@ mod tests {
 
     // 验证采购退货：成功编译的详情凭证必须绑定实际来源，授权完成后只交付身份投影。
     #[tokio::test]
-    async fn purchase_return_identity_applies_complete_source_authorization_before_projection() {
+    async fn purchase_return_detail_correlates_complete_authorization_to_purchase_source() {
         let client =
             mongodb::Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1").await.unwrap();
         let db = client.database("purchase_return_identity");
@@ -179,42 +130,14 @@ mod tests {
             .await
             .unwrap();
 
-        let pipeline = purchase_return_identity_pipeline("return", &scope);
+        let pipeline =
+            scope.related_stages(doc! { "id": "return", "deleted_at": 0_i64 }, "$purchase_order_id");
         assert_eq!(pipeline[0], doc! { "$match": { "id": "return", "deleted_at": 0_i64 } });
-        assert_eq!(
-            pipeline.last(),
-            Some(&doc! { "$project": { "_id": 0, "id": 1, "purchase_order_id": 1 } })
-        );
-
         let lookup = pipeline[1].get_document("$lookup").unwrap();
         assert_eq!(lookup.get_document("let").unwrap(), &doc! { "source_id": "$purchase_order_id" });
         let source = lookup.get_array("pipeline").unwrap();
         let authorization: Vec<_> = scope.stages().iter().cloned().map(Bson::Document).collect();
         assert_eq!(&source[1..1 + authorization.len()], authorization.as_slice());
         assert_eq!(pipeline[2], doc! { "$match": { "__authorized_purchase_source.0": { "$exists": true } } });
-    }
-
-    #[test]
-    fn options_preserve_requested_page_stable_sort_and_projection() {
-        let options = page_options(&PurchaseReturnOrderFilter {
-            page: 3,
-            page_size: 5,
-            sort_by: Some("purchase_return_no".into()),
-            sort_ascending: true,
-            ..Default::default()
-        });
-        assert_eq!(options.sort, Some(doc! { "purchase_return_no": 1, "id": 1 }));
-        assert_eq!(options.skip, Some(10));
-        assert_eq!(options.limit, Some(5));
-        assert_eq!(options.projection.unwrap().get_i32("purchase_order_id").unwrap(), 1);
-    }
-
-    #[test]
-    fn options_reject_unknown_sort_fields() {
-        let options = page_options(&PurchaseReturnOrderFilter {
-            sort_by: Some("arbitrary_field".into()),
-            ..Default::default()
-        });
-        assert_eq!(options.sort, Some(doc! { "created_at": -1, "id": -1 }));
     }
 }

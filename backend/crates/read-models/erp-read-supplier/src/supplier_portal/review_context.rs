@@ -12,11 +12,12 @@ use erp_supply::SupplierOfferingExt;
 use erp_supply::dto::supplier_offering::SupplierOfferingTermsWrite;
 use erp_supply::entity::supplier_offering::{SupplierOffering, SupplierOfferingRevision};
 use erp_supply::portal::{PortalOfferingService, PortalSupplyExt};
+use erp_supply::repository::supplier_offering::active::existing_offerings;
 use persistence_core::{Executor, Transactional};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::repository::review_context::{existing_offerings, pending_applications};
+use super::repository::review_context::pending_applications;
 use super::{PortalApplicationView, SupplierPortalReadService};
 use crate::{Result, errors};
 

@@ -35,28 +35,6 @@ pub(crate) fn funds_record_scope_mismatch() -> Error {
     Error::Forbidden("资金记录与采购、付款主体或供应商归属不一致".into())
 }
 
-pub(crate) fn payment_purchase_revision_mismatch() -> Error {
-    Error::ConflictError("付款申请采购版本与来源单不匹配".into())
-}
-
-pub(crate) fn payment_purchase_subject_mismatch() -> Error {
-    Error::ConflictError("付款申请采购主体与精确销售来源不一致".into())
-}
-
-pub(crate) fn payment_request_source_paused() -> Error {
-    Error::ConflictError(
-        "来源销售已减少本采购的商品数量或移除商品，请先让采购经办人处理采购变更，再提交付款申请".into(),
-    )
-}
-
-pub(crate) fn payment_source_sales_order_missing() -> Error {
-    Error::ConflictError("付款申请来源销售单不存在".into())
-}
-
-pub(crate) fn payment_source_sales_revision_missing() -> Error {
-    Error::ConflictError("付款申请来源销售版本不存在".into())
-}
-
 pub(crate) fn posted_receipt_without_purchase_line() -> Error {
     Error::BusinessLogicError("已过账收货存在未定位的采购版本行，请核对原记录".into())
 }

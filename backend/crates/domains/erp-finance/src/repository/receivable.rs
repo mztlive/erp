@@ -67,3 +67,5 @@ pub use money_progress::ReceivableAccountMoneyProgressExt;
 
 mod invoice_request;
 pub use invoice_request::SalesInvoiceRequestRepositoryExt;
+
+mod sales_receipt_ids;

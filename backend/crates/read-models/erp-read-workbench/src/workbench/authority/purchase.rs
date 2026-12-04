@@ -22,31 +22,6 @@ struct PurchaseReviewDisplay {
 }
 
 impl super::WorkItemFactsReader {
-    // 为采购工作项事实取数时，读取采购单身份，以及按提交覆盖的往来方与影响。
-    //
-    // 调用参数：
-    // * `keys` - 本批对象键。
-    // * `facts` - 输出事实表。
-    //
-    // 没有采购单时不写入。成功时按单写入事实，当前提交的往来方与影响同时落到对象级字段。
-    //
-    // 采购单、提交或提交行读取失败时返回错误。
-    pub(in crate::workbench) async fn load_purchase_order_facts(
-        &self,
-        keys: &HashSet<(ObjectKind, String)>,
-        facts: &mut ObjectFactMap,
-        executor: &mut dyn Executor,
-    ) -> Result<()> {
-        let orders = self.purchase_orders_for_keys(keys, executor).await?;
-        if orders.is_empty() {
-            return Ok(());
-        }
-
-        let displays = self.purchase_review_displays(&orders, executor).await?;
-        insert_purchase_order_facts(facts, &orders, &displays);
-        Ok(())
-    }
-
     // 定位采购工作项事实关联时，按对象键批量读取采购单。
     //
     // 调用参数：
@@ -63,16 +38,6 @@ impl super::WorkItemFactsReader {
             return Ok(Vec::new());
         }
         self.read_purchase_orders(&ids, executor).await
-    }
-
-    async fn purchase_review_displays(
-        &self,
-        orders: &[PurchaseOrder],
-        executor: &mut dyn Executor,
-    ) -> Result<HashMap<String, PurchaseReviewDisplay>> {
-        let submissions = self.purchase_submissions_for_orders(orders, executor).await?;
-        let line_counts = self.purchase_submission_line_counts(&submissions, executor).await?;
-        Ok(assemble_purchase_review_displays(&submissions, &line_counts))
     }
 
     // 处理采购工作项事实的版本事实时，读取本批采购单的全部提交，避免按单 N+1。
@@ -97,13 +62,6 @@ impl super::WorkItemFactsReader {
             .await?)
     }
 
-    async fn purchase_submission_line_counts(
-        &self,
-        submissions: &[PurchaseOrderSubmission],
-        executor: &mut dyn Executor,
-    ) -> Result<HashMap<String, usize>> {
-        Ok(purchase_line_counts(&self.purchase_submission_lines(submissions, executor).await?))
-    }
     /// 处理采购工作项事实的版本事实时，仅读取原提交行来源；命令计数与显示行状态消费同一返回值。
     ///
     /// 调用参数：

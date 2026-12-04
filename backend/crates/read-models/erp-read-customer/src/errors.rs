@@ -15,7 +15,3 @@ pub(crate) fn customer_party_not_found() -> Error {
 pub(crate) fn system_time_invalid() -> Error {
     Error::Internal("系统时间非法".into())
 }
-
-pub(crate) fn recent_customer_document_limit() -> persistence_core::Error {
-    persistence_core::Error::EntityMetadataOutOfRange("customer_center_recent_limit")
-}

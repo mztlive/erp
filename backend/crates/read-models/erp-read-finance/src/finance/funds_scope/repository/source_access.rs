@@ -3,10 +3,11 @@ use std::sync::Arc;
 
 use erp_identity::CompiledAccess;
 use erp_identity::entity::authorization::{QueryModel, RelationKey};
+pub(crate) use erp_sales::repository::sales_order::funds_scope::SalesSourceFact;
 use mongodb::Database;
-use mongodb::bson::{Document, doc};
-use persistence_core::{Executor, aggregate};
-use serde::Deserialize;
+use mongodb::bson::Document;
+use persistence_core::Executor;
+use persistence_core::aggregate::IdVersion;
 
 use crate::Result;
 
@@ -16,23 +17,6 @@ pub(crate) struct SourceQuery {
     root: Arc<CompiledAccess>,
     relation: RelationKey,
     model: QueryModel,
-}
-
-/// 来源身份与业务版本固定投影；不包含订单内容或金额。
-#[derive(Debug, Deserialize)]
-pub(crate) struct SourceVersion {
-    pub id: String,
-    pub version: u64,
-}
-
-/// 资金来源所需的销售责任投影；不包含销售商品明细或金额。
-#[derive(Debug, Deserialize)]
-pub(crate) struct SalesSourceFact {
-    pub id: String,
-    pub version: u64,
-    pub owner_user_id: String,
-    pub business_org_unit_id: String,
-    pub document_no: String,
 }
 
 impl SourceQuery {
@@ -49,21 +33,19 @@ impl SourceQuery {
         let Ok(model) = root.source_model(&relation).cloned() else {
             return Ok(None);
         };
+        use erp_procurement::repository::PurchaseOrderExt;
+        use erp_sales::repository::SalesOrderExt;
+        use erp_supply::repository::SupplierSettlementExt;
+        let (resource, collection) = match relation.as_str() {
+            "sales_source" => ("sales_order", Database::SALES_ORDERS),
+            "purchase_source" => ("purchase_order", Database::PURCHASE_ORDERS),
+            "settlement_source" => {
+                ("supplier_settlement_statement", Database::SUPPLIER_SETTLEMENT_STATEMENTS)
+            },
+            _ => return Err(crate::errors::funds_source_model_mismatch()),
+        };
+        root.source_id_stages(&relation, resource, collection)?;
         Ok(Some(Self { root, relation, model }))
-    }
-
-    // 校验财务来源范围时，核验当前阶段及期限，不结束根凭证的读取阶段。
-    //
-    // 调用参数：
-    // executor 为原读取执行器。
-    //
-    // 根凭证仍有效时成功。
-    //
-    // 失败边界：
-    // 跨阶段、到期或事务失效拒绝。
-    pub(crate) async fn validate(&self, executor: &mut dyn Executor) -> Result<()> {
-        self.root.ensure_current(executor)?;
-        Ok(())
     }
 
     // 处理财务来源范围时，给出原根授权内固定来源条件，仅用于本模块的投影查询。
@@ -106,24 +88,25 @@ impl SourceQuery {
         db: &Database,
         ids: &[String],
         executor: &mut dyn Executor,
-    ) -> Result<Vec<SourceVersion>> {
-        self.validate(executor).await?;
-        if ids.is_empty() {
-            return Ok(vec![]);
+    ) -> Result<Vec<IdVersion>> {
+        match self.model.resource.as_str() {
+            "sales_order" => {
+                erp_sales::repository::sales_order::funds_scope::versions(db, &self.root, ids, executor).await
+            },
+            "purchase_order" => {
+                erp_procurement::repository::purchase_order::funds_scope::versions(
+                    db, &self.root, ids, executor,
+                )
+                .await
+            },
+            "supplier_settlement_statement" => {
+                erp_supply::repository::supplier_settlement::funds_scope::versions(
+                    db, &self.root, ids, executor,
+                )
+                .await
+            },
+            _ => Err(crate::errors::funds_source_model_mismatch()),
         }
-
-        let mut pipeline = vec![doc! {"$match": {&self.model.id_field: {"$in": ids}}}];
-        pipeline.extend_from_slice(self.stages());
-        pipeline.extend([
-            doc! {"$project": {"_id":0, "id":format!("${}",self.model.id_field), "version":1}},
-            doc! {"$sort":{"id":1}},
-        ]);
-        let result =
-            aggregate::rows(&db.collection::<SourceVersion>(&self.model.collection), pipeline, executor)
-                .await?;
-
-        self.validate(executor).await?;
-        Ok(result)
     }
 
     // 处理财务来源范围时，读取真实销售来源所需的最小责任事实。
@@ -143,41 +126,6 @@ impl SourceQuery {
         if self.model.resource != "sales_order" {
             return Err(crate::errors::funds_sales_source_model_mismatch());
         }
-        self.validate(executor).await?;
-
-        let mut pipeline = vec![doc! {"$match": {&self.model.id_field:id}}];
-        pipeline.extend_from_slice(self.stages());
-        pipeline.extend([sales_fact_projection(), doc! {"$limit":1}]);
-        let result =
-            aggregate::rows(&db.collection::<SalesSourceFact>(&self.model.collection), pipeline, executor)
-                .await?
-                .into_iter()
-                .next();
-
-        self.validate(executor).await?;
-        Ok(result)
-    }
-}
-
-// 组装财务来源范围的聚合管道时，固定投影只开放资金关联需要的责任元数据。
-fn sales_fact_projection() -> Document {
-    doc! {"$project": {"_id":0, "id":1, "version":1, "owner_user_id":"$sales_owner_user_id", "business_org_unit_id":1, "document_no":"$order_no"}}
-}
-
-#[cfg(test)]
-mod tests {
-    use mongodb::bson::deserialize_from_document;
-
-    use super::*;
-
-    #[test]
-    fn sales_fact_decodes_only_metadata_and_requires_its_business_version() {
-        let row = doc! {"id":"sale", "version":2_i64,"owner_user_id":"sales", "business_org_unit_id":"org", "document_no":"SO1"};
-        let fact = deserialize_from_document::<SalesSourceFact>(row.clone()).unwrap();
-        assert_eq!((fact.id.as_str(), fact.version, fact.document_no.as_str()), ("sale", 2, "SO1"));
-
-        let mut missing = row;
-        missing.remove("version");
-        assert!(deserialize_from_document::<SalesSourceFact>(missing).is_err());
+        erp_sales::repository::sales_order::funds_scope::sales_fact(db, &self.root, id, executor).await
     }
 }

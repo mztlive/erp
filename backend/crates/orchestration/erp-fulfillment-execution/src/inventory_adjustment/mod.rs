@@ -20,7 +20,6 @@ mod create;
 mod mapping;
 mod persist;
 mod post;
-mod read_policy;
 mod reject;
 mod submit;
 
@@ -58,7 +57,7 @@ impl InventoryAdjustmentProcess {
         InventoryAdjustmentReadService::new(
             self.db.clone(),
             self.inventory_service.clone(),
-            Arc::new(read_policy::StockAdjustmentReadPolicy { workflow: self.workflow.clone() }),
+            self.identity.clone(),
         )
     }
 

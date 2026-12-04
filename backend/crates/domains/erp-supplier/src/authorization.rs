@@ -187,6 +187,27 @@ pub fn bindings(db: Database) -> erp_identity::Result<(Arc<dyn AccessFactsPort>,
     Ok((facts, mapping))
 }
 
+/// 为预存款授权读取供应商的维护人、业务组织与当前版本。
+pub async fn deposit_supplier_scope(
+    db: &Database,
+    id: &str,
+    executor: &mut dyn Executor,
+) -> IdentityResult<ObjectFacts> {
+    let supplier = db
+        .supplier_accounts()
+        .find_by_id(id, executor)
+        .await?
+        .ok_or_else(crate::error::messages::authorization::deposit_supplier_missing)?;
+    Ok(ObjectFacts {
+        resource: "supplier".into(),
+        id: supplier.base.id,
+        version: supplier.base.version.to_string(),
+        owner_id: FactValue::Known(Some(supplier.maintainer_user_id)),
+        org_unit_id: FactValue::Known(Some(supplier.business_org_unit_id)),
+        ..Default::default()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use application_core::AuditActor;

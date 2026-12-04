@@ -15,15 +15,21 @@ use crate::entity::work_item::{
 
 mod approval;
 pub(crate) mod authorization;
+pub mod return_assignments;
+pub use return_assignments::assigned_sales_return_case_ids;
 mod finance;
 pub(crate) mod finance_rotation;
 mod fulfillment;
+pub mod fulfillment_queue;
 mod integration_task_binding;
 mod query;
 mod scan;
 
 pub use approval::{DocumentApprovalPageQuery, DocumentApprovalWorkItemPage, WorkItemRepositoryApprovalExt};
-pub use finance::{FinanceResponsibilityRuleRepositoryExt, WorkItemRepositoryFinanceExt};
+pub use finance::{
+    FinanceResponsibilityRuleRepositoryExt, WorkItemRepositoryFinanceExt, invoice_request_handler_stages,
+    payment_request_assignee,
+};
 pub use fulfillment::WorkItemRepositoryFulfillmentExt;
 pub use integration_task_binding::WorkItemRepositoryIntegrationTaskBindingExt;
 pub use query::WorkItemRepositoryExt;

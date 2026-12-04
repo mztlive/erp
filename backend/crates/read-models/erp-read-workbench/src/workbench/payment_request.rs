@@ -8,45 +8,14 @@ use erp_finance::repository::PurchasePaymentRequestExt;
 use erp_workflow::entity::approval_integration::display_snapshot::{ApprovalBriefLine, ApprovalBriefSource};
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::entity::work_item::WorkItemSubjectVersions;
-use erp_workflow::ports::{ObjectFact, ObjectFactMap, ObjectKind};
+use erp_workflow::ports::{ObjectFact, ObjectKind};
 use erp_workflow::repository::{ApprovalIntegrationExt, ApprovalSubjectSnapshotRepositoryExt};
 use persistence_core::Executor;
 
-use super::authority::WorkItemFactsReader;
 use super::brief::{BRIEF_LINE_LIMIT, push_section};
 use super::presentation::format_yuan;
 use super::{WorkbenchFactsReader, WorkbenchObjectFact, WorkbenchObjectFactMap, object_ids};
 use crate::Result;
-
-impl WorkItemFactsReader {
-    // 读取付款申请工作台时，批量装载付款申请命令与任务授权共用的精确事实。
-    //
-    // 调用参数：
-    // * `keys` / `facts` / `executor` - 当前对象集合、输出与原执行器。
-    //
-    // 写入申请身份、申请人和提交版本约束。
-    //
-    // 仓储失败或版本不能证明时拒绝。
-    pub(in crate::workbench) async fn load_purchase_payment_request_facts(
-        &self,
-        keys: &HashSet<(ObjectKind, String)>,
-        facts: &mut ObjectFactMap,
-        executor: &mut dyn Executor,
-    ) -> Result<()> {
-        let ids = object_ids(keys, ObjectKind::PurchasePaymentRequest);
-        if ids.is_empty() {
-            return Ok(());
-        }
-        let history = request_history(&self.db, &ids, executor).await?;
-        for request in self.db.purchase_payment_requests().list_active_by_ids(&ids, executor).await? {
-            facts.insert(
-                (ObjectKind::PurchasePaymentRequest, request.base.id.clone()),
-                request_fact(&request, history.get(&request.base.id).map(Vec::as_slice).unwrap_or_default())?,
-            );
-        }
-        Ok(())
-    }
-}
 
 impl WorkbenchFactsReader<'_> {
     // 读取付款申请工作台时，工作台直接显示希望付款日、主体、脱敏账户和逐采购批准金额。

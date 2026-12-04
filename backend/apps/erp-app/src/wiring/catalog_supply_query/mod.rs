@@ -1,10 +1,13 @@
 //! 为商品页面与销售资格消费方装配同一跨域查询提供方。
 use async_trait::async_trait;
 use erp_catalog::ports::supply::CatalogSupplyQueryPort;
-use erp_catalog::repository::{ProductFilter, ProductRow, SellableSkuFilter, SellableSkuRow};
+use erp_catalog::repository::{CatalogExt, ProductFilter, ProductRow, SellableSkuFilter, SellableSkuRow};
 use erp_core::common::time::BusinessDate;
-use erp_supplier_catalog::catalog_supply::CatalogSupplyRepository;
+use erp_read_catalog::catalog_supply::CatalogSupplyRepository;
 use erp_supplier_catalog::sellable_projection_refresh::SellableProjectionRefresher;
+use erp_supply::repository::supplier_offering::catalog_lookup::{
+    product_sku_offering_lookup, sellable_offering_lookup,
+};
 use persistence_core::{Executor, PageResult, Result};
 
 /// 把目录消费方 Port 接到跨域读取，仅在快照之外协调投影追平。
@@ -25,14 +28,14 @@ impl CatalogSupplyQueryPort for MongoCatalogSupplyQuery {
         filter: &ProductFilter,
         executor: &mut dyn Executor,
     ) -> erp_catalog::Result<Vec<String>> {
-        CatalogSupplyRepository::new(&self.db).product_candidate_ids(filter, executor).await
+        self.db.catalog().product_candidate_ids(filter, product_sku_offering_lookup(), executor).await
     }
     async fn product_page(
         &self,
         filter: &ProductFilter,
         executor: &mut dyn Executor,
     ) -> erp_catalog::Result<PageResult<ProductRow>> {
-        CatalogSupplyRepository::new(&self.db).product_page(filter, executor).await
+        self.db.catalog().product_page(filter, product_sku_offering_lookup(), executor).await
     }
     async fn search_sellable_skus(
         &self,
@@ -60,7 +63,7 @@ impl CatalogSupplyQueryPort for MongoCatalogSupplyQuery {
         date: BusinessDate,
         executor: &mut dyn Executor,
     ) -> Result<Vec<SellableSkuRow>> {
-        CatalogSupplyRepository::new(&self.db).find_sellable_sku_refs(refs, date, executor).await
+        self.db.catalog().find_sellable_sku_refs(refs, date, sellable_offering_lookup(date), executor).await
     }
     async fn find_sellable_skus_by_ids(
         &self,
@@ -68,6 +71,9 @@ impl CatalogSupplyQueryPort for MongoCatalogSupplyQuery {
         date: BusinessDate,
         executor: &mut dyn Executor,
     ) -> Result<Vec<SellableSkuRow>> {
-        CatalogSupplyRepository::new(&self.db).find_sellable_skus_by_ids(sku_ids, date, executor).await
+        self.db
+            .catalog()
+            .find_sellable_skus_by_ids(sku_ids, date, sellable_offering_lookup(date), executor)
+            .await
     }
 }

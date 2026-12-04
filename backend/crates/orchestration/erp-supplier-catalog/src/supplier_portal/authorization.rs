@@ -7,7 +7,6 @@ use erp_identity::AuthorizationService;
 use mongodb::Database;
 use persistence_core::Executor;
 
-pub use super::repository::material_mappings;
 use super::request_access::{RequestAction, RequestTarget, require_request};
 use crate::{Error, Result};
 

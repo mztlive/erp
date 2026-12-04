@@ -61,3 +61,7 @@ pub fn reconciliation_difference_closed() -> erp_workflow::Error {
 pub fn handler_organization_missing() -> erp_workflow::Error {
     erp_workflow::Error::ValidationError("处理人缺少有效内部组织".into())
 }
+
+pub fn ambiguous_portal_subject() -> erp_query_error::Error {
+    erp_query_error::Error::Internal("供应商申请身份重复，无法证明任务来源".into())
+}

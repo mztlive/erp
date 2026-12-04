@@ -224,3 +224,18 @@ impl crate::Error {
         Self::ConflictError("锁定合同正文不是 PDF，请核对归档文件".into())
     }
 }
+
+impl crate::Error {
+    pub(crate) fn sales_inherited_material_limit() -> Self {
+        Self::ConflictError("销售继承材料超过100个文件".into())
+    }
+    pub(crate) fn source_sales_contract_not_pdf() -> Self {
+        Self::ConflictError("来源销售锁定合同正文不是 PDF".into())
+    }
+    pub(crate) fn source_sales_contract_pdf_not_found() -> Self {
+        Self::NotFound("来源销售合同 PDF 不存在".into())
+    }
+    pub(crate) fn sales_contract_and_evidence_limit() -> Self {
+        Self::ConflictError("销售合同与凭证超过100个文件".into())
+    }
+}

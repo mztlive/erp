@@ -9,12 +9,11 @@ use std::collections::HashMap;
 use erp_catalog::repository::{CatalogExt, SellableSkuProjectionState, SellableSkuRow};
 use erp_core::change_scan::ChangeWindow;
 use erp_core::common::time::{BusinessDate, Instant};
+use erp_supply::repository::supplier_offering::catalog_lookup::sellable_offering_lookup;
 use erp_supply::repository::{SupplierOfferingExt, supplier_catalog};
 use mongodb::Database;
 use persistence_core::dirty_marks::DirtyMark;
 use persistence_core::{NoTransaction, Result};
-
-use crate::catalog_supply::CatalogSupplyRepository;
 
 /// 每批重算的 SKU 数。
 const RECOMPUTE_BATCH: i64 = 200;
@@ -141,8 +140,10 @@ impl SellableProjectionRefresher {
         }
 
         let sku_ids = marks.iter().map(|mark| mark.id.clone()).collect::<Vec<_>>();
-        let query = CatalogSupplyRepository::new(&self.db);
-        let rows = query.find_sellable_skus_by_ids(&sku_ids, today, &mut NoTransaction).await?;
+        let query = self.db.catalog();
+        let rows = query
+            .find_sellable_skus_by_ids(&sku_ids, today, sellable_offering_lookup(today), &mut NoTransaction)
+            .await?;
         let rows = rows
             .into_iter()
             .map(|row| (row.sku_id.clone(), row))

@@ -5,10 +5,10 @@ use std::collections::{HashMap, HashSet};
 use application_core::AuditActor;
 use erp_core::ids::PayableAccountId;
 use erp_finance::entity::payable::{PayableAccount, PayableSourceType, PurchasePaymentRequest};
+use erp_finance::repository::PayableExt;
 use erp_finance::repository::prelude::*;
-use erp_finance::repository::{PayableExt, PurchasePaymentRequestSnapshotExt};
 use erp_identity::CompiledAccess;
-use erp_permissions::{Permission as PaymentPermission, purchase_payment_request as payment_permissions};
+use erp_permissions::Permission as PaymentPermission;
 use persistence_core::Executor;
 
 use super::PurchasePaymentRequestReadService;
@@ -29,39 +29,6 @@ impl PaymentReadScope {
 }
 
 impl PurchasePaymentRequestReadService {
-    /// 组装采购付款申请时，在时间线原读取事务内重验申请全部来源。
-    ///
-    /// # 参数
-    /// `actor` 为认证账号，`request` 为申请，`executor` 为原事务。
-    ///
-    /// # 返回
-    /// 当前详情范围覆盖全部来源时返回 true。
-    ///
-    /// # 错误
-    /// 权限配置及数据库故障继续传播。
-    pub async fn timeline_readable(
-        &self,
-        actor: &AuditActor,
-        request: &PurchasePaymentRequest,
-        executor: &mut dyn Executor,
-    ) -> Result<bool> {
-        let scope = self.source_scope(actor, &payment_permissions::DETAIL, executor).await?;
-        if !self.readable(request, &scope, executor).await? {
-            return Ok(false);
-        }
-
-        for snapshot in
-            self.db.purchase_payment_request_snapshots().find_for_request(&request.base.id, executor).await?
-        {
-            if !self.readable(&snapshot.request, &scope, executor).await? {
-                return Ok(false);
-            }
-        }
-
-        scope.deliver(executor).await?;
-        Ok(true)
-    }
-
     pub(super) async fn source_scope(
         &self,
         actor: &AuditActor,
@@ -83,7 +50,10 @@ impl PurchasePaymentRequestReadService {
         scope: &PaymentReadScope,
         executor: &mut dyn Executor,
     ) -> Result<bool> {
-        let ids = self.request_source_ids(request, executor).await?;
+        let ids = erp_finance::repository::payable::payment_request::request_source_ids(
+            &self.db, request, executor,
+        )
+        .await?;
         if ids.is_empty() {
             return Ok(false);
         }
@@ -165,28 +135,5 @@ impl PurchasePaymentRequestReadService {
                     .map(|_| candidate)
             })
             .collect())
-    }
-
-    async fn request_source_ids(
-        &self,
-        request: &PurchasePaymentRequest,
-        executor: &mut dyn Executor,
-    ) -> Result<Vec<String>> {
-        if !request.lines.is_empty() {
-            return Ok(request.lines.iter().map(|line| line.purchase_order_id.clone()).collect());
-        }
-        let mut ids = Vec::new();
-        for line in &request.data.lines {
-            let Some(account) =
-                self.db.payable_accounts().find_by_id(&line.payable_account_id, executor).await?
-            else {
-                return Ok(Vec::new());
-            };
-            if account.source_type != PayableSourceType::PurchaseOrder {
-                return Ok(Vec::new());
-            }
-            ids.push(account.source_document_id);
-        }
-        Ok(ids)
     }
 }

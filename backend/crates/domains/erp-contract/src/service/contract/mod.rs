@@ -36,6 +36,7 @@ mod commands;
 mod company;
 mod detail;
 mod fingerprint;
+pub mod materials;
 mod query;
 mod sales_access;
 mod scope;

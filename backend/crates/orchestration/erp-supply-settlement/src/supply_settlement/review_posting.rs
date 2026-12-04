@@ -12,17 +12,16 @@ use erp_finance::service::cost::supplier_settlement::persist_settlement_costs;
 use erp_finance::service::payable::supplier_settlement::persist_settlement_payable;
 use erp_fulfillment_execution::supply_execution::receipt::persist_supply_receipt;
 use erp_identity::AuthorizationService;
-use erp_read_supplier::supplier_center::settlement::require_reviewer;
 use erp_supply::command_receipt::{ReviewDecisionReceipt, SupplyCommandResult};
 use erp_supply::dto::supplier_settlement::SettlementReviewDecisionStatus;
 use erp_supply::entity::supplier_settlement::{
     SupplierSettlementDifference, SupplierSettlementItem, SupplierSettlementStatement,
 };
-use erp_supply::service::supplier_settlement::SupplierSettlementService;
 use erp_supply::service::supplier_settlement::review::{
     ensure_current_subject_and_resolved_differences, ensure_reviewer_separation,
 };
 use erp_supply::service::supplier_settlement::shared::{load_statement_differences, load_statement_items};
+use erp_supply::service::supplier_settlement::{SupplierSettlementService, require_reviewer};
 use erp_workflow::entity::work_item::WorkItem;
 use erp_workflow::ports::WorkflowAuthorizationPort;
 use erp_workflow::{WorkItemExt, WorkItemService};
@@ -132,7 +131,14 @@ async fn authorize_posting<A: WorkflowAuthorizationPort>(
     input: &Posting<'_, A>,
     ex: &mut dyn Executor,
 ) -> Result<()> {
-    require_reviewer(input.db, input.authorization, input.actor, input.work_item, ex).await?;
+    require_reviewer(
+        input.authorization,
+        input.actor,
+        &input.work_item.base.id,
+        input.work_item.base.version,
+        ex,
+    )
+    .await?;
     input.work_items.ensure_domain_decision_access(input.actor, input.work_item, ex).await?;
     super::reviewers::ensure_reviewer(
         input.authorization,

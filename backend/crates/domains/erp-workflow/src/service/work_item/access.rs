@@ -1,5 +1,4 @@
 //! 任务授权统一交给 identity；业务只核验冻结事实及状态。
-use std::collections::HashSet;
 
 use application_core::AuditActor;
 use erp_identity::{AccessTarget, CompiledAccess};
@@ -11,7 +10,7 @@ use super::order_access::task_read_error;
 use crate::WorkItemExt;
 use crate::entity::work_item::{TaskAccess, WorkItem, WorkItemType};
 use crate::error::{Error, ErrorCode, Result};
-use crate::ports::{ObjectFactMap, WorkflowAuthorizationPort};
+use crate::ports::{TaskSubject, WorkflowAuthorizationPort};
 use crate::repository::work_item::authorization::WorkItemAuthorizationExt;
 use crate::service::approval::execution::runtime_service::approval_task_facts_current;
 
@@ -85,9 +84,8 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
             .work_item_type
             .brief_relation(&item.business_object_type)
             .ok_or_else(crate::error::messages::work_item::task_not_registered)?;
-        let keys = HashSet::from([(policy.object_kind, item.business_object_id.clone())]);
-        let facts = self.facts.load_object_facts(&keys, executor).await?;
-        if !task_facts_current(item, &facts) {
+        let subject = self.facts.task_subject(policy.object_kind, &item.business_object_id, executor).await?;
+        if !task_facts_current(item, subject.as_ref()) {
             return Err(crate::error::messages::work_item::task_revision_mismatch());
         }
         Ok(())
@@ -135,17 +133,12 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
 }
 
 /// 验证已授权任务的业务版本与冻结询价责任，不执行访问授权。
-/// 根事实存在且冻结版本和责任仍一致时为 true。
-///
-/// 缺事实或版本损坏返回 false。
-///
-/// item 为已授权任务，facts 为当前业务事实。
-pub fn task_facts_current(item: &WorkItem, facts: &ObjectFactMap) -> bool {
-    let Some(policy) = item.work_item_type.brief_relation(&item.business_object_type) else { return false };
-    let Some(fact) = facts.get(&(policy.object_kind, item.business_object_id.clone())) else { return false };
+/// 业务主体存在、冻结版本与责任范围均匹配时返回 true。
+pub fn task_facts_current(item: &WorkItem, subject: Option<&TaskSubject>) -> bool {
+    let Some(subject) = subject else { return false };
 
     if item.work_item_type == WorkItemType::SalesInquiryProcessing {
-        let Some(ids) = fact.responsibility_scope_ids.as_ref() else { return false };
+        let Some(ids) = subject.responsibility_scope_ids.as_ref() else { return false };
         let Some(version) =
             item.subject_version.strip_prefix("requirement-").and_then(|value| value.parse().ok())
         else {
@@ -156,30 +149,30 @@ pub fn task_facts_current(item: &WorkItem, facts: &ObjectFactMap) -> bool {
         }
     }
 
-    fact.subject_versions.accepts_task(item.work_item_type, item.status, &item.base.id, &item.subject_version)
+    subject.subject_versions.accepts_task(
+        item.work_item_type,
+        item.status,
+        &item.base.id,
+        &item.subject_version,
+    )
 }
 
 /// 验证转派候选使用的业务版本与冻结责任行，不决定账号权限。
-/// 任务状态及冻结责任完整且业务版本匹配时为 true。
-///
-/// 缺事实或责任不完整返回 false。
-///
-/// item 为待转派任务、facts 为当前业务事实。
-pub fn candidate_facts_current(item: &WorkItem, facts: &ObjectFactMap) -> bool {
+/// 业务主体存在、任务状态及冻结责任完整且业务版本匹配时返回 true。
+pub fn candidate_facts_current(item: &WorkItem, subject: Option<&TaskSubject>) -> bool {
     if item.work_item_type == WorkItemType::ProcurementOrderCreation && !item.is_open_procurement_task() {
         return false;
     }
-    let Some(policy) = item.work_item_type.brief_relation(&item.business_object_type) else { return false };
-    let Some(fact) = facts.get(&(policy.object_kind, item.business_object_id.clone())) else { return false };
+    let Some(subject) = subject else { return false };
     if item.work_item_type == WorkItemType::SalesInquiryProcessing
-        && !fact.responsibility_scope_ids.as_ref().is_some_and(|ids| {
+        && !subject.responsibility_scope_ids.as_ref().is_some_and(|ids| {
             !item.responsibility_scope_ids().is_empty()
                 && item.responsibility_scope_ids().iter().all(|id| ids.contains(id))
         })
     {
         return false;
     }
-    fact.subject_versions.accepts(&item.subject_version)
+    subject.subject_versions.accepts(&item.subject_version)
 }
 
 /// 将实体对审批任务的通用责任变更禁令映射为稳定审批错误码。

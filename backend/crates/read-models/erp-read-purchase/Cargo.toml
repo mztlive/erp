@@ -9,6 +9,7 @@ application-core = { workspace = true }
 async-trait = { workspace = true }
 bpm = { workspace = true }
 entity-core = { workspace = true }
+erp-contract = { workspace = true }
 erp-catalog = { workspace = true }
 erp-core = { workspace = true }
 erp-customer = { workspace = true }
@@ -38,7 +39,6 @@ validator = { workspace = true }
 
 [dev-dependencies]
 erp-audit = { workspace = true }
-erp-contract = { workspace = true }
 erp-identity = { workspace = true, features = ["test-support"] }
 erp-import = { workspace = true }
 erp-integration = { workspace = true }

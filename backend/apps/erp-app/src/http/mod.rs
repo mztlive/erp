@@ -4,7 +4,6 @@ use std::time::Duration;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::MethodRouter;
 use erp_permissions::Permission;
-
 use rate_limit::RateLimiter;
 use state::HttpState;
 

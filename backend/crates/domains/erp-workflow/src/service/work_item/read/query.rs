@@ -11,33 +11,27 @@ use erp_identity::{AuthorizationService, ResourceTargets};
 use erp_permissions::{Permission, work_item};
 use futures_util::future::BoxFuture;
 use persistence_core::{Executor, Transactional};
-use validator::Validate;
 
+#[cfg(test)]
+use super::WorkspaceFilters;
 use super::access::QueueAccess;
 use super::context::*;
-use super::stats::apply_due_filter;
 use super::{
-    ProcessingBlockerView, ProcessingState, WorkItemAllowedAction, WorkItemDueFilter, WorkItemFilter,
-    WorkItemListParams, WorkItemPageView, WorkItemScope, WorkItemSearchParams, WorkItemView,
-    WorkspaceFilters, dto,
+    ProcessingBlockerView, ProcessingState, WorkItemAllowedAction, WorkItemFilter, WorkItemScope,
+    WorkItemView, dto,
 };
 use crate::dto::work_item::ViewAccess;
 use crate::entity::approval_qualification::ApprovalQualification;
 use crate::entity::work_item::{AssignmentSource, WorkItemStatus, WorkItemType};
 use crate::error::{Error, Result};
-use crate::ports::{WorkItemCounterpartyLookup, WorkItemCounterpartyPort};
 use crate::repository::prelude::*;
 use crate::repository::work_item::WorkItemScan;
 use crate::service::approval::approver_qualification;
 use crate::service::work_item::WorkItemAuthorization;
 use crate::{BpmExt, WorkItemExt};
 
-pub(super) const AUTHORIZED_SCAN_BATCH_SIZE: NonZeroU32 = NonZeroU32::new(100).expect("批次大小必须非零");
-
-struct FocusedQueueContext<'a> {
-    page_size: u32,
-    access: &'a QueueAccess,
-}
+/// 每次从授权工作项游标读取的最大任务数。
+pub const AUTHORIZED_SCAN_BATCH_SIZE: NonZeroU32 = NonZeroU32::new(100).expect("批次大小必须非零");
 
 /// 工作项领域查询服务。
 ///
@@ -48,73 +42,13 @@ pub struct WorkItemReadService {
     pub db: mongodb::Database,
     /// Identity 共享权限服务。
     pub authorization: WorkItemAuthorization,
-    /// 可选往来方读模型端口；仅在检索/往来方筛选时按已授权批次解析。
-    counterparty_port: Option<Arc<dyn WorkItemCounterpartyPort>>,
 }
 
 impl WorkItemReadService {
     /// 在应用装配时将任务库与共享 `AuthorizationService` 接到固定的工作项读取授权，用于队列、详情和统计。
     pub fn new(db: mongodb::Database, service: Arc<AuthorizationService>) -> Self {
         let authorization = WorkItemAuthorization::new(db.clone(), service);
-        Self { db, authorization, counterparty_port: None }
-    }
-
-    /// 绑定跨域往来方查询端口，供任务列表与统计执行往来方名称检索和 `counterparty_ids` 筛选。
-    pub fn with_counterparty_port(mut self, port: Arc<dyn WorkItemCounterpartyPort>) -> Self {
-        self.counterparty_port = Some(port);
-        self
-    }
-
-    // 统一为已授权任务批次补齐往来方事实、检索文档与受阻标记。
-    pub(super) async fn prepare_search_fields(
-        &self,
-        fields: &mut [dto::WorkItemFields],
-        query: &dto::WorkItemListQuery,
-        access: &QueueAccess,
-        executor: &mut dyn Executor,
-    ) -> Result<()> {
-        self.enrich_counterparties(fields, query, executor).await?;
-        for field in fields.iter_mut() {
-            field.search = super::search::task_document(field);
-        }
-        if query.filters.blocked {
-            self.search_blockers(fields, query.scope, access, executor).await?;
-        }
-        Ok(())
-    }
-
-    // 仅在启用关键词、往来方筛选或候选项收集时，对已授权批次补齐往来方名称与稳定 ID。
-    async fn enrich_counterparties(
-        &self,
-        fields: &mut [dto::WorkItemFields],
-        query: &dto::WorkItemListQuery,
-        executor: &mut dyn Executor,
-    ) -> Result<()> {
-        let Some(port) = self.counterparty_port.as_ref() else {
-            return Ok(());
-        };
-        if fields.is_empty() || !needs_counterparty_enrichment(query) {
-            return Ok(());
-        }
-        let lookups = fields
-            .iter()
-            .map(|field| WorkItemCounterpartyLookup {
-                work_item_id: field.id.clone(),
-                work_item_type: field.work_item_type,
-                business_object_type: field.business_object_type.clone(),
-                business_object_id: field.business_object_id.clone(),
-                subject_version: field.subject_version.clone(),
-                links: field.links.clone(),
-            })
-            .collect::<Vec<_>>();
-        let loaded = port.load_counterparties(&lookups, executor).await?;
-        for field in fields.iter_mut() {
-            if let Some(fact) = loaded.get(&field.id) {
-                field.counterparty_label = fact.counterparty_label.clone();
-                field.counterparty_ids = fact.counterparty_ids.clone();
-            }
-        }
-        Ok(())
+        Self { db, authorization }
     }
 }
 
@@ -138,144 +72,15 @@ impl WorkItemReadService {
         })
     }
 
-    /// 从普通责任队列入口查询已授权任务。分页结果带稳定队列上下文、任务版本与动作提示；非法条件、管理范围不足或取证失败时拒绝。
-    pub fn work_item_list(
-        &self,
-        params: WorkItemListParams,
-        actor: AuditActor,
-    ) -> BoxFuture<'_, Result<WorkItemPageView>> {
-        self.work_item_search(WorkItemSearchParams { base: params, filters: None }, actor)
-    }
-
-    /// 结构化搜索先规范化责任范围、日期和业务条件，再沿同一快照取得完整授权筛选、总量、分页和候选项。非法条件、授权失败或取证错误不返回结果。
-    #[inline(never)]
-    pub fn work_item_search(
-        &self,
-        params: WorkItemSearchParams,
-        actor: AuditActor,
-    ) -> BoxFuture<'_, Result<WorkItemPageView>> {
-        Box::pin(async move {
-            params.base.validate()?;
-            let mut query = params.base.normalized()?;
-            query.filters = WorkspaceFilters::parse(params.filters.as_deref())?;
-            query.merge_filters()?;
-            query.due = match query.filters.due.as_deref() {
-                Some("today") => Some(WorkItemDueFilter::Today),
-                Some("overdue") => Some(WorkItemDueFilter::Overdue),
-                _ => query.due,
-            };
-
-            let this = self.clone();
-            self.db
-                .client()
-                .clone()
-                .with_transaction(move |executor| {
-                    Box::pin(async move { this.queue_page(query, actor, executor).await })
-                })
-                .await
-        })
-    }
-
-    // 以同一快照计算队列授权、对象事实、完整计数和当前页，同时核对队列上下文与范围版本，避免复用范围已经变化的分页请求。
-    async fn queue_page(
-        &self,
-        query: dto::WorkItemListQuery,
-        actor: AuditActor,
-        executor: &mut dyn Executor,
-    ) -> Result<WorkItemPageView> {
-        let access = self.task_access(&actor, &work_item::LIST, executor).await?;
-        let identity_version = access.version();
-        let queue_context_id = queue_context_id(actor.id(), &query, &access.version());
-        ensure_queue_context(&query.queue_context_id, &queue_context_id)?;
-
-        let mut filter = access.scope_filter(&query)?;
-        apply_due_filter(&mut filter, query.due)?;
-        filter.narrow_current_handlers(&query.handler_user_ids);
-        let (authorized_page, result_version, filter_options) =
-            self.authorized_page_fields(&filter, &query, &access, executor).await?;
-
-        let scope_version = queue_scope_version(&identity_version, &queue_context_id, &result_version);
-        ensure_scope_version(query.page, query.scope_version.as_deref(), &scope_version)?;
-
-        let fields = self
-            .focused_fields(
-                authorized_page.items,
-                query.current_work_item_id.as_deref(),
-                &filter,
-                &query,
-                FocusedQueueContext { page_size: query.page_size, access: &access },
-                executor,
-            )
-            .await?;
-        let items = self.project_fields(fields, query.scope, &access, &queue_context_id, executor).await?;
-
-        self.validate_access(&access, executor).await?;
-        Ok(WorkItemPageView {
-            filter_options,
-            items,
-            total: authorized_page.total,
-            page: query.page,
-            page_size: query.page_size,
-            queue_context_id,
-            scope_version,
-        })
-    }
-
-    // 在既有授权结果内定位焦点任务，并移至当前页首；不因请求焦点 ID 扩大对象访问范围。
-    async fn focused_fields(
-        &self,
-        mut fields: Vec<dto::WorkItemFields>,
-        current_work_item_id: Option<&str>,
-        filter: &WorkItemFilter,
-        query: &dto::WorkItemListQuery,
-        context: FocusedQueueContext<'_>,
-        executor: &mut dyn Executor,
-    ) -> Result<Vec<dto::WorkItemFields>> {
-        let Some(current_id) = current_work_item_id else {
-            return Ok(fields);
-        };
-        if let Some(index) = fields.iter().position(|item| item.id == current_id) {
-            let current = fields.remove(index);
-            fields.insert(0, current);
-            return Ok(fields);
-        }
-
-        let mut candidates = filter.clone();
-        candidates.query = None;
-        let current = self
-            .db
-            .work_items()
-            .find_visible_by_id(current_id, &candidates, executor)
-            .await?
-            .ok_or_else(crate::error::messages::work_item::focused_fields_task_not_found)?;
-
-        let mut current = vec![dto::WorkItemFields::from(current)];
-        self.prepare_search_fields(&mut current, query, context.access, executor).await?;
-        let Some(current) = current.into_iter().find(|fields| {
-            fields.search.matches(filter.query.as_deref()).is_some()
-                && query.filters.matches(&fields.search)
-                && matches_handler(fields, &query.handler_user_ids)
-                && matches_counterparty(fields, &query.counterparty_ids)
-        }) else {
-            return Err(crate::error::messages::work_item::focused_fields_task_not_found());
-        };
-
-        fields.insert(0, current);
-        fields.truncate(context.page_size as usize);
-        Ok(fields)
-    }
-
-    // 打开一次候选游标，排序和完整授权计数仍沿用队列合同。
-    // 返回可逐批消费的排序游标，授权、计数和分页由调用方执行。
-    //
-    // 仓储查询失败时返回原领域错误。
-    //
-    // `filter` 为候选筛选；`executor` 在整个扫描及授权过程中保持不变。
-    pub(super) async fn candidate_scan(
+    /// 用同一执行器打开已排序的工作项游标。缺少列表凭证时拒绝读取。
+    pub async fn candidate_scan(
         &self,
         filter: &WorkItemFilter,
         executor: &mut dyn Executor,
     ) -> Result<WorkItemScan> {
+        if filter.authorization.as_ref().is_none_or(|read| read.permission() != &work_item::LIST) {
+            return Err(crate::error::messages::work_item::work_item_permission_forbidden());
+        }
         self.db
             .work_items()
             .open_work_item_scan(filter, AUTHORIZED_SCAN_BATCH_SIZE, executor)
@@ -283,14 +88,8 @@ impl WorkItemReadService {
             .map_err(Error::from)
     }
 
-    // 为已授权任务逐条计算审批阻断与允许动作。
-    // 返回补齐姓名、审批上下文和负责人资格后的任务投影。
-    //
-    // 供给预警、视图访问、路由投影、姓名、审批上下文或负责人资格读取失败时返回对应错误。
-    //
-    // `fields`：已授权任务字段；`scope`：责任范围。
-    // `queue_context_id`：当前队列上下文。
-    pub(super) async fn project_fields(
+    /// 为当前授权页补齐姓名、审批上下文、负责人资格及允许动作，使用原队列凭证和执行器。
+    pub async fn project_fields(
         &self,
         fields: Vec<dto::WorkItemFields>,
         scope: WorkItemScope,
@@ -578,7 +377,7 @@ pub(super) fn matches_keyword(fields: &dto::WorkItemFields, q: Option<&str>) -> 
 // 不筛选，或 `owner_user_id` 落在 `handler_ids` 中时返回 `true`。
 //
 // `fields`：已授权任务字段；`handler_ids`：处理人稳定 ID；空切片表示不筛选。
-pub(super) fn matches_handler(fields: &dto::WorkItemFields, handler_ids: &[String]) -> bool {
+pub fn matches_handler(fields: &dto::WorkItemFields, handler_ids: &[String]) -> bool {
     if handler_ids.is_empty() {
         return true;
     }
@@ -586,18 +385,11 @@ pub(super) fn matches_handler(fields: &dto::WorkItemFields, handler_ids: &[Strin
 }
 
 // 往来单位稳定 ID 筛选只收窄授权结果；空集表示不过滤。
-pub(super) fn matches_counterparty(fields: &dto::WorkItemFields, counterparty_ids: &[String]) -> bool {
+pub fn matches_counterparty(fields: &dto::WorkItemFields, counterparty_ids: &[String]) -> bool {
     if counterparty_ids.is_empty() {
         return true;
     }
     fields.counterparty_ids.iter().any(|id| counterparty_ids.iter().any(|target| target == id))
-}
-
-fn needs_counterparty_enrichment(query: &dto::WorkItemListQuery) -> bool {
-    query.query.is_some()
-        || !query.counterparty_ids.is_empty()
-        || !query.filters.counterparties.is_empty()
-        || query.filters.include_options
 }
 
 #[cfg(test)]

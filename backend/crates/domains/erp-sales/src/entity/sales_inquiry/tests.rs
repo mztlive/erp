@@ -1574,3 +1574,21 @@ fn authorized_procurement_view_includes_all_buyers_current_work_and_all_inquiry_
     assert_eq!(view.feedback_work[1].actor_id, "buyer-b");
     assert_eq!(view.feedback_work[1].data, data);
 }
+
+#[test]
+fn task_requirement_uses_only_active_frozen_procurement_lines() {
+    let mut inquiry = inquiry();
+    assert!(inquiry.task_requirement().unwrap().is_none());
+    inquiry.status = InquiryStatus::AwaitingProcurement;
+    assert!(inquiry.task_requirement().is_err());
+    inquiry.status = InquiryStatus::Draft;
+    inquiry.submit(1, "sales", String::new(), now()).unwrap();
+    for status in [InquiryStatus::AwaitingProcurement, InquiryStatus::ProcurementProcessing] {
+        inquiry.status = status;
+        let requirement = inquiry.task_requirement().unwrap().unwrap();
+        assert_eq!(requirement.version, 1);
+        assert_eq!(requirement.data.lines[0].line_id, "line");
+    }
+    inquiry.status = InquiryStatus::Closed;
+    assert!(inquiry.task_requirement().unwrap().is_none());
+}

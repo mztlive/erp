@@ -318,41 +318,6 @@ pub(super) fn visibility(require_source: bool) -> Vec<Document> {
     ] } } }]
 }
 
-// 处理多来源资金单据时，对关联身份执行拥有领域的明确过滤，不在仓储推断登录权限。
-//
-// 调用参数：
-// * `collection` - 关联集合名。
-// * `field` - 当前文档上的引用字段。
-// * `target` - 关联集合上的匹配字段。
-// * `output` - 关联结果字段名。
-// * `extra` - 追加到关联匹配的条件。
-// * `projection` - 关联结果投影。
-//
-// 按引用字段等值关联，并套上 `extra` 与 `projection` 的 `$lookup`。
-pub(super) fn lookup(
-    collection: &str,
-    field: &str,
-    target: &str,
-    output: &str,
-    extra: Document,
-    projection: Document,
-) -> Document {
-    doc! { "$lookup": { "from": collection, "let": { "linked": format!("${field}") }, "pipeline": [
-        { "$match": { "$and": [{ "deleted_at": 0_i64, "$expr": { "$eq": [format!("${target}"), "$$linked"] } }, extra] } },
-        { "$project": projection }
-    ], "as": output } }
-}
-
-// 处理多来源资金单据时，取关联结果首值；缺失引用保持 null，不能当成零分配。
-//
-// 调用参数：
-// * `path` - 关联数组字段名。
-//
-// 该数组的首元素；数组为空时为 `null`。
-pub(super) fn first(path: &str) -> Bson {
-    doc! { "$ifNull": [{ "$arrayElemAt": [format!("${path}"), 0] }, Bson::Null] }.into()
-}
-
 // 生成多来源资金单据分页时，排序继承原主表字段及身份尾键，方向同时作用于尾键。
 //
 // 调用参数：

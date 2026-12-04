@@ -56,7 +56,6 @@ pub(crate) fn id_not_found() -> Error {
     Error::NotFound("合作申请不存在".into())
 }
 
-pub(crate) const ID_TARGET_OFFERING_NOT_FOUND: &str = "申请供给不存在";
 pub(crate) fn image_invalid() -> Error {
     Error::ValidationError("门户图片格式、大小或真实尺寸无效".into())
 }
@@ -101,8 +100,6 @@ pub(crate) fn now_u64_failed() -> Error {
     Error::Internal("当前时钟无效".into())
 }
 
-pub(crate) const OBJECT_SUPPLIER_FORBIDDEN: &str = "供应商已停用";
-pub(crate) const OBJECT_SUPPLIER_NOT_FOUND: &str = "申请供应商不存在";
 pub(crate) fn parse_invalid() -> Error {
     Error::ValidationError("申请内容不符合要求，请核对表单中填写的资料后重新提交".into())
 }
@@ -119,7 +116,6 @@ pub(crate) fn pdf_image_unsupported() -> Error {
     Error::ValidationError("门户素材仅支持 JPEG、PNG、WebP 图片及静态 PDF 资料".into())
 }
 
-pub(crate) const PERMISSION_MISMATCH: &str = "当前操作权限与申请类型不匹配，请刷新页面后重试";
 pub(crate) fn prepare_new_product_review_submission_missing() -> Error {
     Error::Internal("缺少冻结提交".into())
 }
@@ -149,7 +145,6 @@ pub(crate) fn receipt_reason_missing() -> Error {
     Error::Internal("门户拒绝回执原因缺失".into())
 }
 
-pub(crate) const RELATION_SOURCE_INVALID: &str = "门户材料未登记该来源关系";
 pub(crate) fn request_readable_db_authorization_not_found() -> Error {
     Error::NotFound("申请不存在或无权查看".into())
 }
@@ -194,8 +189,6 @@ pub(crate) fn sku_unit_not_found() -> Error {
     Error::BusinessLogicError("SKU基础单位不存在".into())
 }
 
-pub(crate) const SOURCE_INVALID: &str = "此材料分区没有既有供给来源";
-pub(crate) const SOURCE_RESOURCE_REQUIRED: &str = "门户材料来源必须使用对应资源的完整对象模型";
 pub(crate) fn submission_draft_required() -> Error {
     Error::ValidationError("新品批量提交必须指定原草稿标识".into())
 }
@@ -231,7 +224,6 @@ pub(crate) fn supplier_permission_missing() -> Error {
     Error::Forbidden("当前账号缺少供应商门户管理或确认权限".into())
 }
 
-pub(crate) const SUPPLIER_SOURCE_OWNER_MISMATCH: &str = "门户材料归属必须沿真实供应商或供给来源检查";
 pub(crate) fn supplier_task_not_found() -> Error {
     Error::NotFound("供应商申请任务不存在".into())
 }

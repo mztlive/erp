@@ -9,6 +9,39 @@ use serde::{Deserialize, Serialize};
 use super::sort_doc;
 use crate::entity::fulfillment::{PurchaseReceipt, PurchaseReceiptState};
 
+impl super::FulfillmentRepository<'_> {
+    /// 只取关联采购单的草稿入库单身份，保留上限探测行。
+    pub async fn draft_receipt_ids(
+        &self,
+        purchase_order_id: &str,
+        max_items: u32,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<String>> {
+        use crate::repository::FulfillmentExt;
+        #[derive(Deserialize)]
+        struct ReceiptId {
+            id: String,
+        }
+        let filter = doc! {
+            "purchase_order_id": purchase_order_id,
+            "status": PurchaseReceiptState::Draft.as_str(),
+            "deleted_at": entity_core::NOT_DELETED_TIMESTAMP_BSON,
+        };
+        let options = mongodb::options::FindOptions::builder()
+            .projection(doc! {"_id": 0, "id": 1})
+            .limit(i64::from(max_items) + 1)
+            .build();
+        let rows = persistence_core::mongo_ops::find_many(
+            &self.db.purchase_receipts().collection().clone_with_type::<ReceiptId>(),
+            filter,
+            options,
+            executor,
+        )
+        .await?;
+        Ok(rows.into_iter().map(|row| row.id).collect())
+    }
+}
+
 /// 采购入库单排序白名单（查询与测试共用）。
 const PURCHASE_RECEIPT_SORT_FIELDS: &[&str] = &["created_at", "posted_at"];
 

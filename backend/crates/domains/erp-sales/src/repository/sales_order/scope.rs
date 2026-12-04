@@ -187,6 +187,66 @@ pub struct SalesVersion {
     pub version: u64,
 }
 
+/// 生成关联销售单属于指定客户的查询阶段。
+pub fn customer_order_lookup(customer_id: &str) -> Document {
+    doc! {
+            "$lookup": {
+                "from": Database::SALES_ORDERS,
+                "let": { "sales_source_id": "$sales_order_id" },
+                "pipeline": [
+                    {
+                        "$match": {
+                            "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                            "customer_id": customer_id,
+                            "$expr": { "$eq": ["$id", "$$sales_source_id"] },
+                        }
+                    },
+                    { "$project": { "_id": 0, "id": 1 } },
+                    { "$limit": 1 }
+                ],
+                "as": "__filter_customer_so",
+            }
+    }
+}
+
+impl SalesReadScope {
+    /// 通过退货单上的销售来源匹配有权查看的订单。
+    pub fn return_source_lookup(&self) -> Document {
+        let mut source = vec![doc! { "$match": { "$expr": { "$eq": ["$id", "$$sales_source_id"] } } }];
+        source.extend(self.stages());
+        source.extend([doc! { "$project": { "_id": 0, "id": 1 } }, doc! { "$limit": 1 }]);
+        doc! {
+            "$lookup": {
+                "from": Database::SALES_ORDERS,
+                "let": { "sales_source_id": "$sales_order_id" },
+                "pipeline": source,
+                "as": "__auth_sales_source",
+            }
+        }
+    }
+}
+
+/// 生成售后处理单到其来源销售单的完整授权关联阶段。
+pub fn refund_order_lookup(sales_stages: &[Document]) -> Document {
+    let mut so_pipeline = vec![doc! {
+        "$match": {
+            "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+            "$expr": { "$eq": ["$id", "$$case_sales_order_id"] },
+        }
+    }];
+    so_pipeline.extend_from_slice(sales_stages);
+    so_pipeline.extend([doc! { "$project": { "_id": 0, "id": 1 } }, doc! { "$limit": 1 }]);
+
+    doc! {
+        "$lookup": {
+            "from": Database::SALES_ORDERS,
+            "let": { "case_sales_order_id": "$sales_order_id" },
+            "pipeline": so_pipeline,
+            "as": "__auth_case_so",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

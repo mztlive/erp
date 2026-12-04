@@ -495,3 +495,6 @@ pub(crate) fn validate_selection_precision_invalid() -> Error {
 pub(crate) fn write_off_required() -> Error {
     Error::BusinessLogicError("核销专项报价额度必须关联有效的销售变更，请核对后重试".into())
 }
+
+pub(crate) const INQUIRY_SOURCE_INVALID: &str = "询价未登记来源关系";
+pub(crate) const QUERY_INQUIRY_UNSUPPORTED: &str = "当前查询条件不支持此询价授权范围，请调整后重试";

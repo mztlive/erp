@@ -235,6 +235,26 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn reference_match_preserves_lookup_equality_for_scalar_ids() {
+        let id = "$parent";
+        let rows = vec![
+            doc! {"id": "scalar", "owner_id": id, "deleted_at": 0_i64},
+            doc! {"id": "array", "owner_id": [id, "other"], "deleted_at": 0_i64},
+            doc! {"id": "deleted", "owner_id": id, "deleted_at": 1_i64},
+            doc! {"id": "missing", "deleted_at": 0_i64},
+        ];
+        let scoped = persistence_core::aggregate::active_reference_match("owner_id", id);
+        let old = doc! {"$match": {"deleted_at": 0_i64, "$expr": {"$eq": ["$owner_id", "$$owner"]}}};
+        let collections = BTreeMap::new();
+        let exact = execute(rows.clone(), &[old], &collections, &doc! {"owner": id});
+        assert_eq!(exact.len(), 1);
+        assert_eq!(exact[0].get_str("id").unwrap(), "scalar");
+        assert_eq!(execute(rows.clone(), &[scoped], &collections, &doc! {}), exact);
+        let member = doc! {"$match": {"deleted_at": 0_i64, "owner_id": id}};
+        assert_eq!(execute(rows, &[member], &collections, &doc! {}).len(), 2);
+    }
+
     // 验证标量查询能命中数组成员，而数组查询和表达式比较保留完整值语义。
     #[test]
     fn scalar_queries_match_array_members_while_array_queries_and_expressions_keep_full_equality() {

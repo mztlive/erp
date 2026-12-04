@@ -14,7 +14,7 @@ use erp_finance::service::command_receipt::FinanceCommandReceiptService;
 use erp_finance::service::receivable::invoice_posting::{
     persist_evidence_allocation, persist_sales_invoice_allocations,
 };
-use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
+use erp_read_sales::sales_money_progress;
 use erp_sales::service::sales_order::progress::update_sales_order_money_progress;
 use mongodb::Database;
 use persistence_core::Executor;
@@ -233,13 +233,14 @@ impl InvoicePostingSteps for MongoInvoicePosting<'_> {
             dedup_sorted(self.accounts.iter().map(|account| account.sales_order_id.to_string()).collect());
         for chunk in ids.chunks(FANOUT_SHARD) {
             for id in chunk {
+                let money_progress =
+                    sales_money_progress::load(self.db, &SalesOrderId::new(id.clone()), executor).await?;
                 update_sales_order_money_progress(
                     self.db,
-                    &SalesMoneyProgressReader::new(self.db.clone()),
-                    executor,
-                    &SalesOrderId::new(id.clone()),
+                    money_progress,
                     self.input.actor.id().to_string(),
                     None,
+                    executor,
                 )
                 .await?;
             }

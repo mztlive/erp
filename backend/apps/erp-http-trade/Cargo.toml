@@ -25,7 +25,6 @@ erp-read-returns = { workspace = true }
 erp-read-sales-order = { workspace = true }
 erp-returns = { workspace = true }
 erp-reverse-flow = { workspace = true }
-erp-supplier-orders = { workspace = true }
 erp-support = { workspace = true }
 erp-workflow = { workspace = true }
 persistence-core = { workspace = true }

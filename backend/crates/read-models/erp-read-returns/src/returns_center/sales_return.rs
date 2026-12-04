@@ -40,7 +40,7 @@ use super::approval::{load_runtime, optional_approval_binding, sales_return_case
 use super::dto::{BatchCreateSalesReturnCasesView, SalesReturnCaseApprovalView};
 use super::repository::sales_return as repo;
 use super::{ReturnsReadService, evaluate_sales_return_gross_valuation};
-use crate::{Error, Result};
+use crate::Result;
 
 const SALES_RETURN_SORT_FIELDS: &[&str] = &["discovered_at", "created_at"];
 
@@ -120,20 +120,6 @@ impl ReturnsReadService {
         self.attach_batch_siblings(&mut views, Some(actor), executor).await?;
         let items = self.attach_sales_return_list_approvals(views, executor).await?;
         Ok(PageView { items, total, page: filter.page, page_size: filter.page_size })
-    }
-
-    /// 检查当前账号在原快照事务内是否可查看指定销售退货/异常处理单（供销售时间线与详情共享同一授权口径）。
-    pub async fn can_view_sales_return_case(
-        &self,
-        id: &str,
-        actor: &AuditActor,
-        executor: &mut dyn Executor,
-    ) -> Result<bool> {
-        match self.authorize_detail_scope(id, actor, executor).await {
-            Ok(_) => Ok(true),
-            Err(Error::NotFound(_) | Error::Forbidden(_)) => Ok(false),
-            Err(err) => Err(err),
-        }
     }
 
     // 在独立读取阶段按 `sales_order:detail` 校验当前页关联原销售单的可见性，避免前端向无权范围渲染 403 跳转链接。

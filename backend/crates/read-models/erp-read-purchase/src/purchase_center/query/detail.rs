@@ -89,14 +89,13 @@ impl PurchaseOrderReadService {
             occurrences_by_orders(&self.db, std::slice::from_ref(&order.base.id), executor).await?;
         PurchaseOrderLineView::attach_occurrences(&mut content.lines, &occurrences);
 
-        let source =
-            match source_sales(&self.db, &order, &content.lines, self.revision_materials, executor).await {
-                Ok(source) => Some(source),
-                Err(error) => {
-                    tracing::warn!(purchase_order_id = %id, error = %error, "采购关联销售资料暂不可读取");
-                    None
-                },
-            };
+        let source = match source_sales(&self.db, &order, &content.lines, executor).await {
+            Ok(source) => Some(source),
+            Err(error) => {
+                tracing::warn!(purchase_order_id = %id, error = %error, "采购关联销售资料暂不可读取");
+                None
+            },
+        };
         let relations = center_relations(facts);
 
         let binding =
@@ -112,8 +111,7 @@ impl PurchaseOrderReadService {
         let mut view = center_view(&order, identity, content, source, relations, approval);
         view.line_return_quantities = line_return_quantities;
         view.target_warehouse_name = target_warehouse_name(&self.db, &order, executor).await?;
-        view.source_update =
-            purchase_source_update_view(&self.db, self.coverage.as_ref(), &order, executor).await?;
+        view.source_update = purchase_source_update_view(&self.db, &order, executor).await?;
         view.pending_direct_return_numbers =
             pending_direct_return_numbers(&self.db, &order, executor).await?;
         view.delivery = delivery_summary(&self.db, &order, executor).await?;

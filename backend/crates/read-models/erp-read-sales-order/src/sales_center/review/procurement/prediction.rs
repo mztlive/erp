@@ -5,7 +5,6 @@ use erp_procurement::entity::facts::{
 use erp_procurement::entity::purchase_order::{
     PurchaseDeliveryAllocation, PurchaseOrder, PurchaseSourceImpact, predict_source_impacts,
 };
-use erp_procurement::ports::coverage::ProcurementCoveragePort;
 use erp_sales::entity::sales_order::{LineType, SalesOrder};
 use erp_sales::entity::sales_review::SalesChangeSubmissionLine;
 use erp_sales::repository::SalesReviewExt;
@@ -28,20 +27,19 @@ use crate::{Error, Result};
 /// 销售单缺少当前版本、覆盖事实不完整或读取失败时返回错误。
 pub(super) async fn predict_change_impacts(
     db: &Database,
-    coverage: &dyn ProcurementCoveragePort,
     order: &SalesOrder,
     submission_id: &str,
     executor: &mut dyn Executor,
 ) -> Result<(Vec<PurchaseOrder>, Vec<PurchaseSourceImpact>)> {
     let revision_id =
         order.current_revision_id().ok_or_else(crate::errors::purchase_impact_sales_revision_missing)?;
-    let facts = coverage
-        .load_procurement_coverage_facts(
-            &SalesOrderRevisionId::new(revision_id),
-            &SalesOrderId::new(&order.base.id),
-            executor,
-        )
-        .await?;
+    let facts = crate::sales_center::coverage::load_procurement_coverage_facts(
+        db,
+        &SalesOrderRevisionId::new(revision_id),
+        &SalesOrderId::new(&order.base.id),
+        executor,
+    )
+    .await?;
 
     let lines = db
         .sales_change_submission_lines()

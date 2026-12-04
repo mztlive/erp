@@ -290,6 +290,28 @@ pub(crate) mod finance_posting {
         Error::ConflictError("批准付款账户或归属已变化，请处理原未付部分并重新申请".into())
     }
 
+    pub(crate) fn payment_purchase_revision_mismatch() -> Error {
+        Error::ConflictError("付款申请采购版本与来源单不匹配".into())
+    }
+
+    pub(crate) fn payment_purchase_subject_mismatch() -> Error {
+        Error::ConflictError("付款申请采购主体与精确销售来源不一致".into())
+    }
+
+    pub(crate) fn payment_request_source_paused() -> Error {
+        Error::ConflictError(
+            "来源销售已减少本采购的商品数量或移除商品，请先让采购经办人处理采购变更，再提交付款申请".into(),
+        )
+    }
+
+    pub(crate) fn payment_source_sales_order_missing() -> Error {
+        Error::ConflictError("付款申请来源销售单不存在".into())
+    }
+
+    pub(crate) fn payment_source_sales_revision_missing() -> Error {
+        Error::ConflictError("付款申请来源销售版本不存在".into())
+    }
+
     pub(crate) const PAYMENT_APPROVAL_CONFLICT: &str = "原付款与对应申请的审批记录不符，请联系财务核对";
     pub(crate) const PAYMENT_APPROVAL_DISALLOWED: &str = "付款申请人不得审批本人申请";
     pub(crate) const PAYMENT_APPROVAL_UNAVAILABLE: &str =

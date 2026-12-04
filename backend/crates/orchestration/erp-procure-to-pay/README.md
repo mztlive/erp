@@ -12,7 +12,7 @@
 | --- | --- |
 | [`Cargo.toml`](Cargo.toml)、[`src/lib.rs`](src/lib.rs)、[`src/errors.rs`](src/errors.rs) | 依赖声明；公开 `procure_to_pay`、`purchase_correspondence` 和 `Error` / `Result`。 |
 | [`procure_to_pay/`](src/procure_to_pay/mod.rs)、[`ports.rs`](src/procure_to_pay/ports.rs) | `PurchaseOrderProcess`、`PurchaseOrderFormalizationProcess` 及其共享的 `PurchaseOrderPorts`。 |
-| [`coverage/`](src/coverage/mod.rs) | 实现采购领域的 `ProcurementCoveragePort`。组合根将其注入销售与采购查询，适配器复用调用方执行器批量读取覆盖来源。 |
+| [`coverage/`](src/coverage/mod.rs) | 采购命令授权后，传入当前事务执行器读取采购覆盖，按采购领域规则复验可用数量。 |
 | [`creation_basis/create.rs`](src/procure_to_pay/creation_basis/create.rs)、[`sourcing_create.rs`](src/procure_to_pay/sourcing_create.rs) | 按单一采购依据建单，或把一批选源结果落为库存预占、仓发草稿和多张采购单。 |
 | [`draft_edit.rs`](src/procure_to_pay/draft_edit.rs)、[`create_submit.rs`](src/procure_to_pay/create_submit.rs)、[`submission.rs`](src/procure_to_pay/submission.rs)、[`start_approval/`](src/procure_to_pay/start_approval/mod.rs) | 保存草稿、建单即送审或独立送审，共用冻结提交和启动审批的写入步骤。 |
 | [`review.rs`](src/procure_to_pay/review.rs)、[`formalization_root.rs`](src/procure_to_pay/formalization_root.rs)、[`formalization_posting.rs`](src/procure_to_pay/formalization_posting.rs) | 从冻结提交准备正式版本并按顺序写入采购、应付、成本及履约事实。 |

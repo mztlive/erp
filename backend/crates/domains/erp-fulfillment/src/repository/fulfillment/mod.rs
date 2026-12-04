@@ -27,6 +27,7 @@
 //! 的关联类型对外暴露（`extensions/mod.rs` 已冻结，无法在 `repository/mod.rs`
 //! 增加 re-export）；跨域查询需要复用的投影行也从本模块公开。
 
+pub mod acceptance_scope;
 mod customer_acceptance;
 mod delivery;
 mod electronic_delivery;
@@ -138,6 +139,27 @@ fn sort_doc(sort_by: Option<&str>, sort_ascending: bool, allowed: &[&str]) -> Do
     let direction = if sort_ascending { 1 } else { -1 };
     let field = sort_by.filter(|field| allowed.contains(field)).unwrap_or("created_at");
     doc! { field: direction }
+}
+
+/// 为退货明细查询实际出库仓库，仅投影有效发货单的仓库 ID。
+pub fn delivery_warehouse_lookup() -> Document {
+    doc! {
+        "$lookup": {
+            "from": <Database as FulfillmentExt>::DELIVERIES,
+            "let": { "delivery_id": "$source_delivery_id" },
+            "pipeline": [
+                {
+                    "$match": {
+                        "deleted_at": entity_core::NOT_DELETED_TIMESTAMP_BSON,
+                        "$expr": { "$eq": ["$id", "$$delivery_id"] },
+                    }
+                },
+                { "$project": { "_id": 0, "warehouse_id": 1 } },
+                { "$limit": 1 }
+            ],
+            "as": "__auth_src_delivery",
+        }
+    }
 }
 
 #[cfg(test)]

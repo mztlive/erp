@@ -25,7 +25,7 @@ erp-query-error = { workspace = true }
 erp-read-fulfillment = { workspace = true }
 erp-read-inventory = { workspace = true }
 erp-read-purchase = { workspace = true }
-erp-read-returns = { workspace = true }
+erp-returns = { workspace = true }
 erp-read-sales = { workspace = true }
 erp-read-workbench = { workspace = true }
 erp-sales = { workspace = true }

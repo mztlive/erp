@@ -8,11 +8,13 @@ use erp_finance::repository::prelude::*;
 use erp_identity::AccessControlExt;
 use erp_identity::repository::AccountCoreRepositoryExt;
 use erp_procurement::entity::purchase_order::{
-    ChangeQuantityBound, PurchaseOrder, PurchaseOrderRevisionLine, ReturnSettlementDecision,
+    ChangeQuantityBound, PurchaseOrder, PurchaseOrderRevisionLine, ReturnSettlementBasis,
+    ReturnSettlementDecision,
 };
-use erp_procurement::ports::coverage::ProcurementCoveragePort;
 use erp_procurement::repository::purchase_source_update::find_open_for_purchase;
-use erp_returns::entity::returns::{PurchaseReturnStatus, SupplierRefundStatus, SupplierSettlementMethod};
+use erp_returns::entity::returns::{
+    PurchaseReturnOrder, PurchaseReturnStatus, SupplierRefundStatus, SupplierSettlementMethod,
+};
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::direct_return::{
     confirmed_direct_returns, purchase_settlements, returned_warehouse_returns,
@@ -142,11 +144,51 @@ async fn finance_tasks(
 /// 来源缺失、数量不一致或仓储失败时拒绝。
 pub async fn direct_return_plan(
     db: &Database,
-    coverage: &dyn ProcurementCoveragePort,
     order: &PurchaseOrder,
     executor: &mut dyn Executor,
 ) -> Result<DirectReturnPlan> {
-    let facts = load_legacy_quantity_facts(db, coverage, order, executor).await?;
+    let ReturnQuantities { basis, lines, returns } = return_quantities(db, order, executor).await?;
+
+    Ok(DirectReturnPlan {
+        finance_tasks: finance_tasks(db, &order.base.id, executor).await?,
+        settlements: settlements(db, &order.base.id, executor).await?,
+        settlement_decision: find_open_for_purchase(db, &order.base.id, executor)
+            .await?
+            .and_then(|update| update.return_settlement),
+        sales_revision_id: basis.sales_revision_id,
+        lines,
+        target_gross: basis.target_gross,
+        payable_account_id: db
+            .payable_accounts()
+            .find_by_purchase_order(&order.base.id.clone().into(), executor)
+            .await?
+            .map(|account| account.base.id),
+        pending_settlement: returns.iter().any(|r| r.stable.status == PurchaseReturnStatus::Returned),
+        return_numbers: returns.into_iter().map(|r| r.purchase_return_no).collect(),
+    })
+}
+
+/// 复核历史结算写入所需的数量与金额依据。调用方提供当前事务，不读取页面经办人与办理记录。
+pub async fn settlement_basis(
+    db: &Database,
+    order: &PurchaseOrder,
+    executor: &mut dyn Executor,
+) -> Result<ReturnSettlementBasis> {
+    Ok(return_quantities(db, order, executor).await?.basis)
+}
+
+struct ReturnQuantities {
+    basis: ReturnSettlementBasis,
+    lines: Vec<DirectReturnOption>,
+    returns: Vec<PurchaseReturnOrder>,
+}
+
+async fn return_quantities(
+    db: &Database,
+    order: &PurchaseOrder,
+    executor: &mut dyn Executor,
+) -> Result<ReturnQuantities> {
+    let facts = load_legacy_quantity_facts(db, order, executor).await?;
     let mut shipped: HashMap<String, Decimal> = HashMap::new();
     for (id, qty) in shipped_rows(db, order, executor).await? {
         *shipped.entry(id).or_default() += qty.to_decimal();
@@ -204,23 +246,12 @@ pub async fn direct_return_plan(
         }
     }
 
-    Ok(DirectReturnPlan {
-        finance_tasks: finance_tasks(db, &order.base.id, executor).await?,
-        settlements: settlements(db, &order.base.id, executor).await?,
-        settlement_decision: find_open_for_purchase(db, &order.base.id, executor)
-            .await?
-            .and_then(|update| update.return_settlement),
+    let basis = ReturnSettlementBasis {
         sales_revision_id: facts.state.coverage.revision.base.id,
-        lines,
         target_gross,
-        payable_account_id: db
-            .payable_accounts()
-            .find_by_purchase_order(&order.base.id.clone().into(), executor)
-            .await?
-            .map(|account| account.base.id),
-        pending_settlement: returns.iter().any(|r| r.stable.status == PurchaseReturnStatus::Returned),
-        return_numbers: returns.into_iter().map(|r| r.purchase_return_no).collect(),
-    })
+        physical_complete: lines.iter().all(|line| line.required_return.to_decimal().is_zero()),
+    };
+    Ok(ReturnQuantities { basis, lines, returns })
 }
 
 fn option_for_line(
@@ -229,14 +260,7 @@ fn option_for_line(
     shipped: &HashMap<String, Decimal>,
     returned: &HashMap<String, Decimal>,
 ) -> Result<(Option<DirectReturnOption>, Amount)> {
-    let target = if bound.quantity_affected {
-        (bound.sales_quantity.to_decimal() - bound.other_covered_quantity.to_decimal())
-            .max(Decimal::ZERO)
-            .min(bound.base_quantity.to_decimal())
-    } else {
-        bound.base_quantity.to_decimal()
-    };
-    let target = Quantity::try_from(target).map_err(Error::Logic)?;
+    let target = bound.direct_return_target()?;
     let cost = line.unit_cost_gross.ok_or_else(crate::errors::purchase_item_price_missing)?;
     let rate = line.input_tax_rate.ok_or_else(crate::errors::purchase_item_tax_rate_missing)?;
     let gross = line_amounts(cost, target, rate).0;
@@ -245,9 +269,8 @@ fn option_for_line(
     if !bound.quantity_affected && actual_return.is_zero() {
         return Ok((None, gross));
     }
-    let required = (bound.fulfilled_quantity.to_decimal() - target.to_decimal()).max(Decimal::ZERO);
-    let remaining = (shipped.get(&bound.sales_order_line_id).copied().unwrap_or_default() - actual_return)
-        .max(Decimal::ZERO);
+    let shipped = shipped.get(&bound.sales_order_line_id).copied().unwrap_or_default();
+    let (required_return, max_direct_return) = bound.direct_return_limits(target, shipped, actual_return)?;
     Ok((
         Some(DirectReturnOption {
             purchase_line_id: line.base.id.clone(),
@@ -258,8 +281,8 @@ fn option_for_line(
             target_quantity: target,
             fulfilled_quantity: bound.fulfilled_quantity,
             returned_quantity: Quantity::try_from(actual_return).map_err(Error::Logic)?,
-            required_return: Quantity::try_from(required).map_err(Error::Logic)?,
-            max_direct_return: Quantity::try_from(required.min(remaining)).map_err(Error::Logic)?,
+            required_return,
+            max_direct_return,
         }),
         gross,
     ))

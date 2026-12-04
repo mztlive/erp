@@ -2,9 +2,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use erp_finance::repository::authorization::FundsMapping;
 use erp_identity::{AccessFactsPort, AccessMapping, Result};
 use erp_permissions::{cost, payable, purchase_payment_request, receivable};
-use erp_read_finance::finance::funds_scope::{FinancialFacts, FundsMapping};
+mod facts;
+use facts::FinancialFacts;
 use mongodb::Database;
 
 use super::{FactsBindings, MappingBindings};
@@ -60,12 +62,13 @@ pub(super) fn bindings(
         vec![cost::ALLOCATION_LIST],
         vec![payable::PURCHASE_INVOICE_ALLOCATION_LIST],
     ] {
-        let mapping: Arc<dyn AccessMapping> =
-            Arc::new(FundsMapping::new(permissions[0].resource())?.with_sources(
-                sales.clone(),
-                purchase.clone(),
-                settlement.clone(),
-            )?);
+        let mapping: Arc<dyn AccessMapping> = Arc::new(FundsMapping::new(
+            permissions[0].resource(),
+            sales.clone(),
+            purchase.clone(),
+            settlement.clone(),
+            erp_workflow::repository::work_item::payment_request_assignee,
+        )?);
         mappings.extend(permissions.into_iter().map(|permission| (permission, mapping.clone())));
     }
     Ok((facts, mappings, shared))

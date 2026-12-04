@@ -1,5 +1,5 @@
 # erp-read-timeline
 
-销售单、审批实例和待办的时间线通过 [SalesTimelineReadService](src/sales_timeline/mod.rs) 读取。应用组合层负责装配每种关联单据的详情授权。
+销售单、审批实例和待办的时间线通过 [SalesTimelineReadService](src/sales_timeline/mod.rs) 读取。关联单据须由时间线读取服务按所属领域的详情资格逐单核验，审批来源权限沿用工作流入口。
 
 销售单入口须先校验销售单详情权限，再按关联单据各自的详情权限过滤事件。审批入口须读取原审批实例，并在交付前复核审批主体和版本。待办入口须先校验当前任务责任，关联销售单入口须独立校验销售单详情权限。

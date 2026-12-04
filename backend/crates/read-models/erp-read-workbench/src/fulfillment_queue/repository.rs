@@ -12,12 +12,14 @@ use std::sync::Arc;
 
 use erp_fulfillment::entity::fulfillment::DeliveryTrackingEntry;
 use erp_identity::CompiledAccess;
-use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::WorkItemPriority;
+use erp_workflow::repository::work_item::fulfillment_queue;
 use mongodb::Database;
-use persistence_core::{Executor, Result};
-use pipeline::fulfillment_queue_pipeline;
+use persistence_core::Executor;
+use pipeline::page_projection;
 use serde::Deserialize;
+
+use crate::Result;
 
 /// 履约责任队列的仓储筛选；所有字符串均已由 Service 白名单化或规范化。
 #[derive(Debug, Clone)]
@@ -50,6 +52,13 @@ pub struct FulfillmentQueueFilter {
 }
 
 impl FulfillmentQueueFilter {
+    fn access(&self) -> Result<&CompiledAccess> {
+        Ok(self
+            .authorization
+            .as_deref()
+            .ok_or_else(crate::errors::queue::fulfillment_queue_authorization_missing)?)
+    }
+
     /// 装配履约责任队列时绑定业务数据库，供后续读取工作项、草稿和付款门槛事实。
     ///
     /// # 参数
@@ -217,13 +226,6 @@ impl<'a> FulfillmentQueueRepository<'a> {
         Self { db }
     }
 
-    // 构建履约责任队列时从工作项集合开始聚合，后续再联查相应履约草稿。
-    //
-    // 返回工作项 Mongo 集合。
-    fn collection(&self) -> mongodb::Collection<erp_workflow::entity::work_item::WorkItem> {
-        self.db.collection(<Database as WorkItemExt>::WORK_ITEMS)
-    }
-
     /// 处理履约责任队列时，查询当前个人责任范围内的履约页面投影。
     ///
     /// # 参数
@@ -239,11 +241,13 @@ impl<'a> FulfillmentQueueRepository<'a> {
         filter: &FulfillmentQueueFilter,
         executor: &mut dyn Executor,
     ) -> Result<FulfillmentQueueRepositoryPage> {
-        let pipeline = fulfillment_queue_pipeline(filter)?;
-        let collection = self.collection();
-        let rows = persistence_core::aggregate::rows(
-            &collection.clone_with_type::<FulfillmentQueueFacetRow>(),
-            pipeline,
+        let rows = fulfillment_queue::page::<FulfillmentQueueFacetRow>(
+            self.db,
+            filter.access()?,
+            &filter.owner_user_id,
+            &filter.operation_types,
+            filter.operation_id.as_deref(),
+            page_projection(filter)?,
             executor,
         )
         .await?;

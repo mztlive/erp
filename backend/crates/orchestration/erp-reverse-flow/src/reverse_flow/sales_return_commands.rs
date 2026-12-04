@@ -10,8 +10,7 @@ use erp_identity::AccessTarget;
 use erp_permissions::{purchase_order, returns, sales_order};
 use erp_read_returns::returns_center::enrich_sales_return_case_views;
 use erp_read_returns::returns_center::sales_return_disposition::{
-    has_active_linked_purchase_return, purchase_return_arrange_targets,
-    purchase_return_disposition_purchase_ids, warehouse_inspection_complete,
+    purchase_return_arrange_targets, purchase_return_disposition_purchase_ids, warehouse_inspection_complete,
 };
 use erp_returns::dto::{
     ConfirmSalesReturnCreditRequest, KeepSalesReturnInWarehouseRequest, SalesReturnCaseView,
@@ -20,6 +19,7 @@ use erp_returns::entity::returns::{SalesReturnCase, SalesReturnCaseStatus, Sales
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::prelude::*;
 use erp_returns::service::command_receipt::ReturnsCommandReceiptService;
+use erp_returns::service::purchase_return::has_active_linked_purchase_return;
 use erp_workflow::entity::work_item::WorkItemType;
 use erp_workflow::service::approval::execution::idempotency::normalize_idempotency_key;
 use mongodb::Database;

@@ -366,9 +366,8 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
             .work_item_type
             .brief_relation(&item.business_object_type)
             .ok_or_else(crate::error::messages::work_item::task_not_registered)?;
-        let keys = HashSet::from([(policy.object_kind, item.business_object_id.clone())]);
-        let facts = self.facts.load_object_facts(&keys, executor).await?;
-        if !candidate_facts_current(item, &facts) {
+        let subject = self.facts.task_subject(policy.object_kind, &item.business_object_id, executor).await?;
+        if !candidate_facts_current(item, subject.as_ref()) {
             return Err(crate::error::messages::work_item::object_forbidden());
         }
         Ok(())

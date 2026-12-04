@@ -11,7 +11,7 @@ use erp_fulfillment::FulfillmentCommandReceiptService;
 use erp_fulfillment::entity::fulfillment::{AcceptanceProgress, CustomerAcceptance};
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::AuthorizationService;
-use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
+use erp_read_sales::sales_money_progress;
 use erp_sales::entity::sales_order::FulfillmentProgress;
 use erp_sales::service::sales_order::progress::update_sales_order_money_progress;
 use erp_supply::api_order::wake_sales_line_receipts;
@@ -228,13 +228,14 @@ struct SalesProgressWriter<'a> {
 #[async_trait]
 impl AcceptanceSalesProgress for SalesProgressWriter<'_> {
     async fn write(&mut self, fulfillment: FulfillmentProgress, executor: &mut dyn Executor) -> Result<()> {
+        let money_progress =
+            sales_money_progress::load(self.db, &self.acceptance.sales_order_id, executor).await?;
         update_sales_order_money_progress(
             self.db,
-            &SalesMoneyProgressReader::new(self.db.clone()),
-            executor,
-            &self.acceptance.sales_order_id,
+            money_progress,
             self.actor.id().to_string(),
             Some(fulfillment),
+            executor,
         )
         .await
         .map_err(Into::into)

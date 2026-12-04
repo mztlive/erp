@@ -1,5 +1,4 @@
 //! 内部专项接口仍使用真实后台身份、专属权限及目标对象范围。
-use std::sync::Arc;
 
 use application_core::{AuditActor, PageView};
 use axum::Extension;
@@ -8,7 +7,7 @@ use erp_app::http::errors::{Error, Result};
 use erp_app::http::extractor::{Json, Query};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
-use erp_app::wiring::{catalog_services, purchase_access};
+use erp_app::wiring::purchase_access;
 use erp_catalog::portal::{CatalogPortalService, DictionaryCandidate, DictionaryKind};
 use erp_identity::{PortalAccountCreate, PortalAccountUpdate, PortalAccountView, PortalRole};
 use erp_read_supplier::supplier_portal::{
@@ -22,7 +21,6 @@ use serde_json::{Value, to_value};
 
 use super::process;
 use super::read::DictionaryParams;
-use super::read_authorization::PortalReadAuthorization;
 
 /// 协议层账号开通允许字段；内部角色及组织不属于外部身份。
 #[derive(Deserialize)]
@@ -215,32 +213,15 @@ pub async fn impacts(
     let service = PortalOfferingImpactReadService::new(
         state.application().db(),
         purchase_access(state.application().db(), state.application().authorization()),
-        Arc::new(PortalReadAuthorization::new(
-            state.application().db(),
-            state.application().authorization(),
-            catalog_services(
-                state.application().db(),
-                state.application().rbac(),
-                state.application().authorization(),
-            ),
-        )),
+        state.application().authorization(),
         WorkItemReadService::new(state.application().db(), state.application().authorization()),
     );
     ok_value(service.offering_impacts(&actor, &id, &params).await?)
 }
 
 fn reads(state: &HttpState) -> SupplierPortalReadService {
-    SupplierPortalReadService::new(state.application().db()).with_authorization(Arc::new(
-        PortalReadAuthorization::new(
-            state.application().db(),
-            state.application().authorization(),
-            catalog_services(
-                state.application().db(),
-                state.application().rbac(),
-                state.application().authorization(),
-            ),
-        ),
-    ))
+    SupplierPortalReadService::new(state.application().db())
+        .with_authorization(state.application().authorization())
 }
 
 fn ok_value(data: impl Serialize) -> Result<Value> {

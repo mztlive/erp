@@ -1,8 +1,5 @@
-//! 客户对象中心自有的读仓储。
+//! 客户中心关联摘要与合同、销售领域返回的行类型。
 
 mod related;
 
-pub use related::{
-    CustomerCenterContractRow, CustomerCenterRelatedRow, CustomerCenterRepository,
-    CustomerCenterSalesOrderRow,
-};
+pub use related::{CustomerCenterContractRow, CustomerCenterRelatedRow, CustomerCenterSalesOrderRow};

@@ -1,94 +1,67 @@
-//! 销售单回款/开票进度与关闭状态的派生刷新（§9.3）。
+//! 销售单回款、开票及关闭状态的刷新。
 
 use async_trait::async_trait;
 use erp_core::common::time::Instant;
-use erp_core::ids::SalesOrderId;
+use erp_core::money::Amount;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::entity::sales_order::{CollectionProgress, FulfillmentProgress, InvoiceProgress, SalesOrder};
-use crate::ports::sales_order::SalesMoneyProgressPort;
 use crate::repository::SalesOrderExt;
-use crate::{Error, Result};
 
-/// 按应收子账事实刷新销售单回款/开票进度与关闭状态。
-///
-/// 回款进度计入子账开放余额与超收，开票进度沿用可开票余额。关闭状态按 §9.3 判定：全部明细履约完成
-/// 且客户应收结清、没有未结售后后自动结案（开票完成不参与关闭判定）。任一字段变化时更新
-/// 销售单并写版本触及；无变化时不写。
-/// 失败条件：销售单不存在、销售读取、财务事实读取或仓储写入失败时返回原错误。
-///
-/// 输入约定：
-/// - `db`：数据库实例
-/// - `port`：逐应收子账余额与售后状态事实端口
-/// - `session`：事务会话执行器
-/// - `sales_order_id`：销售单
-/// - `actor_id`：审计操作人
-/// - `fulfillment`：外部已算好的履约进度；`None` 表示不修改履约进度，
-///   关闭状态按销售单当前履约进度推导
-pub async fn update_sales_order_money_progress(
-    db: &Database,
-    port: &dyn SalesMoneyProgressPort,
-    session: &mut dyn persistence_core::Executor,
-    sales_order_id: &SalesOrderId,
-    actor_id: String,
-    fulfillment: Option<FulfillmentProgress>,
-) -> Result<()> {
-    refresh_money_progress(
-        &DatabaseProgressStore { db },
-        port,
-        session,
-        sales_order_id,
-        actor_id,
-        fulfillment,
-        Instant::now,
-    )
-    .await
+/// 单个应收子账的余额。零余额子账参与计算，空列表表示尚无子账。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReceivableBalanceFact {
+    pub open_total: Amount,
+    pub settled_total: Amount,
+    pub over_settled_total: Amount,
+    pub open_invoiceable_total: Amount,
+    pub invoiced_total: Amount,
+    pub over_invoiced_total: Amount,
 }
 
-/// 资金进度刷新所需的销售存储合同；执行器由原根事务提供。
+/// 命令在同一事务取得的销售单版本、应收余额和未结售后状态。
+#[derive(Debug)]
+pub struct MoneyProgressInput {
+    pub order: SalesOrder,
+    pub accounts: Vec<ReceivableBalanceFact>,
+    pub has_open_sales_returns: bool,
+}
+
+/// 将资金与履约进度应用到输入的销售单版本。仅当进度或关闭状态变化时按原版本写回。
+pub async fn update_sales_order_money_progress(
+    db: &Database,
+    input: MoneyProgressInput,
+    actor_id: String,
+    fulfillment: Option<FulfillmentProgress>,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    refresh_money_progress(db, input, actor_id, fulfillment, executor, Instant::now).await
+}
+
 #[async_trait]
 trait SalesProgressStore: Send + Sync {
-    // 加载销售稳定单；不存在保留为 `None`，由用例产生原销售错误。
-    async fn load(&self, id: &SalesOrderId, executor: &mut dyn Executor) -> Result<Option<SalesOrder>>;
-
-    // 刷新计算得出销售进度变化后才持久化；仓储失败按原错误分类交回调用方。
     async fn update(&self, order: &mut SalesOrder, executor: &mut dyn Executor) -> Result<()>;
 }
 
-/// 将窄存储合同适配到销售拥有仓储，不创建事务或替换执行器。
-struct DatabaseProgressStore<'a> {
-    db: &'a Database,
-}
-
 #[async_trait]
-impl SalesProgressStore for DatabaseProgressStore<'_> {
-    async fn load(&self, id: &SalesOrderId, executor: &mut dyn Executor) -> Result<Option<SalesOrder>> {
-        Ok(self.db.sales_orders().find_by_id(id.as_ref(), executor).await?)
-    }
-
+impl SalesProgressStore for Database {
     async fn update(&self, order: &mut SalesOrder, executor: &mut dyn Executor) -> Result<()> {
-        self.db.sales_orders().update(order, executor).await?;
+        self.sales_orders().update(order, executor).await?;
         Ok(())
     }
 }
 
-// 收款或开票事实变化后先确认销售单存在并读取逐账户事实，再取当前时间刷新进度，只在确有变化时写回。
-//
-// `now` 必须延迟至两次读取完成后调用；任何读取失败均不得刷新或写回销售。
-// 所有存储调用复用同一个执行器，无变化时保留原实体与版本。
 async fn refresh_money_progress(
-    store: &dyn SalesProgressStore,
-    port: &dyn SalesMoneyProgressPort,
-    executor: &mut dyn Executor,
-    sales_order_id: &SalesOrderId,
+    store: &impl SalesProgressStore,
+    input: MoneyProgressInput,
     actor_id: String,
     fulfillment: Option<FulfillmentProgress>,
+    executor: &mut dyn Executor,
     now: impl FnOnce() -> Instant + Send,
 ) -> Result<()> {
-    let mut order = store.load(sales_order_id, executor).await?.ok_or_else(Error::order_not_found)?;
-
-    let accounts = port.receivable_balances(sales_order_id, executor).await?;
+    let MoneyProgressInput { mut order, accounts, has_open_sales_returns } = input;
     let collection = CollectionProgress::from_receivable_balances(
         accounts
             .iter()
@@ -98,66 +71,48 @@ async fn refresh_money_progress(
         (account.open_invoiceable_total, account.invoiced_total, account.over_invoiced_total)
     }));
 
-    let has_open_sales_returns = port.has_open_sales_returns(sales_order_id, executor).await?;
-    if !order.refresh_progress(fulfillment, collection, invoice, has_open_sales_returns, now(), actor_id) {
-        return Ok(());
+    if order.refresh_progress(fulfillment, collection, invoice, has_open_sales_returns, now(), actor_id) {
+        store.update(&mut order, executor).await?;
     }
-    store.update(&mut order, executor).await?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use std::str::FromStr;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
-    use erp_core::ids::{CustomerAccountId, PartyId};
-    use erp_core::money::Amount;
+    use erp_core::ids::{CustomerAccountId, PartyId, SalesOrderId};
 
     use super::*;
+    use crate::Error;
     use crate::entity::sales_order::{
         BusinessType, CloseStatus, CommercialStatus, OriginSystem, ReviewStatus, SalesOrderData,
     };
-    use crate::ports::sales_order::ReceivableBalanceFact;
-
-    #[derive(Clone, Copy)]
-    enum Failure {
-        SalesRead,
-        MoneyRead,
-        Write,
-    }
 
     struct State {
         events: Vec<&'static str>,
         executors: Vec<usize>,
-        order: Option<SalesOrder>,
+        order: SalesOrder,
         facts: Vec<ReceivableBalanceFact>,
         has_open_sales_returns: bool,
-        failure: Option<Failure>,
+        fail_write: bool,
         writes: Vec<SalesOrder>,
     }
 
-    /// 同一 fixture 实现两个独立合同，记录生产 helper 的实际调用与持久化结果。
-    struct Fixture(Arc<Mutex<State>>);
+    struct Fixture(Mutex<State>);
 
     impl Fixture {
-        fn new(order: Option<SalesOrder>, facts: Vec<ReceivableBalanceFact>) -> Self {
-            Self(Arc::new(Mutex::new(State {
+        fn new(order: SalesOrder, facts: Vec<ReceivableBalanceFact>) -> Self {
+            Self(Mutex::new(State {
                 events: Vec::new(),
                 executors: Vec::new(),
                 order,
                 facts,
                 has_open_sales_returns: false,
-                failure: None,
+                fail_write: false,
                 writes: Vec::new(),
-            })))
-        }
-
-        fn record(&self, event: &'static str, executor: &mut dyn Executor) {
-            let mut state = self.0.lock().unwrap();
-            state.events.push(event);
-            state.executors.push(executor_address(executor));
-            assert!(executor.session().is_none());
+            }))
         }
 
         async fn run(
@@ -166,24 +121,23 @@ mod tests {
             fulfillment: Option<FulfillmentProgress>,
             at: Instant,
         ) -> Result<()> {
-            let state = self.0.clone();
-            refresh_money_progress(
-                self,
-                self,
-                executor,
-                &SalesOrderId::new("so-1"),
-                "actor-1".into(),
-                fulfillment,
-                move || {
-                    state.lock().unwrap().events.push("clock");
-                    at
-                },
-            )
+            let input = {
+                let state = self.0.lock().unwrap();
+                MoneyProgressInput {
+                    order: state.order.clone(),
+                    accounts: state.facts.clone(),
+                    has_open_sales_returns: state.has_open_sales_returns,
+                }
+            };
+            refresh_money_progress(self, input, "actor-1".into(), fulfillment, executor, || {
+                self.0.lock().unwrap().events.push("clock");
+                at
+            })
             .await
         }
 
         fn stored(&self) -> SalesOrder {
-            self.0.lock().unwrap().order.clone().unwrap()
+            self.0.lock().unwrap().order.clone()
         }
 
         fn assert_events(&self, expected: &[&str]) {
@@ -193,52 +147,16 @@ mod tests {
 
     #[async_trait]
     impl SalesProgressStore for Fixture {
-        async fn load(&self, id: &SalesOrderId, executor: &mut dyn Executor) -> Result<Option<SalesOrder>> {
-            assert_eq!(id.as_ref(), "so-1");
-            self.record("sales.read", executor);
-            let state = self.0.lock().unwrap();
-            if matches!(state.failure, Some(Failure::SalesRead)) {
-                return Err(Error::Internal("销售读取失败".into()));
-            }
-            Ok(state.order.clone())
-        }
-
         async fn update(&self, order: &mut SalesOrder, executor: &mut dyn Executor) -> Result<()> {
-            self.record("sales.write", executor);
             let mut state = self.0.lock().unwrap();
+            state.events.push("sales.write");
+            state.executors.push(executor_address(executor));
             state.writes.push(order.clone());
-            if matches!(state.failure, Some(Failure::Write)) {
+            if state.fail_write {
                 return Err(persistence_core::Error::OptimisticLockingError.into());
             }
-            state.order = Some(order.clone());
+            state.order = order.clone();
             Ok(())
-        }
-    }
-
-    #[async_trait]
-    impl SalesMoneyProgressPort for Fixture {
-        async fn receivable_balances(
-            &self,
-            id: &SalesOrderId,
-            executor: &mut dyn Executor,
-        ) -> Result<Vec<ReceivableBalanceFact>> {
-            assert_eq!(id.as_ref(), "so-1");
-            self.record("money.read", executor);
-            let state = self.0.lock().unwrap();
-            if matches!(state.failure, Some(Failure::MoneyRead)) {
-                return Err(Error::Internal("财务事实读取失败".into()));
-            }
-            Ok(state.facts.clone())
-        }
-
-        async fn has_open_sales_returns(
-            &self,
-            id: &SalesOrderId,
-            executor: &mut dyn Executor,
-        ) -> Result<bool> {
-            assert_eq!(id.as_ref(), "so-1");
-            self.record("returns.read", executor);
-            Ok(self.0.lock().unwrap().has_open_sales_returns)
         }
     }
 
@@ -288,7 +206,7 @@ mod tests {
     async fn excess_invoicing_prevents_invoice_progress_completion_until_red_invoiced() {
         let mut over_invoiced = fact("0", "100", "0", "100");
         over_invoiced.over_invoiced_total = Amount::from_str("20").unwrap();
-        let fixture = Fixture::new(Some(order()), vec![over_invoiced]);
+        let fixture = Fixture::new(order(), vec![over_invoiced]);
 
         fixture
             .run(
@@ -310,15 +228,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn progress_reads_then_refreshes_and_writes_with_the_same_executor() {
-        let fixture = Fixture::new(Some(order()), vec![fact("0", "100", "0", "100")]);
+    async fn loaded_progress_uses_the_command_executor_and_original_version_for_writing() {
+        let mut original = order();
+        original.base.version = 23;
+        let fixture = Fixture::new(original, vec![fact("0", "100", "0", "100")]);
         let mut executor = ReadExecutor::default();
         let expected_executor = executor_address(&mut executor);
         let at = Instant::from_unix_secs(600);
         fixture.run(&mut executor, Some(FulfillmentProgress::Completed), at).await.unwrap();
 
-        fixture.assert_events(&["sales.read", "money.read", "returns.read", "clock", "sales.write"]);
-        assert_eq!(fixture.0.lock().unwrap().executors, vec![expected_executor; 4]);
+        fixture.assert_events(&["clock", "sales.write"]);
+        assert_eq!(fixture.0.lock().unwrap().executors, vec![expected_executor]);
 
         let saved = fixture.stored();
         assert_eq!(saved.fulfillment_progress, FulfillmentProgress::Completed);
@@ -327,6 +247,7 @@ mod tests {
         assert_eq!(saved.close_status, CloseStatus::Closed);
         assert_eq!(saved.closed_at, Some(at));
         assert_eq!(saved.stable.updated_by, "actor-1");
+        assert_eq!(saved.base.version, 23);
     }
 
     #[tokio::test]
@@ -339,7 +260,7 @@ mod tests {
         order.invoice_progress = InvoiceProgress::Completed;
         order.close_status = CloseStatus::Closed;
         order.closed_at = Some(Instant::from_unix_secs(100));
-        let fixture = Fixture::new(Some(order), vec![fact("0", "50", "0", "50"), over_settled]);
+        let fixture = Fixture::new(order, vec![fact("0", "50", "0", "50"), over_settled]);
 
         fixture.run(&mut ReadExecutor::default(), None, Instant::from_unix_secs(600)).await.unwrap();
 
@@ -360,60 +281,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn missing_sales_order_does_not_call_money_port_or_clock() {
-        let fixture = Fixture::new(None, vec![fact("0", "100", "0", "100")]);
-        let error =
-            fixture.run(&mut ReadExecutor::default(), None, Instant::from_unix_secs(600)).await.unwrap_err();
-        assert!(matches!(&error, Error::NotFound(message) if message == "销售单不存在"));
-        assert_eq!(error.to_string(), "数据不存在: 销售单不存在");
-        fixture.assert_events(&["sales.read"]);
-        assert!(fixture.0.lock().unwrap().writes.is_empty());
-    }
-
-    #[tokio::test]
-    async fn sales_read_error_stops_before_money_read() {
-        let fixture = Fixture::new(Some(order()), Vec::new());
-        fixture.0.lock().unwrap().failure = Some(Failure::SalesRead);
-        let error =
-            fixture.run(&mut ReadExecutor::default(), None, Instant::from_unix_secs(600)).await.unwrap_err();
-        assert!(matches!(error, Error::Internal(message) if message == "销售读取失败"));
-        fixture.assert_events(&["sales.read"]);
-        assert!(fixture.0.lock().unwrap().writes.is_empty());
-    }
-
-    #[tokio::test]
-    async fn money_read_error_propagates_without_clock_or_sales_write() {
-        let original = order();
-        let fixture = Fixture::new(Some(original.clone()), Vec::new());
-        fixture.0.lock().unwrap().failure = Some(Failure::MoneyRead);
-        let error = fixture
-            .run(
-                &mut ReadExecutor::default(),
-                Some(FulfillmentProgress::Completed),
-                Instant::from_unix_secs(600),
-            )
-            .await
-            .unwrap_err();
-        assert!(matches!(error, Error::Internal(message) if message == "财务事实读取失败"));
-        fixture.assert_events(&["sales.read", "money.read"]);
-        assert!(fixture.0.lock().unwrap().writes.is_empty());
-        assert_eq!(fixture.stored(), original);
-    }
-
-    #[tokio::test]
     async fn changed_progress_write_failure_remains_a_conflict() {
         let original = order();
-        let fixture = Fixture::new(Some(original.clone()), vec![fact("0", "100", "0", "100")]);
-        fixture.0.lock().unwrap().failure = Some(Failure::Write);
+        let fixture = Fixture::new(original.clone(), vec![fact("0", "100", "0", "100")]);
+        fixture.0.lock().unwrap().fail_write = true;
         let error =
             fixture.run(&mut ReadExecutor::default(), None, Instant::from_unix_secs(600)).await.unwrap_err();
         assert!(matches!(error, Error::ConflictError(message)
             if message == "当前资料已有更新版本，请刷新核对后再试"));
-        fixture.assert_events(&["sales.read", "money.read", "returns.read", "clock", "sales.write"]);
+        fixture.assert_events(&["clock", "sales.write"]);
         let state = fixture.0.lock().unwrap();
         assert_eq!(state.writes.len(), 1);
         assert_eq!(state.writes[0].collection_progress, CollectionProgress::Settled);
-        assert_eq!(state.order.as_ref(), Some(&original));
+        assert_eq!(state.order, original);
     }
 
     #[tokio::test]
@@ -424,9 +304,9 @@ mod tests {
         original.invoice_progress = InvoiceProgress::Completed;
         original.close_status = CloseStatus::Closed;
         original.closed_at = Some(Instant::from_unix_secs(100));
-        let fixture = Fixture::new(Some(original.clone()), vec![fact("0", "100", "0", "100")]);
+        let fixture = Fixture::new(original.clone(), vec![fact("0", "100", "0", "100")]);
         fixture.run(&mut ReadExecutor::default(), None, Instant::from_unix_secs(600)).await.unwrap();
-        fixture.assert_events(&["sales.read", "money.read", "returns.read", "clock"]);
+        fixture.assert_events(&["clock"]);
         assert!(fixture.0.lock().unwrap().writes.is_empty());
         assert_eq!(fixture.stored(), original);
     }
@@ -469,7 +349,7 @@ mod tests {
         ];
 
         for (facts, collection, invoice) in cases {
-            let fixture = Fixture::new(Some(order()), facts);
+            let fixture = Fixture::new(order(), facts);
             fixture
                 .run(
                     &mut ReadExecutor::default(),
@@ -491,7 +371,7 @@ mod tests {
     async fn zero_gross_and_settled_plus_zero_accounts_auto_close_when_fulfilled() {
         let at = Instant::from_unix_secs(600);
         // 100% 退货/退款/红冲归零子账在履约完成后应自动关闭（与 closure.rs 零额兜底一致）。
-        let zero_only = Fixture::new(Some(order()), vec![fact("0", "0", "0", "0")]);
+        let zero_only = Fixture::new(order(), vec![fact("0", "0", "0", "0")]);
         zero_only.run(&mut ReadExecutor::default(), Some(FulfillmentProgress::Completed), at).await.unwrap();
         let saved_zero = zero_only.stored();
         assert_eq!(saved_zero.collection_progress, CollectionProgress::Settled);
@@ -500,7 +380,7 @@ mod tests {
         assert_eq!(saved_zero.closed_at, Some(at));
 
         // 已结清子账 + 归零子账同样开放余额全为零，履约完成后应自动关闭。
-        let mixed = Fixture::new(Some(order()), vec![fact("0", "100", "0", "100"), fact("0", "0", "0", "0")]);
+        let mixed = Fixture::new(order(), vec![fact("0", "100", "0", "100"), fact("0", "0", "0", "0")]);
         mixed.run(&mut ReadExecutor::default(), Some(FulfillmentProgress::Completed), at).await.unwrap();
         let saved_mixed = mixed.stored();
         assert_eq!(saved_mixed.collection_progress, CollectionProgress::Settled);
@@ -509,7 +389,7 @@ mod tests {
         assert_eq!(saved_mixed.closed_at, Some(at));
 
         // 尚无应收子账的订单不得因空列表误判已结清或关闭。
-        let empty = Fixture::new(Some(order()), Vec::new());
+        let empty = Fixture::new(order(), Vec::new());
         empty.run(&mut ReadExecutor::default(), Some(FulfillmentProgress::Completed), at).await.unwrap();
         let saved_empty = empty.stored();
         assert_eq!(saved_empty.collection_progress, CollectionProgress::NotCollected);
@@ -524,7 +404,7 @@ mod tests {
         let reopen_at = Instant::from_unix_secs(800);
         let second_close = Instant::from_unix_secs(1000);
 
-        let fixture = Fixture::new(Some(order()), vec![fact("0", "100", "0", "100")]);
+        let fixture = Fixture::new(order(), vec![fact("0", "100", "0", "100")]);
         fixture
             .run(&mut ReadExecutor::default(), Some(FulfillmentProgress::Completed), first_close)
             .await
@@ -559,7 +439,7 @@ mod tests {
         original.collection_progress = CollectionProgress::Settled;
         original.close_status = CloseStatus::Closed;
         original.closed_at = Some(Instant::from_unix_secs(100));
-        let fixture = Fixture::new(Some(original), vec![fact("0", "100", "0", "100")]);
+        let fixture = Fixture::new(original, vec![fact("0", "100", "0", "100")]);
         fixture.0.lock().unwrap().has_open_sales_returns = true;
         fixture.run(&mut ReadExecutor::default(), None, Instant::from_unix_secs(600)).await.unwrap();
 
@@ -579,7 +459,7 @@ mod tests {
     async fn absent_fulfillment_keeps_current_value_and_uninvoiced_accounts_do_not_block_closing() {
         let mut original = order();
         original.fulfillment_progress = FulfillmentProgress::Completed;
-        let fixture = Fixture::new(Some(original), vec![fact("0", "100", "100", "0")]);
+        let fixture = Fixture::new(original, vec![fact("0", "100", "100", "0")]);
         let at = Instant::from_unix_secs(600);
         fixture.run(&mut ReadExecutor::default(), None, at).await.unwrap();
         let saved = fixture.stored();
@@ -593,7 +473,7 @@ mod tests {
     async fn later_invoice_updates_preserve_the_first_closed_at() {
         let mut original = order();
         original.fulfillment_progress = FulfillmentProgress::Completed;
-        let fixture = Fixture::new(Some(original), vec![fact("0", "100", "100", "0")]);
+        let fixture = Fixture::new(original, vec![fact("0", "100", "100", "0")]);
         let first = Instant::from_unix_secs(600);
         fixture.run(&mut ReadExecutor::default(), None, first).await.unwrap();
 

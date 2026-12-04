@@ -1,4 +1,5 @@
 //! 询价列表及来源反查，所有查询使用调用方提供的 Executor。
+pub mod authorization;
 mod scope;
 use erp_core::common::time::Instant;
 use mongodb::Database;

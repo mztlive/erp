@@ -1,4 +1,5 @@
 //! 本域拥有的提报集合与按供应商分页。
+pub mod portal_sku;
 
 use mongodb::Database;
 use mongodb::bson::{Document, doc};
@@ -68,4 +69,12 @@ pub(super) fn category_mapping_filter(
         "original_category_path": original_category_path,
         "product_kind": product_kind.as_str(),
     }
+}
+
+/// 为供应商的联合申请列表提供本域集合和未删除记录的精确归属条件。
+pub fn draft_list_scope(supplier_id: &str) -> (&'static str, Document) {
+    (
+        <Database as CatalogPortalExt>::NEW_PRODUCT_DRAFTS,
+        doc! {"supplier_id":supplier_id,"deleted_at":entity_core::NOT_DELETED_TIMESTAMP_BSON},
+    )
 }

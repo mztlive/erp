@@ -4,11 +4,11 @@ use std::collections::HashMap;
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_core::ids::{SkuId, SupplierAccountId, SupplierOfferingId};
 use mongodb::Database;
-use mongodb::bson::doc;
+use mongodb::bson::{Document, doc};
 use persistence_core::{Executor, Result};
 
 use crate::entity::supplier_offering::{
-    OfferingStatus, ResolvedDelivery, SupplierOffering, SupplierOfferingAvailability,
+    OfferingSourceType, OfferingStatus, ResolvedDelivery, SupplierOffering, SupplierOfferingAvailability,
     SupplierOfferingRevision, resolve_offering_delivery,
 };
 use crate::repository::SupplierOfferingExt;
@@ -71,5 +71,38 @@ impl ActiveOfferings {
                 .map(|row| (row.supplier_offering_id.to_string(), row))
                 .collect(),
         })
+    }
+}
+
+/// 以供应商与原订货码返回可人工维护的供给，供审核候选逐笔授权。
+pub async fn existing_offerings(
+    db: &Database,
+    supplier_id: &str,
+    ordering_code: &str,
+    executor: &mut dyn Executor,
+) -> Result<Vec<SupplierOffering>> {
+    db.supplier_offerings().find_many(existing_filter(supplier_id, ordering_code), executor).await
+}
+
+fn existing_filter(supplier_id: &str, ordering_code: &str) -> Document {
+    doc! {
+        "supplier_id": supplier_id,
+        "supplier_sku_code": ordering_code,
+        "source_type": {"$ne": OfferingSourceType::Api.as_str()},
+        "status": {"$ne": OfferingStatus::Stopped.as_str()},
+    }
+}
+
+#[cfg(test)]
+mod review_candidates {
+    use super::*;
+    #[test]
+    fn supplier_and_ordering_code_must_match_exactly() {
+        let filter = existing_filter("supplier-a", "SKU.*001");
+        assert_eq!(filter.get_str("supplier_id").unwrap(), "supplier-a");
+        assert_eq!(filter.get_str("supplier_sku_code").unwrap(), "SKU.*001");
+        assert!(!filter.contains_key("$or"));
+        assert_eq!(filter.get_document("source_type").unwrap().get_str("$ne").unwrap(), "API");
+        assert_eq!(filter.get_document("status").unwrap().get_str("$ne").unwrap(), "STOPPED");
     }
 }

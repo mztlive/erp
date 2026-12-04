@@ -17,7 +17,7 @@
 | [`approval_recovery.rs`](src/approval_recovery.rs) | `recover_approval_command`、`ApprovalCommandFailure`：原事务退出后有界查证命令结果。 |
 | [`approver_directory.rs`](src/approver_directory.rs) | `resolve_approvers`、`resolve_start_approvers`、`revalidate_approvers`：解析申请人的团队或部门负责人、加载已有实例的运行图、复验动态指派。 |
 | [`approval_materials.rs`](src/approval_materials.rs) | `ApprovalMaterialTarget`、`readable`、`revalidate`、`authorize_attachment`：限定材料读取目标、交付前复验、关联附件前核验转授资格。 |
-| [`sales_materials.rs`](src/sales_materials.rs) | 实现销售材料读取接口。按精确销售修订或变更提交，在同一执行器上核对来源提交、合同修订、审批冻结清单与当前文件。采购详情、付款申请和审批工作台由调用方装配此实现。 |
+| [审批绑定升级](src/upgrade/mod.rs) | 在原命令事务中向拥有领域核对单据身份、版本、来源及首次提交资格。 |
 | [`runtime_port.rs`](src/runtime_port.rs) | `ApprovalRuntimePort` 与实现 `ApprovalRuntime<A>`：向业务 Process 提供应用装配的审批能力。 |
 | [`resource_grants.rs`](src/resource_grants.rs) | `append_assignments`：为销售单、采购单的正式人工任务追加订单读取授权事件。 |
 | [`errors.rs`](src/errors.rs) | 内部错误模块；对外导出 `Error`、`Result`，保留字段校验、工作流稳定错误码及命令恢复分类。 |
@@ -35,7 +35,7 @@
 业务 Process 先确认当前提交资格和冻结定义，准备启动计划，再在同一事务登记启动回执、推进单据启动守卫并写入业务提交。[采购启动写段](../erp-procure-to-pay/src/procure_to_pay/start_approval/start_persist.rs) 以启动回执作为审批写段的第一写；新建并提交时可沿用外层已开始的事务。后续共有步骤复用该 `Executor`，不另开事务：
 
 1. `persist_start_runtime` 要求计划包含入口节点执行。先重验动态负责人及其账号资格，再写入实例、冻结指派、入口节点执行和列表投影，返回尚未冻结附件的主题快照。新命令的动态人选在内存定义图中解析，不回写发布定义；复验时若当前组织来源、负责人指派或资格已变化，拒绝提交，不现场替换人选。
-2. 调用方可给快照补充业务专属展示资料或重提信息；`persist_start_snapshot` 委托[读模型](../../read-models/erp-read-workbench/src/workbench/approval_materials.rs)重验材料转授资格，冻结本次材料和展示（含重提展示），先保存不可变快照，再按规则保存启动抄送。历史快照不以当前材料补齐。
+2. 调用方将本次提交快照和原事务执行器交给 `persist_start_snapshot`。审批编排核对提交人与直接附件的转授资格、锁定合同可读性及付款申请的附件允许清单，读取该版本的展示资料，合并材料并校验重提展示。检查通过后先保存不可变快照，再写入启动抄送。任一步骤报错时由调用方中止原事务。[材料冻结](src/approval_start/freeze.rs)
 3. `persist_start_tasks` 读取同事务保存的快照，按计划创建继承快照关联的人工入口 `WorkItem`，然后追加销售单、采购单的读取授权事件。事件须有同一实例的节点执行和实际参与人作为证据；入队与业务写入同事务，不代表读取授权已生效。函数返回计划顺序中首个任务的 `(ID, 版本)`，没有人工任务则返回 `None`。
 
 任一步失败都停止后续写入，由调用方回滚。撤回时，业务 Process 负责撤回授权、业务回写及运行态和任务的变更；`ApprovalRuntimePort::persist_cancel_copies` 仅在原撤回事务内，按计划事件、抄送规则和原快照登记抄送（见[采购撤回](../erp-procure-to-pay/src/procure_to_pay/cancel_approval.rs)）。
@@ -52,12 +52,8 @@
 
 - `bind_document`：在创建事务中按工作流政策处理定义绑定。必须审批时校验当前发布定义及人员资格，写审计并返回绑定；免审时只登记政策事实，返回 `None`。
 - `revalidate_binding`：在调用方传入的定义图上复验指定审批人的岗位分离、当前资格及所需订单事实。`source_readable` 通过注入的授权端口检查来源可读性，来源取证或授权设施报错时不当作普通不可读。
-- `authorize_attachment`：关联已有文件前，自建事务读取文件，检查当前操作人是否为有权转授的实际上传人。前置检查不替代提交复验；`authorize_material_transfer` 和提交冻结仍须在业务事务内检查材料转授资格。
+- `authorize_attachment` 在关联已有文件前核对当前操作人的转授资格。启动审批时，`persist_start_snapshot` 在业务写事务内调用文件域的 `require_asset_transfer` 重验直接附件。
 
 消费方按变体转换本 crate 的错误，不把未知提交、回执竞争或瞬态事务冲突压成普通冲突。
 
 读取时，`readable` 根据精确实例或抄送回执检查当前资格和冻结附件允许清单。只有开票审批的独立当前销售来源入口可显式传销售版本，抄送不能走此路径。首次读取在获取文件元数据时记录敏感审计，比对文件与允许清单中的引用，拒绝已销毁或安全扫描标记为拒绝、隔离的文件，然后再次读取引用以复验资格。[HTTP 入口](../../../apps/erp-server/src/http/handler/approval_instance/materials.rs) 在事务外读取对象存储并校验字节；交付前调用 `revalidate` 重验读取资格、治理状态及文件版本、内容指纹和存储键，不重复写首次审计，存储键不进入响应。
-
-### 从 `material_writes` 迁移
-
-将启动中的 `freeze_approval_materials` 和 `persist_approval_snapshot` 合并为一次 `approval_start::persist_start_snapshot` 调用，传入原始快照和原事务 `Executor`。已注入 `ApprovalRuntimePort` 的业务 Process 可通过其同名方法调用这一步；撤回改用已装配的 `ApprovalRuntimePort::persist_cancel_copies`。

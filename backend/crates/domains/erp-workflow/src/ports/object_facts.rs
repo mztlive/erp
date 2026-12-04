@@ -1,6 +1,6 @@
 //! 工作项授权使用的跨域对象事实。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use async_trait::async_trait;
 use erp_core::common::time::Instant;
@@ -195,18 +195,23 @@ impl W29CloseFact {
     }
 }
 
+/// 核验任务是否仍对应有效业务对象所需的版本与询价责任行。
+#[derive(Default, Debug, Clone)]
+pub struct TaskSubject {
+    pub subject_versions: WorkItemSubjectVersions,
+    pub responsibility_scope_ids: Option<Vec<String>>,
+}
+
 /// Loads cross-domain object facts for work-item authorization.
 #[async_trait]
 pub trait ObjectFactPort: Send + Sync {
-    /// 按请求的对象键加载事实。
-    /// 返回已加载的对象事实映射。
-    ///
-    /// 实现无法读取对象事实时返回错误。
-    async fn load_object_facts(
+    /// 从所属领域读取精确任务主体。业务对象缺失或无可用提交时返回空。
+    async fn task_subject(
         &self,
-        keys: &HashSet<ObjectFactKey>,
+        kind: ObjectKind,
+        id: &str,
         executor: &mut dyn Executor,
-    ) -> Result<ObjectFactMap>;
+    ) -> Result<Option<TaskSubject>>;
 
     /// 判断客户或供应商往来方是否有效。
     /// 有效时返回 `true`，否则返回 `false`。
@@ -326,12 +331,13 @@ pub struct FailClosedObjectFactPort;
 
 #[async_trait]
 impl ObjectFactPort for FailClosedObjectFactPort {
-    async fn load_object_facts(
+    async fn task_subject(
         &self,
-        _keys: &HashSet<ObjectFactKey>,
+        _kind: ObjectKind,
+        _id: &str,
         _executor: &mut dyn Executor,
-    ) -> Result<ObjectFactMap> {
-        Ok(ObjectFactMap::new())
+    ) -> Result<Option<TaskSubject>> {
+        Ok(None)
     }
 
     async fn counterparty_is_active(

@@ -127,6 +127,14 @@ pub(crate) mod order_to_cash {
         Error::ConflictError("主体资料版本不存在或归属不一致".into())
     }
 
+    pub(crate) fn sales_attribution_changed() -> Error {
+        Error::ConflictError("销售归属事实已变化，请重新提交生效".into())
+    }
+
+    pub(crate) fn sales_effective_attribution_missing() -> Error {
+        Error::BusinessLogicError("这张销售单缺少生效时的归属记录，请联系销售经办人核对".into())
+    }
+
     pub(crate) fn sales_order_approval_changed() -> Error {
         Error::ConflictError("销售单的审批状态已变化，未能提交审批，请刷新后核对".into())
     }
@@ -468,14 +476,6 @@ pub(crate) mod sales_inquiry {
     pub(crate) fn sku_product_not_found() -> Error {
         Error::ValidationError("商品不存在或当前不可选用，SKU 版本或单位已失效".into())
     }
-}
-
-pub(crate) mod sales_inquiry_access {
-    pub(crate) const INQUIRY_SOURCE_INVALID: &str = "询价未登记来源关系";
-    pub(crate) const PROCUREMENT_INQUIRY_INVALID: &str = "采购询价没有来源映射";
-    pub(crate) const QUERY_INQUIRY_UNSUPPORTED: &str = "当前查询条件不支持此询价授权范围，请调整后重试";
-    pub(crate) const QUERY_PROCUREMENT_UNSUPPORTED: &str =
-        "当前查询条件不支持此采购询价授权范围，请调整后重试";
 }
 
 pub(crate) mod sales_selection {

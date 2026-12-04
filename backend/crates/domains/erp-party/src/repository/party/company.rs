@@ -3,9 +3,9 @@ use mongodb::bson::{Document, doc};
 use mongodb::options::FindOptions;
 use persistence_core::{Executor, PageResult, Repository, Result, mongo_ops};
 
-use crate::Party;
 use crate::dto::company::CompanyListParams;
 use crate::entity::party::company::identity_name;
+use crate::{Party, PartyExt};
 
 // 构建分页前公司筛选条件，列表和总数共用。
 fn company_filter(params: &CompanyListParams) -> Document {
@@ -76,6 +76,23 @@ impl PartyRepositoryCompanyExt for Repository<'_, Party> {
         self.find_one(doc! { "company_profile.names": identity_name(name), "status": "active" }, executor)
             .await
     }
+}
+
+/// 核对预存款付款主体仍是有效的我方公司，返回本次授权使用的业务版本。
+pub async fn deposit_payer_version(
+    db: &mongodb::Database,
+    id: &str,
+    executor: &mut dyn Executor,
+) -> erp_identity::Result<u64> {
+    let party = db
+        .parties()
+        .find_by_id(id, executor)
+        .await?
+        .ok_or_else(crate::error::messages::company::deposit_payer_missing)?;
+    if !party.is_active() || party.company_profile.is_none() {
+        return Err(crate::error::messages::company::deposit_payer_inactive());
+    }
+    Ok(party.base.version)
 }
 
 #[cfg(test)]

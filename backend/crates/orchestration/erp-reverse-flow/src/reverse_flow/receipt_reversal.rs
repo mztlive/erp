@@ -1,7 +1,7 @@
 //! 回款冲正最终过账：退货状态、财务逆向核销、成功审计及销售进度共享事务。
 
 use erp_audit::execution::persist_log;
-use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
+use erp_read_sales::sales_money_progress;
 use erp_sales::service::sales_order::progress::update_sales_order_money_progress;
 
 mod approval;
@@ -146,13 +146,13 @@ impl AffectedSales for DatabasePosting<'_> {
         sales_order_id: &SalesOrderId,
         executor: &mut dyn Executor,
     ) -> Result<()> {
+        let money_progress = sales_money_progress::load(self.db, sales_order_id, executor).await?;
         update_sales_order_money_progress(
             self.db,
-            &SalesMoneyProgressReader::new(self.db.clone()),
-            executor,
-            sales_order_id,
+            money_progress,
             self.actor.id().to_string(),
             None,
+            executor,
         )
         .await
         .map_err(Into::into)

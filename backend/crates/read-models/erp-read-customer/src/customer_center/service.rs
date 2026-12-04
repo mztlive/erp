@@ -5,12 +5,14 @@
 use std::sync::Arc;
 
 use application_core::AuditActor;
-use erp_contract::{ContractAccess, ContractStatus};
+use erp_contract::{ContractAccess, ContractExt, ContractStatus};
 use erp_core::common::time::Instant;
-use erp_customer::CustomerAccess;
+use erp_customer::repository::prelude::*;
+use erp_customer::{CustomerAccess, CustomerExt};
 use erp_identity::AuthorizationService;
 use erp_permissions::{contract, customer as customer_permissions, sales_order as sales_order_permissions};
 use erp_sales::entity::sales_order::{CloseStatus, CommercialStatus};
+use erp_sales::repository::SalesOrderExt;
 use erp_sales::service::sales_order::access::SalesAccess;
 use mongodb::Database;
 use persistence_core::Transactional;
@@ -106,37 +108,32 @@ impl CustomerCenterReadService {
                         .require_with(actor.clone(), &customer_permissions::DETAIL, &customer_id, executor)
                         .await?;
 
-                    let repository = super::repository::CustomerCenterRepository::new(&this.db);
                     let contracts = this.contracts.resolve(&actor, &contract::LIST, executor).await?;
-                    let mut result = repository
-                        .customer_center_related(
-                            &customer_id,
-                            RECENT_RELATED_LIMIT,
-                            Some(&contracts.stages()),
-                            None,
-                            executor,
-                        )
-                        .await?
-                        .ok_or_else(errors::customer_not_found)?;
+                    if !this.db.customer_accounts().customer_exists(&customer_id, executor).await? {
+                        return Err(errors::customer_not_found());
+                    }
+                    let contract_page = this
+                        .db
+                        .contract()
+                        .customer_activity(&customer_id, RECENT_RELATED_LIMIT, &contracts, executor)
+                        .await?;
                     contracts.validate(executor).await?;
 
                     let (sales_context, sales) = SalesAccess::new(this.db.clone(), this.rbac.clone())
                         .resolve(&actor, &sales_order_permissions::LIST, executor)
                         .await?;
-                    let sales_result = repository
-                        .customer_center_related(
-                            &customer_id,
-                            RECENT_RELATED_LIMIT,
-                            None,
-                            Some(&sales.stages()),
-                            executor,
-                        )
-                        .await?
-                        .ok_or_else(errors::customer_not_found)?;
+                    let sales_page = this
+                        .db
+                        .sales_order()
+                        .customer_activity(&customer_id, RECENT_RELATED_LIMIT, &sales, executor)
+                        .await?;
                     sales_context.validate(executor).await?;
-
-                    result.sales_orders = sales_result.sales_orders;
-                    result.in_progress_sales_order_count = sales_result.in_progress_sales_order_count;
+                    let result = CustomerCenterRelatedRow {
+                        active_contract_count: contract_page.total,
+                        in_progress_sales_order_count: sales_page.total,
+                        contracts: contract_page.items,
+                        sales_orders: sales_page.items,
+                    };
                     Ok::<_, Error>(result)
                 })
             })

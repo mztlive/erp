@@ -1,139 +1,3 @@
-//! 采购覆盖事实批量加载（PROC-R07）。
-//!
-//! 一次批量返回销售当前目标行与全部当前覆盖来源：销售当前版本头与公共/子类型
-//! 行、SKU 与商品类型、已确认销售及采购退货、未作废且参与覆盖的采购单、草稿类当前提交行、正式类
-//! 当前版本行、正式销售分配、采购引用或维持登记的历史销售版本行与现有库存预占。指针选择、完整性校验、覆盖累计与
-//! 超覆盖拒绝由 `erp_procurement::entity::purchase_order::coverage` 领域值对象负责；本模块只
-//! 做持久化读取，查询次数与输入规模无关，不得出现逐行 N+1。
-
-use erp_catalog::repository::catalog::sku_product_units::sku_product_units;
-use erp_core::ids::{PurchaseOrderId, SalesOrderId, SalesOrderRevisionId, SalesOrderRevisionLineId};
-use erp_inventory::InventoryExt;
-use erp_procurement::entity::purchase_order::ProcurementCoverageFacts;
-use erp_procurement::repository::PurchaseOrderExt;
-use erp_procurement::service::purchase_order::return_quantities::{PostedReturnLine, by_current_line};
-use erp_query_error::Result;
-use erp_returns::repository::purchase_return_quantities::load_confirmed_purchase_return_lines;
-use erp_sales::entity::sales_order::LineType;
-use erp_sales::repository::SalesOrderExt;
-use erp_sales::repository::prelude::*;
-use mongodb::Database;
-use persistence_core::Executor;
-
-use super::coverage_history::load_source_baselines;
-use super::mapping::{
-    product_fact, reservation_fact, sales_goods_fact, sales_line_fact, sales_revision_fact, sku_fact,
-};
-
-/// 读取采购覆盖时，批量加载采购覆盖计算所需的最小持久化事实。
-///
-/// # 参数
-/// * `revision_id` - 销售单当前版本身份（Service 已校验指针存在）
-/// * `sales_order_id` - 来源销售单稳定身份
-/// * `executor` - 数据访问执行器，由 Service 决定事务边界；事务内重验必须复用调用方 executor
-///
-/// # 返回
-/// 返回包含当前销售目标行与全部当前覆盖来源的事实集合；当前版本文档缺失时
-/// 返回空事实集合，由 Entity 层校验。
-///
-/// # 错误
-/// MongoDB 查询或反序列化失败时返回错误；不负责缺失校验，软删除与作废采购单
-/// 已通过 Repository 查询过滤。
-///
-/// # 约束
-/// 查询次数与输入规模无关：销售版本行、商品子类型行、SKU、商品、覆盖采购单、
-/// 当前提交行、当前版本行、正式分配与现有库存预占各一次批量读取，不得出现
-/// 逐行 N+1。草稿类状态只沿当前提交指针、正式状态只沿当前版本指针读取；
-/// 现有库存预占只按 `source_type = EXISTING_STOCK` 读取，采购入库预占不进入
-/// 结果，避免与采购入库覆盖重复累计。
-pub async fn load_procurement_coverage_facts(
-    db: &Database,
-    revision_id: &SalesOrderRevisionId,
-    sales_order_id: &SalesOrderId,
-    executor: &mut dyn Executor,
-) -> Result<ProcurementCoverageFacts> {
-    let Some(revision) = db.sales_order_revisions().find_by_id(revision_id.as_ref(), executor).await? else {
-        return Ok(ProcurementCoverageFacts::default());
-    };
-    let revision_key = SalesOrderRevisionId::new(revision.base.id.clone());
-    let revision_lines =
-        db.sales_order_revision_lines().list_lines_by_revision(&revision_key, executor).await?;
-    let goods_ids = revision_lines
-        .iter()
-        .filter(|line| line.line_type == LineType::GoodsService)
-        .map(|line| SalesOrderRevisionLineId::new(line.base.id.clone()))
-        .collect::<Vec<_>>();
-    let goods_lines =
-        db.sales_order_goods_service_line_revisions().list_by_revision_line_ids(&goods_ids, executor).await?;
-
-    let sku_ids = goods_lines.iter().map(|line| line.sku_id.clone()).collect::<Vec<_>>();
-    let catalog = sku_product_units(db, &sku_ids, executor).await?;
-
-    let sources = db.purchase_order().coverage_sources(sales_order_id, executor).await?;
-    let (mut returned, claims) =
-        erp_returns::service::sales_return_quantities::load_for_sales_order(db, sales_order_id, executor)
-            .await?;
-    let lines = claims.keys().cloned().collect::<Vec<_>>();
-    let decreases = erp_sales::service::sales_order::revision_decreases::revision_line_decreases(
-        db,
-        sales_order_id,
-        &lines,
-        executor,
-    )
-    .await?;
-    returned.deduct_revision_decreases(claims, &decreases)?;
-    let sales_returned = returned.confirmed_by_sales_line;
-    let purchase_ids = sources
-        .purchase_orders
-        .iter()
-        .filter(|order| order.stable.current_revision_id.is_some())
-        .map(|order| PurchaseOrderId::new(&order.base.id))
-        .collect::<Vec<_>>();
-    let confirmed = load_confirmed_purchase_return_lines(db, &purchase_ids, executor)
-        .await?
-        .into_iter()
-        .map(|row| PostedReturnLine {
-            purchase_order_id: row.purchase_order_id,
-            revision_line_id: row.revision_line_id,
-            quantity: row.quantity,
-            warehouse_outbound: row.warehouse_outbound,
-        })
-        .collect::<Vec<_>>();
-    let purchase_returned =
-        by_current_line(db, &sources.purchase_orders, &sources.purchase_revision_lines, &confirmed, executor)
-            .await?
-            .total;
-    let target_sales_line_ids = revision_lines
-        .iter()
-        .filter(|line| line.line_type == LineType::GoodsService)
-        .map(|line| line.sales_order_line_id.clone())
-        .collect::<Vec<_>>();
-    let reservations =
-        db.inventory().existing_stock_reservations_for_sales_lines(&target_sales_line_ids, executor).await?;
-
-    let (historical_sales_lines, maintained_sales_revisions) =
-        load_source_baselines(db, revision_id.as_ref(), sales_order_id, &sources.purchase_orders, executor)
-            .await?;
-
-    Ok(ProcurementCoverageFacts {
-        quantity_scales: catalog.quantity_scales,
-        revision: Some(sales_revision_fact(revision)),
-        revision_lines: revision_lines.into_iter().map(sales_line_fact).collect(),
-        goods_lines: goods_lines.into_iter().map(sales_goods_fact).collect(),
-        skus: catalog.skus.into_iter().map(|(id, value)| (id, sku_fact(value))).collect(),
-        products: catalog.products.into_iter().map(|(id, value)| (id, product_fact(value))).collect(),
-        purchase_orders: sources.purchase_orders,
-        submission_lines: sources.submission_lines,
-        purchase_revision_lines: sources.purchase_revision_lines,
-        allocations: sources.allocations,
-        historical_sales_lines,
-        maintained_sales_revisions,
-        reservations: reservations.into_iter().map(reservation_fact).collect(),
-        sales_returned,
-        purchase_returned,
-    })
-}
-
 #[cfg(test)]
 mod isolation_tests {
     use std::str::FromStr;
@@ -160,6 +24,7 @@ mod isolation_tests {
         PurchaseOrderSubmissionLineData, PurchaseType, SupplierSnapshot,
     };
     use erp_procurement::repository::PurchaseOrderExt;
+    use erp_read_purchase::purchase_center::coverage::load_procurement_coverage_facts;
     use erp_sales::entity::sales_order::revision::{
         SalesOrderGoodsServiceLineRevision, SalesOrderGoodsServiceLineRevisionData, SalesOrderRevision,
         SalesOrderRevisionData, SalesOrderRevisionLine, SalesOrderRevisionLineData,
@@ -169,8 +34,6 @@ mod isolation_tests {
     use erp_sales::repository::SalesOrderExt;
     use persistence_core::{NoTransaction, Transactional};
     use test_support::{TestDb, require_mongo};
-
-    use super::load_procurement_coverage_facts;
     async fn ensure_indexes(db: &mongodb::Database) -> persistence_core::Result<()> {
         erp_catalog::indexes::ensure(db).await?;
         erp_sales::indexes::ensure(db).await?;

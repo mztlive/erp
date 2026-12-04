@@ -7,7 +7,6 @@ use erp_core::common::time::Instant;
 use erp_core::ids::WorkItemId;
 use erp_fulfillment_execution::supply_execution::receipt::persist_supply_receipt;
 use erp_identity::AuthorizationService;
-use erp_read_supplier::supplier_center::settlement::require_reviewer;
 use erp_supply::command_receipt::repository::{SupplyCommandReceiptExt, SupplyCommandReceiptReadExt};
 use erp_supply::command_receipt::{ReviewDecisionReceipt, ReviewSubmissionReceipt, SupplyCommandResult};
 use erp_supply::entity::supplier_settlement::{
@@ -18,7 +17,9 @@ use erp_supply::service::supplier_settlement::review::{
     ensure_current_subject_and_resolved_differences, ensure_review_submission_ready,
     review_owner_organization_id, review_task_identity_matches, validate_review_submission_snapshot,
 };
-use erp_supply::service::supplier_settlement::{SettlementAction, SupplierSettlementService};
+use erp_supply::service::supplier_settlement::{
+    SettlementAction, SupplierSettlementService, require_reviewer,
+};
 use erp_workflow::entity::work_item::{
     AssignmentSource, WorkItem, WorkItemData, WorkItemPriority, WorkItemStatus, WorkItemType,
 };
@@ -365,7 +366,8 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
             expected_task_version,
             &req.expected_subject_version,
         )?;
-        require_reviewer(&self.db, &self.authorization, actor, &work_item, executor).await?;
+        require_reviewer(&self.authorization, actor, &work_item.base.id, work_item.base.version, executor)
+            .await?;
         Ok((statement, work_item))
     }
 
@@ -454,7 +456,8 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
         if statement.is_prepared_by(actor.id()) {
             return Err(crate::errors::messages::supply_settlement::staff_disallowed());
         }
-        require_reviewer(&self.db, &self.authorization, actor, &work_item, executor).await?;
+        require_reviewer(&self.authorization, actor, &work_item.base.id, work_item.base.version, executor)
+            .await?;
         ensure_decision_replay(&statement, &work_item, &receipt)?;
 
         Ok(Some(review_decision_result(statement, work_item, receipt.operation_id.clone(), receipt)))

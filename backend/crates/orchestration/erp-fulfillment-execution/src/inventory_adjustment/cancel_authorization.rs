@@ -2,12 +2,11 @@
 
 use application_core::AuditActor;
 use bpm::model::ApprovalProcessInstance;
-use erp_identity::{AccessTarget, AuthorizationService};
-use erp_permissions::inventory;
-use erp_workflow::ApprovalIntegrationExt;
+use erp_identity::AuthorizationService;
 use erp_workflow::entity::approval_integration::ApprovalSubjectSnapshot;
-use erp_workflow::entity::document_registry::DocumentType;
-use erp_workflow::repository::prelude::*;
+use erp_workflow::service::approval::stock_adjustment::{
+    cancel_authorization_snapshot, require_cancel_snapshot,
+};
 use mongodb::Database;
 use persistence_core::Executor;
 
@@ -61,15 +60,7 @@ pub(crate) async fn authorize_with(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<CancelAuthorization> {
-    let snapshot = cancel_authorization_snapshot(db, instance, executor).await?;
-    identity_service
-        .require(
-            actor,
-            &inventory::STOCK_ADJUSTMENT_CANCEL_APPROVAL,
-            AccessTarget::record(snapshot.approval_process_instance_id.as_ref())?,
-            executor,
-        )
-        .await?;
+    let snapshot = require_cancel_snapshot(identity_service, db, instance, actor, executor).await?;
     Ok(cancel_facts(snapshot, actor))
 }
 
@@ -83,25 +74,4 @@ fn cancel_facts(snapshot: ApprovalSubjectSnapshot, actor: &AuditActor) -> Cancel
         submitted_by: snapshot.payload.submitted_by,
         responsible_org_id: snapshot.payload.responsible_org_id,
     }
-}
-
-// 在原授权步骤的快照读取位置，验证冻结业务对象仍对应同一运行实例。
-async fn cancel_authorization_snapshot(
-    db: &Database,
-    instance: &ApprovalProcessInstance,
-    executor: &mut dyn Executor,
-) -> Result<ApprovalSubjectSnapshot> {
-    let snapshot = db
-        .approval_subject_snapshots()
-        .find_by_process_instance_id(&instance.base.id, executor)
-        .await?
-        .ok_or_else(crate::errors::messages::inventory_adjustment::approval_submission_not_found)?;
-    snapshot
-        .ensure_matches_runtime_subject(
-            DocumentType::StockAdjustment,
-            instance.subject.subject_id(),
-            instance.subject_version,
-        )
-        .map_err(|_| crate::errors::messages::inventory_adjustment::approval_record_conflict())?;
-    Ok(snapshot)
 }

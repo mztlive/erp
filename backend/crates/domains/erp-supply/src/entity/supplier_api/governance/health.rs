@@ -90,6 +90,11 @@ pub struct SupplierHealthCheckRun {
 }
 
 impl SupplierHealthCheckRun {
+    /// 从仓储按时间倒序返回的检查中取最新一次鉴权，保留失败或执行中的结果。
+    pub fn latest_authentication(runs: &[Self]) -> Option<&Self> {
+        runs.iter().find(|run| run.check_type == SupplierHealthCheckType::Authentication)
+    }
+
     /// 验证当前连接在指定失败之后已通过同一技术配置的鉴权检查。
     /// 仅同连接、同配置、失败后启动且成功完成的鉴权检查返回 true；当前连接必须健康。
     /// 时间缺失、倒置、检查类型不符或配置变化均返回 false。

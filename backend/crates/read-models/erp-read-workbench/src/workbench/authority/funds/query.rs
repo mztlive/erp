@@ -1,10 +1,9 @@
 //! 其余领域的往来名称、创建人与来源对手方。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use erp_customer::CustomerExt;
 use erp_finance::entity::payable::PayableAccount;
-use erp_finance::entity::receivable::ReceivableAccount;
 use erp_party::{Party, PartyExt};
 use erp_supplier::SupplierExt;
 use persistence_core::Executor;
@@ -168,29 +167,5 @@ impl super::super::WorkItemFactsReader {
                 (supplier.base.id, name)
             })
             .collect())
-    }
-
-    // 处理资金工作项授权事实的版本事实时，识别应收来源修订中属于卡券销售的修订。
-    //
-    // 调用参数：
-    // * `accounts` - 已读应收子账；修订 ID 为空时不读取。
-    //
-    // 返回带卡券类目 SKU 或卡券到期时间的销售修订 ID。
-    //
-    // 销售修订读取失败时返回错误。
-    pub(in crate::workbench) async fn receivable_voucher_revision_ids(
-        &self,
-        accounts: &[ReceivableAccount],
-        executor: &mut dyn Executor,
-    ) -> Result<HashSet<String>> {
-        let revision_ids = accounts
-            .iter()
-            .map(|account| account.source_sales_order_revision_id.to_string())
-            .collect::<Vec<_>>();
-        if revision_ids.is_empty() {
-            return Ok(HashSet::new());
-        }
-        let revisions = self.read_sales_revisions(&revision_ids, executor).await?;
-        Ok(super::mapping::voucher_revision_ids(&revisions))
     }
 }

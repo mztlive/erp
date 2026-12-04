@@ -36,10 +36,6 @@ pub(crate) fn sales_inquiry_access_permission_mismatch() -> Error {
     Error::ValidationError("销售询价访问器收到其他资源权限".into())
 }
 
-pub(crate) fn sales_proposal_not_visible() -> Error {
-    Error::NotFound("销售方案不存在或无权查看".into())
-}
-
 pub(crate) fn selection_booklet_not_visible() -> Error {
     Error::NotFound("选品册不存在或无权查看".into())
 }
@@ -54,12 +50,4 @@ pub(crate) fn document_business_org_missing() -> Error {
 
 pub(crate) fn original_sales_owner_inactive() -> Error {
     Error::BusinessLogicError("首次生效的负责销售已失效".into())
-}
-
-pub(crate) fn sales_attribution_changed() -> Error {
-    Error::ConflictError("销售归属事实已变化，请重新提交生效".into())
-}
-
-pub(crate) fn sales_effective_attribution_missing() -> Error {
-    Error::BusinessLogicError("这张销售单缺少生效时的归属记录，请联系销售经办人核对".into())
 }

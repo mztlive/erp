@@ -34,7 +34,7 @@ use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::receivable;
 use erp_procure_to_pay::procure_to_pay::return_finance::sync_return_finance;
 use erp_read_returns::returns_center::evaluate_customer_settlement_coverage;
-use erp_read_sales::sales_money_progress::SalesMoneyProgressReader;
+use erp_read_sales::sales_money_progress;
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::prelude::*;
 use erp_sales::service::sales_order::progress::update_sales_order_money_progress;
@@ -669,15 +669,10 @@ async fn refresh_progress_shards(
 ) -> Result<()> {
     for chunk in order_ids.chunks(super::invoice_posting::FANOUT_CHUNK) {
         for order_id in chunk {
-            update_sales_order_money_progress(
-                db,
-                &SalesMoneyProgressReader::new(db.clone()),
-                executor,
-                &SalesOrderId::new(order_id.clone()),
-                actor_id.to_string(),
-                None,
-            )
-            .await?;
+            let money_progress =
+                sales_money_progress::load(db, &SalesOrderId::new(order_id.clone()), executor).await?;
+            update_sales_order_money_progress(db, money_progress, actor_id.to_string(), None, executor)
+                .await?;
         }
     }
     Ok(())

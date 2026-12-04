@@ -158,6 +158,14 @@ impl PartialEq for SalesOrder {
 impl Eq for SalesOrder {}
 
 impl SalesOrder {
+    /// 单据自身的版本和状态是否仍允许首次审批。
+    pub fn is_initial_approval_draft(&self) -> bool {
+        self.commercial_status == CommercialStatus::Draft
+            && self.review_status == ReviewStatus::NotSubmitted
+            && self.stable.status == CommercialStatus::Draft
+            && self.stable.current_revision_id.is_none()
+    }
+
     /// 为后续编辑建立销售单（草稿态；明细与正式内容在销售审批提交时形成），构造阶段校验输入后再交给调用方保存。
     ///
     /// 完成 order_no 等文本字段的校验与规范化（去首尾空白、非空、长度上限），

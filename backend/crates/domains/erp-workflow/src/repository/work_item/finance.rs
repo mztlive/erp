@@ -1,9 +1,10 @@
-use mongodb::bson::doc;
+use mongodb::bson::{Document, doc};
 use persistence_core::{Executor, Repository, Result};
 
 use crate::entity::work_item::{
     FinanceResponsibilityOperation, FinanceResponsibilityRule, WorkItem, WorkItemStatus, WorkItemType,
 };
+use crate::repository::WorkItemExt;
 
 /// 工作项财务任务集合仓储扩展。
 #[allow(async_fn_in_trait)]
@@ -183,5 +184,65 @@ impl FinanceResponsibilityRuleRepositoryExt for Repository<'_, FinanceResponsibi
             executor,
         )
         .await
+    }
+}
+
+/// 为付款申请授权生成当前执行人条件。
+pub fn payment_request_assignee(
+    context: &erp_identity::entity::authorization::AccessContext,
+) -> erp_identity::Result<erp_identity::ports::QueryFragment> {
+    Ok(erp_identity::ports::QueryFragment::Exists {
+        collection: <mongodb::Database as crate::WorkItemExt>::WORK_ITEMS.into(),
+        bindings: doc! { "request": "$id" },
+        pipeline: vec![
+            doc! { "$match": { "deleted_at": 0, "business_object_type": "purchase_payment_request",
+            "work_item_type": WorkItemType::SupplierPaymentExecution.as_str(), "owner_user_id": context.actor.id(),
+            "$expr": { "$eq": ["$business_object_id", "$$request"] } } },
+        ],
+    })
+}
+
+/// 仅保留所绑定工作项的当前处理人命中筛选条件的开票申请。
+pub fn invoice_request_handler_stages(ids: &[String]) -> [Document; 2] {
+    [
+        doc! { "$lookup": { "from": mongodb::Database::WORK_ITEMS, "localField": "work_item_id",
+        "foreignField": "id", "as": "_task", "pipeline": [{ "$match": handler_filter(ids) }] } },
+        doc! { "$match": { "_task.0": { "$exists": true } } },
+    ]
+}
+
+// 应用开票申请筛选时，工作项处理人采用负责人优先、缺负责人时回退完成人，与展示事实保持一致。
+fn handler_filter(ids: &[String]) -> Document {
+    doc! { "deleted_at": 0, "$expr": { "$in": [
+        { "$ifNull": ["$owner_user_id", "$completed_by"] }, ids,
+    ] } }
+}
+
+#[cfg(test)]
+mod tests {
+    use mongodb::bson::Bson;
+
+    use super::*;
+
+    // 验证开票申请：负责人优先；仅空值或缺失才回退完成人，不把两人同时当作处理人。
+    #[test]
+    fn handler_condition_keeps_owner_precedence_and_completed_fallback() {
+        let stages = invoice_request_handler_stages(&["handler".into()]);
+        let lookup = stages[0].get_document("$lookup").unwrap();
+        assert_eq!(lookup.get_str("from").unwrap(), mongodb::Database::WORK_ITEMS);
+        assert_eq!(lookup.get_str("localField").unwrap(), "work_item_id");
+        assert_eq!(lookup.get_str("foreignField").unwrap(), "id");
+        assert_eq!(stages[1], doc! { "$match": { "_task.0": { "$exists": true } } });
+        let filter =
+            lookup.get_array("pipeline").unwrap()[0].as_document().unwrap().get_document("$match").unwrap();
+        assert_eq!(filter.get_i32("deleted_at").unwrap(), 0);
+        let operands = filter.get_document("$expr").unwrap().get_array("$in").unwrap();
+        assert_eq!(operands[0], Bson::Document(doc! { "$ifNull": ["$owner_user_id", "$completed_by"] }));
+        assert_eq!(operands[1], Bson::Array(vec![Bson::String("handler".into())]));
+
+        let empty = handler_filter(&[]);
+        assert!(
+            empty.get_document("$expr").unwrap().get_array("$in").unwrap()[1].as_array().unwrap().is_empty()
+        );
     }
 }

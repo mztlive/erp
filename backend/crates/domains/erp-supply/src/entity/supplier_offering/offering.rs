@@ -100,6 +100,24 @@ impl PartialEq for SupplierOffering {
 impl Eq for SupplierOffering {}
 
 impl SupplierOffering {
+    /// 停供任务可核验的供给及可供版本，历史任务分别使用两类稳定版本键。
+    pub fn stopped_versions(
+        &self,
+        availability: Option<&super::SupplierOfferingAvailability>,
+    ) -> Vec<String> {
+        let mut versions = Vec::new();
+        if self.stable.status == OfferingStatus::Stopped {
+            versions.push(format!("offering:{}", self.base.version));
+        }
+        if let Some(row) = availability
+            && row.supplier_offering_id.as_ref() == self.base.id
+            && row.availability_status == super::AvailabilityStatus::Stopped
+        {
+            versions.push(format!("availability:{}", row.base.version));
+        }
+        versions
+    }
+
     /// 登记公司 SKU 对应的供应商供给身份并规范供应商编码，新关系为启用。供应商 SKU 为空或过长、非 API 来
     /// 源携带连接，或缺显式维护人和主属组织时拒绝；创建人只作审计。
     pub fn new(
@@ -733,6 +751,28 @@ mod tests {
         assert_eq!(offering.next_persisted_version().unwrap(), offering.base.version + 1);
     }
 
+    #[test]
+    fn stopped_versions_require_matching_offering_and_distinguish_both_sources() {
+        use crate::entity::supplier_offering::{
+            AvailabilityStatus, OfferingStatus, SupplierOfferingAvailability,
+        };
+        let mut offering =
+            SupplierOffering::new(SupplierOfferingId::new("offering-1"), offering_data(), "admin").unwrap();
+        offering.base.version = 2;
+        assert!(offering.stopped_versions(None).is_empty());
+        let mut availability: SupplierOfferingAvailability = serde_json::from_value(serde_json::json!({
+            "id": "availability", "created_at": 1, "updated_at": 1, "deleted_at": 0, "version": 4,
+            "supplier_offering_id":"offering-1", "availability_status":"STOPPED", "received_at":1, "updated_by":"admin"
+        })).unwrap();
+        assert_eq!(offering.stopped_versions(Some(&availability)), ["availability:4"]);
+        offering.stable.status = OfferingStatus::Stopped;
+        assert_eq!(offering.stopped_versions(Some(&availability)), ["offering:2", "availability:4"]);
+        availability.supplier_offering_id = SupplierOfferingId::new("unrelated");
+        assert_eq!(offering.stopped_versions(Some(&availability)), ["offering:2"]);
+        availability.supplier_offering_id = SupplierOfferingId::new("offering-1");
+        availability.availability_status = AvailabilityStatus::Unavailable;
+        assert_eq!(offering.stopped_versions(Some(&availability)), ["offering:2"]);
+    }
     #[test]
     fn new_rejects_missing_maintainer_and_org() {
         let missing_owner = SupplierOfferingData { maintainer_user_id: "  ".to_string(), ..offering_data() };

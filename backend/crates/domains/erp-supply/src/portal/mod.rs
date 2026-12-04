@@ -19,7 +19,9 @@ pub use dto::{
     PortalAvailabilityStatus, PortalAvailabilityUpdateResult, PortalQuoteInput,
 };
 pub use quote_target::QuoteTargetVersion;
-pub use repository::{PortalCommandReceipt, PortalSupplyExt};
+pub use repository::{
+    PortalCommandReceipt, PortalSupplyExt, application_list, pending_offering_changes, portal_grants,
+};
 pub use service::{PortalOfferingService, PortalTermsValidationPort, validate_portal_terms};
 pub use validation::{
     validate_portal_available_quantity, validate_portal_packaging_price, validate_portal_quantities,

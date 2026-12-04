@@ -5,7 +5,8 @@ use std::sync::Arc;
 use application_core::AuditActor;
 use erp_core::ids::FileAssetId;
 use erp_identity::AuthorizationService;
-use erp_read_workbench::workbench::{authorize_material_transfer, invoice_sales_reference};
+use erp_read_workbench::workbench::invoice_sales_reference;
+use erp_support::authorization::files::require_asset_transfer;
 use erp_support::repository::FileAssetExt;
 use erp_support::{FileAssetService, FileAssetView, SecurityScanStatus};
 use erp_workflow::WorkflowAuthorizationPort;
@@ -40,16 +41,10 @@ impl ApprovalMaterialTarget<'_> {
         }
 
         match self.source_revision_id {
-            Some(revision) => Ok(invoice_sales_reference(
-                db,
-                runtime,
-                actor,
-                self.instance_id,
-                revision,
-                self.file_id,
-                crate::sales_materials::revision_materials,
-            )
-            .await?),
+            Some(revision) => {
+                Ok(invoice_sales_reference(db, runtime, actor, self.instance_id, revision, self.file_id)
+                    .await?)
+            },
             None => Ok(runtime.material_reference(actor, self.instance_id, self.file_id).await?),
         }
     }
@@ -82,7 +77,7 @@ pub async fn authorize_attachment(
                     db.file_assets().find_by_id(&file_id, executor).await?.ok_or_else(
                         crate::errors::messages::approval_materials::approval_attachment_not_found,
                     )?;
-                authorize_material_transfer(&identity_service, &db, &actor, &[file], executor).await?;
+                require_asset_transfer(&identity_service, &actor, &[file], executor).await?;
                 Ok(())
             })
         })

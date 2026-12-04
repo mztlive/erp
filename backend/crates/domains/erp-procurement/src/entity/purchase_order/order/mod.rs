@@ -153,6 +153,14 @@ impl PartialEq for PurchaseOrder {
 impl Eq for PurchaseOrder {}
 
 impl PurchaseOrder {
+    /// 单据自身的版本和状态是否仍允许首次审批。
+    pub fn is_initial_approval_draft(&self) -> bool {
+        self.stable.status == PurchaseOrderStatus::Draft
+            && self.approval_subject_version == 0
+            && self.current_submission_id.is_none()
+            && self.stable.current_revision_id.is_none()
+    }
+
     /// 创建采购单。
     ///
     /// 草稿允许空 `purchase_no`；付款条件必须非空。初始主状态为 `Draft`，`approval_subject_version` 为 0。

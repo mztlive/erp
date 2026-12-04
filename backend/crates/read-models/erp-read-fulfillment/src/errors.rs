@@ -8,20 +8,12 @@ pub(crate) fn acceptance_command_result_unavailable() -> Error {
     Error::ValidationError("暂时无法查看本次验收结果，请在销售单中核对验收进度，勿重复提交".into())
 }
 
-pub(crate) fn acceptance_page_offset_limit() -> Error {
-    Error::ValidationError("验收分页偏移超过上限".into())
-}
-
 pub(crate) fn acceptance_sales_order_mismatch() -> Error {
     Error::ConflictError("验收结果与当前销售单不一致，请在原销售单中核对验收记录".into())
 }
 
 pub(crate) fn acceptance_source_record_missing() -> Error {
     Error::BusinessLogicError("可验收履约批次缺少来源记录".into())
-}
-
-pub(crate) fn acceptance_total_limit() -> Error {
-    Error::ValidationError("验收总数超过上限".into())
 }
 
 pub(crate) fn customer_acceptance_not_visible() -> Error {

@@ -40,7 +40,6 @@ impl PurchaseOrderReadService {
     ) -> Result<PurchaseSalesMaterialReference> {
         let db = self.db.clone();
         let access = self.access();
-        let revision_materials = self.revision_materials;
         let actor = actor.clone();
         let order_id = order_id.to_string();
         let asset_id = asset_id.to_string();
@@ -54,7 +53,8 @@ impl PurchaseOrderReadService {
 
                     let facts = load_purchase_order_center_facts(&db, &order_id, executor).await?;
                     let revision = source_revision(&db, &order, &displayed_lines(&facts), executor).await?;
-                    let materials = revision_materials(&db, &revision, executor).await?;
+                    let materials =
+                        crate::purchase_center::revision_materials(&db, &revision, executor).await?;
                     let file = materials
                         .files
                         .into_iter()

@@ -6,6 +6,7 @@ use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_notification::{Channel, Error, NotificationData, NotificationService};
 use erp_permissions as permissions;
+use erp_read_workbench::workbench::TaskQueue;
 use erp_returns::dto::SalesReturnCaseView;
 use erp_returns::repository::ReturnsExt;
 use erp_sales::repository::SalesOrderExt;
@@ -14,7 +15,7 @@ use erp_workflow::service::approval::execution::notification_worker::{
     ApprovalNotificationDelivery, DeliveryAttempt,
 };
 use erp_workflow::service::work_item::read::WorkItemSearchParams;
-use erp_workflow::{ApprovalNotificationOutbox, WorkItemListParams, WorkItemReadService};
+use erp_workflow::{ApprovalNotificationOutbox, WorkItemListParams};
 use persistence_core::NoTransaction;
 
 use super::Application;
@@ -87,7 +88,7 @@ pub async fn todo_count(app: &Application, actor: &AuditActor) -> ApplicationRes
         "scope": "mine", "page": 1, "page_size": 1, "timezone": "Asia/Shanghai"
     }))
     .map_err(|error| ApplicationError::Internal(error.to_string()))?;
-    let page = WorkItemReadService::new(app.db(), app.authorization())
+    let page = TaskQueue::tasks_only(app.db(), app.authorization())
         .work_item_search(
             WorkItemSearchParams { base: params, filters: Some("{\"include_options\":false}".into()) },
             actor.clone(),

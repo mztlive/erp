@@ -8,7 +8,6 @@ use erp_supply::entity::supplier_fulfillment::SupplierFulfillmentItem;
 use erp_supply::repository::SupplierOfferingExt;
 use erp_supply::repository::prelude::*;
 use mongodb::Database;
-use mongodb::bson::doc;
 use persistence_core::Executor;
 
 use crate::Result;
@@ -50,13 +49,12 @@ pub(crate) async fn item_names(
     let offering_ids = revisions.iter().map(|item| item.supplier_offering_id.clone()).collect::<Vec<_>>();
     let offerings = db.supplier_offerings().list_by_ids(&offering_ids, executor).await?;
     let sku_ids = offerings.iter().map(|item| item.sku_id.to_string()).collect::<Vec<_>>();
-    let skus = db.skus().find_many(doc! { "id": { "$in": sku_ids } }, executor).await?;
+    let skus = db.skus().list_active_by_ids(&sku_ids, executor).await?;
     let revision_ids =
         skus.iter().filter_map(|item| item.stable.current_revision_id.clone()).collect::<Vec<_>>();
     let unit_ids = skus.iter().map(|item| item.base_unit_id.to_string()).collect::<Vec<_>>();
-    let sku_revisions =
-        db.sku_revisions().find_many(doc! { "id": { "$in": revision_ids } }, executor).await?;
-    let units = db.unit_of_measures().find_many(doc! { "id": { "$in": unit_ids } }, executor).await?;
+    let sku_revisions = db.sku_revisions().list_active_by_ids(&revision_ids, executor).await?;
+    let units = db.unit_of_measures().list_active_by_ids(&unit_ids, executor).await?;
 
     let names = ItemNames {
         revisions: revisions

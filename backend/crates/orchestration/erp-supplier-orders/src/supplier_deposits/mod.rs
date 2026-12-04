@@ -12,10 +12,7 @@ pub use investigation::{
     FundsInvestigationProcess, FundsInvestigationRun, FundsInvestigationStore,
     SupplierFundsInvestigationWorker,
 };
-mod read_access;
-pub use read_access::SupplierDepositReadAccess;
 mod funds;
-pub use access::authorize_deposit_account;
 pub use funds::SupplierDepositFundsAdapter;
 
 mod management;

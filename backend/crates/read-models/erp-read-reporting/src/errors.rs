@@ -100,14 +100,6 @@ pub(crate) fn quality_group_invalid(name: &str) -> Error {
     Error::ValidationError(format!("未选中有效的{name}，请返回报表重新选择分组"))
 }
 
-pub(crate) fn customer_quality_resource_mismatch() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("客户质量查询资源错配".into())
-}
-
-pub(crate) fn customer_quality_relation_unknown() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("未知客户质量关系".into())
-}
-
 pub(crate) fn date_format_invalid() -> Error {
     Error::ValidationError("请选择有效日期，或按「2026-01-31」的格式填写".into())
 }

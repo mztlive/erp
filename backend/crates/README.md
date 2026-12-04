@@ -98,7 +98,6 @@
 
 | Crate | 用途 |
 | --- | --- |
-| [erp-read-approval](read-models/erp-read-approval/README.md) | 核对审批绑定升级所需的业务事实与审批管理授权。 |
 | [erp-read-catalog](read-models/erp-read-catalog/README.md) | 查询商品、供给和配送覆盖，校验询价模板的商品选择。 |
 | [erp-read-contract](read-models/erp-read-contract/README.md) | 校验合同权限、修订与附件的关系，返回附件元数据并记录预览审计。 |
 | [erp-read-customer](read-models/erp-read-customer/README.md) | 查询客户资料详情、关联合同与销售单摘要。 |
@@ -109,7 +108,7 @@
 | [erp-read-inventory](read-models/erp-read-inventory/README.md) | 查询库存调整单详情、过账流水和审批进度。 |
 | [erp-read-purchase](read-models/erp-read-purchase/README.md) | 查询采购单及变更、创建依据、采购覆盖、责任规则和来源影响。 |
 | [erp-read-reporting](read-models/erp-read-reporting/README.md) | 查询和导出客户经营质量及非卡券实际经营盈亏。 |
-| [erp-read-returns](read-models/erp-read-returns/README.md) | 查询销售退货、采购退货、退款及冲正详情，计算退货估值、结算覆盖及已完成补发对冲正的限制。 |
+| [erp-read-returns](read-models/erp-read-returns/README.md) | 查询销售退货、采购退货、退款及冲正详情，计算退货估值及客户结算覆盖。 |
 | [erp-read-sales](read-models/erp-read-sales/README.md) | 查询询价、选品册、销售方案、销售归属和应收进度。 |
 | [erp-read-sales-order](read-models/erp-read-sales-order/README.md) | 查询销售单及变更的列表、详情，并校验采购费用可选的来源销售单。 |
 | [erp-read-supplier](read-models/erp-read-supplier/README.md) | 查询供应商中心和门户的商品目录、供给、履约、结算、合作与申请。 |

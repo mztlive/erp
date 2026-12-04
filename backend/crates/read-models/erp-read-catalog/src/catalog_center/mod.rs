@@ -39,13 +39,23 @@ impl CatalogCenterReadService {
     /// # 参数
     /// * `authorization` - 组合根构造并共享的统一授权服务。
     /// * `db` - 商品与身份集合
-    /// * `query` - 商品聚合查询
     /// * `access` - 已装配的商品授权服务
     /// * `procurement` - 采购负责人规则解析
     ///
     /// # 返回
     /// 返回未执行 I/O 的读取服务。
     pub fn new(
+        db: Database,
+        access: CatalogAccess,
+        procurement: Arc<dyn ProductProcurementOwners>,
+        authorization: Arc<AuthorizationService>,
+    ) -> Self {
+        let query = Arc::new(crate::catalog_supply::CatalogSupplyQuery::new(db.clone()));
+        Self { db, query, access, procurement, authorization }
+    }
+
+    #[cfg(test)]
+    fn with_query(
         db: Database,
         query: Arc<dyn CatalogSupplyQueryPort>,
         access: CatalogAccess,

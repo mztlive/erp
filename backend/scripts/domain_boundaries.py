@@ -20,7 +20,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
-from cutover_workspace import active_source_paths, workspace_errors
+from audit_boundaries import block_end, find_test_ranges, is_excluded_path, mask_ranges, skip_balanced, submodule_paths
+from cutover_workspace import _code_and_literals, active_source_paths, workspace_errors
 from crate_layers import dependency_errors as layer_dependency_errors, load_registry, member_directories
 
 
@@ -211,7 +212,7 @@ def strip_comments(source: str) -> str:
 
 
 # 递归拆开分组 `use` 并去除别名，供导入扫描按原始路径判定 crate 依赖方向。
-def _parse_use_tree(text: str, prefix: str, paths: list[str]) -> None:
+def _parse_use_tree(text: str, prefix: str, paths: list[str], bindings: dict[str, str] | None) -> None:
     text = text.strip()
     if not text:
         return
@@ -225,24 +226,26 @@ def _parse_use_tree(text: str, prefix: str, paths: list[str]) -> None:
                 depth += 1
             elif ch == "}":
                 if depth == 0:
-                    _parse_use_tree(text[start:i], prefix, paths)
+                    _parse_use_tree(text[start:i], prefix, paths, bindings)
                     return
                 depth -= 1
             elif ch == "," and depth == 0:
-                _parse_use_tree(text[start:i], prefix, paths)
+                _parse_use_tree(text[start:i], prefix, paths, bindings)
                 start = i + 1
             i += 1
         return
-    if "{" not in text and " as " in text:
-        text = text.split(" as ", 1)[0].strip()
     if "::" in text:
         head, tail = text.split("::", 1)
+        head = head.strip()
         new_prefix = f"{prefix}::{head}" if prefix else head
-        if tail.startswith("{"):
-            _parse_use_tree(tail, new_prefix, paths)
-        else:
-            _parse_use_tree(tail, new_prefix, paths)
+        _parse_use_tree(tail.strip(), new_prefix, paths, bindings)
         return
+    symbol, *alias = re.split(r"\s+as\s+", text.strip(), maxsplit=1)
+    if bindings is not None and symbol != "*":
+        name = prefix.rsplit("::", 1)[-1] if symbol == "self" else symbol
+        full_path = prefix if symbol == "self" else "::".join(filter(None, (prefix, symbol)))
+        bindings[alias[0] if alias else name] = full_path
+    text = symbol
     if text in ("self", "*"):
         if prefix:
             paths.append(prefix)
@@ -251,7 +254,7 @@ def _parse_use_tree(text: str, prefix: str, paths: list[str]) -> None:
 
 
 # 提取 `use` 和 `pub use` 引用的路径，含分组与别名写法，供门禁识别源码中的跨域及旧三层依赖。
-def extract_use_paths(source: str) -> list[str]:
+def extract_use_paths(source: str, bindings: dict[str, str] | None = None) -> list[str]:
     if "use" not in source:
         return []
     code = strip_comments(source)
@@ -279,7 +282,7 @@ def extract_use_paths(source: str) -> list[str]:
                 elif ch == ";" and depth <= 0:
                     break
                 j += 1
-        _parse_use_tree(code[start:j], "", paths)
+        _parse_use_tree(code[start:j], "", paths, bindings)
         i = j + 1
     return paths
 
@@ -459,6 +462,211 @@ def scan_service_mongo(path: str, source: str) -> list[str]:
     return errors
 
 
+# Rust 宏、跨文件工厂和 trait object 的运行时选择仍须随装配变更审查。
+READ_MONGO = re.compile(
+    r"\.\s*(?:collection(?:_with_type)?|aggregate|run_command|insert_one|insert_many|update_one|"
+    r"update_many|replace_one|delete_one|delete_many|bulk_write)\s*(?:\(|::)"
+)
+IDENT = r"[A-Za-z_][A-Za-z_0-9]*"
+RUST_PATH = rf"{IDENT}(?:::{IDENT})*"
+PATH_CALL = re.compile(rf"\b({RUST_PATH})\s*(::<|\(|<)")
+CONSTRUCTOR = re.compile(rf"\b({RUST_PATH})::(?:new|shared)\s*\(")
+INHERENT_IMPL = re.compile(rf"\bimpl\s+{IDENT}\s*\{{")
+SIMPLE_FACTORY = re.compile(
+    rf"\bfn\s+({IDENT})\s*\(\s*&self\s*\)\s*->[^;{{}}]+\{{\s*"
+    rf"({RUST_PATH})::(?:new|shared)\s*\("
+)
+FACTORY_BINDING = re.compile(rf"\blet\s+({IDENT})\s*=\s*self\.({IDENT})\(\s*\)\s*;\s*$")
+
+PORT_IMPL = re.compile(rf"\bimpl\s*(?:<[^{{;]*?>\s*)?({RUST_PATH})\s+for\s+({IDENT})\b[^;{{]*\{{")
+
+
+def resolved_rust_path(path: str, bindings: Mapping[str, str]) -> str:
+    """按当前模块的显式 use 与 Cargo 别名解析路径根；遇到重导出循环时保留最后可判定的路径。"""
+    seen = set()
+    root, separator, rest = path.partition("::")
+    while root in bindings and root not in seen:
+        seen.add(root)
+        path = bindings[root] + separator + rest
+        root, separator, rest = path.partition("::")
+    return path
+
+
+GLOBAL_AUTH = "apps/erp-app/src/wiring/authorization"
+# 只接受注册元组中直接作为第二项的构造结果；嵌套参数、DTO 和类型注解不构成提供方证据。
+REGISTERED_PAIR = re.compile(
+    rf"\(\s*{RUST_PATH}(?:\.{IDENT}\(\s*\))*\s*,\s*"
+    rf"(?:(?:std|alloc)::sync::)?Arc::new\(\s*({RUST_PATH})::new\s*\("
+)
+
+
+def global_auth_test_modules(backend: Path) -> set[Path]:
+    """排除由 cfg(test) 外置声明引入的整个测试模块，包括不带 tests 后缀的辅助文件。"""
+    directory = backend / GLOBAL_AUTH
+    modules = set()
+    for source in [directory.with_suffix(".rs"), *directory.rglob("*.rs")]:
+        if not source.is_file():
+            continue
+        code, _ = _code_and_literals(source.read_text(encoding="utf-8"))
+        _, test_modules = find_test_ranges(code)
+        for name in test_modules:
+            flat, nested = map(Path, submodule_paths(str(source), name))
+            modules.add(flat)
+            modules.add(nested.parent)
+    return modules
+
+
+def global_auth_provider_errors(path: str, code: str, bindings: Mapping[str, str]) -> list[str]:
+    """核对全局授权映射及事实注册表中显式注册的实现；命令专用编排可正常提供自己的实现。"""
+    if path != GLOBAL_AUTH + ".rs" and not path.startswith(GLOBAL_AUTH + "/"):
+        return []
+    errors = []
+    for pair in REGISTERED_PAIR.finditer(code):
+        owner = resolved_rust_path(pair[1], bindings).split("::", 1)[0]
+        if owner not in READ_MODELS:
+            continue
+        end = skip_balanced(code, pair.end() - 1, "(", ")")
+        if not re.match(
+            r"\s*\??\s*\)\s*(?:as\s+Arc\s*<\s*dyn\s+(?:erp_identity::)?(?:AccessMapping|AccessFactsPort)\s*>)?\s*,?\s*\)",
+            code[end:],
+        ):
+            continue
+        # 仅接受带 FactsBindings/MappingBindings 显式类型的局部变量，不从变量名称推断用途。
+        before = re.split(r"\bfn\s+", code[:pair.start()])[-1]
+        push = re.search(rf"(?<![.\w])({IDENT})\s*\.push\(\s*$", before)
+        binding_type = None
+        if push:
+            # 同名变量重新绑定或定义块已经结束时，旧变量的类型不能用作证据。
+            declarations = list(re.finditer(rf"\blet\s+(?:mut\s+)?{push[1]}\b", before))
+            if declarations:
+                rest = before[declarations[-1].end():]
+                depth = 0
+                for brace in re.finditer(r"[{}]", rest):
+                    depth += 1 if brace[0] == "{" else -1
+                    if depth < 0:
+                        break
+                typed = re.match(rf"\s*:\s*({RUST_PATH})\s*=", rest)
+                if depth >= 0 and typed:
+                    binding_type = typed[1]
+        else:
+            declarations = list(re.finditer(
+                rf"\blet\s+(?:mut\s+)?{IDENT}\s*:\s*({RUST_PATH})\s*=\s*vec!\s*\[", before,
+            ))
+            if declarations:
+                literal = declarations[-1]
+                contents = before[literal.end():]
+                start = pair.start() - len(contents) - 1
+                # 当前元组须为该 vec! 的直接元素；其参数或已经结束的 vec! 中的数据不属于注册表。
+                if skip_balanced(code, start, "[", "]") > pair.start() and all(
+                    contents.count(opener) == contents.count(closer) for opener, closer in ("()", "{}", "[]")
+                ):
+                    binding_type = literal[1]
+        if not binding_type:
+            continue
+        parts = resolved_rust_path(binding_type, bindings).split("::")
+        module = list(Path(path).with_suffix("").parts[3:])
+        if module[-1] == "mod":
+            module.pop()
+        for part in parts:
+            if part == "crate":
+                module.clear()
+            elif part == "super" and module:
+                module.pop()
+            elif part != "self":
+                module.append(part)
+        if module[:-1] == ["wiring", "authorization"] and module[-1] in {"FactsBindings", "MappingBindings"}:
+            line = 1 + code.count("\n", 0, pair.start())
+            errors.append(f"全局授权表注册了读模型提供方: {owner} ({pair[1]}): {path}:{line}")
+    return errors
+
+
+def read_model_source_errors(
+    path: str, source: str, crate_aliases: Mapping[str, str], *, read_model: bool
+) -> list[str]:
+    """检查读模型的原始 Mongo 访问及注入的同层或编排实现。"""
+    if is_excluded_path(path):
+        return []
+    code, _ = _code_and_literals(source)
+    ranges, _ = find_test_ranges(code)
+    code = mask_ranges(code, ranges)
+    imports: dict[str, str] = {}
+    extract_use_paths(code, imports)
+    bindings = {**crate_aliases, **imports}
+    if read_model:
+        raw = READ_MONGO.search(code)
+        if raw:
+            return [f"读模型须通过领域查询读取数据: {path} ({raw.group()})"]
+        bindings.setdefault("persistence_core", "persistence-core")
+        for call in PATH_CALL.finditer(code):
+            target = resolved_rust_path(call[1], bindings)
+            parts = target.split("::")
+            if target == "mongodb::Collection" and call[2] == "<":
+                return [f"读模型直接使用 Mongo 集合: {path} ({target})"]
+            if len(parts) >= 3 and parts[:2] in (["persistence-core", "aggregate"], ["persistence-core", "mongo_ops"]):
+                if call[2] != "<" and (all(part[0].islower() for part in parts[2:]) or parts[-2:] == ["RowCursor", "open"]):
+                    return [f"读模型须通过领域查询读取数据: {path} ({target})"]
+        return []
+
+    names = {
+        local: resolved_rust_path(local, bindings).split("::", 1)[0]
+        for local in bindings
+    }
+    owners = set(crate_aliases.values())
+    names = {name: owner for name, owner in names.items() if owner in owners}
+    errors = global_auth_provider_errors(path, code, bindings)
+    for outer in CONSTRUCTOR.finditer(code):
+        owner = names.get(outer[1].split("::", 1)[0])
+        if owner in READ_MODELS:
+            end = skip_balanced(code, outer.end() - 1, "(", ")")
+            for inner in CONSTRUCTOR.finditer(code, outer.end(), end):
+                other = names.get(inner[1].split("::", 1)[0])
+                if other and other != owner:
+                    line = 1 + code.count("\n", 0, outer.start())
+                    errors.append(f"读模型构造时注入同层或编排实现: {owner} -> {other}: {path}:{line}")
+    # 同一装配类型中，直接返回已知构造器的无参方法也能明确判定提供方；只追踪紧邻的局部绑定。
+    for item in INHERENT_IMPL.finditer(code):
+        body = code[item.end():block_end(code, item.end() - 1)]
+        factories = {}
+        for factory in SIMPLE_FACTORY.finditer(body):
+            end = skip_balanced(body, factory.end() - 1, "(", ")")
+            if body[end:].lstrip().startswith("}"):
+                provider = names.get(factory[2].split("::", 1)[0])
+                if provider:
+                    factories[factory[1]] = provider
+        if not factories:
+            continue
+        for outer in CONSTRUCTOR.finditer(body):
+            owner = names.get(outer[1].split("::", 1)[0])
+            if owner not in READ_MODELS:
+                continue
+            end = skip_balanced(body, outer.end() - 1, "(", ")")
+            arguments = body[outer.end():end - 1]
+            methods = set(re.findall(rf"\bself\.({IDENT})\(\s*\)", arguments))
+            bound = FACTORY_BINDING.search(body[:outer.start()])
+            if bound and re.search(rf"(?:^|,)\s*{bound[1]}\s*(?:,|$)", arguments):
+                methods.add(bound[2])
+            for method in sorted(methods & factories.keys()):
+                provider = factories[method]
+                if provider != owner:
+                    line = 1 + code.count("\n", 0, item.end() + outer.start())
+                    errors.append(f"读模型使用同层或编排工厂: {owner} -> {method} -> {provider}: {path}:{line}")
+    for impl in PORT_IMPL.finditer(code):
+        trait, adapter = impl.group(1, 2)
+        consumer = names.get(trait.split("::", 1)[0])
+        if consumer not in READ_MODELS:
+            continue
+        # 检查适配器自身的字段、trait 实现及固有方法，允许同文件内独立的处理器分别查询不同读模型。
+        bodies = [code[impl.end():block_end(code, impl.end() - 1)]]
+        for item in re.finditer(rf"\b(?:struct|impl)\s+{adapter}\b[^;{{]*(\{{)", code):
+            bodies.append(code[item.end():block_end(code, item.start(1))])
+        identifiers = set(re.findall(IDENT, "\n".join(bodies)))
+        providers = {names[name] for name in identifiers & names.keys()} - {consumer}
+        for provider in sorted(providers):
+            line = 1 + code.count("\n", 0, impl.start())
+            errors.append(f"读模型 Port 注入了同层或编排实现: {consumer} -> {adapter} -> {provider}: {path}:{line}")
+    return errors
+
+
 # 检查 BPM 源码是否引用 ERP、I/O、时钟或 ID 生成符号，防止通用流程计算依赖业务或外部状态。
 def scan_bpm_source(path: str, source: str) -> list[str]:
     if BPM_FORBIDDEN_RE.search(source):
@@ -540,6 +748,59 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
         graph = graph_from_packages(json.loads(read_text(fixture_dir / name)))
         require_hit(name, forbidden_graph_errors(graph))
 
+    aliases = {
+        "customer_query": "erp-read-customer", "erp_read_sales": "erp-read-sales",
+        "order_flow": "erp-order-to-cash",
+    }
+    for fixture, is_read, assertion in (
+        ("read_provider_positive.rs", False, require_empty),
+        ("read_provider_negative.rs", False, require_hit),
+        ("read_constructor_negative.rs", False, require_hit),
+        ("read_upper_constructor_negative.rs", False, require_hit),
+        ("read_upper_port_negative.rs", False, require_hit),
+        ("read_upper_factory_negative.rs", False, require_hit),
+        ("read_mongo_positive.rs", True, require_empty),
+        ("read_mongo_negative.rs", True, require_hit),
+    ):
+        source = read_text(fixture_dir / fixture)
+        assertion(fixture, read_model_source_errors(fixture, source, aliases, read_model=is_read))
+
+    auth_aliases = {**aliases, "reporting": "erp-read-reporting"}
+    registration = read_text(fixture_dir / "global_auth_read_provider_negative.rs")
+    for path in (GLOBAL_AUTH + "/sales.rs", GLOBAL_AUTH + ".rs"):
+        require_hit(path, read_model_source_errors(path, registration, auth_aliases, read_model=False))
+    literal = """use reporting::Quality as Q;
+    use super::FactsBindings;
+    fn bindings() {
+        let entries: FactsBindings = vec![
+            (other::KEY, Arc::new(domain::Source::new())),
+            (internal::QUALITY, Arc::new(Q::new()) as Arc<dyn AccessFactsPort>),
+        ];
+    }"""
+    require_hit("显式注册事实端口", read_model_source_errors(
+        GLOBAL_AUTH + "/registry.rs", literal, auth_aliases, read_model=False,
+    ))
+    require_hit("非首个事实注册", read_model_source_errors(GLOBAL_AUTH + "/registry.rs",
+        literal.replace(" as Arc<dyn AccessFactsPort>", ""), auth_aliases, read_model=False,
+    ))
+    require_empty("普通 handler 可构造读取服务", read_model_source_errors(
+        "apps/erp-app/src/http/handler.rs", registration, auth_aliases, read_model=False,
+    ))
+    require_empty("全局授权允许领域及命令专用编排实现", read_model_source_errors(
+        GLOBAL_AUTH + "/sales.rs", read_text(fixture_dir / "global_auth_provider_positive.rs"),
+        auth_aliases, read_model=False,
+    ))
+    require_hit("read_mongo_import_alias", read_model_source_errors(
+        "repository.rs", "use persistence_core::{aggregate as query}; fn load() { query::rows(c, p, ex); }", {}, read_model=True,
+    ))
+    require_hit("read_mongo_imported_function", read_model_source_errors(
+        "repository.rs", "use persistence_core::mongo_ops::find_many as scan; fn load() { scan(c, f, ex); }",
+        {}, read_model=True,
+    ))
+    require_hit("read_mongo_dependency_alias", read_model_source_errors(
+        "repository.rs", "use driver as db; fn load(c: db::Collection<Row>) {}",
+        {"driver":"mongodb"}, read_model=True,
+    ))
     if forbidden_domain_dependency("erp-workflow", "erp-identity"):
         result.errors.append("领域到 identity 的源码依赖应允许")
     if not forbidden_domain_dependency("erp-identity", "erp-workflow"):
@@ -704,6 +965,22 @@ def check_workspace(backend: Path, metadata: Mapping[str, Any]) -> CheckResult:
     for package in metadata.get("packages") or []:
         if package["id"] not in members:
             continue
+        name = package["name"]
+        aliases = {
+            crate_ident(dep.get("rename") or dep["name"]): dep["name"]
+            for dep in package.get("dependencies") or []
+            if dep["name"] in COMPOSITION or (name in READ_MODELS and dep["name"] in {"persistence-core", "mongodb"})
+        }
+        if name in READ_MODELS or ((name == "erp-app" or len(aliases) >= 2) and READ_MODELS.intersection(aliases.values())):
+            test_modules = global_auth_test_modules(backend) if name == "erp-app" else set()
+            for path in (directories[name] / "src").rglob("*.rs"):
+                if test_modules and (path in test_modules or any(parent in test_modules for parent in path.parents)):
+                    continue
+                source = read_cached(path)
+                if name in READ_MODELS or any(alias in source for alias in aliases):
+                    result.errors.extend(read_model_source_errors(
+                        path.relative_to(backend).as_posix(), source, aliases, read_model=name in READ_MODELS,
+                    ))
         for target in package.get("targets") or []:
             if "test" in (target.get("kind") or []):
                 test_targets.append(f"{package['name']}::{target.get('name')}")

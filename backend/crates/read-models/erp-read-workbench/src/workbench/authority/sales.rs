@@ -1,48 +1,16 @@
 //! 销售单对象事实，供其余领域的工作项授权使用。
 
-use std::collections::HashSet;
-
 use erp_sales::entity::sales_order::{SalesOrder, SalesOrderSubmission, SubmissionStatus};
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use erp_workflow::ports::OrderTaskSource;
 use persistence_core::Executor;
 
+use super::ObjectFact;
 use super::amount::non_empty;
-use super::{ObjectFact, ObjectFactMap, ObjectKind, object_ids};
 use crate::Result;
 
 impl super::WorkItemFactsReader {
-    // 为销售工作项事实取数时，读取销售单身份、客户与影响，供授权事实使用。
-    //
-    // 调用参数：
-    // * `keys` - 本批对象键；没有销售单键时不读取。
-    // * `facts` - 输出事实表。
-    //
-    // 成功时写入读到的销售单；没有提交时仍写入身份事实。
-    //
-    // 销售单或提交读取失败时返回错误。
-    pub(in crate::workbench) async fn load_sales_order_facts(
-        &self,
-        keys: &HashSet<(ObjectKind, String)>,
-        facts: &mut ObjectFactMap,
-        executor: &mut dyn Executor,
-    ) -> Result<()> {
-        let ids = object_ids(keys, ObjectKind::SalesOrder);
-        if ids.is_empty() {
-            return Ok(());
-        }
-
-        let orders = self.read_sales_orders(&ids, executor).await?;
-        if orders.is_empty() {
-            return Ok(());
-        }
-
-        let submissions = self.sales_submissions_for_orders(&orders, executor).await?;
-        insert_sales_order_facts(facts, &orders, &submissions);
-        Ok(())
-    }
-
     // 处理销售工作项事实的版本事实时，读取本批销售单的全部提交，避免按单 N+1。
     //
     // 调用参数：
@@ -63,16 +31,6 @@ impl super::WorkItemFactsReader {
             .sales_order_submissions()
             .list_work_item_brief_submissions_by_orders(&order_ids, executor)
             .await?)
-    }
-}
-
-fn insert_sales_order_facts(
-    facts: &mut ObjectFactMap,
-    orders: &[SalesOrder],
-    submissions: &[SalesOrderSubmission],
-) {
-    for order in orders {
-        facts.insert((ObjectKind::SalesOrder, order.base.id.clone()), sales_order_fact(order, submissions));
     }
 }
 

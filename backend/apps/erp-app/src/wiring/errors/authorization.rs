@@ -70,6 +70,14 @@ pub fn sales_order_missing() -> erp_identity::Error {
     erp_identity::Error::NotFound("销售单不存在".into())
 }
 
+pub(crate) fn customer_quality_resource_mismatch() -> erp_identity::Error {
+    erp_identity::Error::ValidationError("客户质量查询资源错配".into())
+}
+
+pub(crate) fn customer_quality_relation_unknown() -> erp_identity::Error {
+    erp_identity::Error::ValidationError("未知客户质量关系".into())
+}
+
 pub fn sales_facts_changed() -> erp_identity::Error {
     erp_identity::Error::ConflictError("销售事实读取期间发生变化".into())
 }
@@ -124,3 +132,7 @@ pub fn scope_target_missing() -> erp_identity::Error {
 
 pub const GRANT_HISTORY_BACKFILL_INELIGIBLE: &str =
     "原审批或人员分派资料不符合补齐查看权限的要求，请核对该笔记录";
+
+pub(crate) fn actual_finance_source_unknown() -> erp_identity::Error {
+    erp_identity::Error::ValidationError("未知财务实际来源".into())
+}

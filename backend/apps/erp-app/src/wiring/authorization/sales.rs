@@ -1,11 +1,12 @@
 //! 销售事实在质量入口按需展开真实客户关系。
+mod quality;
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use erp_identity::entity::authorization::{AccessContext, ObjectFacts, RelatedObjects, RelationKey};
 use erp_identity::{AccessFactsPort, AccessMapping, ResourceTargets, Result};
 use erp_permissions::{internal, sales_order};
-use erp_read_reporting::customer_quality::QualitySalesMapping;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::sales_order::authorization::{SalesMapping, load_sales_facts};
 use erp_workflow::repository::DocumentRegistryExt;
@@ -13,6 +14,7 @@ use erp_workflow::repository::document_registry::DocumentParticipantRepositoryEx
 use mongodb::Database;
 use persistence_core::Executor;
 
+use self::quality::QualitySalesMapping;
 use crate::wiring::errors::authorization as authorization_errors;
 
 pub(super) struct SalesObjects {

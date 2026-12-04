@@ -1,35 +1,8 @@
 //! 发票分配只关联一次当前子账和真实来源，保留存在性与范围资格。
-
-use entity_core::NOT_DELETED_TIMESTAMP_BSON;
-use erp_finance::repository::{PayableExt, ReceivableExt};
-use erp_procurement::repository::PurchaseOrderExt;
-use erp_sales::repository::SalesOrderExt;
-use erp_supply::repository::SupplierSettlementExt;
-use mongodb::Database;
+use erp_finance::repository::projections::invoice_sources::{payable_stages, receivable_stages};
 use mongodb::bson::{Bson, Document, doc};
 
 use super::super::{FundsAuthorization, FundsLinkedCondition};
-use super::source_stages;
-
-// 从分配引用取出必要的子账字段；缺失引用保持空事实。
-//
-// 调用参数：
-// * `collection` - 财务子账集合名。
-// * `reference` - 当前分配上的账户字段表达式。
-//
-// 只装载真实来源引用的子账关联管道。
-pub(super) fn account_stages(collection: &str, reference: &str) -> Vec<Document> {
-    vec![
-        doc! { "$lookup": { "from": collection, "let": { "account_id": reference },
-        "pipeline": [
-            { "$match": { "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
-                "$expr": { "$eq": ["$id", "$$account_id"] } } },
-            { "$project": { "_id": 0, "id": 1, "sales_order_id": 1,
-                "source_type": 1, "source_document_id": 1 } },
-        ], "as": "_account" } },
-        doc! { "$set": { "_account": { "$arrayElemAt": ["$_account", 0] } } },
-    ]
-}
 
 // 组装发票分配来源的聚合管道时，销项分配沿应收子账读取当前销售责任，业务条件仅收窄已授权份额。
 //
@@ -42,17 +15,8 @@ pub(super) fn sales_stages(
     authorization: &FundsAuthorization,
     condition: &FundsLinkedCondition,
 ) -> Vec<Document> {
-    let mut stages =
-        account_stages(<Database as ReceivableExt>::RECEIVABLE_ACCOUNTS, "$receivable_account_id");
-    stages.extend(source_stages(
-        <Database as SalesOrderExt>::SALES_ORDERS,
-        Bson::String("$_account.sales_order_id".into()),
-        "_source",
-        doc! {},
-        "sales_owner_user_id",
-        "order_no",
-        &authorization.sales_stages(),
-    ));
+    let mut stages = receivable_stages();
+    stages.extend(authorization.sales_lookup("$_account.sales_order_id".into(), "_source", None));
 
     stages.push(doc! { "$set": { "order": "$_account.sales_order_id",
         "source_exists": { "$eq": [{ "$type": "$_source" }, "object"] },
@@ -74,7 +38,7 @@ pub(super) fn purchase_stages(
     owners: Option<&[String]>,
     organizations: Option<&[String]>,
 ) -> Vec<Document> {
-    let mut stages = account_stages(<Database as PayableExt>::PAYABLE_ACCOUNTS, "$payable_account_id");
+    let mut stages = payable_stages();
     stages.extend(purchase_source_stages(authorization));
 
     stages.push(doc! { "$set": {
@@ -95,27 +59,11 @@ pub(super) fn purchase_stages(
 
 // 组装发票分配来源的聚合管道时，两个来源分别使用已经证明的领域范围，错误类型不会命中任一集合。
 fn purchase_source_stages(authorization: &FundsAuthorization) -> Vec<Document> {
-    let purchase =
-        authorization.purchase_scope.as_ref().map(|_| doc! {}).unwrap_or_else(|| doc! { "$expr": false });
-    let settlement =
-        authorization.settlement.as_ref().map(|_| doc! {}).unwrap_or_else(|| doc! { "$expr": false });
-    let mut stages = source_stages(
-        <Database as PurchaseOrderExt>::PURCHASE_ORDERS,
-        typed_reference("purchase_order"),
-        "_purchase",
-        purchase,
-        "owner_user_id",
-        "purchase_no",
-        authorization.purchase_scope.as_ref().map_or(&[], |scope| scope.stages()),
-    );
-    stages.extend(source_stages(
-        <Database as SupplierSettlementExt>::SUPPLIER_SETTLEMENT_STATEMENTS,
+    let mut stages = authorization.purchase_lookup(typed_reference("purchase_order"), "_purchase", None);
+    stages.extend(authorization.settlement_lookup(
         typed_reference("supplier_settlement"),
         "_settlement",
-        settlement,
-        "prepared_by",
-        "statement_no",
-        authorization.settlement.as_ref().map_or(&[], |scope| scope.stages()),
+        None,
     ));
     stages
 }
@@ -140,20 +88,4 @@ fn matched_expression(owners: Option<&[String]>, organizations: Option<&[String]
         conditions.push(Bson::Document(doc! { "$in": ["$_source.business_org_unit_id", ids] }));
     }
     doc! { "$and": conditions }
-}
-
-// 组装发票分配来源的聚合管道时，每个发票只读取自己的分配；关联装配不产生额外查询或第二份事实。
-//
-// 调用参数：
-// * `collection` - 分配集合名。
-// * `stages` - 来源关联管道，接在发票匹配之后。
-// * `output` - 关联结果字段名。
-//
-// 读取当前发票实际分配的 `$lookup` 阶段。
-pub(super) fn allocation_lookup(collection: &str, stages: Vec<Document>, output: &str) -> Document {
-    let mut pipeline = vec![doc! { "$match": { "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
-    "$expr": { "$eq": ["$invoice_id", "$$invoice_id"] } } }];
-    pipeline.extend(stages);
-    doc! { "$lookup": { "from": collection, "let": { "invoice_id": "$id" },
-    "pipeline": pipeline, "as": output } }
 }

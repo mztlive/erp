@@ -6,7 +6,6 @@ use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::{Permission, internal, purchase_order};
 use erp_procurement::dto::purchase_order::PurchaseChangeOrderListParams;
 use erp_procurement::entity::purchase_order::{PurchaseChangeOrder, PurchaseOrder};
-use erp_procurement::ports::coverage::ProcurementCoveragePort;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
 use erp_procurement::repository::purchase_order::PurchaseChangeSearch;
@@ -88,8 +87,7 @@ impl PurchaseOrderReadService {
     /// # 关键业务约束
     /// 列表已授权不能作为详情凭证；沿来源采购单 detail 动作重验。
     pub async fn change_order_detail(&self, id: &str, actor: &AuditActor) -> Result<PurchaseChangeOrderView> {
-        load_authorized_change(&self.db, self.coverage.clone(), &self.access(), self.rbac.clone(), actor, id)
-            .await
+        load_authorized_change(&self.db, &self.access(), self.rbac.clone(), actor, id).await
     }
 
     /// 生成采购变更视图时，在原命令资格下重新授权并读取采购变更结果。
@@ -138,7 +136,7 @@ impl PurchaseOrderReadService {
             .find_by_id(&target, executor)
             .await?
             .ok_or_else(crate::errors::source_purchase_order_not_found)?;
-        let view = render_change(&self.db, self.coverage.as_ref(), change, order, executor).await?;
+        let view = render_change(&self.db, change, order, executor).await?;
 
         self.rbac.require(actor, permission, AccessTarget::record(target.as_ref())?, executor).await?;
         Ok(view)
@@ -250,7 +248,6 @@ fn change_scope_version(scope_version: &str, versions: &[PurchaseVersion]) -> Re
 // 不泄露越权变更单的存在性。
 async fn load_authorized_change(
     db: &mongodb::Database,
-    coverage: Arc<dyn ProcurementCoveragePort>,
     access: &super::super::access::PurchaseAccess,
     authorization: Arc<AuthorizationService>,
     actor: &AuditActor,
@@ -264,8 +261,7 @@ async fn load_authorized_change(
         .clone()
         .with_transaction(move |executor| {
             Box::pin(async move {
-                load_change_snapshot(&db, coverage.as_ref(), &access, &authorization, &actor, &id, executor)
-                    .await
+                load_change_snapshot(&db, &access, &authorization, &actor, &id, executor).await
             })
         })
         .await
@@ -274,7 +270,6 @@ async fn load_authorized_change(
 // 读取采购变更时，在同一快照内先检查变更入口，再核验实际采购来源及交付。
 async fn load_change_snapshot(
     db: &Database,
-    coverage: &dyn ProcurementCoveragePort,
     access: &PurchaseAccess,
     authorization: &AuthorizationService,
     actor: &AuditActor,
@@ -298,7 +293,7 @@ async fn load_change_snapshot(
         .await?
         .ok_or_else(crate::errors::purchase_change_not_visible)?;
 
-    let view = render_change(db, coverage, change, order, executor).await?;
+    let view = render_change(db, change, order, executor).await?;
     scope.validate(executor).await?;
     Ok(view)
 }
@@ -306,7 +301,6 @@ async fn load_change_snapshot(
 // 组装采购变更时，使用原执行器渲染已取得授权的完整变更事实。
 async fn render_change(
     db: &Database,
-    coverage: &dyn ProcurementCoveragePort,
     change: PurchaseChangeOrder,
     order: PurchaseOrder,
     executor: &mut dyn Executor,
@@ -326,7 +320,7 @@ async fn render_change(
     )
     .await?;
 
-    let coverage_effects = load_coverage_effects(db, coverage, &change, &order, executor).await?;
+    let coverage_effects = load_coverage_effects(db, &change, &order, executor).await?;
 
     let mut view = change_list_view(change, binding);
     view.approval = approval;
@@ -434,7 +428,6 @@ mod authorization_tests {
 
         let result = load_change_snapshot(
             &db,
-            crate::purchase_center::unused_coverage().as_ref(),
             &access,
             &authorization,
             &actor(),
@@ -451,8 +444,6 @@ mod authorization_tests {
             database().await,
             unavailable_authorization(),
             Arc::new(UnusedScope),
-            |_, _, _| panic!("授权失败时不得读取销售修订材料"),
-            crate::purchase_center::unused_coverage(),
         );
 
         let result = reads
@@ -482,8 +473,6 @@ mod authorization_tests {
             database().await,
             unavailable_authorization(),
             Arc::new(UnusedScope),
-            |_, _, _| panic!("授权失败时不得读取销售修订材料"),
-            crate::purchase_center::unused_coverage(),
         );
         for permission in
             [internal::PURCHASE_CHANGE_SUBMITTED_RESULT_READ, internal::PURCHASE_CHANGE_VOIDED_RESULT_READ]

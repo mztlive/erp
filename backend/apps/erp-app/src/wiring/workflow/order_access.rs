@@ -1,11 +1,8 @@
 //! 审批按真实业务外键取得当前订单来源。
 
-use std::collections::HashSet;
-
 use application_core::AuditActor;
 use erp_identity::{AccessTarget, AuthorizationService, Error as IdentityError};
 use erp_permissions::{purchase_order, sales_order};
-use erp_read_workbench::workbench::authority::WorkItemFactsReader;
 use erp_workflow::Result as WorkflowResult;
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::ports::OrderTaskSource;
@@ -29,20 +26,13 @@ pub(super) async fn approval_readable(
 ) -> WorkflowResult<bool> {
     let kind = OrderTaskSource::approval_kind(document_type)
         .ok_or_else(workflow_errors::unsupported_order_approval_type)?;
-    let key = (kind, document_id.to_string());
-    let facts = WorkItemFactsReader::new(db.clone())
-        .load(&HashSet::from([key.clone()]), executor)
-        .await
-        .map_err(|error| map_service(Error::from(error)))?;
-    let Some(fact) = facts.get(&key) else {
+    let Some(source) = super::order_source::load(db, kind, document_id, executor).await? else {
         return Ok(false);
     };
-    let source = fact
-        .order_scope_source
-        .as_ref()
-        .filter(|source| source.matches_kind(kind))
-        .ok_or_else(workflow_errors::order_approval_source_missing)?;
-    let (permission, id) = match source {
+    if !source.matches_kind(kind) {
+        return Err(workflow_errors::order_approval_source_missing());
+    }
+    let (permission, id) = match &source {
         OrderTaskSource::Sales(id) => (&sales_order::DETAIL, id),
         OrderTaskSource::Purchase(id) => (&purchase_order::DETAIL, id),
     };

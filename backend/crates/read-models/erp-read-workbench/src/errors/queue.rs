@@ -28,10 +28,10 @@ pub(crate) fn fulfillment_queue_authorization_missing() -> persistence_core::Err
     persistence_core::Error::UnsupportedDeployment("履约队列缺少任务授权")
 }
 
-pub(crate) fn fulfillment_queue_authorization_model_mismatch() -> persistence_core::Error {
-    persistence_core::Error::UnsupportedDeployment("履约队列任务授权模型不匹配")
-}
-
 pub(crate) fn fulfillment_queue_offset_overflow() -> persistence_core::Error {
     persistence_core::Error::EntityMetadataOutOfRange("fulfillment_queue_offset")
+}
+
+pub(crate) fn focused_fields_task_not_found() -> erp_workflow::Error {
+    erp_workflow::Error::NotFound("当前焦点任务不在授权队列中".into())
 }

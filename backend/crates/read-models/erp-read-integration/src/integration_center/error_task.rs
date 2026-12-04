@@ -6,6 +6,7 @@ use erp_integration::entity::integration_ops::{
     ErrorActionProjection, IntegrationErrorTask, error_terminal_policy, project_error_actions,
 };
 use erp_integration::ports::evidence::EvidenceSubject;
+use erp_integration::repository::detail::error_task as authorized_error_task;
 use erp_integration::service::evidence::{blocker_view, domain_kinds, error_evidence_policy};
 use erp_permissions::integration_ops;
 use erp_workflow::WorkItemExt;
@@ -13,7 +14,6 @@ use erp_workflow::entity::work_item::WorkItem;
 use erp_workflow::repository::prelude::*;
 use persistence_core::{Executor, Transactional};
 
-use super::repository::error_task as authorized_error_task;
 use super::{IntegrationCenterReadService, IntegrationErrorDetailView};
 use crate::Result;
 
@@ -70,7 +70,7 @@ impl IntegrationCenterReadService {
         let work_item = self.find_task_work_item(&task.base.id, executor).await?;
 
         let subject = EvidenceSubject::error(&task);
-        let linked_evidence = self.evidence.discover_evidence(&subject, executor).await?;
+        let linked_evidence = super::evidence::discover(&self.db, &subject, executor).await?;
         let policy = error_evidence_policy(&task);
         let (allowed_actions, action_blockers) =
             error_action_projection(&task, work_item.is_some(), &linked_evidence);

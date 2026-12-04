@@ -1,13 +1,9 @@
 //! 有界分页、外部筛选及同执行器聚合。
 
 use application_core::{page_or_default, page_size_or_default};
-use mongodb::Collection;
-use mongodb::bson::{Document, deserialize_from_document};
-use persistence_core::Executor;
-use serde::de::DeserializeOwned;
 
 use super::super::PortalListParams;
-use crate::{Error, Result, errors};
+use crate::{Result, errors};
 
 /// 外部输入归一化后的固定分页边界。
 pub(in crate::supplier_portal) struct PortalQuery {
@@ -68,30 +64,6 @@ impl PortalQuery {
             status: status.map(|status| if status == "PENDING" { "SUBMITTED".into() } else { status }),
         })
     }
-}
-
-// 处理供应商门户时，聚合始终复用读取执行器，避免授权与结果跨越事务快照。
-//
-// 调用参数：
-// * `collection` - 要聚合的集合。
-// * `pipeline` - 聚合阶段。
-// * `executor` - 读取执行器；有会话时聚合进入该会话。
-//
-// 返回反序列化后的阶段结果。
-//
-// 聚合失败时返回对应持久化错误。文档无法反序列化时返回 `Internal`。
-pub(in crate::supplier_portal) async fn aggregate<T: DeserializeOwned>(
-    collection: Collection<Document>,
-    pipeline: Vec<Document>,
-    executor: &mut dyn Executor,
-) -> Result<Vec<T>> {
-    let documents: Vec<Document> = persistence_core::aggregate::rows(&collection, pipeline, executor).await?;
-    documents
-        .into_iter()
-        .map(|document| {
-            deserialize_from_document(document).map_err(|error| Error::Internal(error.to_string()))
-        })
-        .collect()
 }
 
 #[cfg(test)]

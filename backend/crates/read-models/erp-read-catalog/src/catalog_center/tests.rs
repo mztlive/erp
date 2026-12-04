@@ -198,7 +198,7 @@ async fn sellable_service(query: Arc<RecordingQuery>) -> CatalogCenterReadServic
         mongodb::Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1").await.unwrap();
     let db = client.database("sellable_snapshot_contract");
     let authorization = unavailable_authorization();
-    CatalogCenterReadService::new(
+    CatalogCenterReadService::with_query(
         db.clone(),
         query,
         CatalogAccess::new(db, authorization.clone()),

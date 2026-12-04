@@ -19,8 +19,11 @@ use erp_workflow::service::approval::execution::{
     RuntimeHistoryItem, history_item_from_execution, history_page_from,
 };
 use erp_workflow::service::approval::process_kind::process_kind_of;
-use erp_workflow::{ApprovalIntegrationExt, BpmExt, DocumentRegistryExt, WorkItemExt};
-use mongodb::Database;
+use erp_workflow::service::approval::stock_adjustment::{
+    ensure_cancel_instance_binding, ensure_cancel_instance_subject,
+    ensure_stock_adjustment_open_task_identity, require_cancel_snapshot,
+};
+use erp_workflow::{ApprovalIntegrationExt, BpmExt, WorkItemExt};
 use persistence_core::Executor;
 
 use super::InventoryAdjustmentReadService;
@@ -139,7 +142,7 @@ pub(super) async fn load_document_approval_for_instance(
         .await?
         .ok_or_else(crate::errors::stock_adjustment_signature_approval_missing)?;
     ensure_result_instance(&instance, &adjustment.base.id, instance_id, expected_subject_version)?;
-    service.policy.ensure_instance_binding(&instance, require_frozen_binding(binding)?)?;
+    ensure_cancel_instance_binding(&instance, require_frozen_binding(binding)?)?;
     project_runtime(service, adjustment, binding, instance, None, ApprovalRead { actor, executor }).await
 }
 
@@ -227,7 +230,16 @@ async fn submit_token(
     {
         return Ok(None);
     }
-    if !service.policy.actor_can_submit(adjustment, actor, executor).await? {
+    if !eligible(
+        erp_inventory::authorization::require_submit(
+            &service.authorization,
+            actor,
+            &adjustment.base.id,
+            executor,
+        )
+        .await
+        .map_err(Into::into),
+    )? {
         return Ok(None);
     }
 
@@ -272,24 +284,23 @@ async fn cancel_token(
         return Ok(None);
     }
 
-    service.policy.ensure_instance_subject(
-        instance,
-        &adjustment.base.id,
-        adjustment.approval_subject_version,
-    )?;
-    service.policy.ensure_instance_binding(instance, require_frozen_binding(binding)?)?;
+    ensure_cancel_instance_subject(instance, &adjustment.base.id, adjustment.approval_subject_version)?;
+    ensure_cancel_instance_binding(instance, require_frozen_binding(binding)?)?;
 
     let organization_id = cancel_snapshot_org(service, adjustment, instance, executor).await?;
     let Some(current) = current else {
         return Ok(None);
     };
-    let Some(expected_task_version) =
-        cancel_task_version(service, instance, current, open_tasks, &organization_id)?
+    let Some(expected_task_version) = cancel_task_version(instance, current, open_tasks, &organization_id)?
     else {
         return Ok(None);
     };
 
-    if !service.policy.actor_can_cancel(instance, actor, executor).await? {
+    if !eligible(
+        require_cancel_snapshot(&service.authorization, &service.db, instance, actor, executor)
+            .await
+            .map_err(Into::into),
+    )? {
         return Ok(None);
     }
     Ok(Some(CancelStockAdjustmentApprovalTokenView {
@@ -303,7 +314,6 @@ async fn cancel_token(
 }
 
 fn cancel_task_version(
-    service: &InventoryAdjustmentReadService,
     instance: &ApprovalProcessInstance,
     current: &ApprovalNodeExecution,
     open_tasks: &[WorkItem],
@@ -321,7 +331,7 @@ fn cancel_task_version(
                 && !open_tasks.is_empty()
                 && open_tasks.len() <= 1 + current.additional_assignees.len() =>
         {
-            service.policy.ensure_open_task_identity(&open_tasks[0], instance, current, organization_id)?;
+            ensure_stock_adjustment_open_task_identity(&open_tasks[0], instance, current, organization_id)?;
             Some(open_tasks[0].base.version.to_string())
         },
         ApprovalProcessInstanceStatus::Blocked
@@ -405,32 +415,16 @@ fn empty_history_page() -> DocumentApprovalHistoryPageView {
     DocumentApprovalHistoryPageView { next_cursor: None, has_more: false }
 }
 
-/// 读取库存调整审批时，按执行器加载库存调整单的审批绑定。
-///
-/// # 参数
-/// * `document_id` - 库存调整单与注册单据共用的主键
-/// * `executor` - 数据访问执行器，由调用方决定是否位于事务中
-///
-/// # 返回
-/// 返回已冻结审批绑定；单据尚未绑定时返回 `None`。
-///
-/// # 错误
-/// 单据未注册或仓储查询失败时返回错误。
-pub async fn load_approval_binding(
-    db: &Database,
-    document_id: &str,
-    executor: &mut dyn Executor,
-) -> Result<Option<ApprovalDefinitionBinding>> {
-    let document = db
-        .business_documents()
-        .find_by_id(document_id, executor)
-        .await?
-        .ok_or_else(crate::errors::stock_adjustment_approval_route_not_found)?;
-    Ok(document.approval_binding)
-}
-
 fn require_frozen_binding(binding: Option<&ApprovalDefinitionBinding>) -> Result<&ApprovalDefinitionBinding> {
     binding.ok_or_else(crate::errors::stock_adjustment_approval_binding_missing)
+}
+
+fn eligible<T>(result: Result<T>) -> Result<bool> {
+    match result {
+        Ok(_) => Ok(true),
+        Err(crate::Error::Forbidden(_)) => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(test)]
@@ -438,6 +432,21 @@ mod tests {
     use bpm::model::types::ApprovalBlockerCode;
 
     use super::same_personnel_blocker;
+
+    #[test]
+    fn only_a_permission_denial_hides_an_action() {
+        assert!(super::eligible(Ok(())).unwrap());
+        assert!(!super::eligible::<()>(Err(crate::Error::Forbidden("无操作资格".into()))).unwrap());
+        assert!(matches!(
+            super::eligible::<()>(Err(crate::Error::ConflictError("冻结快照不一致".into()))),
+            Err(crate::Error::ConflictError(_))
+        ));
+        for code in erp_workflow::ErrorCode::ALL {
+            assert!(
+                matches!(super::eligible::<()>(Err(crate::Error::Coded(code))), Err(crate::Error::Coded(actual)) if actual == code)
+            );
+        }
+    }
 
     // 验证库存调整审批：BLOCKED 令牌必须要求实例与执行 blocker 同时存在、相等且属于人员失效。
     #[test]

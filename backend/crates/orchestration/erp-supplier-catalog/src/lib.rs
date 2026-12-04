@@ -3,7 +3,6 @@
 mod errors;
 pub mod wiring;
 pub use errors::{Error, Result};
-pub mod catalog_supply;
 pub mod delivery_coverage_refresh;
 pub mod integration_resolution;
 pub mod product_source_sync;

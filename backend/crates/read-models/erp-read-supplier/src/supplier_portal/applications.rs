@@ -153,8 +153,11 @@ impl SupplierPortalReadService {
             return Err(errors::supplier_application_not_visible());
         }
 
-        let mut data =
-            PortalApplicationRepository::new(&self.db).any_application(id, executor).await?.internal()?;
+        let mut data = PortalApplicationRepository::new(&self.db)
+            .any_application(id, executor)
+            .await?
+            .ok_or_else(errors::supplier_application_not_visible)?
+            .internal()?;
         data["current"] = self.current_application_facts(id, actor, executor).await?;
 
         if data.get("kind").and_then(Value::as_str) == Some("NEW_PRODUCT") {
@@ -165,7 +168,7 @@ impl SupplierPortalReadService {
         Ok(data)
     }
 
-    // 处理门户供应商申请时，取得组合层装配的正式对象授权端口。
+    // 处理门户供应商申请时，取得内部对象授权入口。
     //
     // 调用参数：
     // 无；调用对象授权时传入真实身份和原执行器。

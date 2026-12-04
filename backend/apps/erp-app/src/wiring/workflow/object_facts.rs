@@ -1,13 +1,12 @@
-//! 只读事实委派唯一读模型；跨域责任写入仍在流程适配器。
+//! 由所属领域读取工作项命令核验的版本与责任。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use async_trait::async_trait;
 use erp_core::common::time::Instant;
-use erp_read_workbench::workbench::authority::WorkItemFactsReader;
 use erp_workflow::Result as WorkflowResult;
 use erp_workflow::entity::work_item::WorkItem;
-use erp_workflow::ports::{ObjectFactKey, ObjectFactMap, ObjectFactPort, W29CloseFact};
+use erp_workflow::ports::{ObjectFactPort, ObjectKind, TaskSubject, W29CloseFact};
 use mongodb::Database;
 use persistence_core::Executor;
 
@@ -17,14 +16,13 @@ use crate::wiring::errors::Error;
 /// 工作项命令消费的领域对象事实。
 #[derive(Clone)]
 pub struct WorkflowObjectFacts {
-    db: Database,
-    reader: WorkItemFactsReader,
+    pub(super) db: Database,
 }
 impl WorkflowObjectFacts {
     /// 绑定工作项授权要用的领域仓库，构造时不读取。
-    /// 返回同时持有读模型与数据库句柄的 adapter。
+    /// 沿用调用方的数据库与执行器。
     pub fn new(db: Database) -> Self {
-        Self { reader: WorkItemFactsReader::new(db.clone()), db }
+        Self { db }
     }
     fn db(&self) -> &Database {
         &self.db
@@ -32,12 +30,15 @@ impl WorkflowObjectFacts {
 }
 #[async_trait]
 impl ObjectFactPort for WorkflowObjectFacts {
-    async fn load_object_facts(
+    async fn task_subject(
         &self,
-        keys: &HashSet<ObjectFactKey>,
+        kind: ObjectKind,
+        id: &str,
         executor: &mut dyn Executor,
-    ) -> WorkflowResult<ObjectFactMap> {
-        self.reader.load(keys, executor).await.map_err(|error| map_service(Error::from(error)))
+    ) -> WorkflowResult<Option<TaskSubject>> {
+        super::task_subject::load(&self.db, kind, id, executor)
+            .await
+            .map_err(|error| map_service(Error::from(error)))
     }
     async fn counterparty_is_active(
         &self,
@@ -45,10 +46,7 @@ impl ObjectFactPort for WorkflowObjectFacts {
         id: &str,
         executor: &mut dyn Executor,
     ) -> WorkflowResult<bool> {
-        self.reader
-            .counterparty_is_active(kind, id, executor)
-            .await
-            .map_err(|error| map_service(Error::from(error)))
+        self.active(kind, id, executor).await
     }
     async fn counterparty_numbers(
         &self,
@@ -56,17 +54,15 @@ impl ObjectFactPort for WorkflowObjectFacts {
         ids: &[String],
         executor: &mut dyn Executor,
     ) -> WorkflowResult<HashMap<String, String>> {
-        self.reader
-            .counterparty_numbers(kind, ids, executor)
-            .await
-            .map_err(|error| map_service(Error::from(error)))
+        self.numbers(kind, ids, executor).await
     }
     async fn external_identity_map_exists(
         &self,
         id: &str,
         executor: &mut dyn Executor,
     ) -> WorkflowResult<bool> {
-        self.reader.external_identity_map_exists(id, executor).await.map_err(erp_workflow::Error::from)
+        use erp_support::SourceRegistryExt;
+        Ok(self.db.external_identity_maps().find_by_id(id, executor).await?.is_some())
     }
     async fn assignment_separation_actors(
         &self,

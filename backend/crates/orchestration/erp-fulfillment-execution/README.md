@@ -22,6 +22,8 @@
 
 跨域写命令由根入口开启事务；受审批运行时调用的业务动作沿用运行时持有的事务。决定写入的授权、业务读取、领域写入和成功审计复用同一个 `Executor`，领域服务、仓储和事务内步骤不另开事务。
 
+客户验收冲正必须在原事务内核验关联的补发或重做售后单。原验收已支撑售后单结案时，命令返回冲突并终止冲正。[冲正校验](src/fulfillment_execution/customer_acceptance/reship_guard.rs)
+
 ### 实际链路：采购收货过账
 
 1. [收货 HTTP 入口](../../../apps/erp-server/src/http/handler/fulfillment/purchase_receipt.rs) 将请求和认证操作人交给 [`FulfillmentProcess::post_purchase_receipt`](src/fulfillment_execution/purchase_receipt_posting.rs)。Process 开启事务后，先按收货单身份找到唯一开放的 W01 执行任务，再用共享授权服务按[任务 ID 和版本核验办理资格](src/fulfillment_execution/task_access.rs)；任务缺失、重复或操作人无资格时，不读取收货单据。

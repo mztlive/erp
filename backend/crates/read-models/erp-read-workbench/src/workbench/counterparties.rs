@@ -2,77 +2,67 @@
 
 use std::collections::{HashMap, HashSet};
 
-use async_trait::async_trait;
-use erp_integration::ports::labels::IntegrationLabels;
-use erp_workflow::ports::{
-    ObjectKind, OrderTaskSource, WorkItemCounterpartyFact, WorkItemCounterpartyLookup,
-    WorkItemCounterpartyPort,
-};
+use erp_workflow::entity::work_item::{WorkItemLink, WorkItemType};
+use erp_workflow::ports::{ObjectKind, OrderTaskSource};
 use persistence_core::Executor;
 
 use super::WorkbenchFactsReader;
 use super::facts::{WorkbenchObjectFact, WorkbenchObjectFactMap, object_policy};
 
-/// 为混合类型的工作项队列装配业务对象及集成标签查询。
-pub struct WorkItemCounterpartyReader {
-    db: mongodb::Database,
-    integration: Box<dyn IntegrationLabels>,
+/// 已授权工作项的往来方解析键。
+#[derive(Debug, Clone)]
+pub(super) struct WorkItemCounterpartyLookup {
+    pub work_item_id: String,
+    pub work_item_type: WorkItemType,
+    pub business_object_type: String,
+    pub business_object_id: String,
+    pub subject_version: String,
+    pub links: Vec<WorkItemLink>,
 }
 
-impl WorkItemCounterpartyReader {
-    pub fn new(db: mongodb::Database, integration: Box<dyn IntegrationLabels>) -> Self {
-        Self { db, integration }
-    }
+/// 已解析的任务往来方事实；仅用于任务队列与统计内的搜索和筛选。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) struct WorkItemCounterpartyFact {
+    pub counterparty_ids: Vec<String>,
+    pub counterparty_label: Option<String>,
 }
 
-#[async_trait]
-impl WorkItemCounterpartyPort for WorkItemCounterpartyReader {
-    async fn load_counterparties(
-        &self,
-        items: &[WorkItemCounterpartyLookup],
-        executor: &mut dyn Executor,
-    ) -> erp_workflow::Result<HashMap<String, WorkItemCounterpartyFact>> {
-        if items.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let keys = collect_lookup_keys(items);
-        if keys.is_empty() {
-            return Ok(HashMap::new());
-        }
-
-        let reader = WorkbenchFactsReader::new(&self.db);
-        let mut facts = reader
-            .load_object_facts(&keys, executor)
-            .await
-            .map_err(|error| erp_workflow::Error::Internal(error.to_string()))?;
-
-        reader
-            .load_integration_error_task_facts(&keys, &mut facts, self.integration.as_ref(), executor)
-            .await
-            .map_err(|error| erp_workflow::Error::Internal(error.to_string()))?;
-        reader
-            .load_reconciliation_difference_facts(&keys, &mut facts, self.integration.as_ref(), executor)
-            .await
-            .map_err(|error| erp_workflow::Error::Internal(error.to_string()))?;
-
-        let parent_keys = missing_order_parent_keys(&facts);
-        if !parent_keys.is_empty() {
-            let parents = reader
-                .load_object_facts(&parent_keys, executor)
-                .await
-                .map_err(|error| erp_workflow::Error::Internal(error.to_string()))?;
-            facts.extend(parents);
-        }
-
-        Ok(items
-            .iter()
-            .filter_map(|item| {
-                let fact = resolve_counterparty_fact(item, &facts);
-                (fact.counterparty_label.is_some() || !fact.counterparty_ids.is_empty())
-                    .then(|| (item.work_item_id.clone(), fact))
-            })
-            .collect())
+pub(super) async fn load_counterparties(
+    db: &mongodb::Database,
+    items: &[WorkItemCounterpartyLookup],
+    executor: &mut dyn Executor,
+) -> erp_workflow::Result<HashMap<String, WorkItemCounterpartyFact>> {
+    if items.is_empty() {
+        return Ok(HashMap::new());
     }
+    let keys = collect_lookup_keys(items);
+    if keys.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let reader = WorkbenchFactsReader::new(db);
+    let mut facts = reader
+        .load_object_facts(&keys, executor)
+        .await
+        .map_err(|error| erp_workflow::Error::Internal(error.to_string()))?;
+
+    let parent_keys = missing_order_parent_keys(&facts);
+    if !parent_keys.is_empty() {
+        let parents = reader
+            .load_object_facts(&parent_keys, executor)
+            .await
+            .map_err(|error| erp_workflow::Error::Internal(error.to_string()))?;
+        facts.extend(parents);
+    }
+
+    Ok(items
+        .iter()
+        .filter_map(|item| {
+            let fact = resolve_counterparty_fact(item, &facts);
+            (fact.counterparty_label.is_some() || !fact.counterparty_ids.is_empty())
+                .then(|| (item.work_item_id.clone(), fact))
+        })
+        .collect())
 }
 
 fn collect_lookup_keys(items: &[WorkItemCounterpartyLookup]) -> HashSet<(ObjectKind, String)> {
@@ -178,6 +168,59 @@ mod tests {
 
     use super::*;
     use crate::workbench::WorkbenchSubjectDisplay;
+
+    #[test]
+    fn integration_counterparties_come_from_linked_orders() {
+        for (kind, object_type) in [
+            (ObjectKind::IntegrationErrorTask, "integration_error_task"),
+            (ObjectKind::ReconciliationDifference, "reconciliation_difference"),
+        ] {
+            let mut lookup = WorkItemCounterpartyLookup {
+                work_item_id: "wi-1".into(),
+                work_item_type: WorkItemType::BusinessException,
+                business_object_type: object_type.into(),
+                business_object_id: "exception-1".into(),
+                subject_version: "1".into(),
+                links: Vec::new(),
+            };
+            let mut facts = WorkbenchObjectFactMap::new();
+            let mut exception =
+                WorkbenchObjectFact::from_authority(ObjectFact::new("exception-1", "业务异常", "admin"));
+            exception.display.brief_source = Some(super::super::brief::ObjectBriefSource {
+                list_summary: "差异关联单号 SO-1".into(),
+                ..Default::default()
+            });
+            let exception_key = (kind, "exception-1".into());
+            facts.insert(exception_key.clone(), exception);
+            let alone = resolve_counterparty_fact(&lookup, &facts);
+            assert!(alone.counterparty_label.is_none() && alone.counterparty_ids.is_empty());
+            let exception = facts.remove(&exception_key).unwrap();
+            assert_eq!(resolve_counterparty_fact(&lookup, &facts), alone);
+
+            let mut sales = ObjectFact::new("so-1", "销售单 SO-1", "sales");
+            sales.counterparty_label = Some("星辰科技".into());
+            sales.push_counterparty_id("cust-1");
+            facts.insert((ObjectKind::SalesOrder, "so-1".into()), WorkbenchObjectFact::from_authority(sales));
+            let mut purchase = ObjectFact::new("so-1", "采购单 PO-1", "buyer");
+            purchase.counterparty_label = Some("供货方".into());
+            purchase.push_counterparty_id("sup-1");
+            facts.insert(
+                (ObjectKind::PurchaseOrder, "so-1".into()),
+                WorkbenchObjectFact::from_authority(purchase),
+            );
+            lookup.links.push(WorkItemLink::new("sales_order", "so-1").unwrap());
+            lookup.links.push(WorkItemLink::new("purchase_order", "so-1").unwrap());
+            let linked = resolve_counterparty_fact(&lookup, &facts);
+            assert_eq!(linked.counterparty_label.as_deref(), Some("星辰科技"));
+            assert_eq!(linked.counterparty_ids, ["cust-1", "sup-1"]);
+            facts.insert(exception_key, exception);
+            assert_eq!(resolve_counterparty_fact(&lookup, &facts), linked);
+            lookup.links.reverse();
+            let reversed = resolve_counterparty_fact(&lookup, &facts);
+            assert_eq!(reversed.counterparty_label.as_deref(), Some("供货方"));
+            assert_eq!(reversed.counterparty_ids, ["sup-1", "cust-1"]);
+        }
+    }
 
     #[test]
     fn resolves_subject_counterparty_and_falls_back_to_parent_or_linked_order() {

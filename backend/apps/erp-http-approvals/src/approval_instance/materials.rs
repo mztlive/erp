@@ -67,14 +67,9 @@ pub async fn list(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> std::result::Result<Response, Error> {
-    let result: ApprovalDocumentMaterials = materials(
-        &state.application().db(),
-        &state.application().approval_runtime_service(),
-        &actor,
-        &id,
-        erp_approval_runtime::sales_materials::revision_materials,
-    )
-    .await?;
+    let result: ApprovalDocumentMaterials =
+        materials(&state.application().db(), &state.application().approval_runtime_service(), &actor, &id)
+            .await?;
     let mut response = ApiResponse::ok_with_data(result).into_response();
     response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     Ok(response)

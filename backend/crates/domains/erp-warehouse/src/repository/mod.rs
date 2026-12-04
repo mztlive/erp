@@ -29,3 +29,7 @@ pub use warehouse::{
 };
 
 pub(crate) mod directory;
+
+pub use directory::authorized_warehouse_ids;
+
+pub mod fulfillment_queue;

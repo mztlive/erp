@@ -82,8 +82,7 @@ impl SalesChangeReadService {
         let Some(order) = self.db.sales_orders().find_by_id(sales_order_id, executor).await? else {
             return Ok(SalesChangeProcurementView::default());
         };
-        let (purchases, impacts) =
-            predict_change_impacts(&self.db, self.coverage.as_ref(), &order, submission_id, executor).await?;
+        let (purchases, impacts) = predict_change_impacts(&self.db, &order, submission_id, executor).await?;
         if !visible {
             return Ok(predicted_view(&impacts, None));
         }

@@ -67,6 +67,28 @@ pub mod funds_scope {
         }
     }
 }
+/// 供应商预存款账户授权使用的外域事实。
+pub mod supplier_deposit_scope {
+    use erp_identity::Result;
+    use erp_identity::entity::authorization::ObjectFacts;
+    use futures_util::future::BoxFuture;
+    use mongodb::Database;
+    use persistence_core::Executor;
+
+    type PayerVersion = for<'a> fn(&'a Database, &'a str, &'a mut dyn Executor) -> BoxFuture<'a, Result<u64>>;
+    type SupplierScope =
+        for<'a> fn(&'a Database, &'a str, &'a mut dyn Executor) -> BoxFuture<'a, Result<ObjectFacts>>;
+
+    /// 组合根连接到付款主体与供应商各自的单域查询。
+    #[derive(Copy, Clone)]
+    pub struct DepositScopeSources {
+        /// 返回有效我方主体的版本，主体不存在或不具备付款资格时拒绝。
+        pub payer_version: PayerVersion,
+        /// 返回账户指定供应商的当前对象授权事实。
+        pub supplier_scope: SupplierScope,
+    }
+}
+
 /// 原付款申请占用与执行责任的恢复能力；应用连接财务编排。
 pub mod payment_restoration {
     use application_core::AuditActor;

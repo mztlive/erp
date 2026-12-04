@@ -4,7 +4,6 @@ pub mod access;
 pub mod allocation_maintenance;
 pub mod cancel_approval;
 pub mod change;
-pub mod coverage;
 pub mod create_submit;
 pub mod creation_basis;
 pub mod draft_edit;

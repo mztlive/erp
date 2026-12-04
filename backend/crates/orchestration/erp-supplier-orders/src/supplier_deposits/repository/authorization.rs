@@ -2,21 +2,16 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use erp_finance::entity::supplier_deposit::DepositAccountIdentity;
-use erp_finance::repository::SupplierDepositExt;
+use erp_finance::ports::supplier_deposit_scope::DepositScopeSources;
 use erp_identity::entity::authorization::{
-    AccessContext, AccessFact, FactKind, FactValue, ObjectFacts, QueryModel, QueryModelKey, QueryOutput,
-    RelationKey,
+    AccessContext, AccessFact, FactKind, QueryModel, QueryModelKey, QueryOutput, RelationKey,
 };
 use erp_identity::ports::{QueryFragment, RelationMapping};
-use erp_identity::{
-    AccessFactsPort, AccessMapping, Error as IdentityError, ResourceTargets, Result as IdentityResult,
-};
+use erp_identity::{AccessFactsPort, AccessMapping, Error as IdentityError, Result as IdentityResult};
 use erp_party::{PartyExt, PartyStatus};
 use erp_supplier::SupplierExt;
 use mongodb::Database;
 use mongodb::bson::{Bson, doc};
-use persistence_core::Executor;
 
 /// 绑定持久化账户事实和固定查询映射。
 ///
@@ -26,76 +21,18 @@ use persistence_core::Executor;
 ///
 /// 构造不执行读取。
 pub fn deposit_bindings(db: Database) -> (Arc<dyn AccessFactsPort>, Arc<dyn AccessMapping>) {
-    (Arc::new(DepositFacts { db }), Arc::new(DepositMapping::new()))
+    (scope_sources().account_facts(db), Arc::new(DepositMapping::new()))
 }
 
-struct DepositFacts {
-    db: Database,
-}
-
-#[async_trait]
-impl AccessFactsPort for DepositFacts {
-    async fn load(
-        &self,
-        _: &AccessContext,
-        ids: &ResourceTargets,
-        executor: &mut dyn Executor,
-    ) -> IdentityResult<Vec<ObjectFacts>> {
-        let mut objects = Vec::new();
-        for id in ids.ids() {
-            let Some(account) =
-                self.db.supplier_deposit_accounts().find_by_id(id, executor).await.map_err(identity_error)?
-            else {
-                continue;
-            };
-            let (identity, version) = (account.identity, account.base.version.to_string());
-            objects.push(identity_facts(&self.db, id, &identity, &version, executor).await?);
-        }
-        Ok(objects)
+pub(in crate::supplier_deposits) fn scope_sources() -> DepositScopeSources {
+    DepositScopeSources {
+        payer_version: |db, payer, executor| {
+            Box::pin(erp_party::repository::party::company::deposit_payer_version(db, payer, executor))
+        },
+        supplier_scope: |db, supplier, executor| {
+            Box::pin(erp_supplier::authorization::deposit_supplier_scope(db, supplier, executor))
+        },
     }
-}
-
-pub(in crate::supplier_deposits) async fn identity_facts(
-    db: &Database,
-    id: &str,
-    identity: &DepositAccountIdentity,
-    version: &str,
-    executor: &mut dyn Executor,
-) -> IdentityResult<ObjectFacts> {
-    let payer = db
-        .parties()
-        .find_by_id(&identity.payer_party_id, executor)
-        .await
-        .map_err(identity_error)?
-        .ok_or_else(|| {
-            IdentityError::NotFound(
-                crate::errors::messages::supplier_deposits::IDENTITY_FACTS_PAYMENT_NOT_FOUND.into(),
-            )
-        })?;
-    if !payer.is_active() || payer.company_profile.is_none() {
-        return Err(IdentityError::BusinessLogicError(
-            crate::errors::messages::supplier_deposits::PAYMENT_REQUIRED.into(),
-        ));
-    }
-
-    let supplier = db
-        .supplier_accounts()
-        .find_by_id(&identity.supplier_id, executor)
-        .await
-        .map_err(identity_error)?
-        .ok_or_else(|| {
-            IdentityError::NotFound(crate::errors::messages::supplier_deposits::SUPPLIER_NOT_FOUND.into())
-        })?;
-    Ok(ObjectFacts {
-        resource: "supplier_deposit".into(),
-        id: id.into(),
-        version: format!("{version}:{}:{}", payer.base.version, supplier.base.version),
-        owner_id: FactValue::Known(Some(supplier.maintainer_user_id)),
-        org_unit_id: FactValue::Known(Some(supplier.business_org_unit_id)),
-        collaborators: FactValue::Known(Default::default()),
-        settlement_party_id: FactValue::Known(Some(identity.payer_party_id.clone())),
-        ..Default::default()
-    })
 }
 
 struct DepositMapping {
@@ -194,27 +131,6 @@ impl AccessMapping for DepositMapping {
     }
 }
 
-// 资金授权读取业务事实失败时，将编排错误转换为身份端口错误；保留仓储失败和提交不明等分类。
-fn identity_error(error: impl Into<crate::Error>) -> IdentityError {
-    match error.into() {
-        crate::Error::Internal(value) => IdentityError::Internal(value),
-        crate::Error::NotFound(value) => IdentityError::NotFound(value),
-        crate::Error::ValidationError(value) => IdentityError::ValidationError(value),
-        crate::Error::InvalidInput(value) => IdentityError::InvalidInput(value),
-        crate::Error::BusinessLogicError(value) => IdentityError::BusinessLogicError(value),
-        crate::Error::ConflictError(value) => IdentityError::ConflictError(value),
-        crate::Error::ReceiptDuplicate(value) => IdentityError::ReceiptDuplicate(value),
-        crate::Error::TransientTransaction(value) => IdentityError::TransientTransaction(value),
-        crate::Error::Forbidden(value) => IdentityError::Forbidden(value),
-        crate::Error::Unauthenticated(value) => IdentityError::Unauthenticated(value),
-        crate::Error::Logic(value) => IdentityError::Logic(value),
-        crate::Error::Rbac(value) => IdentityError::Rbac(value),
-        crate::Error::OutcomeUnknown(value) => IdentityError::OutcomeUnknown(value),
-        crate::Error::RepositoryError(value) => IdentityError::RepositoryError(value),
-        crate::Error::Coded(value) => IdentityError::BusinessLogicError(value.to_string()),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use application_core::AuditActor;
@@ -267,16 +183,6 @@ mod tests {
         ));
         assert!(mapping.relation(&RelationKey::parse("sales").unwrap(), &context()).is_err());
         assert!(mapping.model().validate().is_ok());
-    }
-
-    #[test]
-    fn business_fact_errors_preserve_their_category() {
-        assert!(
-            matches!(identity_error(crate::Error::ConflictError("changed".into())), IdentityError::ConflictError(value) if value == "changed")
-        );
-        assert!(
-            matches!(identity_error(crate::Error::Forbidden("denied".into())), IdentityError::Forbidden(value) if value == "denied")
-        );
     }
 
     #[test]
