@@ -14,8 +14,9 @@ mod file_asset {
     pub struct FileAssetFact {
         /// File asset stable id.
         pub id: String,
-        /// 真实文件已通过图片内容核验且当前可用。
-        pub usable_image: bool,
+        /// 文件资产在读取时仍可使用。
+        pub usable: bool,
+        pub content_type: String,
     }
 
     /// Catalog reads media/logo existence through this consumer port.

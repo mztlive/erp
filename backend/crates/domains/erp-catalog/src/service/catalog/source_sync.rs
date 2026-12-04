@@ -302,7 +302,7 @@ impl CatalogService {
             .find_by_id(&asset, executor)
             .await?
             .ok_or_else(crate::error::messages::catalog::image_file_not_found)?;
-        if !fact.usable_image {
+        if !SourceImage::accepts_asset(&fact) {
             return Err(crate::error::messages::catalog::image_file_unavailable());
         }
         Ok(asset)

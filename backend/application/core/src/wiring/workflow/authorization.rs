@@ -44,9 +44,16 @@ impl WorkflowAuthorizationPort for WorkflowAuth {
         instance: &str,
         executor: &mut dyn Executor,
     ) -> WorkflowResult<()> {
-        super::resource_access::approval_readiness(&self.db, actor, source, instance, executor)
-            .await
-            .map_err(map_service)
+        erp_workflow::authorization::record_grants::approval_readiness(
+            &self.db,
+            actor.id(),
+            source,
+            instance,
+            &crate::wiring::authorization::resource_grants::InvoiceGrantFacts,
+            executor,
+        )
+        .await
+        .map_err(|error| map_service(error.into()))
     }
 
     async fn append_assignment_grants(
@@ -128,9 +135,20 @@ impl WorkflowAuthorizationPort for WorkflowAuth {
         document_id: &str,
         executor: &mut dyn Executor,
     ) -> WorkflowResult<ApprovalBindingFacts> {
-        super::approval_objects::load(&self.db, document_type, document_id, executor)
-            .await
-            .map_err(map_service)?
+        use erp_approval_runtime::upgrade::{document_binding_facts, order_binding_facts};
+        let facts = if let Some(kind) = OrderTaskSource::approval_kind(document_type) {
+            let Some(source) = super::order_source::load(&self.db, kind, document_id, executor)
+                .await
+                .map_err(|error| map_service(error.into()))?
+            else {
+                return Err(crate::wiring::errors::workflow::approval_business_object_missing());
+            };
+            order_binding_facts(&self.db, kind, source, executor).await
+        } else {
+            document_binding_facts(&self.db, document_type, document_id, executor).await
+        };
+        facts
+            .map_err(|error| map_service(error.into()))?
             .ok_or_else(crate::wiring::errors::workflow::approval_business_object_missing)
     }
 }

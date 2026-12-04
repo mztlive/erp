@@ -16,11 +16,11 @@ use erp_fulfillment_execution::workflow::FulfillmentWorkflowServices;
 use erp_identity::{AccessTarget, AuthorizationService, Error as IdentityError, SharedRbacService};
 use erp_inventory::{
     AuthorizationPort, CatalogFactsPort, FulfillmentFactsPort, InventoryAction, InventoryAuditPort,
-    InventoryAuthorization, InventoryQuery, InventoryService, PreparedInventoryAudit, ReceiptNoFact,
+    InventoryAuthorization, InventoryService, PreparedInventoryAudit, ReceiptNoFact,
     Result as InventoryResult, SkuFact, SkuRevisionFact, WarehouseFact, WarehouseFactsPort,
     WarehouseRevisionFact,
 };
-use erp_permissions::{internal, inventory};
+use erp_permissions::inventory;
 use erp_warehouse::WarehouseExt;
 use erp_warehouse::authorization::WarehouseAuthorization;
 use mongodb::Database;
@@ -57,6 +57,18 @@ impl MongoInventoryAuthorization {
 }
 
 #[async_trait]
+impl erp_inventory::ports::WarehouseAvailability for MongoInventoryAuthorization {
+    async fn has_warehouse(
+        &self,
+        actor: &AuditActor,
+        action: InventoryAction,
+        executor: &mut dyn Executor,
+    ) -> erp_identity::Result<bool> {
+        warehouse_authorization(&self.db, &self.authorization, action).has_any(actor, executor).await
+    }
+}
+
+#[async_trait]
 impl AuthorizationPort for MongoInventoryAuthorization {
     async fn require_adjustment(
         &self,
@@ -88,7 +100,7 @@ impl AuthorizationPort for MongoInventoryAuthorization {
         action: InventoryAction,
         executor: &mut dyn Executor,
     ) -> InventoryResult<InventoryAuthorization> {
-        authorize_inventory(&self.db, &self.authorization, actor, action, executor).await
+        InventoryAuthorization::for_read(&self.authorization, actor, action, executor, self).await
     }
 
     async fn require_warehouse(
@@ -133,14 +145,9 @@ pub async fn authorize_inventory(
     action: InventoryAction,
     executor: &mut dyn Executor,
 ) -> InventoryResult<InventoryAuthorization> {
-    if matches!(action, InventoryAction::Create | InventoryAction::Update) {
-        return Err(crate::wiring::errors::adapters::inventory_read_action_required());
-    }
-    if authorization.permissions(actor, &[action.permission()], executor).await?.is_none() {
-        return Ok(InventoryAuthorization::inactive());
-    }
-    let query = inventory_query(db, authorization, actor, action, executor).await?;
-    Ok(InventoryAuthorization::new(true, query.map(|query| (action, query))))
+    MongoInventoryAuthorization::new(db.clone(), Arc::clone(authorization))
+        .authorize(actor, action, executor)
+        .await
 }
 
 // 为库存接线提供固定的仓库授权入口；范围复用和资格判断仍交给身份服务，不在接线时授权。
@@ -149,39 +156,7 @@ fn warehouse_authorization(
     authorization: &Arc<AuthorizationService>,
     action: InventoryAction,
 ) -> WarehouseAuthorization {
-    let permission = match action {
-        InventoryAction::BalanceList => internal::INVENTORY_BALANCE_WAREHOUSES,
-        InventoryAction::BalanceDetail => internal::INVENTORY_BALANCE_DETAIL_WAREHOUSES,
-        InventoryAction::MovementList => internal::INVENTORY_MOVEMENT_WAREHOUSES,
-        InventoryAction::ReservationList => internal::INVENTORY_RESERVATION_WAREHOUSES,
-        InventoryAction::AdjustmentList => internal::INVENTORY_ADJUSTMENT_WAREHOUSES,
-        InventoryAction::AdjustmentDetail => internal::INVENTORY_ADJUSTMENT_DETAIL_WAREHOUSES,
-        InventoryAction::Create => internal::INVENTORY_CREATE_WAREHOUSES,
-        InventoryAction::Update => internal::INVENTORY_UPDATE_WAREHOUSES,
-    };
-    WarehouseAuthorization::new(db.clone(), Arc::clone(authorization), permission)
-}
-
-// 读取库存前先取得真实仓库存在性事实，然后进入唯一的库存查询阶段。
-async fn inventory_query(
-    db: &Database,
-    authorization: &Arc<AuthorizationService>,
-    actor: &AuditActor,
-    action: InventoryAction,
-    executor: &mut dyn Executor,
-) -> InventoryResult<Option<InventoryQuery>> {
-    let has_warehouse =
-        match warehouse_authorization(db, authorization, action).has_any(actor, executor).await {
-            Ok(has_warehouse) => has_warehouse,
-            Err(IdentityError::Forbidden(_)) => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-    let compiled = match authorization.query(actor, &action.permission(), executor).await {
-        Ok(compiled) => compiled,
-        Err(IdentityError::Forbidden(_)) => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
-    Ok(Some(InventoryQuery::new(Arc::clone(authorization), compiled, !has_warehouse)))
+    WarehouseAuthorization::new(db.clone(), Arc::clone(authorization), action.warehouse_permission())
 }
 
 /// 把库存审计事实写入 `erp-audit` 的 Mongo adapter。

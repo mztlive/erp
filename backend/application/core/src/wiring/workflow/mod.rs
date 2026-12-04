@@ -7,22 +7,16 @@ use mongodb::Database;
 
 use crate::wiring::errors::{Error, Result};
 
-mod approval_objects;
 mod approval_source;
-mod audit;
 mod authorization;
 mod counterparty_accounts;
 mod object_facts;
-mod order_access;
 pub(crate) mod order_source;
-mod purchase_responsibility;
 mod task_subject;
-mod w29_close;
-mod w29_reassign;
 pub mod work_item_authorization;
 
-pub use audit::WorkflowAudit;
 pub use authorization::WorkflowAuth;
+pub use erp_approval_runtime::workflow_audit::WorkflowAudit;
 pub use object_facts::WorkflowObjectFacts;
 
 fn map_service(error: Error) -> WorkflowError {
@@ -128,8 +122,6 @@ pub fn attach_published_binding(
 ) -> Result<erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding> {
     erp_workflow::service::approval::binding::attach_published_binding(document, binding).map_err(Error::from)
 }
-
-mod resource_access;
 
 #[cfg(test)]
 mod committed_response_tests {

@@ -8,7 +8,7 @@ mod definitions;
 mod facilities;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) mod fixed;
-mod materials;
+pub mod materials;
 mod operations;
 mod organization;
 mod policy_bundles;
@@ -30,7 +30,6 @@ mod unavailable;
 mod validate;
 mod work_item_query;
 pub(crate) mod work_items;
-
 use std::collections::BTreeMap;
 use std::slice;
 use std::sync::Arc;
@@ -39,6 +38,7 @@ use application_core::AuditActor;
 pub use builder::AuthorizationBuilder;
 use facilities::Facilities;
 use persistence_core::Executor;
+pub use work_items::RETURN_TASKS_WITHOUT_ORDER_SOURCE;
 
 use crate::repository::authorization::binding::FrozenMapping;
 use crate::repository::authorization::{QueryQualifications, compile};

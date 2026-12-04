@@ -31,6 +31,7 @@ erp-read-purchase = { workspace = true }
 erp-read-sales = { workspace = true }
 erp-supplier-catalog = { workspace = true }
 erp-support = { workspace = true }
+erp-read-workbench = { workspace = true }
 erp-workflow = { workspace = true }
 futures-util = { workspace = true }
 jwt = { workspace = true }

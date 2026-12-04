@@ -1,5 +1,7 @@
 //! 导入预览持久化适配；Mongo TTL 日期不进入领域实体或传输合同。
 
+pub mod authorization;
+
 use entity_core::{BaseModel, HasBaseModel};
 use mongodb::Database;
 use mongodb::bson::DateTime;

@@ -51,7 +51,7 @@
 #### 登记并处置对账差异
 
 1. 例如发现 `amount_mismatch`，由 [`create_difference`](../../orchestration/erp-supplier-catalog/src/integration_resolution/reconciliation_difference.rs) 检查权限与处理人组织，调用本域准备差异事实，再与正式工作项、审计一并提交。对象类型、对象 ID 和差异类型组合唯一，至少提供一侧事实引用；后续处置不改写差异内容，转交时可同步责任人和组织。列表按[最新决定](src/service/reconciliation_difference.rs)投影状态和版本，尚无决定时状态为空、版本为 `0`。
-2. 已绑定正式工作项时，[`apply_task_action`](../../orchestration/erp-supplier-catalog/src/integration_resolution/task_decision/action.rs) 执行查原结果、补证或关联补偿等非终结动作，不关闭任务。[`complete_task`](../../orchestration/erp-supplier-catalog/src/integration_resolution/task_decision/complete.rs) 重验当前版本及终态证据，追加差异决定并在同一事务完成工作项；例如金额差异的[完成策略](src/entity/integration_ops/decision_policy.rs)要求补偿结果和财务对账证据。开始、退回、转交以及重复或误派关闭走正式工作项（W02）入口，[关闭](../../../application/core/src/wiring/workflow/w29_close.rs)不等于业务已解决。
+2. 已绑定正式工作项时，[`apply_task_action`](../../orchestration/erp-supplier-catalog/src/integration_resolution/task_decision/action.rs) 执行查原结果、补证或关联补偿等非终结动作，不关闭任务。[`complete_task`](../../orchestration/erp-supplier-catalog/src/integration_resolution/task_decision/complete.rs) 重验当前版本及终态证据，追加差异决定并在同一事务完成工作项；例如金额差异的[完成策略](src/entity/integration_ops/decision_policy.rs)要求补偿结果和财务对账证据。开始、退回、转交以及重复或误派关闭走正式工作项（W02）入口，[关闭](../../orchestration/erp-supplier-catalog/src/integration_resolution/w29_close.rs)不等于业务已解决。
 3. 对确实没有绑定正式工作项的差异，[`decide_difference`](../../orchestration/erp-supplier-catalog/src/integration_resolution/task_decision/direct.rs) 只追加决定，不创建或完成工作项；终结结论必须符合原因注册表及证据要求。两条路径均由本域 [`task_decision`](src/service/task_decision/mod.rs) 校验开放状态、主题版本和证据。W29 动作、完成和直接决定按原幂等键查[命令回执](src/repository/command_receipt.rs)，重新授权后才能返回已提交结果；同键异参拒绝，提交未知时不换键重做。
 
 ### 协作示例

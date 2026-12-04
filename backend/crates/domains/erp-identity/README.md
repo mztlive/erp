@@ -218,7 +218,7 @@ Facts 返回的根对象和各层来源对象按资源与身份视为无序集�
 
 各事件必填字段见 [GrantEventPayload](src/entity/resource_access/event.rs)。`append_event` 必须加入业务事务：新事件返回 `true`，相同内容重放返回 `false`；内容非法、幂等冲突或写库失败时，业务事务也必须失败。
 
-`erp-worker` 通过 `Application::resource_grants()` 取得[记录授权运行时](../../../application/core/src/wiring/authorization/resource_grants/mod.rs)并领取事件，并将领取凭据传给 `ResourceGrantService::apply_source`。身份域在同一事务内复核领取，经 `ResourceGrantFacts` 一次计算正式业务事实，应用有效结果并完成事件。事件已追加不代表授权已生效。
+`erp-worker` 通过 `Application::resource_grants()` 取得[记录授权运行时](../../../crates/orchestration/erp-resource-grants/src/lib.rs)并领取事件，并将领取凭据传给 `ResourceGrantService::apply_source`。身份域在同一事务内复核领取，经 `ResourceGrantFacts` 一次计算正式业务事实，应用有效结果并完成事件。事件已追加不代表授权已生效。
 
 ## 代码位置
 

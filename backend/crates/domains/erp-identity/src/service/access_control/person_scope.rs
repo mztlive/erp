@@ -75,7 +75,10 @@ impl AccessControlService {
                     }
                 }
             } else {
-                self.targets.validate_targets(dimension, ids, executor).await?;
+                let active = self.targets.active_ids(dimension, ids, executor).await?;
+                if ids.iter().any(|id| !active.contains(id)) {
+                    return Err(crate::error::messages::access_control::scope_target_missing());
+                }
             }
         }
         Ok(())

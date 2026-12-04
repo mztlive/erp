@@ -2,9 +2,48 @@
 use std::collections::BTreeSet;
 
 use super::{
-    WorkItemActionAccess, WorkItemActionPolicy, WorkItemActionRequirement, WorkItemAllowedAction,
+    WorkItem, WorkItemActionAccess, WorkItemActionPolicy, WorkItemActionRequirement, WorkItemAllowedAction,
     WorkItemStatus, WorkItemType,
 };
+
+impl WorkItem {
+    /// 精确任务授权必须匹配持久化任务类型和实际业务对象类型。
+    pub fn matches_access_resource(&self, resource: &str) -> bool {
+        match resource {
+            "purchase_order" => {
+                self.work_item_type == WorkItemType::ProcurementOrderCreation
+                    && self.business_object_type == "sales_order"
+            },
+            "supplier_settlement_statement" => {
+                self.work_item_type == WorkItemType::SupplierSettlementReview
+                    && self.business_object_type == "supplier_settlement_statement"
+            },
+            "customer_acceptance" => {
+                self.work_item_type == WorkItemType::CustomerAcceptanceRegistration
+                    && self.business_object_type == "sales_order"
+            },
+            "delivery" | "purchase_receipt" | "electronic_delivery" | "service_fulfillment" => {
+                self.work_item_type == WorkItemType::FulfillmentOperation
+                    && self.business_object_type == resource
+            },
+            "supplier_fulfillment_order" => {
+                matches!(
+                    self.work_item_type,
+                    WorkItemType::BusinessException | WorkItemType::IntegrationResultUnknown
+                ) && self.business_object_type == "SUPPLIER_FULFILLMENT_ORDER"
+            },
+            "supplier_offering" => {
+                self.work_item_type == WorkItemType::BusinessException
+                    && self.business_object_type == "SUPPLIER_OFFERING"
+            },
+            "stock_adjustment" => {
+                self.work_item_type == WorkItemType::InventoryAdjustmentReview
+                    && self.business_object_type == "stock_adjustment"
+            },
+            _ => false,
+        }
+    }
+}
 
 /// 已完成授权后供动作计算使用的事实；管理资格只绑定精确任务 ID。
 #[derive(Clone)]
@@ -111,5 +150,34 @@ mod tests {
                 .actions(rework_policy(WorkItemStatus::Closed), "rework-1", "submitter", false)
                 .contains(&WorkItemAllowedAction::AbandonRework)
         );
+    }
+    #[test]
+    fn settlement_task_requires_the_actual_statement_source_and_registered_kind() {
+        use erp_core::ids::WorkItemId;
+
+        use crate::entity::work_item::SupplierPortalReviewTaskData;
+
+        let mut task = WorkItem::new_supplier_portal_review(
+            WorkItemId::new("task"),
+            SupplierPortalReviewTaskData {
+                request_id: "statement".into(),
+                subject_version: "1".into(),
+                owner_user_id: "reviewer".into(),
+                owner_organization_id: "finance".into(),
+                due_at: None,
+                impact_summary: None,
+            },
+        )
+        .unwrap();
+        task.work_item_type = WorkItemType::SupplierSettlementReview;
+        task.business_object_type = "supplier_settlement_statement".into();
+        assert!(task.matches_access_resource("supplier_settlement_statement"));
+        for source in ["purchase_order", "SUPPLIER_FULFILLMENT_ORDER", ""] {
+            task.business_object_type = source.into();
+            assert!(!task.matches_access_resource("supplier_settlement_statement"));
+        }
+        task.business_object_type = "supplier_settlement_statement".into();
+        task.work_item_type = WorkItemType::SupplierPortalReview;
+        assert!(!task.matches_access_resource("supplier_settlement_statement"));
     }
 }

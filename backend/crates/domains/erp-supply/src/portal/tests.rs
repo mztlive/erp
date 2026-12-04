@@ -43,6 +43,28 @@ fn snapshot() -> OfferingApplicationSnapshot {
 }
 
 #[test]
+fn portal_material_kind_tracks_the_persisted_offering_target() {
+    use erp_permissions::internal::PortalMaterialKind;
+
+    assert!(snapshot().material_kind() == PortalMaterialKind::OfferingCreate);
+    for snapshot in [
+        OfferingApplicationSnapshot::TermsChange {
+            offering_id: "o".into(),
+            expected_offering_version: 1,
+            expected_revision_no: 1,
+            terms: terms(),
+        },
+        OfferingApplicationSnapshot::StopSupply {
+            offering_id: "o".into(),
+            expected_offering_version: 1,
+            expected_revision_no: 1,
+        },
+    ] {
+        assert!(snapshot.material_kind() == PortalMaterialKind::OfferingUpdate);
+    }
+}
+
+#[test]
 fn first_quote_requires_the_supplier_observed_target_and_rejects_forged_extra_fields() {
     let original = serde_json::to_value(snapshot()).unwrap();
     serde_json::from_value::<OfferingApplicationSnapshot>(original.clone()).unwrap();

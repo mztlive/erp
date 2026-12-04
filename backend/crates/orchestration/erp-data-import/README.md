@@ -43,7 +43,7 @@
 ### 持久化文件任务：商品池导出与询价导入
 
 1. [文件任务 HTTP 入口](../../../bin/http/import/src/http/data_transfer.rs) 调用 `DataTransferProcess::submit`，只接受固定 `TransferKind`、业务参数和稳定操作号，不接受任意查询或文件路径。输入在事务外加密写入对象存储；登记事务重验资格并写入文件资产、`DATA_TRANSFER` 任务、明细、私有上下文和审计。同一提交人用原操作号重试时，同载荷返回原任务，异载荷拒绝。
-2. [独立文件任务轮询](../../../bin/worker/src/data_transfer.rs) 调用 `run_due`，以任务版本竞争认领、用心跳维持执行权。以 `ProductPoolExcel` 为例，[应用装配的 `TransferReader`](../../../application/import/src/data_transfer/reads.rs) 在当前授权快照内沿原商品查询口径取数；[工作簿生成](src/data_transfer/workbook.rs) 在事务外读取商品图片并生成 XLSX。结果先加密写入对象存储，再在同一数据库事务登记结果资产、行结果及任务状态。
+2. [独立文件任务轮询](../../../bin/worker/src/data_transfer.rs) 调用 `run_due`，以任务版本竞争认领、用心跳维持执行权。以 `ProductPoolExcel` 为例，[导出读取用例](src/data_transfer/reads.rs) 在当前授权快照内沿原商品查询口径取数；[工作簿生成](src/data_transfer/workbook.rs) 在事务外读取商品图片并生成 XLSX。结果先加密写入对象存储，再在同一数据库事务登记结果资产、行结果及任务状态。
 3. 导出的商品池工作簿可作为询价导入源。`InquiryPreview` / `InquiryCreationPreview` 交给 `SalesInquiryImportProcess` 解析并保存预览，不直接改询价；随后由询价业务入口调用 `confirm` 或 `create_from_preview`，在写入事务内复验当前权限、预览指纹和商品资格；已有询价还须核对当前版本。业务变更与回执一并提交。
 4. `status` 供本人轮询，`context` 提供受控续办信息。读取结果时先在快照内核验读取资格，事务外下载解密，交付前复验任务和当前业务权限。缺少分类的旧任务只允许本人从源文件恢复分类，再检查业务资格。导入结果仅向本人交付；导出允许仍有相应范围的非提交人下载，但数据或授权依据变化时须重新导出。`recover` 只用于原供给或门户批量任务的未知结果核对，依据原业务回执更新可确认的项，不重新提交命令。
 

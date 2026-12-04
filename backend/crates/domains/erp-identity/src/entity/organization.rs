@@ -410,7 +410,10 @@ mod tests {
         );
 
         nodes[1].enabled = false;
-        assert_eq!(OrgTree::new(&nodes).unwrap().expand("a", true).unwrap(), BTreeSet::from(["a".into()]));
+        let tree = OrgTree::new(&nodes).unwrap();
+        assert_eq!(tree.expand("a", true).unwrap(), BTreeSet::from(["a".into()]));
+        assert_eq!(tree.expand_all(&["a".into(), "b".into()], false).unwrap(), BTreeSet::from(["a".into()]));
+        assert!(tree.expand_all(&["a".into(), "missing".into()], false).is_err());
     }
 
     // 在 5100 个节点的多根树上反复校验目标分支及有序结果，并记录耗时。

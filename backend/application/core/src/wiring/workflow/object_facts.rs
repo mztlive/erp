@@ -4,13 +4,15 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use erp_core::common::time::Instant;
+use erp_procure_to_pay::procure_to_pay::responsibility::fulfillment as purchase_responsibility;
+use erp_supplier_catalog::integration_resolution::{w29_close, w29_reassign};
 use erp_workflow::Result as WorkflowResult;
 use erp_workflow::entity::work_item::WorkItem;
 use erp_workflow::ports::{ObjectFactPort, ObjectKind, TaskSubject, W29CloseFact};
 use mongodb::Database;
 use persistence_core::Executor;
 
-use super::{map_service, purchase_responsibility, w29_close};
+use super::map_service;
 use crate::wiring::errors::Error;
 
 /// 工作项命令消费的领域对象事实。
@@ -108,7 +110,7 @@ impl ObjectFactPort for WorkflowObjectFacts {
         target_user_id: &str,
         executor: &mut dyn Executor,
     ) -> WorkflowResult<()> {
-        super::w29_reassign::reassign_handler(self.db(), item, target_user_id, executor).await
+        w29_reassign::reassign_handler(self.db(), item, target_user_id, executor).await
     }
     fn prepare_w29_close(
         &self,

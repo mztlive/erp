@@ -9,7 +9,7 @@
 | 目录 | 职责与成员 |
 | --- | --- |
 | `domains/` | 20 个业务领域；保留原包名、实体、服务、仓储和集合归属 |
-| `orchestration/` | 13 个编排库按业务链路执行跨域命令与事务；依赖必须逐项登记 |
+| `orchestration/` | 按业务链路执行跨域命令与事务，依赖必须逐项登记 |
 | `read-models/` | 按业务场景组合多域只读事实，具体归属见[读模型列表](#跨域读模型) |
 | `adapters/` | 具体外部协议和 `erp-contract-recognition` 等技术实现 |
 | `foundation/` | `erp-core`、`erp-permissions`、`application-core`、`persistence-core`、`erp-query-error` |
@@ -87,6 +87,7 @@
 | [erp-fulfillment-execution](orchestration/erp-fulfillment-execution/README.md) | 收货、交付、验收、库存调整及供给执行。 |
 | [erp-finance-posting](orchestration/erp-finance-posting/README.md) | 应收、应付、收付款、发票及成本过账。 |
 | [erp-invoice-task-sync](orchestration/erp-invoice-task-sync/README.md) | 在销售变更与财务过账事务内检查开票额度及同步执行任务。 |
+| [erp-resource-grants](orchestration/erp-resource-grants/README.md) | 记录授权事件发布、重算、对账和存量证据回填。 |
 | [erp-reverse-flow](orchestration/erp-reverse-flow/README.md) | 退货、退款与收付款冲正。 |
 | [erp-supply-settlement](orchestration/erp-supply-settlement/README.md) | 供应结算编制、核对、审批与过账。 |
 | [erp-approval-runtime](orchestration/erp-approval-runtime/README.md) | 审批启动、材料冻结、精确实例回放及已注入授权的共有运行步骤。 |

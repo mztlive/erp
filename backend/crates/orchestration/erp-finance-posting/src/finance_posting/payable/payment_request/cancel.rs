@@ -211,34 +211,33 @@ fn receipt(
 /// `actor` 为已授权处理人；`executor` 为审批运行时事务。返回撤回与额度释放成功结果。状态、占用或仓储失败时返回错误。
 pub async fn cancel_approval(
     db: &Database,
-    id: &str,
+    context: &ApprovalActionContext,
     actor: &AuditActor,
-    reason: &str,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    stop_approval(db, id, actor, reason, false, executor).await
+    stop_approval(db, context, actor, false, executor).await
 }
 /// 终态驳回时释放额度且不重启。
 ///
 /// `actor` 为财务审批人；`executor` 为审批运行时事务。返回驳回与释放成功结果。状态、占用或仓储失败时返回错误。
 pub async fn reject(
     db: &Database,
-    id: &str,
+    context: &ApprovalActionContext,
     actor: &AuditActor,
-    reason: &str,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    stop_approval(db, id, actor, reason, true, executor).await
+    stop_approval(db, context, actor, true, executor).await
 }
 async fn stop_approval(
     db: &Database,
-    id: &str,
+    context: &ApprovalActionContext,
     actor: &AuditActor,
-    reason: &str,
     rejected: bool,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let mut request = load(db, id, executor).await?;
+    let id = context.business_object_id();
+    let reason = context.reason().unwrap_or("审批取消，详细信息见审批记录");
+    let mut request = load_approval_request(db, context, executor).await?;
     release_remaining(db, &request, actor.id(), executor).await?;
     if rejected {
         request.reject(reason)?;

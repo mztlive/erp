@@ -1,5 +1,6 @@
 //! 财务服务合同。
 
+pub mod approval_source;
 pub mod command_receipt;
 pub mod cost;
 pub mod offset_index;

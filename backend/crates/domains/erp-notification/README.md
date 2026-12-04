@@ -36,7 +36,7 @@
 
 1. 在业务事务中用同一执行器保存所属领域的 outbox，固定收件人、消息内容（或生成内容所需的模板参数）和稳定业务事件键。提交前不调用 `notify` 或外部提供方。
 2. 当前接入的是审批通知。[工作流领域](../erp-workflow/src/service/approval/execution/runtime_service/notifications.rs)持久化审批 outbox；[应用 worker](../../../bin/worker/src/approval_outbox.rs)轮询，[工作流投递端口](../erp-workflow/src/service/approval/execution/notification_worker.rs)领取租约并负责结果回写、退避和死信。只运行 web-api 不会消费审批 outbox。
-3. [组合层 `ApprovalNotifications`](../../../application/core/src/wiring/notification.rs)把审批 outbox 的事件逐个收件人投递到 `Channel::Inbox`，使用 `approval:` 前缀加原事件键。全部收件人成功后才回写 `Delivered`；部分成功不会撤销，若整条 outbox 重试，已成功的收件人按原键、原内容重放。非法内容、内容冲突和拒绝投递归为永久失败，其余错误交给既有重试机制。
+3. [审批编排 `ApprovalNotifications`](../../orchestration/erp-approval-runtime/src/notifications.rs)把审批 outbox 的事件逐个收件人投递到 `Channel::Inbox`，使用 `approval:` 前缀加原事件键。全部收件人成功后才回写 `Delivered`；部分成功不会撤销，若整条 outbox 重试，已成功的收件人按原键、原内容重放。非法内容、内容冲突和拒绝投递归为永久失败，其余错误交给既有重试机制。
 4. 当前审批 outbox 不提供可导航的对象 ID，消息统一进入 `/workspace/tasks`。不得从去重键推测实例 ID；精确跳转需先定义明确的来源引用合同。
 
 ## 个人接口

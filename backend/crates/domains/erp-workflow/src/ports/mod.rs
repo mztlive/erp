@@ -32,6 +32,7 @@ pub use approver_directory::{
 
 mod audit;
 mod authorization;
+pub mod invoice_grants;
 /// 绑定升级需要的当前订单事实；普通对象读权由各来源领域证明。
 mod binding_facts {
     use super::OrderTaskSource;
@@ -120,7 +121,7 @@ pub use authorization::{TaskReadAction, WorkflowAuthorizationPort};
 pub use binding_facts::ApprovalBindingFacts;
 pub use object_facts::{
     FailClosedObjectFactPort, ObjectFact, ObjectFactKey, ObjectFactMap, ObjectFactPort, ObjectKind,
-    OrderTaskSource, SubjectBrief, TaskSubject, W29CloseFact,
+    OrderTaskSource, SubjectBrief, TaskSubject, W29CloseFact, merge_portal_versions,
 };
 pub use upgrade_subject::{ApprovalUpgradeSubjectFacts, FailClosedUpgradeSubjectPort, UpgradeSubjectPort};
 

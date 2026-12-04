@@ -105,6 +105,13 @@ impl PurchasePaymentRequest {
         Ok(())
     }
 
+    /// 审批决定只能作用于仍在审批中的同一提交版本和实例。
+    pub fn matches_approval(&self, subject_version: &str, instance_id: &str) -> bool {
+        self.status == PurchasePaymentRequestStatus::InApproval
+            && self.submission_version.to_string() == subject_version
+            && self.approval_instance_id.as_deref() == Some(instance_id)
+    }
+
     /// 最终审批通过时将申请转为待付款；只授予本轮已冻结的逐采购额度，不改变申请金额。
     /// 成功时状态变为待付款，金额不变。
     /// 非审批中状态返回错误。

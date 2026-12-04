@@ -556,13 +556,18 @@ impl PurchaseOrder {
         })
     }
 
+    /// 采购单完成或作废后冻结责任人。
+    pub fn can_reassign_owner(&self) -> bool {
+        !matches!(self.stable.status, PurchaseOrderStatus::Completed | PurchaseOrderStatus::Voided)
+    }
+
     /// 变更采购单当前责任人。目标账号为空或过长时返回错误；已完成、已作废采购单禁止变更责任。
     pub fn reassign_owner(
         &mut self,
         owner_user_id: impl Into<String>,
         updated_by: impl Into<String>,
     ) -> Result<()> {
-        if matches!(self.stable.status, PurchaseOrderStatus::Completed | PurchaseOrderStatus::Voided) {
+        if !self.can_reassign_owner() {
             return Err(Error::from(
                 crate::error::messages::purchase_order::VOID_PURCHASE_ORDER_ALREADY_VOIDED,
             ));

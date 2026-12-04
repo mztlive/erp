@@ -2,6 +2,7 @@
 pub mod authorization;
 mod crypto;
 mod dto;
+mod maintenance;
 mod provider;
 mod store;
 
@@ -18,6 +19,7 @@ use erp_integration::entity::supplier_credential::{
 use erp_supply::ports::connector::common::ConnectorResult;
 use erp_supply::ports::jd_vop::token::token_error;
 use id_generator::next_id;
+pub use maintenance::JdVopCredentialMaintenance;
 use mongodb::Database;
 pub use provider::MongoJdVopTokenProvider;
 use store::{CredentialStore, MongoCredentialStore};

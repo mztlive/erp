@@ -14,6 +14,7 @@ mod commit_access;
 mod customer_refund;
 mod direct_return;
 mod draft_update;
+mod order_change;
 mod payment_posting;
 mod payment_reversal;
 mod purchase_return;
@@ -41,6 +42,7 @@ pub use adapter::{
 use erp_returns::service::ReturnsService;
 use erp_workflow::entity::document_registry::DocumentType;
 use mongodb::Database;
+pub use order_change::{SalesChangeError, apply_purchase_change, apply_sales_change};
 pub use payment_posting::PaymentReversalProcess;
 use persistence_core::Executor;
 pub use receipt_reversal::ReceiptReversalProcess;

@@ -20,6 +20,7 @@
 | [`sales_return.rs`](src/reverse_flow/sales_return.rs)、[`purchase_return.rs`](src/reverse_flow/purchase_return.rs)、[`direct_return.rs`](src/reverse_flow/direct_return.rs)、[`return_settlement.rs`](src/reverse_flow/return_settlement.rs) | 无审批退货登记、客户直退确认和剩余款项处置。 |
 | [`customer_refund.rs`](src/reverse_flow/customer_refund.rs)、[`supplier_refund.rs`](src/reverse_flow/supplier_refund.rs)、[`receipt_reversal.rs`](src/reverse_flow/receipt_reversal.rs)、[`payment_reversal.rs`](src/reverse_flow/payment_reversal.rs)、[`payment_posting.rs`](src/reverse_flow/payment_posting.rs) | 按资金单据拆分命令；同名子目录承载创建并提交、审批或过账步骤，付款冲正由 `payment_posting.rs` 执行最终过账。 |
 | [`adapter/`](src/reverse_flow/adapter/)、[`start_approval/`](src/reverse_flow/start_approval/)、[`draft_update.rs`](src/reverse_flow/draft_update.rs)、[`cancel_write.rs`](src/reverse_flow/cancel_write.rs)、[`approval_outcome.rs`](src/reverse_flow/approval_outcome.rs) | 审批主题和领域动作适配、启动、草稿更新、撤回和驳回写回。 |
+| [`order_change.rs`](src/reverse_flow/order_change.rs) | 销售与采购变更终审复用订单变更流程，并在同一事务同步关联退货。 |
 | [`commit_access.rs`](src/reverse_flow/commit_access.rs)、[`command_recovery.rs`](src/reverse_flow/command_recovery.rs)、[`result.rs`](src/reverse_flow/result.rs) | 一次建单并提交的来源授权、命令回执查证及按原命令资格读取结果。 |
 
 ## 架构设计

@@ -9,12 +9,12 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::sse::{Event, KeepAlive};
 use axum::response::{IntoResponse, Response, Sse};
-use erp_app::wiring::notification::todo_count;
 use erp_http_core::http::errors::Error;
 use erp_http_core::http::middleware::{bearer_token, revalidate_session};
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
 use erp_notification::{RefreshSignal, RefreshTopic};
+use erp_read_workbench::workbench::TaskQueue;
 use futures_util::stream;
 use serde::Serialize;
 use tokio::sync::broadcast::Receiver;
@@ -170,7 +170,9 @@ async fn frame(
     }
     let unread_count =
         state.application().notifications().unread_count(actor.id()).await.map_err(http_error)?;
-    let todo_count = todo_count(state.application(), actor).await?;
+    let todo_count = TaskQueue::tasks_only(state.application().db(), state.application().authorization())
+        .todo_count(actor)
+        .await?;
     Ok(Event::default()
         .event("snapshot")
         .json_data(NotificationSnapshot { unread_count, todo_count, topics })

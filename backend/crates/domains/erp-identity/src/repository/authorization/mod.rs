@@ -1,5 +1,6 @@
 //! 将权限语义编译为数据库内条件；根记录只在完整表达式完成后过滤。
 pub(crate) mod binding;
+pub mod directories;
 #[cfg(test)]
 pub(crate) mod fixtures;
 mod fragment;

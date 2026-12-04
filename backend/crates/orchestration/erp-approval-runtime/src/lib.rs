@@ -4,8 +4,10 @@ pub mod approval_recovery;
 pub mod approval_start;
 pub mod approver_directory;
 mod errors;
+pub mod notifications;
 pub use errors::{Error, Result};
 pub mod runtime_port;
+pub mod workflow_audit;
 pub use runtime_port::{ApprovalRuntime, ApprovalRuntimePort};
 
 pub mod resource_grants;

@@ -5,10 +5,11 @@ use async_trait::async_trait;
 use erp_core::common::time::Instant;
 use erp_identity::entity::authorization::{AccessContext, FactValue, ObjectFacts};
 use erp_identity::{AccessFactsPort, ResourceTargets, Result as IdentityResult};
-use erp_sales::entity::sales_inquiry_import::InquiryImportPreview;
-use erp_sales::repository::extensions::SalesInquiryImportExt;
 use mongodb::Database;
 use persistence_core::Executor;
+
+use crate::entity::sales_inquiry_import::InquiryImportPreview;
+use crate::repository::extensions::SalesInquiryImportExt;
 
 const PREVIEW_RESOURCE: &str = "sales_inquiry_import_preview";
 
@@ -47,16 +48,16 @@ fn preview_facts(preview: &InquiryImportPreview) -> ObjectFacts {
 /// db 为业务数据库。
 ///
 /// 读取持久化预览发起人及版本的实现。
-pub(super) fn preview_facts_reader(db: Database) -> Arc<dyn AccessFactsPort> {
+pub fn preview_facts_reader(db: Database) -> Arc<dyn AccessFactsPort> {
     Arc::new(PreviewFacts(db))
 }
 
 #[cfg(test)]
 mod tests {
     use entity_core::BaseModel;
-    use erp_sales::entity::sales_inquiry::InquiryRequirementData;
 
     use super::*;
+    use crate::entity::sales_inquiry::InquiryRequirementData;
 
     #[test]
     fn preview_owner_and_version_come_from_persisted_preview_instead_of_inquiry_owner() {

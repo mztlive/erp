@@ -109,11 +109,8 @@ impl FileAssetFactsPort for MongoCatalogFileAssets {
             .await
             .map_err(erp_catalog::Error::from)?
             .map(|asset| FileAssetFact {
-                usable_image: asset.is_usable_at(Instant::now())
-                    && matches!(
-                        asset.content_type.as_str(),
-                        "image/jpeg" | "image/png" | "image/webp" | "image/gif"
-                    ),
+                usable: asset.is_usable_at(Instant::now()),
+                content_type: asset.content_type,
                 id: asset.base.id,
             }))
     }

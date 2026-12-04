@@ -451,3 +451,7 @@ pub(crate) fn queue_model_mismatch() -> Error {
 pub(crate) fn queue_projection_invalid() -> Error {
     persistence_core::Error::UnsupportedDeployment("履约队列投影阶段无效").into()
 }
+
+pub(crate) fn ambiguous_portal_subject() -> crate::Error {
+    crate::Error::Internal("供应商申请身份重复，无法证明任务来源".into())
+}

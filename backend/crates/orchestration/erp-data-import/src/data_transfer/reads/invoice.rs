@@ -10,7 +10,6 @@ use erp_identity::repository::prelude::*;
 use erp_party::repository::prelude::*;
 use erp_party::{AddressType, PartyAddress, PartyBankAccount, PartyContact, PartyExt, SensitiveDataCodec};
 use erp_permissions::{customer, party, payable};
-use erp_query_error::Error as FundsError;
 use erp_read_finance::finance::funds_scope::ScopedInvoiceRequestRow;
 use erp_read_workbench::workbench::TaskQueue;
 use erp_sales::repository::SalesOrderExt;
@@ -20,18 +19,18 @@ use erp_workflow::{ErrorCode, WorkItemListParams, WorkItemView};
 use persistence_core::{Executor, Transactional};
 use serde_json::{Value, json};
 
-use super::{Application, Error, Result, customer_access, funds_access, input, output};
+use super::{Error, ExportProfileAccess, Result, TransferReads, error, input, output};
 
-pub(super) async fn request_page(state: &Application, query: &Value, actor: &AuditActor) -> Result<Value> {
+pub(super) async fn request_page(state: &TransferReads, query: &Value, actor: &AuditActor) -> Result<Value> {
     let query: InvoiceRequestQuery = input(query)?;
-    let page = funds_access(state.db(), state.authorization()).request_list_scoped(&query, actor).await?;
+    let page = state.funds.request_list_scoped(&query, actor).await?;
     Ok(json!({"total": page.total, "scope_version": page.scope_version,
         "empty_reason": page.empty_reason,
         "items": page.items.iter().map(request_row).collect::<Result<Vec<_>>>()?}))
 }
 
-pub(super) async fn task_page(state: &Application, query: &Value, actor: &AuditActor) -> Result<Value> {
-    let page = TaskQueue::tasks_only(state.db(), state.authorization())
+pub(super) async fn task_page(state: &TransferReads, query: &Value, actor: &AuditActor) -> Result<Value> {
+    let page = TaskQueue::tasks_only(state.profile.db.clone(), state.profile.authorization.clone())
         .work_item_search(task_params(query)?, actor.clone())
         .await?;
     Ok(json!({"total": page.total, "scope_version": page.scope_version,
@@ -55,35 +54,32 @@ fn task_params(query: &Value) -> Result<WorkItemSearchParams> {
         Value::Null => None,
         Value::String(value) => Some(value.clone()),
         Value::Object(_) => Some(query["filters"].to_string()),
-        _ => return Err(Error::invalid_workbench_filters()),
+        _ => return Err(error::invalid_workbench_filters()),
     };
     Ok(WorkItemSearchParams { base, filters })
 }
 
 pub(super) async fn linked_request(
-    state: &Application,
+    state: &TransferReads,
     work_item_id: &str,
     receivable_account_id: &str,
     reveal: bool,
     actor: &AuditActor,
 ) -> Result<Option<Value>> {
-    let result = funds_access(state.db(), state.authorization())
-        .request_detail_for_work_item_scoped(work_item_id, receivable_account_id, actor)
-        .await;
+    let result =
+        state.funds.request_detail_for_work_item_scoped(work_item_id, receivable_account_id, actor).await;
     let request = match result {
         Ok(request) => request,
         Err(
-            FundsError::NotFound(_)
-            | FundsError::Forbidden(_)
-            | FundsError::Coded(ErrorCode::ResourceAuthorizationNotReady),
+            Error::NotFound(_) | Error::Forbidden(_) | Error::Coded(ErrorCode::ResourceAuthorizationNotReady),
         ) => return Ok(None),
-        Err(error) => return Err(error.into()),
+        Err(error) => return Err(error),
     };
     let Some(request) = request else {
         return Ok(None);
     };
     if request.data.work_item_id.as_deref() != Some(work_item_id) {
-        return Err(Error::linked_invoice_request_changed());
+        return Err(error::linked_invoice_request_changed());
     }
     let (profile, profile_fingerprint) = enrich_request(state, &request.data, reveal, actor).await?;
     Ok(Some(json!({
@@ -95,22 +91,17 @@ pub(super) async fn linked_request(
 }
 
 pub(super) async fn request_enrichment(
-    state: &Application,
+    state: &TransferReads,
     request_id: &str,
     reveal: bool,
     actor: &AuditActor,
 ) -> Result<Option<Value>> {
-    let detail = match funds_access(state.db(), state.authorization())
-        .request_detail_scoped(request_id, actor)
-        .await
-    {
+    let detail = match state.funds.request_detail_scoped(request_id, actor).await {
         Ok(detail) => detail,
         Err(
-            FundsError::NotFound(_)
-            | FundsError::Forbidden(_)
-            | FundsError::Coded(ErrorCode::ResourceAuthorizationNotReady),
+            Error::NotFound(_) | Error::Forbidden(_) | Error::Coded(ErrorCode::ResourceAuthorizationNotReady),
         ) => return Ok(None),
-        Err(error) => return Err(error.into()),
+        Err(error) => return Err(error),
     };
     let (profile, profile_fingerprint) = enrich_request(state, &detail.data, reveal, actor).await?;
     Ok(Some(json!({
@@ -136,34 +127,34 @@ fn request_row(row: &ScopedInvoiceRequestRow) -> Result<Value> {
 }
 
 async fn enrich_request(
-    state: &Application,
+    state: &TransferReads,
     row: &ScopedInvoiceRequestRow,
     reveal: bool,
     actor: &AuditActor,
 ) -> Result<(Value, Value)> {
-    let state = state.clone();
+    let profile = state.profile.clone();
     let row = row.clone();
     let actor = actor.clone();
-    state
-        .db()
+    profile
+        .db
         .client()
         .clone()
         .with_transaction(move |executor| {
-            Box::pin(async move { enrich_request_tx(&state, &row, reveal, &actor, executor).await })
+            Box::pin(async move { enrich_request_tx(&profile, &row, reveal, &actor, executor).await })
         })
         .await
 }
 
 async fn enrich_request_tx(
-    state: &Application,
+    profile: &ExportProfileAccess,
     row: &ScopedInvoiceRequestRow,
     reveal: bool,
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<(Value, Value)> {
-    let db = state.db();
-    let auth = state.authorization();
-    let codec = state.sensitive_data();
+    let db = &profile.db;
+    let auth = &profile.authorization;
+    let codec = &profile.sensitive_data;
     let today = BusinessDate::today();
 
     let mut user_ids = vec![row.applicant_user_id.clone()];
@@ -222,7 +213,7 @@ async fn enrich_request_tx(
     let (seller_profile, seller_fp) = match revision.as_ref().map(|rev| &rev.settlement_party_id) {
         Some(seller_party_id) => {
             load_seller_company_profile(
-                &db,
+                db,
                 codec.as_ref(),
                 seller_party_id,
                 today,
@@ -237,13 +228,14 @@ async fn enrich_request_tx(
 
     // 购方补充资料：必须先通过客户对象范围校验，再按字段详情与敏感揭示权限读取并审计。
     let (buyer_profile, buyer_fp) = if let Some(stored) = &stored_request {
-        let can_read_customer = customer_access(db.clone(), auth.clone())
+        let can_read_customer = profile
+            .customer
             .require_with(actor.clone(), &customer::DETAIL, stored.customer_id.as_ref(), executor)
             .await
             .is_ok();
         if can_read_customer {
             load_buyer_party_profile(
-                &db,
+                db,
                 codec.as_ref(),
                 &stored.counterparty_party_id,
                 today,

@@ -230,6 +230,7 @@ mod warehouse {
 pub use audit::{FailClosedAuditPort, InventoryAuditPort, PreparedInventoryAudit};
 pub use authorization::{
     AuthorizationPort, InventoryAction, InventoryAuthorization, InventoryQuery, InventoryScopeMeta,
+    WarehouseAvailability,
 };
 pub use catalog::{CatalogFactsPort, FailClosedCatalogFacts, SkuFact, SkuRevisionFact};
 pub use fulfillment::{FailClosedFulfillmentFacts, FulfillmentFactsPort, ReceiptNoFact};

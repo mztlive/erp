@@ -587,3 +587,27 @@ pub(crate) fn write_requires_snapshot() -> crate::Error {
 pub(crate) const CANDIDATE_ASSIGNMENT_EXPIRED: &str = "DATA_SCOPE_CHANGED：候选归属已到期";
 
 pub(crate) const ASSIGNMENT_EXPIRED: &str = "DATA_SCOPE_CHANGED：对象责任关系已到期";
+
+pub(crate) fn unknown_identity_directory() -> Error {
+    Error::ValidationError("未知身份目录资源".into())
+}
+
+pub(crate) fn owner_mapping_existence_check_missing() -> Error {
+    Error::ValidationError("主属关系映射必须提供存在性校验".into())
+}
+
+pub(crate) fn unsupported_directory_fact() -> Error {
+    Error::ValidationError("身份目录不支持此事实维度".into())
+}
+
+pub(crate) fn directory_relation_missing() -> Error {
+    Error::ValidationError("身份目录没有来源关系".into())
+}
+
+pub(crate) fn material_kind_mismatch() -> Error {
+    Error::ValidationError("当前操作权限与申请类型不匹配，请刷新页面后重试".into())
+}
+
+pub(crate) fn material_supplier_inactive() -> Error {
+    Error::Forbidden("供应商已停用".into())
+}

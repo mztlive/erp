@@ -107,6 +107,16 @@ pub struct PortalQuoteInput {
     pub idempotency_key: String,
 }
 impl OfferingApplicationSnapshot {
+    /// 根据持久化的供给引用确定这次申请创建还是变更供给。
+    pub fn material_kind(&self) -> erp_permissions::internal::PortalMaterialKind {
+        use erp_permissions::internal::PortalMaterialKind;
+        if self.target().is_some() {
+            PortalMaterialKind::OfferingUpdate
+        } else {
+            PortalMaterialKind::OfferingCreate
+        }
+    }
+
     /// 返回申请类型。
     /// 稳定业务类型。
     pub fn kind(&self) -> ApplicationKind {

@@ -42,7 +42,7 @@
 
 ## 3. 增加独立自动授权处理
 
-[记录授权装配](../backend/application/core/src/wiring/authorization/resource_grants/) 根据事件与可信业务事实计算应有授权，由独立的 `erp-worker` 进程驱动消费。
+[记录授权编排](../backend/crates/orchestration/erp-resource-grants/README.md) 根据事件与可信业务事实计算应有授权，由独立的 `erp-worker` 进程驱动消费。
 
 | 触发事实 | 接收人 | 授权目标 |
 | --- | --- | --- |

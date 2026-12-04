@@ -19,6 +19,11 @@ pub enum InvoiceRequestStatus {
     Closed,
 }
 impl InvoiceRequestStatus {
+    /// 已批准及其后续终态均保留正式审批证据。
+    pub fn was_approved(self) -> bool {
+        matches!(self, Self::Approved | Self::Completed | Self::Closed)
+    }
+
     /// 将开票申请状态转成用于持久化和查询的稳定代码，与中文展示文案分开。
     pub fn as_str(self) -> &'static str {
         match self {
@@ -341,3 +346,14 @@ fn required(value: String, label: &str, max: usize) -> Result<String> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod grant_status_tests {
+    use super::InvoiceRequestStatus::*;
+
+    #[test]
+    fn only_approved_and_subsequent_states_prove_invoice_approval() {
+        assert!([Approved, Completed, Closed].into_iter().all(|status| status.was_approved()));
+        assert!([Draft, InApproval, Rejected].into_iter().all(|status| !status.was_approved()));
+    }
+}

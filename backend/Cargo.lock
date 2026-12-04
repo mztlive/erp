@@ -1286,7 +1286,7 @@ dependencies = [
  "erp-read-purchase",
  "erp-read-sales-order",
  "erp-read-supplier",
- "erp-read-workbench",
+ "erp-resource-grants",
  "erp-returns",
  "erp-sales",
  "erp-supplier",
@@ -1338,12 +1338,14 @@ dependencies = [
  "application-core",
  "async-trait",
  "bpm",
+ "erp-audit",
  "erp-contract",
  "erp-core",
  "erp-customer",
  "erp-finance",
  "erp-identity",
  "erp-inventory",
+ "erp-notification",
  "erp-permissions",
  "erp-procurement",
  "erp-query-error",
@@ -1561,6 +1563,8 @@ dependencies = [
  "erp-core",
  "erp-customer",
  "erp-file-assets",
+ "erp-finance",
+ "erp-finance-posting",
  "erp-identity",
  "erp-import",
  "erp-inventory",
@@ -1569,7 +1573,15 @@ dependencies = [
  "erp-party",
  "erp-permissions",
  "erp-procurement",
+ "erp-query-error",
+ "erp-read-catalog",
+ "erp-read-finance",
+ "erp-read-purchase",
+ "erp-read-reporting",
  "erp-read-sales",
+ "erp-read-sales-order",
+ "erp-read-supplier",
+ "erp-read-workbench",
  "erp-sales",
  "erp-supplier",
  "erp-supplier-catalog",
@@ -2004,6 +2016,7 @@ dependencies = [
  "erp-read-integration",
  "erp-read-purchase",
  "erp-read-sales",
+ "erp-read-workbench",
  "erp-supplier-catalog",
  "erp-support",
  "erp-workflow",
@@ -2154,43 +2167,11 @@ dependencies = [
 name = "erp-import-wiring"
 version = "0.1.0"
 dependencies = [
- "application-core",
- "async-trait",
  "erp-app",
- "erp-approval-runtime",
- "erp-audit",
- "erp-contract",
  "erp-contract-recognition",
- "erp-core",
- "erp-customer",
  "erp-data-import",
- "erp-finance",
  "erp-finance-posting",
- "erp-fulfillment",
- "erp-identity",
- "erp-inventory",
- "erp-party",
- "erp-permissions",
- "erp-procurement",
- "erp-query-error",
- "erp-read-finance",
- "erp-read-purchase",
- "erp-read-reporting",
- "erp-read-sales-order",
- "erp-read-supplier",
- "erp-read-workbench",
- "erp-sales",
- "erp-supplier",
  "erp-supplier-catalog",
- "erp-supply",
- "erp-support",
- "erp-workflow",
- "mongodb",
- "persistence-core",
- "serde",
- "serde_json",
- "thiserror",
- "validator",
 ]
 
 [[package]]
@@ -2907,6 +2888,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "erp-resource-grants"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "async-trait",
+ "erp-finance",
+ "erp-identity",
+ "erp-procurement",
+ "erp-sales",
+ "erp-workflow",
+ "mongodb",
+ "persistence-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "erp-returns"
 version = "0.1.0"
 dependencies = [
@@ -2950,6 +2948,8 @@ dependencies = [
  "erp-fulfillment",
  "erp-identity",
  "erp-inventory",
+ "erp-notification",
+ "erp-order-to-cash",
  "erp-permissions",
  "erp-procure-to-pay",
  "erp-procurement",
@@ -2970,6 +2970,7 @@ dependencies = [
  "test-support",
  "thiserror",
  "tokio",
+ "tracing",
  "validator",
 ]
 

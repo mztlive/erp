@@ -18,8 +18,8 @@ use erp_workflow::ports::{
 use mongodb::Database;
 use persistence_core::Executor;
 
-use super::map_service;
-use crate::wiring::errors::{Error, Result};
+use crate::errors::map_workflow_error as map_service;
+use crate::{Error, Result};
 
 const CLOSED: &[AuditCode] = &[AuditCode { code: "CLOSED", label: "已关闭" }];
 const OWNER_FIELDS: &[AuditField] = &[
@@ -44,10 +44,10 @@ fn event_context(audit: &PreparedWorkflowAudit) -> Result<BusinessEventContext> 
         Some(WorkflowAuditOperation::ApprovalReworkAbandoned) => {
             ("work_item.abandon_rework", "work_item", "放弃驳回处理", CLOSE_FIELDS)
         },
-        None => return Err(Error::workflow_event_unregistered()),
+        None => return Err(crate::errors::messages::workflow_event_unregistered()),
     };
     if audit.action != code || audit.resource_type != resource_type || audit.command_id.is_none() {
-        return Err(Error::workflow_event_command_mismatch());
+        return Err(crate::errors::messages::workflow_event_command_mismatch());
     }
     let kind =
         AccountKind::parse(&audit.actor_type).map_err(|error| Error::ValidationError(error.to_string()))?;

@@ -8,14 +8,13 @@ use erp_core::common::time::Instant;
 use erp_core::ids::{PartyId, ReceivableAccountId, WorkItemId};
 use erp_finance::entity::receivable::ReceivableAccount;
 use erp_finance::repository::ReceivableExt;
+pub use erp_invoice_task_sync::SalesInvoiceTaskChange;
 use erp_workflow::entity::work_item::{WorkItem, matches_sales_invoice_identity};
 use erp_workflow::{WorkItemExt, WorkItemStatus};
 use persistence_core::Executor;
 
 use crate::finance_posting::task_access::{TaskPurpose, require_task};
 use crate::{Error, FinancePostingPorts, Result};
-
-pub use erp_invoice_task_sync::SalesInvoiceTaskChange;
 
 /// 在同一业务事务内同步销项开票执行任务，按财务过账合同返回错误。
 pub async fn sync_sales_invoice_task(

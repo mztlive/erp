@@ -18,13 +18,13 @@ struct ScopeTargets(Database);
 
 #[async_trait]
 impl ScopeTargetPort for ScopeTargets {
-    async fn validate_targets(
+    async fn active_ids(
         &self,
         dimension: ScopeDimension,
         ids: &[String],
         executor: &mut dyn Executor,
-    ) -> Result<()> {
-        let found = match dimension {
+    ) -> Result<HashSet<String>> {
+        Ok(match dimension {
             ScopeDimension::Warehouse => self
                 .0
                 .warehouses()
@@ -32,7 +32,7 @@ impl ScopeTargetPort for ScopeTargets {
                 .await?
                 .into_iter()
                 .map(|row| row.base.id)
-                .collect::<HashSet<_>>(),
+                .collect(),
             ScopeDimension::SettlementParty => self
                 .0
                 .parties()
@@ -40,15 +40,11 @@ impl ScopeTargetPort for ScopeTargets {
                 .await?
                 .into_iter()
                 .map(|row| row.base.id)
-                .collect::<HashSet<_>>(),
+                .collect(),
             ScopeDimension::InternalOrg => {
                 return Err(authorization_errors::internal_organization_requires_validation());
             },
-        };
-        if ids.iter().any(|id| !found.contains(id)) {
-            return Err(authorization_errors::scope_target_missing());
-        }
-        Ok(())
+        })
     }
 }
 

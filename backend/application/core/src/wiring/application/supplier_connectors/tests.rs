@@ -1,6 +1,6 @@
-use std::future::pending;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use erp_core::ids::{SupplierAccountId, SupplierApiConnectionId};
@@ -106,28 +106,6 @@ async fn maintenance_checks_only_configured_identity_and_disabled_technology_has
     let disabled = ExternalConnectorPorts::with_jd_tokens(&config, Some(tokens.clone())).unwrap();
     assert!(disabled.jd_vop_credentials.is_none());
     assert_eq!(tokens.calls.load(Ordering::SeqCst), 1);
-}
-
-struct PendingTokens(Arc<AtomicUsize>);
-
-#[async_trait]
-impl JdVopTokenProvider for PendingTokens {
-    async fn access_token(&self, _: &str) -> ConnectorResult<JdVopAccessToken> {
-        self.0.fetch_add(1, Ordering::SeqCst);
-        pending().await
-    }
-}
-
-#[tokio::test]
-async fn maintenance_timeout_preserves_failure_and_never_retries_provider() {
-    let calls = Arc::new(AtomicUsize::new(0));
-    let maintenance = JdVopCredentialMaintenance {
-        tokens: Arc::new(PendingTokens(calls.clone())),
-        credential_id: "test-jd-token".into(),
-        timeout: Duration::from_millis(1),
-    };
-    assert_eq!(maintenance.run_once().await.unwrap_err().code, "JD_VOP_CREDENTIAL_MAINTENANCE_TIMEOUT");
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
 fn execution_settings() -> String {

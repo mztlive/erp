@@ -304,18 +304,6 @@ impl Error {
     pub fn supplier_agreement_missing() -> Self {
         Self::NotFound("供应商协议尚未配置".into())
     }
-
-    pub fn authoritative_approval_order_missing() -> Self {
-        Self::Internal("审批订单缺少权威来源".into())
-    }
-
-    pub fn workflow_event_unregistered() -> Self {
-        Self::ValidationError("工作流业务事件未登记".into())
-    }
-
-    pub fn workflow_event_command_mismatch() -> Self {
-        Self::ValidationError("工作流业务事件与命令不一致".into())
-    }
 }
 
 #[cfg(test)]

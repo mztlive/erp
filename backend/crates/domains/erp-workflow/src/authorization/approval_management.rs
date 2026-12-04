@@ -359,6 +359,33 @@ fn snapshot_stages() -> Vec<Document> {
     ]
 }
 
+/// 审批来源按当前订单类型及强外键执行详情授权，超出范围只返回不可见。
+pub async fn order_readable(
+    authorization: &erp_identity::AuthorizationService,
+    actor: &application_core::AuditActor,
+    kind: crate::ports::ObjectKind,
+    source: &crate::ports::OrderTaskSource,
+    executor: &mut dyn persistence_core::Executor,
+) -> crate::Result<bool> {
+    use erp_identity::{AccessTarget, Error as IdentityError};
+    use erp_permissions::{purchase_order, sales_order};
+
+    use crate::ports::OrderTaskSource;
+
+    if !source.matches_kind(kind) {
+        return Err(crate::error::messages::ports::order_approval_source_missing());
+    }
+    let (permission, id) = match source {
+        OrderTaskSource::Sales(id) => (&sales_order::DETAIL, id),
+        OrderTaskSource::Purchase(id) => (&purchase_order::DETAIL, id),
+    };
+    match authorization.require(actor, permission, AccessTarget::record(id)?, executor).await {
+        Ok(()) => Ok(true),
+        Err(IdentityError::Forbidden(_) | IdentityError::NotFound(_)) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

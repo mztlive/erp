@@ -29,11 +29,12 @@ use crate::{FinancePostingPorts, FinanceTaskPort};
 pub async fn approve(
     db: &Database,
     rbac: &FinancePostingPorts,
-    id: &str,
+    context: &ApprovalActionContext,
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let mut request = load(db, id, executor).await?;
+    let id = context.business_object_id();
+    let mut request = load_approval_request(db, context, executor).await?;
     if request.created_by == actor.id() {
         return Err(Error::Forbidden(
             crate::errors::messages::finance_posting::PAYMENT_APPROVAL_DISALLOWED.into(),

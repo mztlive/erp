@@ -37,7 +37,7 @@
 
 ### 独立尝试记录
 
-`run_audited`、`run_audited_event` 在原事务返回后调用 [`finish_attempt`](src/execution/attempt.rs)。自管事务的用例也必须在外层事务返回后再调用，例如 [服务履约确认](../../orchestration/erp-fulfillment-execution/src/fulfillment_execution/service_confirm.rs) 在事务内执行类型化审计、在事务外记录尝试。工作项转交和关闭通过 [工作流审计适配器](../../../application/core/src/wiring/workflow/audit.rs) 的 `WorkflowAuditPort::persist_attempt` 接入同一集合。
+`run_audited`、`run_audited_event` 在原事务返回后调用 [`finish_attempt`](src/execution/attempt.rs)。自管事务的用例也必须在外层事务返回后再调用，例如 [服务履约确认](../../orchestration/erp-fulfillment-execution/src/fulfillment_execution/service_confirm.rs) 在事务内执行类型化审计、在事务外记录尝试。工作项转交和关闭通过 [工作流审计适配器](../../orchestration/erp-approval-runtime/src/workflow_audit.rs) 的 `WorkflowAuditPort::persist_attempt` 接入同一集合。
 
 `MongoAuditAttemptSink` 用独立 `NoTransaction` 保存 `event_kind=command_attempt`。成功不写尝试；失败由 `AuditFailure` 映射为 `failed`、`rejected` 或 `unknown`，只保存已验证动作、操作人、执行前已知目标以及命令和请求关联。未知目标保持缺失，不存原请求、错误正文或敏感字段。补记写入失败只输出固定的安全诊断，原错误及未知提交的来源不变。
 

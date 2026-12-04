@@ -4,29 +4,25 @@ use erp_customer::CustomerExt;
 use erp_finance::repository::{PayableExt, PurchasePaymentRequestExt, ReceivableExt};
 use erp_inventory::InventoryExt;
 use erp_procurement::repository::PurchaseOrderExt;
+use erp_query_error::Result;
 use erp_returns::repository::ReturnsExt;
 use erp_sales::repository::SalesOrderExt;
 use erp_supplier::SupplierExt;
 use erp_workflow::entity::document_registry::DocumentType;
-use erp_workflow::ports::{ApprovalBindingFacts, OrderTaskSource};
+use erp_workflow::ports::{ApprovalBindingFacts, ObjectKind, OrderTaskSource};
 use mongodb::Database;
 use persistence_core::Executor;
-
-use crate::wiring::errors::{Error, Result};
 
 // 读取一个审批主体的绑定事实；不构造未被业务消费的范围维度。
 // db 为业务数据库，kind/id 为精确主体，executor 沿用升级事务。
 // 主体及原有必要父链存在时返回绑定事实，缺失时返回 None。
 // 查询失败或订单权威来源不完整时拒绝。
-pub(super) async fn load(
+pub async fn document_binding_facts(
     db: &Database,
     kind: DocumentType,
     id: &str,
     executor: &mut dyn Executor,
 ) -> Result<Option<ApprovalBindingFacts>> {
-    if OrderTaskSource::approval_kind(kind).is_some() {
-        return order(db, kind, id, executor).await;
-    }
     let exists = match kind {
         DocumentType::StockAdjustment => db.stock_adjustments().find_by_id(id, executor).await?.is_some(),
         DocumentType::SalesInvoiceRequest => {
@@ -47,17 +43,15 @@ pub(super) async fn load(
     Ok(exists.then(ApprovalBindingFacts::default))
 }
 
-// 加载订单变更的审批对象事实时沿真实外键找原订单，而不是用展示单号推定关联。
-async fn order(
+/// 核对上游按单据外键解析出的当前订单来源，并在同一事务读取责任人和部门。
+pub async fn order_binding_facts(
     db: &Database,
-    kind: DocumentType,
-    id: &str,
+    kind: ObjectKind,
+    source: OrderTaskSource,
     executor: &mut dyn Executor,
 ) -> Result<Option<ApprovalBindingFacts>> {
-    let Some(fact_kind) = OrderTaskSource::approval_kind(kind) else { return Ok(None) };
-    let Some(source) = super::order_source::load(db, fact_kind, id, executor).await? else { return Ok(None) };
-    if !source.matches_kind(fact_kind) {
-        return Err(Error::authoritative_approval_order_missing());
+    if !source.matches_kind(kind) {
+        return Err(super::errors::authoritative_approval_order_missing());
     }
     let result = match &source {
         OrderTaskSource::Sales(id) => {

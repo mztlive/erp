@@ -30,11 +30,11 @@ pub use ports::{
     applicant_object_ids, intersect_object_ids, latest_snapshot_submitters, merge_adjustment_people,
 };
 pub use repository::{
-    AdjustmentSnapshotReadFilter, InventoryExt, InventoryRepository, StockAdjustmentFilter,
-    StockAdjustmentLineRepository, StockAdjustmentLineRepositoryExt, StockAdjustmentRepository,
-    StockAdjustmentRepositoryExt, StockAdjustmentRow, StockBalanceFilter, StockBalanceRepository,
-    StockBalanceRepositoryExt, StockBalanceRow, StockMovementFilter, StockMovementRepository,
-    StockMovementRepositoryExt, StockMovementRow, StockReservationFilter, StockReservationRepository,
-    StockReservationRepositoryExt, StockReservationRepositoryFulfillmentExt, StockReservationRow,
+    InventoryExt, InventoryRepository, StockAdjustmentFilter, StockAdjustmentLineRepository,
+    StockAdjustmentLineRepositoryExt, StockAdjustmentRepository, StockAdjustmentRepositoryExt,
+    StockAdjustmentRow, StockBalanceFilter, StockBalanceRepository, StockBalanceRepositoryExt,
+    StockBalanceRow, StockMovementFilter, StockMovementRepository, StockMovementRepositoryExt,
+    StockMovementRow, StockReservationFilter, StockReservationRepository, StockReservationRepositoryExt,
+    StockReservationRepositoryFulfillmentExt, StockReservationRow,
 };
 pub use service::{InventoryService, apply_posted_adjustment, build_adjustment_line_updates};

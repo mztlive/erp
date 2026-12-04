@@ -65,11 +65,7 @@ impl PortalReadAuthorizationPort for PortalReadAuthorization {
         };
         let (kind, id) = match application {
             Application::Offering(app) => {
-                let kind = if app.snapshot.target().is_some() {
-                    PortalMaterialKind::OfferingUpdate
-                } else {
-                    PortalMaterialKind::OfferingCreate
-                };
+                let kind = app.snapshot.material_kind();
                 (kind, app.base.id)
             },
             Application::NewProduct(app) => (PortalMaterialKind::NewProduct, app.base.id),

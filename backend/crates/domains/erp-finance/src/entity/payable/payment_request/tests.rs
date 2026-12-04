@@ -100,6 +100,20 @@ fn allocations(values: &[(&str, &str)]) -> Vec<PaymentRequestAllocation> {
 }
 
 #[test]
+fn approval_accepts_only_the_current_frozen_submission() {
+    let mut request = draft(&[("account-1", "1")]);
+    request.submit(submission(&request)).unwrap();
+    assert!(!request.matches_approval("1", "approval"));
+    request.approval_instance_id = Some("approval".into());
+    assert!(request.matches_approval("1", "approval"));
+    assert!(!request.matches_approval("2", "approval"));
+    assert!(!request.matches_approval("01", "approval"));
+    assert!(!request.matches_approval("1", "old-instance"));
+    request.approve().unwrap();
+    assert!(!request.matches_approval("1", "approval"));
+}
+
+#[test]
 fn draft_is_normalized_unreserved_and_server_sums_each_purchase() {
     let request = draft(&[("account-1", "12.34"), ("account-2", "0.01")]);
     assert_eq!(request.data.reason, "已完成采购对账");

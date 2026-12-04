@@ -6,14 +6,15 @@
 
 use std::collections::HashMap;
 
-use erp_catalog::repository::{CatalogExt, SellableSkuProjectionState, SellableSkuRow};
+use erp_catalog::repository::{CatalogExt, SellableSkuFilter, SellableSkuProjectionState, SellableSkuRow};
 use erp_core::change_scan::ChangeWindow;
 use erp_core::common::time::{BusinessDate, Instant};
+use erp_read_catalog::catalog_supply::CatalogSupplyRepository;
 use erp_supply::repository::supplier_offering::catalog_lookup::sellable_offering_lookup;
 use erp_supply::repository::{SupplierOfferingExt, supplier_catalog};
 use mongodb::Database;
 use persistence_core::dirty_marks::DirtyMark;
-use persistence_core::{NoTransaction, Result};
+use persistence_core::{Executor, NoTransaction, PageResult, Result};
 
 /// 每批重算的 SKU 数。
 const RECOMPUTE_BATCH: i64 = 200;
@@ -35,6 +36,28 @@ impl SellableProjectionRefresher {
     /// 返回未执行 I/O 的刷新器。
     pub fn new(db: Database) -> Self {
         Self { db }
+    }
+
+    /// 查询当日可售 SKU 时在快照外追平投影，历史日期和快照内使用同一执行器读取实时资格。
+    pub async fn search_sellable_skus(
+        &self,
+        filter: &SellableSkuFilter,
+        executor: &mut dyn Executor,
+    ) -> Result<PageResult<SellableSkuRow>> {
+        let query = CatalogSupplyRepository::new(&self.db);
+        let restrict = query.sellable_sku_scope(filter, executor).await?;
+        if restrict.as_ref().is_some_and(Vec::is_empty) {
+            return Ok(PageResult { items: Vec::new(), total: 0 });
+        }
+        // 快照看不到事务外刚更新的投影，直接用同一快照聚合商品和供给事实。
+        let projection_ready = if filter.eligibility_as_of == BusinessDate::today()
+            && !executor.boundary().is_some_and(|boundary| boundary.is_snapshot())
+        {
+            self.catch_up().await?
+        } else {
+            false
+        };
+        query.search_sellable_skus(filter, restrict.as_deref(), projection_ready, executor).await
     }
 
     /// 执行一轮后台刷新：必要时全量重建，换日全部标记，扫描变化，再分批重算。

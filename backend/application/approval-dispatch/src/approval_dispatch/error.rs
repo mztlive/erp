@@ -25,6 +25,16 @@ pub enum DispatchError {
 }
 pub type Result<T> = std::result::Result<T, DispatchError>;
 
+impl From<erp_reverse_flow::reverse_flow::SalesChangeError> for DispatchError {
+    fn from(error: erp_reverse_flow::reverse_flow::SalesChangeError) -> Self {
+        use erp_reverse_flow::reverse_flow::SalesChangeError;
+        match error {
+            SalesChangeError::Sales(error) => Self::Sales(error),
+            SalesChangeError::Returns(error) => Self::Reverse(error),
+        }
+    }
+}
+
 // Preserve the established final workflow classification, while the inter-crate bridge
 // above retains the exact typed source instead of formatting it into an intermediate error.
 macro_rules! workflow_error {

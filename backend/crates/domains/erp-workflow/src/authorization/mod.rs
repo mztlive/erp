@@ -3,3 +3,5 @@ pub mod approval_instances;
 pub mod grant_facts;
 
 pub mod approval_management;
+
+pub mod record_grants;

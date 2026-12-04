@@ -16,6 +16,18 @@ pub struct AdjustmentPeopleFact {
     pub current_assignee: Option<String>,
 }
 
+impl AdjustmentPeopleFact {
+    /// 单次人员筛选最多读取的候选数。
+    pub const MAX_CANDIDATES: usize = 20_000;
+
+    pub fn check_count(count: usize) -> Result<()> {
+        if count > Self::MAX_CANDIDATES {
+            return Err(crate::Error::adjustment_people_limit_exceeded());
+        }
+        Ok(())
+    }
+}
+
 /// 库存调整人员事实端口；筛选只收窄仓库授权结果。
 #[async_trait]
 pub trait AdjustmentPeopleFactsPort: Send + Sync {
@@ -172,6 +184,12 @@ mod tests {
     use super::{
         applicant_object_ids, intersect_object_ids, latest_snapshot_submitters, merge_adjustment_people,
     };
+
+    #[test]
+    fn candidate_limit_allows_exactly_twenty_thousand() {
+        assert!(super::AdjustmentPeopleFact::check_count(20_000).is_ok());
+        assert!(super::AdjustmentPeopleFact::check_count(20_001).is_err());
+    }
 
     #[test]
     fn latest_snapshot_submitter_is_not_created_by() {

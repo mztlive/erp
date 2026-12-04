@@ -6,9 +6,9 @@ use erp_catalog::portal::{CatalogPortalExt, NewProductDraft};
 use erp_identity::entity::authorization::{
     AccessContext, FactValue, ObjectFacts, RelatedObjects, RelationKey,
 };
+use erp_identity::service::authorization::materials::{check_kind, ensure_supplier_active};
 use erp_identity::{AccessFactsPort, Error as IdentityError, ResourceTargets, Result as IdentityResult};
-use erp_permissions::internal::{PortalMaterialAction as RequestAction, PortalMaterialKind as RequestKind};
-use erp_permissions::{Permission, internal};
+use erp_permissions::internal::PortalMaterialKind as RequestKind;
 use erp_query_error::Result;
 use erp_supplier::SupplierExt;
 use erp_supplier::portal::{CooperationApplication, CooperationRepository};
@@ -39,7 +39,7 @@ impl RequestTarget {
             id: app.base.id.clone(),
             version: app.base.version.to_string(),
             supplier: app.supplier_id.clone(),
-            kind: if offering.is_some() { RequestKind::OfferingUpdate } else { RequestKind::OfferingCreate },
+            kind: app.snapshot.material_kind(),
             offering,
         }
     }
@@ -135,12 +135,7 @@ impl RequestFacts {
             .find_by_id(&target.supplier, executor)
             .await?
             .ok_or_else(|| IdentityError::NotFound("申请供应商不存在".into()))?;
-        if (context.permission.action().starts_with("review_")
-            || context.permission == internal::WORK_ITEM_EXECUTE)
-            && !supplier.is_active()
-        {
-            return Err(IdentityError::Forbidden("供应商已停用".into()));
-        }
+        ensure_supplier_active(&context.permission, supplier.is_active())?;
         let supplier_facts = source_facts(
             "supplier",
             supplier.base.id,
@@ -207,17 +202,6 @@ fn source_facts(resource: &str, id: String, version: u64, owner: String, org: St
         ..Default::default()
     }
 }
-fn check_kind(permission: &Permission, kind: RequestKind) -> IdentityResult<()> {
-    if permission == &internal::WORK_ITEM_EXECUTE {
-        return Ok(());
-    }
-    let expected =
-        if permission.action().starts_with("review_") { RequestAction::Review } else { RequestAction::Read };
-    if permission != &expected.permission(kind) {
-        return Err(IdentityError::ValidationError("当前操作权限与申请类型不匹配，请刷新页面后重试".into()));
-    }
-    Ok(())
-}
 fn identity_error(error: erp_query_error::Error) -> IdentityError {
     match error {
         erp_query_error::Error::Internal(value) => IdentityError::Internal(value),
@@ -240,27 +224,6 @@ fn identity_error(error: erp_query_error::Error) -> IdentityError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn weaker_material_actions_cannot_access_another_persisted_request_kind() {
-        for kind in [
-            RequestKind::OfferingCreate,
-            RequestKind::OfferingUpdate,
-            RequestKind::NewProduct,
-            RequestKind::Cooperation,
-        ] {
-            for action in [RequestAction::Read, RequestAction::Review] {
-                assert!(check_kind(&action.permission(kind), kind).is_ok());
-            }
-        }
-
-        assert!(check_kind(&internal::PORTAL_MATERIAL_READ, RequestKind::OfferingUpdate).is_err());
-        assert!(
-            check_kind(&internal::PORTAL_MATERIAL_REVIEW_OFFERING_CREATE, RequestKind::NewProduct).is_err()
-        );
-        assert!(
-            check_kind(&internal::PORTAL_MATERIAL_REVIEW_COOPERATION, RequestKind::OfferingUpdate).is_err()
-        );
-    }
     #[test]
     fn material_source_errors_preserve_business_and_identity_categories() {
         assert!(

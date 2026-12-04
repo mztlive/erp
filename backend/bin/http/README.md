@@ -36,11 +36,11 @@ cargo run -p erp-worker --bin erp-worker -- --config-path ./config.worker.local.
 
 ## 记录读取授权装配
 
-`Application` 在启动时以数据库及共享授权服务装配 [`ResourceGrantRuntime`](../../application/core/src/wiring/authorization/resource_grants/mod.rs)，通过 [`resource_grants()`](../../application/core/src/wiring/application.rs) 提供轻量句柄。HTTP 使用其维护入口；[`erp-worker`](../worker/src/resource_grants.rs) 使用 `tick` 单轮领取及发布，按游标调用 `reconcile` 做有界对账，并通过 `health` 观测队列。CLI 可按需单向复用 `erp_app::wiring`，保持独立命令运行时。
+`Application` 在启动时以数据库、共享授权服务及财务事实端口装配 [`ResourceGrantRuntime`](../../crates/orchestration/erp-resource-grants/src/lib.rs)，通过 [`resource_grants()`](../../application/core/src/wiring/application.rs) 提供轻量句柄。HTTP 使用其维护入口；[`erp-worker`](../worker/src/resource_grants.rs) 使用 `tick` 单轮领取及发布，按游标调用 `reconcile` 做有界对账，并通过 `health` 观测队列。CLI 可按需单向复用 `erp_app::wiring`，保持独立命令运行时。
 
-业务用例在原事务追加正式批准、任务转派或订单审批分配事件。[`facts.rs`](../../application/core/src/wiring/authorization/resource_grants/facts.rs) 通过工作流快照和拥有领域仓储取证，[`rules.rs`](../../application/core/src/wiring/authorization/resource_grants/rules.rs) 验证关联及正式分配。`erp-identity` 持有队列与授权记录，由 `ResourceGrantService::apply_source` 在同一事务复核领取、应用授权并完成事件。发布提交结果未知时保留原租约，恢复时检查事件是否已完成。完整职责见 [ERP 权限系统设计](../../../docs/authorization-system-design.md#记录读取授权的生成与使用)。
+业务用例在原事务追加正式批准、任务转派或订单审批分配事件。[工作项与开票取证](../../crates/domains/erp-workflow/src/authorization/record_grants/mod.rs) 通过工作流快照与财务事实端口取证，[`rules.rs`](../../crates/domains/erp-workflow/src/authorization/record_grants/rules.rs) 验证关联及正式分配。`erp-identity` 持有队列与授权记录，由 `ResourceGrantService::apply_source` 在同一事务复核领取、应用授权并完成事件。发布提交结果未知时保留原租约，恢复时检查事件是否已完成。完整职责见 [ERP 权限系统设计](../../../docs/authorization-system-design.md#记录读取授权的生成与使用)。
 
-[`readiness.rs`](../../application/core/src/wiring/authorization/resource_grants/readiness.rs) 在调用方的执行器中检查正式来源及其版本，区分无事件、待生成、已就绪和已终止。审批与资金接线以此识别授权待生成；实际访问仍由完整授权检查决定。
+[`readiness.rs`](../../crates/domains/erp-workflow/src/authorization/record_grants/readiness.rs) 在调用方的执行器中检查正式来源及其版本，区分无事件、待生成、已就绪和已终止。审批与资金接线以此识别授权待生成；实际访问仍由完整授权检查决定。
 
 新增自动规则时，在 identity 的 [`GrantRule`](../../crates/domains/erp-identity/src/entity/resource_access/rule.rs) 与[事件模型](../../crates/domains/erp-identity/src/entity/resource_access/event.rs) 定义稳定来源和事件证据，接入业务事务生产方，再扩展事实读取与纯规则。已有来源身份应保持稳定；变更规则时检查是否需要重算历史授权。
 
@@ -48,7 +48,7 @@ cargo run -p erp-worker --bin erp-worker -- --config-path ./config.worker.local.
 
 [管理端 handler](platform/src/access_control/resource_grants.rs) 复用 [identity 的管理请求 DTO](../../crates/domains/erp-identity/src/dto/resource_access.rs)，通过 `management()` 调用 `grant`、`revoke`、`sources` 或 `recompute_managed`，由身份域校验管理员权限。worker 的例行对账入口 `reconcile` 仅供后台使用。
 
-[`backfill(actor, request)`](../../application/core/src/wiring/authorization/resource_grants/backfill.rs) 校验管理员资格，分页核验历史审批、正式分派及转派回执。默认 `dry_run: true`，预览返回可回填、已有、永久终止、无效证据及续页游标。显式关闭预览才追加核验通过的授权事件，随后由 worker 发布。回填不重放审批、转派或财务命令。
+[`backfill(actor, request)`](../../crates/orchestration/erp-resource-grants/src/backfill.rs) 校验管理员资格，分页核验历史审批、正式分派及转派回执。默认 `dry_run: true`，预览返回可回填、已有、永久终止、无效证据及续页游标。显式关闭预览才追加核验通过的授权事件，随后由 worker 发布。回填不重放审批、转派或财务命令。
 
 ## 执行与退出合同
 

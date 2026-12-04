@@ -75,3 +75,12 @@ pub(crate) mod supplier_deposits;
 pub(crate) mod supplier_messages;
 
 pub(crate) mod supplier_order_tracking;
+
+pub(crate) fn maintenance_timeout() -> erp_supply::ports::connector::common::ConnectorError {
+    erp_supply::ports::connector::common::ConnectorError {
+        class: erp_supply::entity::failure::SupplierFailureClass::ResultUnknown,
+        code: "JD_VOP_CREDENTIAL_MAINTENANCE_TIMEOUT".into(),
+        summary: "京东授权维护结果待核实，请核对原续期状态".into(),
+        retry_after: None,
+    }
+}

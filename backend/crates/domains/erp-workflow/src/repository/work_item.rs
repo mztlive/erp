@@ -15,8 +15,10 @@ use crate::entity::work_item::{
 
 mod approval;
 pub(crate) mod authorization;
+pub mod procurement_inquiry;
 pub mod return_assignments;
 pub use return_assignments::assigned_sales_return_case_ids;
+pub mod exception_handlers;
 mod finance;
 pub(crate) mod finance_rotation;
 mod fulfillment;

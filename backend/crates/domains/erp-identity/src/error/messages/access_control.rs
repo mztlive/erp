@@ -1,5 +1,9 @@
 use crate::Error;
 
+pub(crate) fn scope_target_missing() -> Error {
+    Error::ValidationError("范围目标在对应身份域不存在或已删除".into())
+}
+
 pub(crate) const ACCESS_CONTROL_NORMALIZE_REQUIRED_TEXT: &str = "操作者ID不能为空";
 pub(crate) const ACTOR_ID_TOO_LONG: &str = "操作者ID过长";
 pub(crate) fn access_control_selection_invalid() -> Error {

@@ -68,3 +68,11 @@ pub(crate) mod resource_grants {
         Error::Internal("正式分配缺少节点执行证据".into())
     }
 }
+
+pub(crate) fn workflow_event_unregistered() -> crate::Error {
+    crate::Error::ValidationError("工作流业务事件未登记".into())
+}
+
+pub(crate) fn workflow_event_command_mismatch() -> crate::Error {
+    crate::Error::ValidationError("工作流业务事件与命令不一致".into())
+}

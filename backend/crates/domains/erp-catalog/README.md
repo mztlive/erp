@@ -44,7 +44,7 @@
 
 [上下架用例](src/service/catalog/listing.rs)在 SKU 上保存上架状态，SPU 只按启用 SKU 汇总上架结果；例如，仅上架 500 mL 时，两个 SKU 均启用的保温杯显示部分上架。新 SKU 默认未上架；旧数据缺少上架字段时按已上架读取，但仍须满足可售条件。即使 500 mL 已上架，在资格业务日也必须满足商品与 SKU 均启用、当前修订启用且已生效、已维护公司一件代发参考价，并有至少一条启用、条款有效且当前可供的供给，才能进入[公司商品池](src/repository/catalog/sellable_query.rs)。商品池是只读投影，不产生独立商品身份，也不暴露供应商采购成本和税率。
 
-[erp-supply](../erp-supply/README.md) 维护「某供应商供应 500 mL SKU」的供给关系、采购价格、税率和可供状态，以及供应商侧履约和结算；[erp-inventory](../erp-inventory/README.md) 维护仓内数量与预占。商品域通过 [CatalogSupplyQueryPort](src/ports/supply.rs)声明商品列表、供给覆盖、可售分页与精确资格复验的合同，由[应用装配](../../../application/core/src/wiring/catalog_supply_query/mod.rs)组合商品与供给仓储。销售提交按所选 `sku_id` 和 `sku_revision_id` [实时复验](../../orchestration/erp-order-to-cash/src/order_to_cash/adapters/catalog.rs)；之前出现在列表里，不代表下架、断供或换修订后还能沿用原选择。
+[erp-supply](../erp-supply/README.md) 维护「某供应商供应 500 mL SKU」的供给关系、采购价格、税率和可供状态，以及供应商侧履约和结算；[erp-inventory](../erp-inventory/README.md) 维护仓内数量与预占。商品域通过 [CatalogSupplyQueryPort](src/ports/supply.rs)声明商品列表、供给覆盖、可售分页与精确资格复验的合同，由[应用装配](../../../application/core/src/wiring/catalog_supply_query/mod.rs)绑定[商品与供给读模型](../../read-models/erp-read-catalog/src/catalog_supply/query.rs)及[快照外投影追平](../../orchestration/erp-supplier-catalog/src/sellable_projection_refresh.rs)。销售提交按所选 `sku_id` 和 `sku_revision_id` [实时复验](../../orchestration/erp-order-to-cash/src/order_to_cash/adapters/catalog.rs)；之前出现在列表里，不代表下架、断供或换修订后还能沿用原选择。
 
 ### API 选品与来源同步：同一个商品可以多家供货，展示资料只有一个来源
 

@@ -215,6 +215,10 @@ pub(crate) mod document_registry {
 pub(crate) mod ports {
     use crate::Error;
 
+    pub(crate) fn order_approval_source_missing() -> Error {
+        Error::Internal("订单审批缺少权威来源".into())
+    }
+
     pub(crate) fn approval_contract_failed() -> Error {
         Error::Internal("审批合同材料读取授权未装配".into())
     }

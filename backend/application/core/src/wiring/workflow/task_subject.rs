@@ -132,43 +132,15 @@ async fn portal_versions(
     let mut result = None;
     for row in db.portal_applications().list_active_by_ids(ids, executor).await? {
         let versions = row.submissions.iter().map(|v| format!("offering:{}", v.submission_no)).collect();
-        merge_versions(&mut result, versions)?;
+        erp_workflow::ports::merge_portal_versions(&mut result, versions)?;
     }
     for row in db.new_product_drafts().list_active_by_ids(ids, executor).await? {
         let versions = row.submissions.iter().map(|v| format!("new_product:{}", v.id)).collect();
-        merge_versions(&mut result, versions)?;
+        erp_workflow::ports::merge_portal_versions(&mut result, versions)?;
     }
     for row in CooperationRepository::new(db).list_active_by_ids(ids, executor).await? {
         let versions = row.submissions.iter().map(|v| format!("cooperation:{}", v.submission_no)).collect();
-        merge_versions(&mut result, versions)?;
+        erp_workflow::ports::merge_portal_versions(&mut result, versions)?;
     }
     Ok(result)
-}
-
-fn merge_versions(target: &mut Option<WorkItemSubjectVersions>, versions: Vec<String>) -> Result<()> {
-    if versions.is_empty() {
-        return Ok(());
-    }
-    let versions = WorkItemSubjectVersions::constrained(versions)?;
-    if target.is_some() {
-        return Err(crate::wiring::errors::workflow::ambiguous_portal_subject());
-    }
-    *target = Some(versions);
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn portal_subject_requires_submissions_from_exactly_one_source() {
-        let mut result = None;
-        merge_versions(&mut result, Vec::new()).unwrap();
-        assert!(result.is_none());
-        merge_versions(&mut result, vec!["offering:1".into(), "offering:2".into()]).unwrap();
-        assert!(result.as_ref().unwrap().accepts("offering:1"));
-        assert!(!result.as_ref().unwrap().accepts("cooperation:1"));
-        assert!(merge_versions(&mut result, vec!["cooperation:1".into()]).is_err());
-    }
 }

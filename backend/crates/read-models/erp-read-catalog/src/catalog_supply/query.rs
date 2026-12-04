@@ -11,13 +11,13 @@ use persistence_core::{Executor, PageResult, Result};
 use super::CatalogSupplyRepository;
 
 /// 在原快照中读取当前商品与实际供给。
-pub(crate) struct CatalogSupplyQuery {
+pub struct CatalogSupplyQuery {
     db: mongodb::Database,
 }
 impl CatalogSupplyQuery {
     /// 绑定数据库；构造不读取事实。
     /// 返回未执行 I/O 的查询提供方。
-    pub(crate) fn new(db: mongodb::Database) -> Self {
+    pub fn new(db: mongodb::Database) -> Self {
         Self { db }
     }
 }

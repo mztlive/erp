@@ -101,11 +101,48 @@ pub fn inquiry_mapping() -> Arc<dyn AccessMapping> {
         [FactKind::Owner, FactKind::Organization, FactKind::Collaborators].into(),
     )))
 }
+type TaskPredicate = fn(&AccessFact, &AccessContext) -> erp_identity::Result<QueryFragment>;
+
+/// 采购询价以本域询价为根，工作流域提供任务存在性查询片段。
+pub fn procurement_mapping(task_predicate: TaskPredicate) -> Arc<dyn AccessMapping> {
+    Arc::new(TaskInquiryMapping {
+        model: model(
+            "procurement_inquiry",
+            "procurement_inquiries",
+            [FactKind::Assignee, FactKind::Participants, FactKind::Completed].into(),
+        ),
+        task_predicate,
+    })
+}
+
+struct TaskInquiryMapping {
+    model: QueryModel,
+    task_predicate: TaskPredicate,
+}
+
+impl AccessMapping for TaskInquiryMapping {
+    fn model(&self) -> &QueryModel {
+        &self.model
+    }
+    fn key(&self, _: &AccessContext) -> erp_identity::Result<Bson> {
+        Ok("$id".into())
+    }
+    fn records(&self, _: &AccessContext) -> erp_identity::Result<QueryFragment> {
+        Ok(QueryFragment::Match(doc! {"deleted_at": 0_i64}))
+    }
+    fn predicate(&self, fact: &AccessFact, context: &AccessContext) -> erp_identity::Result<QueryFragment> {
+        (self.task_predicate)(fact, context)
+    }
+    fn relation(&self, _: &RelationKey, _: &AccessContext) -> erp_identity::Result<RelationMapping> {
+        Err(erp_identity::Error::ValidationError("采购询价没有来源映射".into()))
+    }
+}
+
 fn model(resource: &str, key: &str, facts: std::collections::BTreeSet<FactKind>) -> QueryModel {
     QueryModel {
         key: QueryModelKey::parse(key).expect("固定询价模型"),
         resource: resource.into(),
-        collection: "sales_inquiries".into(),
+        collection: Database::SALES_INQUIRIES.into(),
         id_field: "id".into(),
         output: QueryOutput::Object,
         facts,
@@ -135,7 +172,7 @@ mod tests {
         InquiryMapping(QueryModel {
             key: QueryModelKey::parse("sales_inquiries").unwrap(),
             resource: "sales_inquiry".into(),
-            collection: "sales_inquiries".into(),
+            collection: Database::SALES_INQUIRIES.into(),
             id_field: "id".into(),
             output: QueryOutput::Object,
             facts: [FactKind::Owner, FactKind::Organization, FactKind::Collaborators].into(),

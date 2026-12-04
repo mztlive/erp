@@ -20,50 +20,12 @@ pub fn approval_source_facts_missing(resource: &str) -> erp_identity::Error {
     erp_identity::Error::ValidationError(format!("审批来源缺少事实绑定：{resource}"))
 }
 
-pub fn unknown_identity_directory() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("未知身份目录资源".into())
-}
-
-pub fn owner_mapping_existence_check_missing() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("主属关系映射必须提供存在性校验".into())
-}
-
-pub fn unsupported_directory_fact() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("身份目录不支持此事实维度".into())
-}
-
-pub fn directory_relation_missing() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("身份目录没有来源关系".into())
-}
-
 pub fn procurement_facts_missing() -> erp_identity::Error {
     erp_identity::Error::ValidationError("缺少采购事实实现".into())
 }
 
 pub fn shared_mapping_missing(permission: &Permission) -> erp_identity::Error {
     erp_identity::Error::ValidationError(format!("缺少共享来源实现：{permission}"))
-}
-
-pub fn incomplete_resource_grant_history() -> erp_identity::Error {
-    erp_identity::Error::ConflictError(
-        "原审批、待办或人员分派记录缺失或不一致，无法补齐查看权限，请核对该笔记录".into(),
-    )
-}
-
-pub fn grant_target_order_missing() -> erp_identity::Error {
-    erp_identity::Error::ConflictError("找不到要授权查看的销售单或采购单，请核对所选单据".into())
-}
-
-pub fn grant_relationship_mismatch() -> erp_identity::Error {
-    erp_identity::Error::ConflictError("自动授权业务关联或正式分配事实不一致".into())
-}
-
-pub fn invoice_grant_assignment_mismatch() -> erp_identity::Error {
-    erp_identity::Error::ConflictError("开票申请的审批、待办或人员分派记录不一致，请核对开票申请".into())
-}
-
-pub fn approval_assignment_mismatch() -> erp_identity::Error {
-    erp_identity::Error::ConflictError("审批记录与该步骤的人员分派不一致，请核对审批待办".into())
 }
 
 pub fn sales_order_missing() -> erp_identity::Error {
@@ -125,13 +87,6 @@ pub fn task_subject_permission_mismatch() -> erp_identity::Error {
 pub fn internal_organization_requires_validation() -> erp_identity::Error {
     erp_identity::Error::ValidationError("内部组织必须由组织域校验".into())
 }
-
-pub fn scope_target_missing() -> erp_identity::Error {
-    erp_identity::Error::ValidationError("范围目标在对应身份域不存在或已删除".into())
-}
-
-pub const GRANT_HISTORY_BACKFILL_INELIGIBLE: &str =
-    "原审批或人员分派资料不符合补齐查看权限的要求，请核对该笔记录";
 
 pub(crate) fn actual_finance_source_unknown() -> erp_identity::Error {
     erp_identity::Error::ValidationError("未知财务实际来源".into())

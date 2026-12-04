@@ -221,6 +221,10 @@ pub(crate) mod ports {
         Error::Internal("履约入库事实端口未接线".into())
     }
 
+    pub(crate) fn inventory_read_action_required() -> Error {
+        Error::ValidationError("库存授权查询只接受读取动作".into())
+    }
+
     pub(crate) fn inventory_query_required() -> Error {
         Error::ValidationError("库存查询必须输出完整对象".into())
     }
@@ -303,5 +307,14 @@ pub(crate) mod shared {
 
     pub(crate) fn inventory_not_found() -> Error {
         Error::BusinessLogicError("库存余额行不存在".into())
+    }
+}
+
+impl crate::Error {
+    pub fn adjustment_people_limit_exceeded() -> Self {
+        Self::ValidationError(format!(
+            "库存范围超过 {} 个对象，请缩小人员筛选",
+            crate::AdjustmentPeopleFact::MAX_CANDIDATES
+        ))
     }
 }

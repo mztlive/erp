@@ -78,7 +78,7 @@ REQUIRED_PACKAGES = (
        "erp-master-data", "erp-data-import", "erp-supplier-catalog", "erp-supplier-orders",
        "erp-order-to-cash", "erp-procure-to-pay", "erp-fulfillment-execution",
        "erp-finance-posting", "erp-reverse-flow", "erp-supply-settlement", "erp-demo-data",
-       "erp-approval-runtime", "erp-file-assets"}
+       "erp-approval-runtime", "erp-file-assets", "erp-resource-grants"}
 )
 
 
@@ -494,6 +494,22 @@ def resolved_rust_path(path: str, bindings: Mapping[str, str]) -> str:
 
 
 GLOBAL_AUTH = "application/core/src/wiring/authorization"
+
+
+def wiring_transaction_errors(path: str, source: str) -> list[str]:
+    """业务事务由 Service 或 Process 开启，装配适配器沿用调用方执行器。"""
+    if "transaction" not in source or is_excluded_path(path):
+        return []
+    code, _ = _code_and_literals(source)
+    ranges, _ = find_test_ranges(code)
+    code = mask_ranges(code, ranges)
+    call = re.search(r"(?:\.|::)\s*(?:with|start|commit|abort)_transaction\s*\(", code)
+    if call:
+        line = 1 + code.count("\n", 0, call.start())
+        return [f"装配层直接管理业务事务: {path}:{line}"]
+    return []
+
+
 # 只接受注册元组中直接作为第二项的构造结果；嵌套参数、DTO 和类型注解不构成提供方证据。
 REGISTERED_PAIR = re.compile(
     rf"\(\s*{RUST_PATH}(?:\.{IDENT}\(\s*\))*\s*,\s*"
@@ -729,6 +745,12 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
 
     graph_pos = graph_from_packages(json.loads(read_text(fixture_dir / "graph_positive.json")))
     require_empty("graph_positive", forbidden_graph_errors(graph_pos))
+    require_empty("wiring_forwards_executor", wiring_transaction_errors(
+        "wiring.rs", "async fn save() { service.save(command, transaction_executor).await }",
+    ))
+    require_hit("wiring_opens_transaction", wiring_transaction_errors(
+        "wiring.rs", "async fn save() { db.with_transaction(|ex| service.save(command, ex)).await }",
+    ))
     for name in (
         "graph_negative_application_to_bin.json",
         "graph_negative_ocr_to_domain.json",
@@ -949,6 +971,12 @@ def check_workspace(backend: Path, metadata: Mapping[str, Any]) -> CheckResult:
         return text
 
     active_paths = active_source_paths(metadata)
+    application = backend / "application"
+    for path in active_paths:
+        if path.is_relative_to(application) and not path.is_relative_to(application / "runtime"):
+            result.errors.extend(wiring_transaction_errors(
+                path.relative_to(backend).as_posix(), read_cached(path),
+            ))
     graph = graph_from_metadata(metadata)
     result.errors.extend(forbidden_graph_errors(graph))
     result.errors.extend(_cycle_notes(graph, sorted(graph.packages)))

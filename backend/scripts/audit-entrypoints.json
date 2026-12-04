@@ -224,7 +224,7 @@
       "reason": "元数据工厂/准备步骤 resource_log 通过 .resource_log 构造或验证审计上下文；本登记只证明该元数据调用被登记，不把构造上下文视为已执行正式业务或已持久化事件。实际记录由所属用例事务/审计 Port 委托。"
     },
     {
-      "path": "application/import/src/data_transfer/reads/invoice.rs",
+      "path": "crates/orchestration/erp-data-import/src/data_transfer/reads/invoice.rs",
       "function": "load_buyer_party_profile",
       "policy": "Audited",
       "stage": "Command",
@@ -366,7 +366,7 @@
       "reason": "元数据工厂/准备步骤 resource_log_with_message 通过 .resource_log_with_message 构造或验证审计上下文；本登记只证明该元数据调用被登记，不把构造上下文视为已执行正式业务或已持久化事件。实际记录由所属用例事务/审计 Port 委托。"
     },
     {
-      "path": "application/core/src/wiring/workflow/audit.rs",
+      "path": "crates/orchestration/erp-approval-runtime/src/workflow_audit.rs",
       "function": "event_context",
       "policy": "Audited",
       "stage": "MetadataFactory",
@@ -380,7 +380,7 @@
       "reason": "元数据工厂/准备步骤 event_context 通过 BusinessEventContext::new 构造或验证审计上下文；本登记只证明该元数据调用被登记，不把构造上下文视为已执行正式业务或已持久化事件。实际记录由所属用例事务/审计 Port 委托。"
     },
     {
-      "path": "application/core/src/wiring/workflow/audit.rs",
+      "path": "crates/orchestration/erp-approval-runtime/src/workflow_audit.rs",
       "function": "persist",
       "policy": "Audited",
       "stage": "PersistenceAdapter",
@@ -396,7 +396,7 @@
       "reason": "组合层适配器以 execute_audited、persist_log 接入审计；接收并复用调用方 Executor，不开启事务，不自行恢复命令或生成第二次业务成功结果。同名 impl 的调用次数按本登记合计。"
     },
     {
-      "path": "application/core/src/wiring/workflow/audit.rs",
+      "path": "crates/orchestration/erp-approval-runtime/src/workflow_audit.rs",
       "function": "persist_attempt",
       "policy": "Audited",
       "stage": "PersistenceAdapter",
@@ -410,7 +410,7 @@
       "reason": "工作流独立尝试复用 MongoAuditAttemptSink 唯一持久化边界；通过安全类型化上下文构造尝试，原事务返回后使用 NoTransaction，保留请求、操作人名称、命令及原错误分类，不重放正式业务。"
     },
     {
-      "path": "application/core/src/wiring/workflow/audit.rs",
+      "path": "crates/orchestration/erp-approval-runtime/src/workflow_audit.rs",
       "function": "resource_log_from_prepared",
       "policy": "Audited",
       "stage": "MetadataFactory",

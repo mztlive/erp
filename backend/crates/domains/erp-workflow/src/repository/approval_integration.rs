@@ -1,5 +1,6 @@
 //! ERP 审批集成仓储：业务对象快照与通知 outbox。
 
+pub mod adjustment_people;
 mod outbox;
 mod runtime_read;
 

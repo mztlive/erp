@@ -252,11 +252,8 @@ pub async fn sales_return_case_procurement_return(
         state.application().db(),
         local_reverse_flow_ports(state.application().db(), state.application().authorization()),
     )
-    .procurement_return_sales_return_case(&id, req, &actor)
+    .procurement_return_sales_return_case(&id, req, &actor, &state.application().notifications())
     .await?;
-
-    erp_app::wiring::notification::notify_sales_return_procurement_return(state.application(), &view, &actor)
-        .await;
 
     Ok(ApiResponse::ok_with_data(view))
 }

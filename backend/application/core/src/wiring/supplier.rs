@@ -151,19 +151,11 @@ impl PartyFactsPort for MongoSupplierPartyFacts {
         party_ids: &[PartyId],
         executor: &mut dyn Executor,
     ) -> erp_supplier::Result<HashMap<String, String>> {
-        let (parties, revisions) = self.list_with_current_revisions(party_ids, executor).await?;
-        let revisions: HashMap<String, PartyRevisionFact> =
-            revisions.into_iter().map(|revision| (revision.id.clone(), revision)).collect();
-        Ok(parties
-            .into_iter()
-            .filter_map(|party| {
-                party
-                    .current_revision_id
-                    .as_ref()
-                    .and_then(|id| revisions.get(id))
-                    .map(|revision| (party.id, revision.legal_name.clone()))
-            })
-            .collect())
+        self.db
+            .party()
+            .current_legal_names_by_party_ids(party_ids, executor)
+            .await
+            .map_err(erp_supplier::Error::from)
     }
 }
 

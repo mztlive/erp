@@ -2,15 +2,13 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use application_core::AuditActor;
-use erp_app::wiring::finance_posting_ports;
 use erp_core::common::time::BusinessDate;
 use erp_core::ids::{PartyId, WorkItemId};
 use erp_core::money::Amount;
 use erp_finance::dto::payable::RevealPaymentRecipientRequest;
 use erp_finance::entity::payable::{PaymentRequestExecutionMethod, PurchasePaymentRequestLine};
-use erp_finance_posting::finance_posting::payable::PurchasePaymentRequestProcess;
+use erp_party::PartyExt;
 use erp_party::repository::prelude::*;
-use erp_party::{PartyExt, SensitiveDataCodec};
 use erp_permissions::{party, payable};
 use erp_read_finance::finance::payment_request::{
     PaymentRequestCurrentLine, PurchasePaymentRequestReadService, PurchasePaymentRequestView,
@@ -24,10 +22,10 @@ use persistence_core::{Executor, Transactional};
 use serde_json::{Value, json};
 
 use super::invoice::{format_bank_label, select_default_bank};
-use super::{Application, Error, Result, input};
+use super::{Error, ExportProfileAccess, Result, TransferReads, error, input};
 
-pub(super) async fn task_page(state: &Application, query: &Value, actor: &AuditActor) -> Result<Value> {
-    let page = TaskQueue::tasks_only(state.db(), state.authorization())
+pub(super) async fn task_page(state: &TransferReads, query: &Value, actor: &AuditActor) -> Result<Value> {
+    let page = TaskQueue::tasks_only(state.profile.db.clone(), state.profile.authorization.clone())
         .work_item_search(task_params(query)?, actor.clone())
         .await?;
     Ok(json!({
@@ -59,7 +57,7 @@ fn task_row(row: &WorkItemView) -> Value {
 fn task_params(query: &Value) -> Result<WorkItemSearchParams> {
     let mut base: WorkItemListParams = input(query)?;
     if base.scope != WorkItemScope::Mine {
-        return Err(Error::export_payment_queue_required());
+        return Err(error::export_payment_queue_required());
     }
     base.work_item_type = Some(WorkItemType::SupplierPaymentExecution);
     base.current_work_item_id = None;
@@ -67,25 +65,26 @@ fn task_params(query: &Value) -> Result<WorkItemSearchParams> {
         Value::Null => None,
         Value::String(value) => Some(value.clone()),
         Value::Object(_) => Some(query["filters"].to_string()),
-        _ => return Err(Error::invalid_workbench_filters()),
+        _ => return Err(error::invalid_workbench_filters()),
     };
     Ok(WorkItemSearchParams { base, filters })
 }
 
 pub(super) async fn task_detail(
-    state: &Application,
+    state: &TransferReads,
     task: &Value,
     reveal: bool,
     actor: &AuditActor,
 ) -> Result<Value> {
-    let task_id = required_str(task, "id", Error::payment_task_id_missing)?;
-    let request_id = required_str(task, "business_object_id", Error::payment_request_id_missing)?;
+    let task_id = required_str(task, "id", error::payment_task_id_missing)?;
+    let request_id = required_str(task, "business_object_id", error::payment_request_id_missing)?;
     let subject_version =
-        required_str(task, "subject_version", Error::payment_task_submission_version_missing)?;
-    let task_version = required_str(task, "task_version", Error::payment_task_version_missing)?;
+        required_str(task, "subject_version", error::payment_task_submission_version_missing)?;
+    let task_version = required_str(task, "task_version", error::payment_task_version_missing)?;
 
-    let read_service = PurchasePaymentRequestReadService::new(state.db(), state.authorization());
-    let work_item_auth = Arc::new(state.work_item_authorization());
+    let read_service =
+        PurchasePaymentRequestReadService::new(state.profile.db.clone(), state.profile.authorization.clone());
+    let work_item_auth = Arc::clone(&state.work_item_auth);
     let view = read_service.task_context(actor, task_id, work_item_auth.clone()).await?;
 
     if view.request.base.id != request_id
@@ -93,13 +92,10 @@ pub(super) async fn task_detail(
         || view.request.work_item_id.as_deref() != Some(task_id)
         || !view.allowed_actions.iter().any(|action| action == "PAY")
     {
-        return Err(Error::payment_request_changed(&view.request.request_no));
+        return Err(error::payment_request_changed(&view.request.request_no));
     }
 
-    let process = PurchasePaymentRequestProcess::new(
-        state.db(),
-        finance_posting_ports(state.db(), state.rbac(), state.authorization(), state.return_finance()),
-    );
+    let process = &state.payments;
 
     let (recipient, recipient_fp) = match &view.request.data.execution_method {
         PaymentRequestExecutionMethod::BankTransfer => {
@@ -107,7 +103,7 @@ pub(super) async fn task_detail(
                 .request
                 .payee_account
                 .as_ref()
-                .ok_or_else(|| Error::payment_destination_missing(&view.request.request_no))?;
+                .ok_or_else(|| error::payment_destination_missing(&view.request.request_no))?;
             let reveal_req = RevealPaymentRecipientRequest {
                 work_item_id: WorkItemId::new(task_id),
                 expected_task_version: task_version.to_owned(),
@@ -115,8 +111,11 @@ pub(super) async fn task_detail(
                 expected_bank_account_version: frozen.version,
             };
             if reveal {
-                let codec = state.sensitive_data();
-                let revealed = process.reveal_account(request_id, reveal_req, actor, codec.as_ref()).await?;
+                let codec = &state.profile.sensitive_data;
+                let revealed = process
+                    .reveal_account(request_id, reveal_req, actor, codec.as_ref())
+                    .await
+                    .map_err(error::payment_lookup)?;
                 let fp = json!({
                     "account_id": revealed.bank_account_id,
                     "account_version": frozen.version,
@@ -159,7 +158,7 @@ pub(super) async fn task_detail(
         },
     };
 
-    let credits = process.supplier_credits(request_id, actor).await?;
+    let credits = process.supplier_credits(request_id, actor).await.map_err(error::payment_lookup)?;
     let available_credit_amount = sum_amounts(credits.iter().map(|credit| credit.available()))?;
     let mut credit_fp: Vec<Value> = credits
         .iter()
@@ -186,36 +185,36 @@ pub(super) async fn task_detail(
 }
 
 async fn load_payer_company_bank(
-    state: &Application,
+    state: &TransferReads,
     party_id: &PartyId,
     reveal: bool,
     actor: &AuditActor,
 ) -> Result<(Value, Value)> {
-    let state = state.clone();
+    let profile = state.profile.clone();
     let party_id = party_id.clone();
     let actor = actor.clone();
-    state
-        .db()
+    profile
+        .db
         .client()
         .clone()
         .with_transaction(move |executor| {
-            Box::pin(
-                async move { load_payer_company_bank_tx(&state, &party_id, reveal, &actor, executor).await },
-            )
+            Box::pin(async move {
+                load_payer_company_bank_tx(&profile, &party_id, reveal, &actor, executor).await
+            })
         })
         .await
 }
 
 async fn load_payer_company_bank_tx(
-    state: &Application,
+    profile: &ExportProfileAccess,
     party_id: &PartyId,
     reveal: bool,
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<(Value, Value)> {
-    let db = state.db();
-    let auth = state.authorization();
-    let codec: Arc<SensitiveDataCodec> = state.sensitive_data();
+    let db = &profile.db;
+    let auth = &profile.authorization;
+    let codec = &profile.sensitive_data;
     let Some(party) = db.parties().find_party(party_id, executor).await? else {
         return Ok((json!({}), Value::Null));
     };
@@ -388,7 +387,7 @@ fn required_str<'a>(value: &'a Value, key: &str, error: impl FnOnce() -> Error) 
 fn sum_amounts(values: impl IntoIterator<Item = Amount>) -> Result<Amount> {
     let mut total = Amount::zero().to_decimal();
     for value in values {
-        total = total.checked_add(value.to_decimal()).ok_or_else(Error::payment_sum_out_of_range)?;
+        total = total.checked_add(value.to_decimal()).ok_or_else(error::payment_sum_out_of_range)?;
     }
     Ok(Amount::try_from(total)?)
 }

@@ -567,17 +567,17 @@ impl AuthorizationService {
     }
 }
 
-/// 仅当任务类型本身依赖订单详情范围时返回对应订单资源；
-/// 退货入仓验收（`SALES_RETURN_WAREHOUSE_INSPECTION`）与异常补发执行（`SALES_RETURN_RESHIP_EXECUTION`）
-/// 由仓储/经办人直接按 `sales_return_case:{detail,inspect,reship}` 资格办理，不强绑 `sales_order:detail`。
+/// 这些退货任务使用退货办理资格，详情和办理均无需展开订单授权来源。
+pub const RETURN_TASKS_WITHOUT_ORDER_SOURCE: [&str; 4] = [
+    "SALES_RETURN_WAREHOUSE_INSPECTION",
+    "SALES_RETURN_RESHIP_EXECUTION",
+    "SALES_RETURN_CUSTOMER_REFUND",
+    "SALES_RETURN_RED_INVOICE",
+];
+
+/// 只对依赖订单详情范围的任务返回订单资源。
 pub(super) fn order_resource_for_task(work_item_type: &str, source: &str) -> Option<&'static str> {
-    if matches!(
-        work_item_type,
-        "SALES_RETURN_WAREHOUSE_INSPECTION"
-            | "SALES_RETURN_RESHIP_EXECUTION"
-            | "SALES_RETURN_CUSTOMER_REFUND"
-            | "SALES_RETURN_RED_INVOICE"
-    ) {
+    if RETURN_TASKS_WITHOUT_ORDER_SOURCE.contains(&work_item_type) {
         return None;
     }
     order_resource(source)

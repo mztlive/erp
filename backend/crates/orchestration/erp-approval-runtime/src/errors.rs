@@ -99,6 +99,7 @@ macro_rules! from_domain {
 
 from_domain!(erp_identity, Rbac);
 from_domain!(erp_support);
+from_domain!(erp_audit);
 from_domain!(erp_workflow, Rbac, Coded);
 impl From<persistence_core::Error> for Error {
     // 转换持久化错误时区分版本冲突、瞬态事务和未知提交；重复键冲突按索引所属领域生成提示。

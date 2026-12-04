@@ -6,6 +6,7 @@ use erp_catalog::portal::CatalogPortalExt;
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::entity::authorization::{AccessContext, AccessFact, QueryModel, RelationKey};
 use erp_identity::ports::{QueryFragment, RelationMapping};
+use erp_identity::service::authorization::RETURN_TASKS_WITHOUT_ORDER_SOURCE;
 use erp_identity::{AccessMapping, Result};
 use erp_permissions::{internal, purchase_order, sales_order, supplier, supplier_offering};
 use erp_procurement::repository::PurchaseOrderExt;
@@ -168,15 +169,7 @@ fn approval_lookup() -> Document {
 fn reference(key: &str) -> Result<Bson> {
     let not_approval = doc! { "$ne": ["$work_item_type", "DOCUMENT_APPROVAL"] };
     let return_execution_task = doc! {
-        "$in": [
-            "$work_item_type",
-            [
-                "SALES_RETURN_WAREHOUSE_INSPECTION",
-                "SALES_RETURN_RESHIP_EXECUTION",
-                "SALES_RETURN_CUSTOMER_REFUND",
-                "SALES_RETURN_RED_INVOICE"
-            ]
-        ]
+        "$in": ["$work_item_type", RETURN_TASKS_WITHOUT_ORDER_SOURCE.to_vec()]
     };
     let order_eligible = doc! { "$and": [not_approval.clone(), { "$not": [return_execution_task.clone()] }] };
     let value = match key {

@@ -1,5 +1,7 @@
 //! 持久化导入导出任务：输入密文归档、CAS 认领、心跳、受控结果读取。
 mod access;
+mod reads;
+pub use reads::{ExportProfileAccess, TransferReads};
 mod business;
 mod context;
 mod context_input;

@@ -178,19 +178,16 @@ fn request_target(
 /// 校验回调仍属于当前冻结提交及审批实例。
 ///
 /// `db` / `context` / `executor` 为当前运行时上下文与审批事务。当前提交身份一致时成功。已结束、旧实例或旧版本的回调拒绝写入。
-pub async fn validate_approval_context(
+async fn load_approval_request(
     db: &Database,
     context: &ApprovalActionContext,
     executor: &mut dyn Executor,
-) -> Result<()> {
+) -> Result<PurchasePaymentRequest> {
     let request = load(db, context.business_object_id(), executor).await?;
-    if request.status != PurchasePaymentRequestStatus::InApproval
-        || request.submission_version.to_string() != context.subject_version()
-        || request.approval_instance_id.as_deref() != Some(context.approval_process_instance_id())
-    {
+    if !request.matches_approval(context.subject_version(), context.approval_process_instance_id()) {
         return Err(crate::errors::messages::finance_posting::approval_payment_conflict());
     }
-    Ok(())
+    Ok(request)
 }
 
 #[cfg(test)]

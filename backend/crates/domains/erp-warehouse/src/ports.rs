@@ -285,10 +285,9 @@ mod identity {
 
     /// Minimal identity snapshot used to evaluate warehouse fulfillment handlers.
     ///
-    /// Composition adapters must compute eligibility from current identity facts:
+    /// Handler eligibility uses current identity facts.
     /// inbound covers `purchase_receipt:list/detail/update/post`; outbound covers
-    /// `delivery:list/detail/update/post`. Warehouse does not depend on identity
-    /// or workflow types.
+    /// `delivery:list/detail/update/post`.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct HandlerIdentityFact {
         /// Stable account id.

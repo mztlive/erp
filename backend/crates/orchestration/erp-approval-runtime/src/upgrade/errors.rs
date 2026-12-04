@@ -149,3 +149,7 @@ pub(crate) fn supplier_refund_payable_entry_missing() -> Error {
 pub(crate) fn supplier_refund_supplier_missing() -> Error {
     Error::NotFound("供应商退款单所属供应商不存在".into())
 }
+
+pub(super) fn authoritative_approval_order_missing() -> Error {
+    Error::Internal("审批订单缺少权威来源".into())
+}

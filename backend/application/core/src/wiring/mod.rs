@@ -246,6 +246,4 @@ pub use application::{
     Application, ExternalConnectorPorts, ExternalConnectorReadiness, JdVopCredentialMaintenance,
 };
 
-pub mod notification;
-
 pub mod notification_sources;

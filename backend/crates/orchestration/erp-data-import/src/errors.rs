@@ -286,6 +286,20 @@ mod tests {
     }
 
     #[test]
+    fn export_read_preserves_procurement_duplicate_messages() {
+        for (index, expected) in [
+            ("uk_purchase_orders_creation_basis", "该采购来源已生成采购单"),
+            (
+                "uk_procurement_responsibility_active_selector",
+                "同一匹配条件只能启用一个负责人池，请编辑现有规则添加人员",
+            ),
+        ] {
+            let query_error = erp_query_error::Error::from(named_duplicate(index));
+            assert!(matches!(Error::from(query_error), Error::ConflictError(message) if message == expected));
+        }
+    }
+
+    #[test]
     fn transient_transaction_error_maps_to_conflict() {
         let error = Error::from(persistence_core::Error::TransientTransactionConflict(MongoError::custom(
             "write conflict",

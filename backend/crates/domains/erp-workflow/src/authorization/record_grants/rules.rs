@@ -2,7 +2,7 @@
 use erp_identity::Result;
 use erp_identity::entity::resource_access::ResourceKind;
 
-use crate::wiring::errors::authorization as authorization_errors;
+use super::errors as authorization_errors;
 
 pub struct InvoiceEvidence<'a> {
     pub approved: bool,

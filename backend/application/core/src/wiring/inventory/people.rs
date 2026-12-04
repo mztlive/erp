@@ -1,24 +1,17 @@
 //! 库存调整申请人、当前开放审批人与当前姓名的批量事实 adapter。
 
-use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use erp_identity::{AccessControlExt, AccountCoreRepositoryExt};
 use erp_inventory::{
-    AdjustmentPeopleFact, AdjustmentPeopleFactsPort, AdjustmentSnapshotReadFilter, applicant_object_ids,
-    latest_snapshot_submitters, merge_adjustment_people,
+    AdjustmentPeopleFact, AdjustmentPeopleFactsPort, applicant_object_ids, latest_snapshot_submitters,
+    merge_adjustment_people,
 };
-use erp_workflow::repository::WorkItemRepositoryApprovalExt;
-use erp_workflow::{
-    ApprovalIntegrationExt, ApprovalSubjectSnapshot, DocumentType, WorkItem, WorkItemExt, WorkItemFilter,
-    WorkItemStatus, WorkItemType,
-};
+use erp_workflow::repository::approval_integration::adjustment_people::{self, PeopleSelection};
 use mongodb::Database;
 use persistence_core::Executor;
-
-const PEOPLE_LIMIT: usize = 20_000;
 
 /// 库存调整申请人与当前开放审批人 Mongo 适配器。
 #[derive(Clone)]
@@ -46,7 +39,7 @@ impl AdjustmentPeopleFactsPort for MongoInventoryPeopleFacts {
         ids: &[String],
         executor: &mut dyn Executor,
     ) -> erp_inventory::Result<HashMap<String, String>> {
-        ensure_people_limit(ids.len())?;
+        AdjustmentPeopleFact::check_count(ids.len())?;
         Ok(self.db.accounts().names_by_ids(ids, executor).await?)
     }
 
@@ -58,27 +51,21 @@ impl AdjustmentPeopleFactsPort for MongoInventoryPeopleFacts {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        ensure_people_limit(ids.len())?;
-        let snapshots = self
-            .load_snapshots(
-                AdjustmentSnapshotReadFilter {
-                    business_object_ids: Some(ids.to_vec()),
-                    ..AdjustmentSnapshotReadFilter::default()
-                },
-                executor,
-            )
-            .await?;
-        let objects = ids
-            .iter()
-            .map(|id| (DocumentType::StockAdjustment.as_str().to_string(), id.clone()))
-            .collect::<Vec<_>>();
-        let mut tasks = self.db.work_items().list_active_approval_by_objects(&objects, executor).await?;
-        ensure_people_limit(tasks.len())?;
-        tasks.sort_by_key(|item| Reverse(item.base.created_at));
-        Ok(merge_adjustment_people(
-            latest_snapshot_submitters(snapshot_rows(&snapshots)),
-            open_assignees(&tasks),
-        ))
+        AdjustmentPeopleFact::check_count(ids.len())?;
+        let selection = PeopleSelection::Adjustments(ids);
+        let snapshots = adjustment_people::submitters(
+            &self.db,
+            selection,
+            AdjustmentPeopleFact::MAX_CANDIDATES,
+            executor,
+        )
+        .await?
+        .ok_or_else(erp_inventory::Error::adjustment_people_limit_exceeded)?;
+        let assignees =
+            adjustment_people::assignees(&self.db, selection, AdjustmentPeopleFact::MAX_CANDIDATES, executor)
+                .await?
+                .ok_or_else(erp_inventory::Error::adjustment_people_limit_exceeded)?;
+        Ok(merge_adjustment_people(latest_snapshot_submitters(snapshots), assignees))
     }
 
     async fn adjustment_ids_submitted_by(
@@ -89,29 +76,15 @@ impl AdjustmentPeopleFactsPort for MongoInventoryPeopleFacts {
         if applicant_ids.is_empty() {
             return Ok(Vec::new());
         }
-        let matched = self
-            .load_snapshots(
-                AdjustmentSnapshotReadFilter {
-                    submitted_by_ids: Some(applicant_ids.to_vec()),
-                    ..AdjustmentSnapshotReadFilter::default()
-                },
-                executor,
-            )
-            .await?;
-        let object_ids = matched.iter().map(|row| row.business_object_id.clone()).collect::<Vec<_>>();
-        if object_ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let snapshots = self
-            .load_snapshots(
-                AdjustmentSnapshotReadFilter {
-                    business_object_ids: Some(object_ids),
-                    ..AdjustmentSnapshotReadFilter::default()
-                },
-                executor,
-            )
-            .await?;
-        Ok(applicant_object_ids(&latest_snapshot_submitters(snapshot_rows(&snapshots)), applicant_ids))
+        let rows = adjustment_people::submitters(
+            &self.db,
+            PeopleSelection::People(applicant_ids),
+            AdjustmentPeopleFact::MAX_CANDIDATES,
+            executor,
+        )
+        .await?
+        .ok_or_else(erp_inventory::Error::adjustment_people_limit_exceeded)?;
+        Ok(applicant_object_ids(&latest_snapshot_submitters(rows), applicant_ids))
     }
 
     async fn adjustment_ids_assigned_to(
@@ -122,97 +95,19 @@ impl AdjustmentPeopleFactsPort for MongoInventoryPeopleFacts {
         if handler_ids.is_empty() {
             return Ok(Vec::new());
         }
-        let tasks = self.load_open_tasks(Some(handler_ids.to_vec()), executor).await?;
-        let mut ids = open_assignees(&tasks).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+        let rows = adjustment_people::assignees(
+            &self.db,
+            PeopleSelection::People(handler_ids),
+            AdjustmentPeopleFact::MAX_CANDIDATES,
+            executor,
+        )
+        .await?
+        .ok_or_else(erp_inventory::Error::adjustment_people_limit_exceeded)?;
+        let mut ids = rows.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
         ids.sort();
         ids.dedup();
-        ensure_people_limit(ids.len())?;
         Ok(ids)
     }
-}
-
-impl MongoInventoryPeopleFacts {
-    async fn load_snapshots(
-        &self,
-        mut filter: AdjustmentSnapshotReadFilter,
-        executor: &mut dyn Executor,
-    ) -> erp_inventory::Result<Vec<ApprovalSubjectSnapshot>> {
-        let mut items = Vec::new();
-        filter.page = 1;
-        filter.page_size = 100;
-        loop {
-            let page = self
-                .db
-                .approval_subject_snapshots()
-                .search(&filter, executor)
-                .await
-                .map_err(erp_inventory::Error::from)?;
-            items.extend(page.items);
-            ensure_people_limit(items.len())?;
-            if items.len() as i64 >= page.total || page.total == 0 {
-                break;
-            }
-            filter.page += 1;
-        }
-        Ok(items)
-    }
-
-    async fn load_open_tasks(
-        &self,
-        handler_ids: Option<Vec<String>>,
-        executor: &mut dyn Executor,
-    ) -> erp_inventory::Result<Vec<WorkItem>> {
-        let mut filter = open_adjustment_task_filter(handler_ids);
-        let mut items = Vec::new();
-        loop {
-            let page =
-                self.db.work_items().search(&filter, executor).await.map_err(erp_inventory::Error::from)?;
-            items.extend(page.items);
-            ensure_people_limit(items.len())?;
-            if items.len() as i64 >= page.total || page.total == 0 {
-                break;
-            }
-            filter.page += 1;
-        }
-        Ok(items)
-    }
-}
-
-fn ensure_people_limit(len: usize) -> erp_inventory::Result<()> {
-    if len > PEOPLE_LIMIT {
-        return Err(crate::wiring::errors::adapters::inventory_people_limit_exceeded());
-    }
-    Ok(())
-}
-
-fn open_adjustment_task_filter(handler_ids: Option<Vec<String>>) -> WorkItemFilter {
-    WorkItemFilter {
-        work_item_types: vec![WorkItemType::DocumentApproval],
-        statuses: vec![WorkItemStatus::Open],
-        object_access_shapes: Some(vec![(
-            WorkItemType::DocumentApproval,
-            DocumentType::StockAdjustment.as_str().to_string(),
-        )]),
-        managed_owner_ids: handler_ids,
-        page: 1,
-        page_size: 100,
-        ..WorkItemFilter::default()
-    }
-}
-
-fn snapshot_rows(snapshots: &[ApprovalSubjectSnapshot]) -> Vec<(String, u32, String)> {
-    snapshots
-        .iter()
-        .map(|row| (row.business_object_id.clone(), row.subject_version, row.payload.submitted_by.clone()))
-        .collect()
-}
-
-fn open_assignees(tasks: &[WorkItem]) -> Vec<(String, String)> {
-    tasks
-        .iter()
-        .filter(|item| item.status == WorkItemStatus::Open)
-        .filter_map(|item| Some((item.business_object_id.clone(), item.owner_user_id.clone()?)))
-        .collect()
 }
 
 #[cfg(test)]

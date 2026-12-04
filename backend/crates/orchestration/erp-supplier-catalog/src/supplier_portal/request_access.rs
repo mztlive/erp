@@ -28,11 +28,10 @@ impl RequestTarget {
     //
     // 不执行 I/O。
     pub(super) fn offering(app: &OfferingApplication) -> Self {
-        let is_update = app.snapshot.target().is_some();
         Self {
             id: app.base.id.clone(),
             supplier: app.supplier_id.clone(),
-            kind: if is_update { RequestKind::OfferingUpdate } else { RequestKind::OfferingCreate },
+            kind: app.snapshot.material_kind(),
         }
     }
 

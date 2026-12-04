@@ -2,7 +2,7 @@
 
 use async_trait::async_trait;
 use erp_core::ids::PurchaseOrderId;
-use erp_procurement::entity::purchase_order::{PurchaseOrder, PurchaseOrderStatus};
+use erp_procurement::entity::purchase_order::PurchaseOrder;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_workflow::entity::work_item::WorkItem;
 use erp_workflow::repository::prelude::*;
@@ -10,8 +10,7 @@ use erp_workflow::{Error as WorkflowError, Result as WorkflowResult, WorkItemExt
 use mongodb::Database;
 use persistence_core::Executor;
 
-use super::map_service;
-use crate::wiring::errors::{Error, workflow as workflow_errors};
+use crate::errors::messages::purchase_responsibility as workflow_errors;
 
 #[async_trait]
 trait PurchaseResponsibilityPort: Sync {
@@ -63,7 +62,7 @@ impl PurchaseResponsibilityPort for MongoPurchaseResponsibility<'_> {
 // `executor` 为调用方执行器。
 // 返回采购单当前责任人，以及同一责任键下的开放履约任务。
 // 采购单不存在、已完成或已作废、责任人不一致、开放任务已变化，或读写失败时返回对应错误。
-pub(super) async fn purchase_order_fulfillment_scope(
+pub async fn purchase_order_fulfillment_scope(
     db: &Database,
     selected: &WorkItem,
     purchase_order_id: &str,
@@ -75,7 +74,7 @@ pub(super) async fn purchase_order_fulfillment_scope(
 // `executor` 为调用方执行器。
 // 采购单责任人已写回时无返回值。
 // 采购单不存在、责任改派被领域拒绝或持久化失败时返回对应错误。
-pub(super) async fn reassign_purchase_order_owner(
+pub async fn reassign_purchase_order_owner(
     db: &Database,
     purchase_order_id: &str,
     target_user_id: &str,
@@ -95,11 +94,10 @@ async fn scope(
         .load_order(purchase_order_id, executor)
         .await?
         .ok_or_else(workflow_errors::fulfillment_purchase_order_missing)?;
-    if matches!(order.stable.status, PurchaseOrderStatus::Completed | PurchaseOrderStatus::Voided) {
+    if !order.can_reassign_owner() {
         return Err(workflow_errors::purchase_responsibility_ineligible());
     }
-    let original_owner =
-        order.current_owner_user_id().map_err(|error| map_service(Error::from(error)))?.to_string();
+    let original_owner = order.current_owner_user_id()?.to_string();
     if selected.owner_user_id.as_deref() != Some(original_owner.as_str()) {
         return Err(workflow_errors::purchase_responsibility_mismatch());
     }
@@ -120,9 +118,7 @@ async fn reassign(
         .load_order(purchase_order_id, executor)
         .await?
         .ok_or_else(workflow_errors::fulfillment_purchase_order_missing)?;
-    order
-        .reassign_owner(target_user_id.to_string(), actor_id.to_string())
-        .map_err(|error| map_service(Error::from(error)))?;
+    order.reassign_owner(target_user_id.to_string(), actor_id.to_string())?;
     port.persist_order(&mut order, executor).await?;
     Ok(())
 }
@@ -135,7 +131,7 @@ mod tests {
     use erp_core::ids::{SalesOrderId, SalesOrderRevisionId, SupplierAccountId, WarehouseId, WorkItemId};
     use erp_procurement::entity::facts::PaymentTermFact;
     use erp_procurement::entity::purchase_order::{
-        FulfillmentResponsibility, PurchaseOrderData, PurchaseType,
+        FulfillmentResponsibility, PurchaseOrderData, PurchaseOrderStatus, PurchaseType,
     };
     use erp_workflow::WorkItemType;
     use erp_workflow::entity::work_item::{AssignmentSource, WorkItemData, WorkItemPriority};
@@ -293,7 +289,12 @@ mod tests {
             assert!(
                 matches!(scope(&port, &item("selected"), "po-1", &mut ex).await, Err(WorkflowError::BusinessLogicError(message)) if message == "已完成或已作废采购单不能变更责任人")
             );
-            assert_eq!(*port.calls.lock().unwrap(), ["order"]);
+            assert!(matches!(
+                reassign(&port, "po-1", "buyer-2", "actor", &mut ex).await,
+                Err(WorkflowError::Logic(_))
+            ));
+            assert_eq!(*port.calls.lock().unwrap(), ["order", "order"]);
+            assert!(port.written.lock().unwrap().is_none());
         }
         for case in 0..5 {
             let mut ex = SnapshotExecutor::default();

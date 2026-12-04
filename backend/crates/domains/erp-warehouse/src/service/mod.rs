@@ -5,3 +5,4 @@ pub mod warehouse;
 pub use warehouse::WarehouseService;
 
 pub mod directory;
+pub mod handler_identity;

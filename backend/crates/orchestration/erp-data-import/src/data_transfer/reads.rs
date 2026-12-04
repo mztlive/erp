@@ -1,25 +1,49 @@
+use std::sync::Arc;
+
 use application_core::AuditActor;
 use async_trait::async_trait;
-use erp_app::wiring::{customer_access, funds_access};
-use erp_data_import::data_transfer::{TransferKind, TransferReader};
 use erp_permissions::cost;
 use erp_procurement::PurchaseDataScope;
 use erp_supply::OfferingAccess;
 use persistence_core::{Executor, NoTransaction};
+
+use crate::data_transfer::{TransferKind, TransferReader};
 mod error;
 mod invoice;
 mod payment;
-use erp_app::wiring::Application;
+
+use erp_query_error::{Error, Result};
 use erp_read_purchase::purchase_center::PurchaseOrderReadService;
 use erp_read_reporting::actual_profit_loss::{ActualProfitLossReadModel, ProfitLossAccess};
 use erp_read_reporting::customer_quality::CustomerQualityReadModel;
 use erp_read_supplier::supplier_center::{MongoOfferingProcurementOwners, SupplierOfferingReadService};
-use error::{ReadError as Error, Result};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-pub struct Reads(pub Application);
+/// 已绑定客户范围的敏感导出资料，克隆后随同一事务快照交付。
+#[derive(Clone)]
+pub struct ExportProfileAccess {
+    pub db: mongodb::Database,
+    pub authorization: Arc<erp_identity::AuthorizationService>,
+    pub sensitive_data: Arc<erp_party::SensitiveDataCodec>,
+    pub customer: erp_customer::CustomerAccess,
+}
+
+/// 文件导出调度与任务快照复核所使用的正式服务。
+pub struct TransferReads {
+    pub profile: ExportProfileAccess,
+    pub funds: erp_read_finance::finance::funds_scope::FundsAccess,
+    pub payments: erp_finance_posting::finance_posting::payable::PurchasePaymentRequestProcess,
+    pub work_item_auth: Arc<dyn erp_workflow::ports::work_item_authorization::WorkItemAuthorizationReadPort>,
+    pub sales: erp_read_sales_order::sales_center::order::SalesOrderReadService,
+    pub contracts: erp_contract::ContractService,
+    pub customers: erp_customer::CustomerService,
+    pub inventory: erp_inventory::InventoryService,
+    pub suppliers: erp_supplier::SupplierService,
+    pub supplier_orders: erp_read_supplier::supplier_center::SupplierFulfillmentListReadService,
+    pub catalog: erp_read_catalog::catalog_center::CatalogCenterReadService,
+}
 fn input<T: DeserializeOwned>(value: &Value) -> Result<T> {
     serde_json::from_value({
         let mut value = value.clone();
@@ -30,19 +54,14 @@ fn input<T: DeserializeOwned>(value: &Value) -> Result<T> {
         }
         value
     })
-    .map_err(|_| Error::invalid_task_query())
+    .map_err(|_| error::invalid_task_query())
 }
 fn output<T: Serialize>(value: T) -> Result<Value> {
-    serde_json::to_value(value).map_err(|_| Error::task_query_encoding_failed())
+    serde_json::to_value(value).map_err(|_| error::task_query_encoding_failed())
 }
 #[async_trait]
-impl TransferReader for Reads {
-    async fn page(
-        &self,
-        kind: TransferKind,
-        query: &Value,
-        actor: &AuditActor,
-    ) -> erp_data_import::Result<Value> {
+impl TransferReader for TransferReads {
+    async fn page(&self, kind: TransferKind, query: &Value, actor: &AuditActor) -> crate::Result<Value> {
         self.read_page(kind, query, actor).await.map_err(Into::into)
     }
     async fn page_with(
@@ -51,7 +70,7 @@ impl TransferReader for Reads {
         query: &Value,
         actor: &AuditActor,
         executor: &mut dyn Executor,
-    ) -> erp_data_import::Result<Value> {
+    ) -> crate::Result<Value> {
         self.read_page_with(kind, query, actor, executor).await.map_err(Into::into)
     }
     async fn linked_invoice_request(
@@ -60,8 +79,8 @@ impl TransferReader for Reads {
         receivable_account_id: &str,
         reveal: bool,
         actor: &AuditActor,
-    ) -> erp_data_import::Result<Option<Value>> {
-        invoice::linked_request(&self.0, work_item_id, receivable_account_id, reveal, actor)
+    ) -> crate::Result<Option<Value>> {
+        invoice::linked_request(self, work_item_id, receivable_account_id, reveal, actor)
             .await
             .map_err(Into::into)
     }
@@ -70,118 +89,107 @@ impl TransferReader for Reads {
         request_id: &str,
         reveal: bool,
         actor: &AuditActor,
-    ) -> erp_data_import::Result<Option<Value>> {
-        invoice::request_enrichment(&self.0, request_id, reveal, actor).await.map_err(Into::into)
+    ) -> crate::Result<Option<Value>> {
+        invoice::request_enrichment(self, request_id, reveal, actor).await.map_err(Into::into)
     }
     async fn payment_task_detail(
         &self,
         task: &Value,
         reveal: bool,
         actor: &AuditActor,
-    ) -> erp_data_import::Result<Value> {
-        payment::task_detail(&self.0, task, reveal, actor).await.map_err(Into::into)
+    ) -> crate::Result<Value> {
+        payment::task_detail(self, task, reveal, actor).await.map_err(Into::into)
     }
-    async fn report(
-        &self,
-        kind: TransferKind,
-        query: &Value,
-        actor: &AuditActor,
-    ) -> erp_data_import::Result<Value> {
+    async fn report(&self, kind: TransferKind, query: &Value, actor: &AuditActor) -> crate::Result<Value> {
         self.read_report(kind, query, actor).await.map_err(Into::into)
     }
 }
-impl Reads {
+impl TransferReads {
     async fn read_page(&self, kind: TransferKind, query: &Value, actor: &AuditActor) -> Result<Value> {
         use TransferKind::*;
-        let state = &self.0;
         match kind {
-            SalesOrders => sales(state, query, actor).await,
+            SalesOrders => output(self.sales.sales_order_export_page(&input(query)?, actor).await?),
             PurchaseOrders => output(
                 PurchaseOrderReadService::new(
-                    state.db(),
-                    state.authorization(),
-                    PurchaseDataScope::shared(state.db(), state.authorization()),
+                    self.profile.db.clone(),
+                    self.profile.authorization.clone(),
+                    PurchaseDataScope::shared(self.profile.db.clone(), self.profile.authorization.clone()),
                 )
                 .purchase_order_list(&input(query)?, actor)
                 .await?,
             ),
-            Contracts => output(state.contract_service().contract_list(&input(query)?, actor).await?),
-            Customers => output(state.customer_service().customer_list(&input(query)?, actor).await?),
-            InventoryBalance => {
-                output(state.inventory_service().stock_balance_list(&input(query)?, actor).await?)
-            },
-            InventoryMovement => {
-                output(state.inventory_service().stock_movement_list(&input(query)?, actor).await?)
-            },
-            InventoryAdjustment => {
-                output(state.inventory_service().stock_adjustment_list(&input(query)?, actor).await?)
-            },
+            Contracts => output(self.contracts.contract_list(&input(query)?, actor).await?),
+            Customers => output(self.customers.customer_list(&input(query)?, actor).await?),
+            InventoryBalance => output(self.inventory.stock_balance_list(&input(query)?, actor).await?),
+            InventoryMovement => output(self.inventory.stock_movement_list(&input(query)?, actor).await?),
+            InventoryAdjustment => output(self.inventory.stock_adjustment_list(&input(query)?, actor).await?),
             InventoryReservation => {
-                output(state.inventory_service().stock_reservation_list(&input(query)?, actor).await?)
+                output(self.inventory.stock_reservation_list(&input(query)?, actor).await?)
             },
-            SupplierOrders => output(
-                state
-                    .supplier_fulfillment_list_read_service()
-                    .supplier_fulfillment_order_list(&input(query)?, actor)
-                    .await?,
-            ),
-            InvoiceRequests => output(
-                funds_access(state.db(), state.authorization())
-                    .request_list_scoped(&input(query)?, actor)
-                    .await?,
-            ),
-            InvoiceRequestsExcel => invoice::request_page(state, query, actor).await,
-            WorkbenchInvoiceExecutionExcel => invoice::task_page(state, query, actor).await,
-            WorkbenchPaymentExecutionExcel => payment::task_page(state, query, actor).await,
-            Receivables | SupplierPayables => funds(state, kind, query, actor).await,
+            SupplierOrders => {
+                output(self.supplier_orders.supplier_fulfillment_order_list(&input(query)?, actor).await?)
+            },
+            InvoiceRequests => output(self.funds.request_list_scoped(&input(query)?, actor).await?),
+            InvoiceRequestsExcel => invoice::request_page(self, query, actor).await,
+            WorkbenchInvoiceExecutionExcel => invoice::task_page(self, query, actor).await,
+            WorkbenchPaymentExecutionExcel => payment::task_page(self, query, actor).await,
+            Receivables | SupplierPayables => funds(self, kind, query, actor).await,
             SupplierQuoteArchive | SupplierQuotePreview | ProductPoolExcel => {
-                Err(Error::task_scope_required())
+                Err(error::task_scope_required())
             },
-            MasterData => master(state, query, actor).await,
-            _ => Err(Error::task_not_list_query()),
+            MasterData => master(self, query, actor).await,
+            _ => Err(error::task_not_list_query()),
         }
     }
     async fn read_report(&self, kind: TransferKind, query: &Value, actor: &AuditActor) -> Result<Value> {
-        let state = &self.0;
         match kind {
             TransferKind::ProfitLoss => {
-                let can_drill_cost = state
-                    .authorization()
+                let can_drill_cost = self
+                    .profile
+                    .authorization
                     .has_permission(actor, &cost::ENTRY_DETAIL, &mut NoTransaction)
                     .await?;
                 output(
-                    ActualProfitLossReadModel::new(state.db(), state.authorization())
-                        .export(input(query)?, ProfitLossAccess { can_drill_cost }, actor)
-                        .await?,
+                    ActualProfitLossReadModel::new(
+                        self.profile.db.clone(),
+                        self.profile.authorization.clone(),
+                    )
+                    .export(input(query)?, ProfitLossAccess { can_drill_cost }, actor)
+                    .await?,
                 )
             },
             TransferKind::CustomerQualityCurrent => {
-                output(quality(state).export_current(input(query)?, actor).await?)
+                output(quality(self).export_current(input(query)?, actor).await?)
             },
             TransferKind::CustomerQualityHistory => {
-                output(quality(state).export_history(input(query)?, actor).await?)
+                output(quality(self).export_history(input(query)?, actor).await?)
             },
-            _ => Err(Error::task_not_business_report()),
+            _ => Err(error::task_not_business_report()),
         }
     }
 }
-fn quality(state: &Application) -> CustomerQualityReadModel {
+fn quality(state: &TransferReads) -> CustomerQualityReadModel {
     CustomerQualityReadModel::new(
-        state.db(),
-        state.authorization(),
-        customer_access(state.db(), state.authorization()),
+        state.profile.db.clone(),
+        state.profile.authorization.clone(),
+        state.profile.customer.clone(),
     )
 }
-async fn master(state: &Application, query: &Value, actor: &AuditActor) -> Result<Value> {
+async fn master(state: &TransferReads, query: &Value, actor: &AuditActor) -> Result<Value> {
     match query["resource"].as_str() {
-        Some("supplier") => output(state.supplier_service().supplier_list(&input(query)?, actor).await?),
-        Some("product") => output(state.catalog_center().product_list(&input(query)?, actor).await?),
-        Some("sellable") => Err(Error::product_pool_task_scope_required()),
-        _ => Err(Error::unknown_master_data_directory()),
+        Some("supplier") => output(state.suppliers.supplier_list(&input(query)?, actor).await?),
+        Some("product") => output(state.catalog.product_list(&input(query)?, actor).await?),
+        Some("sellable") => Err(error::product_pool_task_scope_required()),
+        _ => Err(error::unknown_master_data_directory()),
     }
 }
-async fn funds(state: &Application, kind: TransferKind, query: &Value, actor: &AuditActor) -> Result<Value> {
-    let service = funds_access(state.db(), state.authorization());
+async fn funds(
+    state: &TransferReads,
+    kind: TransferKind,
+    query: &Value,
+    actor: &AuditActor,
+) -> Result<Value> {
+    let service = &state.funds;
     let view = query["view"].as_str();
     let mut filtered = query.clone();
     if let Some(map) = filtered.as_object_mut() {
@@ -207,11 +215,11 @@ async fn funds(state: &Application, kind: TransferKind, query: &Value, actor: &A
         (TransferKind::SupplierPayables, Some("allocation")) => {
             output(service.purchase_invoice_allocation_list_scoped(&input(query)?, actor).await?)
         },
-        _ => Err(Error::unknown_funds_view()),
+        _ => Err(error::unknown_funds_view()),
     }
 }
 
-impl Reads {
+impl TransferReads {
     // 为商品池和报价任务导出沿原功能资格快照分页，继续执行对应业务数据范围校验。
     async fn read_page_with(
         &self,
@@ -221,12 +229,9 @@ impl Reads {
         executor: &mut dyn Executor,
     ) -> Result<Value> {
         match kind {
-            TransferKind::ProductPoolExcel => output(
-                self.0
-                    .catalog_center()
-                    .sellable_sku_export_page_with(&input(query)?, actor, executor)
-                    .await?,
-            ),
+            TransferKind::ProductPoolExcel => {
+                output(self.catalog.sellable_sku_export_page_with(&input(query)?, actor, executor).await?)
+            },
             TransferKind::MasterData if query["resource"] == "sellable" => {
                 self.product_page(query, actor, executor).await
             },
@@ -237,7 +242,7 @@ impl Reads {
                     self.quote_page(query, actor, executor).await
                 }
             },
-            _ => Err(Error::task_scope_pagination_unsupported()),
+            _ => Err(error::task_scope_pagination_unsupported()),
         }
     }
 
@@ -248,7 +253,7 @@ impl Reads {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<Value> {
-        output(self.0.catalog_center().sellable_sku_list_with(&input(query)?, actor, executor).await?)
+        output(self.catalog.sellable_sku_list_with(&input(query)?, actor, executor).await?)
     }
 
     // 导出报价时在原授权快照读取相关供给，保持成本字段按既有资格脱敏。
@@ -258,11 +263,10 @@ impl Reads {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<Value> {
-        let state = &self.0;
         let mut page = SupplierOfferingReadService::new(
-            state.db(),
-            OfferingAccess::new(state.db(), state.authorization()),
-            MongoOfferingProcurementOwners::shared(state.db()),
+            self.profile.db.clone(),
+            OfferingAccess::new(self.profile.db.clone(), self.profile.authorization.clone()),
+            MongoOfferingProcurementOwners::shared(self.profile.db.clone()),
         )
         .list_with(&input(query)?, actor, executor)
         .await?;
@@ -271,8 +275,4 @@ impl Reads {
         }
         output(page)
     }
-}
-
-async fn sales(state: &Application, query: &Value, actor: &AuditActor) -> Result<Value> {
-    output(state.sales_order_read().sales_order_export_page(&input(query)?, actor).await?)
 }

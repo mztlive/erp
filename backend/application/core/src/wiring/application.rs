@@ -2,6 +2,7 @@
 use std::sync::Arc;
 
 use config::{Config, SafeConfig};
+use erp_approval_runtime::notifications::ApprovalNotifications;
 use erp_approval_runtime::upgrade::ApprovalUpgradeSubjects;
 use erp_connector_dangaoshushu::DangaoshushuRuntime;
 use erp_contract::ContractTemplateService;
@@ -38,8 +39,7 @@ use serde::Serialize;
 use storage::S3Storage;
 use tokio::sync::watch;
 
-use super::authorization::resource_grants::ResourceGrantRuntime;
-use super::notification::ApprovalNotifications;
+use super::authorization::resource_grants::{InvoiceGrantFacts, ResourceGrantRuntime};
 use crate::wiring::approval_actions::{ApprovalActionSource, FailClosedApprovalActions};
 use crate::wiring::supplier_api::UnavailableSupplierApiGateway;
 use crate::wiring::supplier_fulfillment_gateway::UnavailableSupplierGateway;
@@ -201,7 +201,8 @@ impl Application {
         let rbac = crate::wiring::identity::shared_rbac_service(db.clone());
         let authorization = crate::wiring::authorization::build(db.clone(), Arc::clone(&rbac))
             .expect("完整统一授权实现绑定必须有效");
-        let resource_grants = ResourceGrantRuntime::new(db.clone(), Arc::clone(&authorization));
+        let resource_grants =
+            ResourceGrantRuntime::new(db.clone(), Arc::clone(&authorization), Arc::new(InvoiceGrantFacts));
         let approval_action_port: Arc<dyn ApprovalDomainActionPort> =
             approval_actions.build(db.clone(), Arc::clone(&rbac), Arc::clone(&authorization));
         let approval_runtime_service = Arc::new(ApprovalRuntimeService::with_ports(

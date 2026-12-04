@@ -1,23 +1,20 @@
 //! 回款和付款按原分录、真实子账及外域父单复核整单读取资格。
 use std::collections::BTreeSet;
 
-use erp_core::ids::SalesOrderId;
-use erp_finance::entity::payable::PayableSourceType;
-use erp_finance::repository::authorization::FundsRoot;
-use erp_finance::repository::prelude::*;
-use erp_finance::repository::projections::cash_sources;
-use erp_finance::repository::{CustomerReceiptFilter, PayableExt, ReceivableExt, SupplierPaymentFilter};
 use erp_identity::CompiledAccess;
-use erp_procurement::repository::PurchaseOrderExt;
 use erp_query_error::Result;
-use erp_sales::repository::SalesOrderExt;
-use erp_sales::repository::prelude::*;
-use erp_supply::repository::SupplierSettlementExt;
-use erp_supply::repository::prelude::*;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::entity::payable::PayableSourceType;
+use crate::ports::approval_source::{ApprovalSourceFacts, FundsParent};
+use crate::repository::authorization::FundsRoot;
+use crate::repository::prelude::*;
+use crate::repository::projections::cash_sources;
+use crate::repository::{CustomerReceiptFilter, PayableExt, ReceivableExt, SupplierPaymentFilter};
+
 pub(super) async fn receipt(
+    parents: &impl ApprovalSourceFacts,
     db: &Database,
     id: &str,
     access: &CompiledAccess,
@@ -32,8 +29,8 @@ pub(super) async fn receipt(
     let Some(orders) = links.into_iter().map(|(_, id)| id).collect::<Option<BTreeSet<_>>>() else {
         return Ok(false);
     };
-    for keys in orders.into_iter().map(SalesOrderId::new).collect::<Vec<_>>().chunks(500) {
-        if db.sales_orders().find_orders_by_ids(keys, executor).await?.len() != keys.len() {
+    for keys in orders.into_iter().collect::<Vec<_>>().chunks(500) {
+        if !parents.all_exist(FundsParent::SalesOrder, keys, executor).await? {
             return Ok(false);
         }
     }
@@ -41,6 +38,7 @@ pub(super) async fn receipt(
 }
 
 pub(super) async fn payment(
+    parents: &impl ApprovalSourceFacts,
     db: &Database,
     id: &str,
     access: &CompiledAccess,
@@ -57,7 +55,7 @@ pub(super) async fn payment(
         Some((account.source_type, account.source_document_id.as_str()))
     });
     let Some(sources) = payable_sources(sources) else { return Ok(false) };
-    if !sources.exist(db, executor).await? {
+    if !sources.exist(parents, executor).await? {
         return Ok(false);
     }
     FundsRoot::complete(db, id, access, executor).await
@@ -88,16 +86,18 @@ pub(super) fn payable_sources<'a>(
 }
 
 impl PayableSources {
-    pub(super) async fn exist(self, db: &Database, executor: &mut dyn Executor) -> Result<bool> {
+    pub(super) async fn exist(
+        self,
+        parents: &impl ApprovalSourceFacts,
+        executor: &mut dyn Executor,
+    ) -> Result<bool> {
         for keys in self.orders.into_iter().collect::<Vec<_>>().chunks(500) {
-            if db.purchase_order().find_orders_by_ids(keys, executor).await?.len() != keys.len() {
+            if !parents.all_exist(FundsParent::PurchaseOrder, keys, executor).await? {
                 return Ok(false);
             }
         }
         for keys in self.settlements.into_iter().collect::<Vec<_>>().chunks(500) {
-            if db.supplier_settlement_statements().find_statements_by_ids(keys, executor).await?.len()
-                != keys.len()
-            {
+            if !parents.all_exist(FundsParent::SupplierSettlement, keys, executor).await? {
                 return Ok(false);
             }
         }

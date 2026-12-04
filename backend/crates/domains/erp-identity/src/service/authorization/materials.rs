@@ -1,5 +1,6 @@
 //! 门户材料按固定申请动作检查真实供应商和既有供给的独立范围。
-use erp_permissions::{Permission, supplier, supplier_offering};
+use erp_permissions::internal::{PortalMaterialAction as RequestAction, PortalMaterialKind as RequestKind};
+use erp_permissions::{Permission, internal, supplier, supplier_offering};
 use persistence_core::Executor;
 
 use super::resolve::Resolution;
@@ -68,5 +69,62 @@ impl AuthorizationService {
             rules.push(source_condition(relation, &permission, &resolution.include(scope))?);
         }
         Ok(AccessRule::all(rules))
+    }
+}
+
+/// 验证材料动作与已持久化的申请类型匹配。
+pub fn check_kind(permission: &Permission, kind: RequestKind) -> Result<()> {
+    if permission == &internal::WORK_ITEM_EXECUTE {
+        return Ok(());
+    }
+    let expected =
+        if permission.action().starts_with("review_") { RequestAction::Review } else { RequestAction::Read };
+    if permission != &expected.permission(kind) {
+        return Err(crate::error::messages::authorization::material_kind_mismatch());
+    }
+    Ok(())
+}
+
+/// 审核材料或办理审核任务要求供应商仍处于启用状态。
+pub fn ensure_supplier_active(permission: &Permission, active: bool) -> Result<()> {
+    if !active && (permission.action().starts_with("review_") || permission == &internal::WORK_ITEM_EXECUTE) {
+        return Err(crate::error::messages::authorization::material_supplier_inactive());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weaker_material_actions_cannot_access_another_persisted_request_kind() {
+        for kind in [
+            RequestKind::OfferingCreate,
+            RequestKind::OfferingUpdate,
+            RequestKind::NewProduct,
+            RequestKind::Cooperation,
+        ] {
+            for action in [RequestAction::Read, RequestAction::Review] {
+                assert!(check_kind(&action.permission(kind), kind).is_ok());
+            }
+        }
+
+        assert!(check_kind(&internal::PORTAL_MATERIAL_READ, RequestKind::OfferingUpdate).is_err());
+        assert!(
+            check_kind(&internal::PORTAL_MATERIAL_REVIEW_OFFERING_CREATE, RequestKind::NewProduct).is_err()
+        );
+        assert!(
+            check_kind(&internal::PORTAL_MATERIAL_REVIEW_COOPERATION, RequestKind::OfferingUpdate).is_err()
+        );
+    }
+
+    #[test]
+    fn inactive_suppliers_can_be_read_but_cannot_be_reviewed() {
+        assert!(ensure_supplier_active(&internal::PORTAL_MATERIAL_READ, false).is_ok());
+        for permission in [internal::PORTAL_MATERIAL_REVIEW_OFFERING_CREATE, internal::WORK_ITEM_EXECUTE] {
+            assert!(matches!(ensure_supplier_active(&permission, false), Err(crate::Error::Forbidden(_))));
+            assert!(ensure_supplier_active(&permission, true).is_ok());
+        }
     }
 }

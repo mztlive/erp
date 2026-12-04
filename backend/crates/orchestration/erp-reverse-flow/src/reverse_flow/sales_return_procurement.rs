@@ -1,5 +1,7 @@
 //! 无实物售后免向供应商追偿与执行态采购异常退回命令。
 
+mod notification;
+
 use application_core::{AuditActor, CommandReceipt};
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::{MongoAuditAttemptSink, finish_attempt, persist_log};
@@ -72,6 +74,7 @@ impl ReturnsProcess {
         id: &str,
         mut req: ProcurementReturnSalesReturnCaseRequest,
         actor: &AuditActor,
+        notifications: &erp_notification::NotificationService,
     ) -> Result<SalesReturnCaseView> {
         req.validate()?;
         req.reason = normalize_required_text(
@@ -84,17 +87,19 @@ impl ReturnsProcess {
         let context = attempt_context(actor, PROCUREMENT_RETURN, id, Some(command.id().to_owned()))?;
         let process = self.clone();
         let id = id.to_owned();
-        let actor = actor.clone();
+        let command_actor = actor.clone();
         let result = self
             .db
             .client()
             .with_transaction(move |executor| {
-                Box::pin(
-                    async move { process.procurement_return(&id, req, &actor, &command, executor).await },
-                )
+                Box::pin(async move {
+                    process.procurement_return(&id, req, &command_actor, &command, executor).await
+                })
             })
             .await;
-        finish_attempt(result, &context, &MongoAuditAttemptSink::new(&self.db)).await
+        let view = finish_attempt(result, &context, &MongoAuditAttemptSink::new(&self.db)).await?;
+        notification::notify_procurement_return(&self.db, notifications, &view, actor).await;
+        Ok(view)
     }
 
     async fn waive_recovery(

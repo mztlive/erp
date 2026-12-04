@@ -18,7 +18,7 @@ use erp_workflow::service::work_item::read::{
 use erp_workflow::{Result, WorkItemExt, WorkItemFilter, WorkItemReadService};
 use futures_util::future::BoxFuture;
 use mongodb::Database;
-use persistence_core::{Executor, Transactional};
+use persistence_core::{Executor, NoTransaction, Transactional};
 use stats::apply_due_filter;
 use validator::Validate;
 
@@ -42,6 +42,32 @@ impl TaskQueue {
     pub fn tasks_only(db: Database, authorization: Arc<AuthorizationService>) -> Self {
         Self { tasks: WorkItemReadService::new(db, authorization), include_counterparties: false }
     }
+    /// 以正式任务列表相同的授权查询计算待办徽标。
+    /// 无列表权限返回 None；有权限时返回本人开放队列总数。
+    /// 授权或查询失败原样返回，不回退为零。
+    pub async fn todo_count(&self, actor: &AuditActor) -> Result<Option<i64>> {
+        let allowed = self
+            .tasks
+            .authorization
+            .service
+            .has_permission(actor, &work_item::LIST, &mut NoTransaction)
+            .await?;
+        if !allowed {
+            return Ok(None);
+        }
+        let params: WorkItemListParams = serde_json::from_value(serde_json::json!({
+            "scope": "mine", "page": 1, "page_size": 1, "timezone": "Asia/Shanghai"
+        }))
+        .map_err(|error| erp_workflow::Error::Internal(error.to_string()))?;
+        let page = self
+            .work_item_search(
+                WorkItemSearchParams { base: params, filters: Some("{\"include_options\":false}".into()) },
+                actor.clone(),
+            )
+            .await?;
+        Ok(Some(page.total))
+    }
+
     // 统一为已授权任务批次补齐往来方事实、检索文档与受阻标记。
     pub(super) async fn prepare_search_fields(
         &self,

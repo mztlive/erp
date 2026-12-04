@@ -1,6 +1,5 @@
 //! 使用同一启动快照和应用数据库装配协议，京东令牌存在不构成写操作授权。
 use std::sync::Arc;
-use std::time::Duration;
 
 use config::{Config, JdVopConfig};
 use erp_connector_dangaoshushu::DangaoshushuRuntime;
@@ -9,6 +8,7 @@ use erp_connector_jd_vop::http_transport::JdVopHttpTransport;
 use erp_connector_jd_vop::oauth_http::OAuthHttp;
 use erp_party::SensitiveDataCodec;
 use erp_supplier_catalog::supplier_catalog_callbacks::SupplierCatalogCallbackProcess;
+pub use erp_supplier_orders::supplier_credentials::JdVopCredentialMaintenance;
 use erp_supplier_orders::supplier_credentials::MongoJdVopTokenProvider;
 use erp_supplier_orders::{Result as ProcessResult, supplier_callbacks};
 use erp_supply::connector_registry::SupplierConnectorRegistry;
@@ -22,45 +22,6 @@ use erp_supply::ports::supplier_reference_registry::SupplierReferenceRegistry;
 use mongodb::Database;
 
 use super::{Application, ConnectorMode, ExternalConnectorPorts};
-
-/// 同一部署账号的后台凭据维护，复用业务 HTTP 所持的同一提供器。
-pub struct JdVopCredentialMaintenance {
-    tokens: Arc<dyn JdVopTokenProvider>,
-    credential_id: String,
-    timeout: Duration,
-}
-
-impl JdVopCredentialMaintenance {
-    fn new(settings: &JdVopConfig, tokens: Arc<dyn JdVopTokenProvider>) -> Self {
-        // HTTP 自身仍受配置的短超时控制；此边界留给 Mongo 领取、发送登记及提交恢复。
-        Self { tokens, credential_id: settings.credential_id.clone(), timeout: Duration::from_secs(300) }
-    }
-
-    // 检查本账号的有效凭据，续期时点和唯一发送由提供器负责。
-    // 无；稳定身份、提供器及截止预算来自同一启动快照。
-    // 已取得可用令牌时成功，不把令牌交付给调度日志。
-    // 读取、续期或完整编排超时时失败；已经发送的未知结果不得自动重放。
-    pub async fn run_once(&self) -> ConnectorResult<()> {
-        tokio::time::timeout(self.timeout, self.tokens.access_token(&self.credential_id)).await.map_err(
-            |_| {
-                let mut failure = unavailable(
-                    "JD_VOP_CREDENTIAL_MAINTENANCE_TIMEOUT",
-                    "京东授权维护结果待核实，请核对原续期状态",
-                );
-                failure.class = SupplierFailureClass::ResultUnknown;
-                failure
-            },
-        )??;
-        Ok(())
-    }
-
-    // 等待已开始的续期保存完成，不在停机阶段发起新的续期。
-    // 已开始的原续期已完成持久化或有界失败处理。
-    // 提供器无法收敛原续期时返回脱敏错误，不重发请求。
-    pub async fn settle_refresh(&self) -> ConnectorResult<()> {
-        self.tokens.settle_refresh().await
-    }
-}
 
 impl Application {
     /// 按注册表接收供应商回调并可靠保存证据。
@@ -151,8 +112,10 @@ impl ExternalConnectorPorts {
                     "京东只读连接须在应用数据库就绪后装配凭据提供器",
                 )
             })?;
-            ports.jd_vop_credentials =
-                Some(Arc::new(JdVopCredentialMaintenance::new(settings, tokens.clone())));
+            ports.jd_vop_credentials = Some(Arc::new(JdVopCredentialMaintenance::new(
+                settings.credential_id.clone(),
+                tokens.clone(),
+            )));
             let runtime = Arc::new(jd_runtime(config, settings, tokens)?);
             registry.register(SupplierConnectorType::JdVop, runtime).map_err(registry_error)?;
             // Configured 仅表达已注入读取实现；账号授权仍由真实只读健康检查核验。

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 pub(super) use detail::TaskDetailMapping;
 use erp_identity::entity::authorization::{AccessContext, ObjectFacts, RelatedObjects, RelationKey};
+use erp_identity::service::authorization::RETURN_TASKS_WITHOUT_ORDER_SOURCE;
 use erp_identity::{AccessFactsPort, ResourceTargets, Result};
 use erp_permissions::{
     Permission, internal, payable, purchase_order, purchase_payment_request, receivable, sales_order,
@@ -13,7 +14,7 @@ use erp_permissions::{
 };
 use erp_workflow::ports::{ObjectKind, OrderTaskSource};
 use erp_workflow::repository::{BpmExt, WorkItemRepositoryExt};
-use erp_workflow::{WorkItem, WorkItemExt, WorkItemType};
+use erp_workflow::{WorkItem, WorkItemExt};
 use mongodb::Database;
 use persistence_core::Executor;
 
@@ -60,7 +61,9 @@ impl AccessFactsPort for TaskFacts {
                 .find_work_item(id, executor)
                 .await?
                 .ok_or_else(authorization_errors::exact_task_missing)?;
-            ensure_subject(&task, &context.resource)?;
+            if !task.matches_access_resource(&context.resource) {
+                return Err(authorization_errors::task_subject_permission_mismatch());
+            }
         }
         let mut facts = self.items.load(context, ids, executor).await?;
         for object in &mut facts {
@@ -95,13 +98,7 @@ impl TaskFacts {
                 .brief_relation(&task.business_object_type)
                 .ok_or_else(authorization_errors::task_source_relation_unregistered)?;
             if OrderTaskSource::required_for(relation.object_kind)
-                && !matches!(
-                    task.work_item_type,
-                    WorkItemType::SalesReturnWarehouseInspection
-                        | WorkItemType::SalesReturnReshipExecution
-                        | WorkItemType::SalesReturnCustomerRefund
-                        | WorkItemType::SalesReturnRedInvoice
-                )
+                && !RETURN_TASKS_WITHOUT_ORDER_SOURCE.contains(&task.work_item_type.as_str())
             {
                 let source = crate::wiring::workflow::order_source::load(
                     &self.db,
@@ -196,42 +193,6 @@ fn order_source(kind: ObjectKind, source: Option<OrderTaskSource>) -> Result<Ord
         .ok_or_else(authorization_errors::order_task_source_missing)
 }
 
-fn ensure_subject(task: &WorkItem, resource: &str) -> Result<()> {
-    let allowed = match resource {
-        "purchase_order" => {
-            task.work_item_type == WorkItemType::ProcurementOrderCreation
-                && task.business_object_type == "sales_order"
-        },
-        "supplier_settlement_statement" => {
-            task.work_item_type == WorkItemType::SupplierSettlementReview
-                && task.business_object_type == "supplier_settlement_statement"
-        },
-        "customer_acceptance" => {
-            task.work_item_type == WorkItemType::CustomerAcceptanceRegistration
-                && task.business_object_type == "sales_order"
-        },
-        "delivery" | "purchase_receipt" | "electronic_delivery" | "service_fulfillment" => {
-            task.work_item_type == WorkItemType::FulfillmentOperation && task.business_object_type == resource
-        },
-        "supplier_fulfillment_order" => {
-            matches!(
-                task.work_item_type,
-                WorkItemType::BusinessException | WorkItemType::IntegrationResultUnknown
-            ) && task.business_object_type == "SUPPLIER_FULFILLMENT_ORDER"
-        },
-        "supplier_offering" => {
-            task.work_item_type == WorkItemType::BusinessException
-                && task.business_object_type == "SUPPLIER_OFFERING"
-        },
-        "stock_adjustment" => {
-            task.work_item_type == WorkItemType::InventoryAdjustmentReview
-                && task.business_object_type == "stock_adjustment"
-        },
-        _ => false,
-    };
-    if allowed { Ok(()) } else { Err(authorization_errors::task_subject_permission_mismatch()) }
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
@@ -239,46 +200,12 @@ mod tests {
     use application_core::AuditActor;
     use erp_core::AccountKind;
     use erp_core::common::time::Instant;
-    use erp_core::ids::WorkItemId;
     use erp_identity::Error;
     use erp_identity::entity::authorization::FactValue;
-    use erp_workflow::entity::work_item::SupplierPortalReviewTaskData;
     use mongodb::Client;
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
-
-    #[test]
-    fn settlement_task_requires_the_actual_statement_source_and_registered_kind() {
-        let mut task = WorkItem::new_supplier_portal_review(
-            WorkItemId::new("task"),
-            SupplierPortalReviewTaskData {
-                request_id: "statement".into(),
-                subject_version: "1".into(),
-                owner_user_id: "reviewer".into(),
-                owner_organization_id: "finance".into(),
-                due_at: None,
-                impact_summary: None,
-            },
-        )
-        .unwrap();
-        task.work_item_type = WorkItemType::SupplierSettlementReview;
-        task.business_object_type = "supplier_settlement_statement".into();
-        assert!(ensure_subject(&task, "supplier_settlement_statement").is_ok());
-        for source in ["purchase_order", "SUPPLIER_FULFILLMENT_ORDER", ""] {
-            task.business_object_type = source.into();
-            assert!(matches!(
-                ensure_subject(&task, "supplier_settlement_statement"),
-                Err(Error::ValidationError(_))
-            ));
-        }
-        task.business_object_type = "supplier_settlement_statement".into();
-        task.work_item_type = WorkItemType::SupplierPortalReview;
-        assert!(matches!(
-            ensure_subject(&task, "supplier_settlement_statement"),
-            Err(Error::ValidationError(_))
-        ));
-    }
 
     #[test]
     fn order_sources_use_real_foreign_keys_instead_of_display_roots() {

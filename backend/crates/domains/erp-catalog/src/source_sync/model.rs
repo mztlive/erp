@@ -22,6 +22,13 @@ pub struct SourceImage {
     pub content_fingerprint: Option<String>,
 }
 
+impl SourceImage {
+    pub(crate) fn accepts_asset(asset: &crate::FileAssetFact) -> bool {
+        asset.usable
+            && matches!(asset.content_type.as_str(), "image/jpeg" | "image/png" | "image/webp" | "image/gif")
+    }
+}
+
 /// 展示资料值。图片序列的顺序属于内容。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "value", rename_all = "SCREAMING_SNAKE_CASE")]

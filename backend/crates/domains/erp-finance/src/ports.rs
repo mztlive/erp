@@ -142,3 +142,5 @@ pub mod receivable {
         pub invoices: Vec<Invoice>,
     }
 }
+
+pub mod approval_source;

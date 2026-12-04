@@ -18,4 +18,4 @@ impl<'a> CatalogSupplyRepository<'a> {
 }
 
 mod query;
-pub(crate) use query::CatalogSupplyQuery;
+pub use query::CatalogSupplyQuery;

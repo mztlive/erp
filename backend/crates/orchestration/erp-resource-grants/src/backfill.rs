@@ -16,8 +16,7 @@ use persistence_core::{Executor, Transactional};
 use serde::{Deserialize, Serialize};
 
 use super::ResourceGrantRuntime;
-use super::facts::Facts;
-use crate::wiring::errors::authorization::{
+use crate::errors::{
     GRANT_HISTORY_BACKFILL_INELIGIBLE, incomplete_resource_grant_history as invalid_history,
 };
 
@@ -119,7 +118,6 @@ impl ResourceGrantRuntime {
     ) -> Result<PreparedHistory> {
         let events = self.historical_events(entry, ex).await?;
         let mut prepared = PreparedHistory::default();
-        let facts = Facts { db: self.db.clone() };
         for evidence in events {
             let event = GrantEvent::new(evidence)?;
             if self.queue.source(&event.source, ex).await?.is_some_and(|source| source.terminated) {
@@ -127,8 +125,8 @@ impl ResourceGrantRuntime {
                 continue;
             }
 
-            let update = facts.compute_source(&event, ex).await?;
-            facts.validate_targets(&update.targets, ex).await?;
+            let update = self.facts.compute_source(&event, ex).await?;
+            self.facts.validate_targets(&update.targets, ex).await?;
 
             if planned.contains(&event.source.id()?)
                 || self.queue.source_event(&event.source, ex).await?.is_some()

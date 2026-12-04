@@ -7,7 +7,7 @@ use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_identity::entity::authorization::QueryOutput;
 use erp_identity::{AuthorizationService, CompiledAccess};
-use erp_permissions::{Permission, inventory};
+use erp_permissions::{Permission, internal, inventory};
 use mongodb::bson::Document;
 use persistence_core::Executor;
 
@@ -49,6 +49,30 @@ impl InventoryAction {
             Self::Update => inventory::STOCK_ADJUSTMENT_UPDATE,
         }
     }
+    /// 返回同一库存动作用于仓库取证的权限。
+    pub fn warehouse_permission(self) -> Permission {
+        match self {
+            Self::BalanceList => internal::INVENTORY_BALANCE_WAREHOUSES,
+            Self::BalanceDetail => internal::INVENTORY_BALANCE_DETAIL_WAREHOUSES,
+            Self::MovementList => internal::INVENTORY_MOVEMENT_WAREHOUSES,
+            Self::ReservationList => internal::INVENTORY_RESERVATION_WAREHOUSES,
+            Self::AdjustmentList => internal::INVENTORY_ADJUSTMENT_WAREHOUSES,
+            Self::AdjustmentDetail => internal::INVENTORY_ADJUSTMENT_DETAIL_WAREHOUSES,
+            Self::Create => internal::INVENTORY_CREATE_WAREHOUSES,
+            Self::Update => internal::INVENTORY_UPDATE_WAREHOUSES,
+        }
+    }
+}
+
+/// 读取当前动作在仓库域能匹配到的真实仓库事实。
+#[async_trait]
+pub trait WarehouseAvailability: Send + Sync {
+    async fn has_warehouse(
+        &self,
+        actor: &AuditActor,
+        action: InventoryAction,
+        executor: &mut dyn Executor,
+    ) -> erp_identity::Result<bool>;
 }
 
 /// 库存用来从身份事实计算仓库范围授权的端口。
@@ -234,6 +258,35 @@ pub struct InventoryAuthorization {
     query: Option<(InventoryAction, InventoryQuery)>,
 }
 impl InventoryAuthorization {
+    /// 在同一执行器依次检查功能资格、仓库存在性并编译库存查询。
+    pub async fn for_read(
+        authorization: &Arc<AuthorizationService>,
+        actor: &AuditActor,
+        action: InventoryAction,
+        executor: &mut dyn Executor,
+        warehouses: &dyn WarehouseAvailability,
+    ) -> Result<Self> {
+        if matches!(action, InventoryAction::Create | InventoryAction::Update) {
+            return Err(crate::error::messages::ports::inventory_read_action_required());
+        }
+        if authorization.permissions(actor, &[action.permission()], executor).await?.is_none() {
+            return Ok(Self::inactive());
+        }
+        let has_warehouse = match warehouses.has_warehouse(actor, action, executor).await {
+            Ok(exists) => exists,
+            Err(erp_identity::Error::Forbidden(_)) => return Ok(Self::new(true, None)),
+            Err(error) => return Err(error.into()),
+        };
+        match authorization.query(actor, &action.permission(), executor).await {
+            Ok(compiled) => {
+                let query = InventoryQuery::new(Arc::clone(authorization), compiled, !has_warehouse);
+                Ok(Self::new(true, Some((action, query))))
+            },
+            Err(erp_identity::Error::Forbidden(_)) => Ok(Self::new(true, None)),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     /// 构造当前账号和单个实际读取动作的凭证。
     /// 单一读取阶段的查询授权。
     /// actor_active 为账号取证结果，query 仅保存当前阶段唯一的查询动作及凭证。
@@ -289,6 +342,35 @@ impl InventoryAuthorization {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn writes_are_rejected_before_identity_and_warehouse_reads() {
+        struct UnreachableWarehouse;
+        #[async_trait]
+        impl WarehouseAvailability for UnreachableWarehouse {
+            async fn has_warehouse(
+                &self,
+                _: &AuditActor,
+                _: InventoryAction,
+                _: &mut dyn Executor,
+            ) -> erp_identity::Result<bool> {
+                unreachable!("写操作不读取仓库查询范围")
+            }
+        }
+
+        let actor = AuditActor::new("actor".into(), "actor".into(), erp_core::AccountKind::Admin);
+        for action in [InventoryAction::Create, InventoryAction::Update] {
+            let result = InventoryAuthorization::for_read(
+                &erp_identity::testing::unavailable_authorization(),
+                &actor,
+                action,
+                &mut persistence_core::NoTransaction,
+                &UnreachableWarehouse,
+            )
+            .await;
+            assert!(matches!(result, Err(crate::Error::ValidationError(_))));
+        }
+    }
+
     #[test]
     fn absent_actions_never_create_unrestricted_queries() {
         let active = InventoryAuthorization::new(true, None);

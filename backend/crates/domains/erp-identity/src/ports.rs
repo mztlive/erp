@@ -190,16 +190,15 @@ mod scope_targets {
     use crate::Result;
     use crate::access_control::ScopeDimension;
 
-    /// 结算主体及仓库目标的配置校验；只校验身份，不提供正向授权。
+    /// 所属业务域返回当前可用于配置的结算主体、仓库 ID。
     #[async_trait]
     pub trait ScopeTargetPort: Send + Sync {
-        /// 保存人员范围配置前，在原事务内向所属业务域批量确认结算主体或仓库 ID 存在。目标缺失、维度未接入或读取失败时拒绝配置。
-        async fn validate_targets(
+        async fn active_ids(
             &self,
             dimension: ScopeDimension,
             ids: &[String],
             executor: &mut dyn Executor,
-        ) -> Result<()>;
+        ) -> Result<std::collections::HashSet<String>>;
     }
 }
 pub use scope_targets::ScopeTargetPort;

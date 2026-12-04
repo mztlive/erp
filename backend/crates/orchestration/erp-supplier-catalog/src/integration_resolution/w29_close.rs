@@ -17,15 +17,14 @@ use erp_workflow::{Error as WorkflowError, Result as WorkflowResult, WorkItemExt
 use mongodb::Database;
 use persistence_core::Executor;
 
-use super::map_service;
-use crate::wiring::errors::{Error, workflow as workflow_errors};
+use crate::errors::messages::work_item_responsibility as workflow_errors;
 
 // 把关闭原因整理成工作流可携带的 W29 关闭事实，不写库。
 // `reason_code` 为关闭原因码，`comment` 为可选说明。
 // `replacement_work_item_id` 为可选替代任务编号。
 // 返回关闭原因文本及替代任务编号。
 // 原因码或替代任务不被 `W29CloseDecision` 接受时返回校验错误。
-pub(super) fn prepare_w29_close(
+pub fn prepare_w29_close(
     reason_code: &str,
     comment: Option<&str>,
     replacement_work_item_id: Option<&str>,
@@ -38,7 +37,7 @@ pub(super) fn prepare_w29_close(
     })
 }
 
-pub(super) struct W29CloseInput<'a> {
+pub struct W29CloseInput<'a> {
     pub item: &'a WorkItem,
     pub decision: &'a W29CloseFact,
     pub evidence_reference: &'a str,
@@ -135,7 +134,7 @@ impl W29ClosePort for MongoW29Close<'_> {
 // `input` 为任务、关闭事实、证据、操作人、回执与关闭时间，`executor` 为调用方执行器。
 // 集成异常任务已关闭，或对账差异已写入关闭证据时无返回值。
 // 替代任务不存在或不匹配、对象不存在、任务类型与异常分类不一致、差异已有终态结论、证据无效、对象类型不是 W29，或读写失败时返回对应错误。
-pub(super) async fn persist_w29_close(
+pub async fn persist_w29_close(
     db: &Database,
     input: W29CloseInput<'_>,
     executor: &mut dyn Executor,
@@ -188,9 +187,8 @@ async fn close_error_task(
         Some(ResolutionType::Close),
         Some(evidence_reference.to_string()),
         closed_at,
-    )
-    .map_err(|error| map_service(Error::from(error)))?;
-    task.record_completed_by(actor_id.to_string()).map_err(|error| map_service(Error::from(error)))?;
+    )?;
+    task.record_completed_by(actor_id.to_string())?;
     port.persist_task(&mut task, executor).await?;
     Ok(())
 }
@@ -210,8 +208,7 @@ async fn close_difference(
         return Err(workflow_errors::reconciliation_difference_closed());
     }
     let resolution_no =
-        W29CloseDecision::next_resolution_no(latest.as_ref().map(|resolution| resolution.resolution_no))
-            .map_err(|error| map_service(Error::from(error)))?;
+        W29CloseDecision::next_resolution_no(latest.as_ref().map(|resolution| resolution.resolution_no))?;
     let resolution_id_digest = CommandFingerprint::from_parts([receipt_id.to_string()]);
     let resolution = ReconciliationDifferenceResolution::new_close_evidence(
         ReconciliationDifferenceResolutionId::new(format!("w29-close-{}", resolution_id_digest.digest_hex())),
@@ -222,11 +219,10 @@ async fn close_difference(
         } else {
             ResolutionAction::CloseMisrouted
         },
-        W29EvidenceReference::parse(evidence_reference).map_err(|error| map_service(Error::from(error)))?,
+        W29EvidenceReference::parse(evidence_reference)?,
         actor_id.to_string(),
         closed_at,
-    )
-    .map_err(|error| map_service(Error::from(error)))?;
+    )?;
     port.persist_resolution(&resolution, executor).await?;
     Ok(())
 }

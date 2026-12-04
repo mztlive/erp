@@ -430,3 +430,35 @@ impl ObjectFactPort for FailClosedObjectFactPort {
         Err(crate::error::Error::Internal(crate::error::messages::ports::CLOSE_FAILED.to_string()))
     }
 }
+
+/// 供应商申请的有效提交须来自唯一的申请来源。
+pub fn merge_portal_versions(
+    target: &mut Option<WorkItemSubjectVersions>,
+    versions: Vec<String>,
+) -> Result<()> {
+    if versions.is_empty() {
+        return Ok(());
+    }
+    let versions = WorkItemSubjectVersions::constrained(versions)?;
+    if target.is_some() {
+        return Err(crate::error::messages::work_item::ambiguous_portal_subject());
+    }
+    *target = Some(versions);
+    Ok(())
+}
+
+#[cfg(test)]
+mod portal_version_tests {
+    use super::*;
+
+    #[test]
+    fn portal_subject_requires_submissions_from_exactly_one_source() {
+        let mut result = None;
+        merge_portal_versions(&mut result, Vec::new()).unwrap();
+        assert!(result.is_none());
+        merge_portal_versions(&mut result, vec!["offering:1".into(), "offering:2".into()]).unwrap();
+        assert!(result.as_ref().unwrap().accepts("offering:1"));
+        assert!(!result.as_ref().unwrap().accepts("cooperation:1"));
+        assert!(merge_portal_versions(&mut result, vec!["cooperation:1".into()]).is_err());
+    }
+}
