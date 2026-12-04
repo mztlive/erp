@@ -504,7 +504,6 @@ fn submission_fingerprint(
                     crate::errors::messages::supplier_catalog_adoption::submission_fingerprint_conflict,
                 )?
                 .fingerprint()
-                .map_err(Error::from)
         })
         .collect::<Result<Vec<_>>>()?;
     let payload = serde_json::to_vec(&(id, request.preview_version, &request.item_ids, fingerprints))

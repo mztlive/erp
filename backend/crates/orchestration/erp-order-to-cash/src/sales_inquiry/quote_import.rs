@@ -118,7 +118,7 @@ impl SalesInquiryProcess {
                 .suppliers
                 .require_with(actor, &supplier::DETAIL, row.quote.supplier_id.as_ref(), executor)
                 .await
-                .map_err(|error| row_error(&row.source, error.into()))?;
+                .map_err(|error| row_error(&row.source, error))?;
             self.append_resolved_quote(actor, inquiry, quote, executor)
                 .await
                 .map_err(|error| row_error(&row.source, error))?;

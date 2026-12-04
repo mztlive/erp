@@ -4,6 +4,8 @@
       "name": "erp-app",
       "deps": [
         { "name": "erp-read-inventory", "kind": "normal" },
+        { "name": "erp-party", "kind": "normal" },
+        { "name": "erp-workflow", "kind": "build", "rename": "workflow" },
         { "name": "erp-order-to-cash", "kind": "build" },
         { "name": "erp-connector-jd-vop", "kind": "dev", "rename": "supplier_api" }
       ]
@@ -19,6 +21,8 @@
     { "name": "erp-read-inventory", "deps": [] },
     { "name": "erp-order-to-cash", "deps": [] },
     { "name": "erp-connector-jd-vop", "deps": [] },
-    { "name": "erp-sales", "deps": [] }
+    { "name": "erp-sales", "deps": [] },
+    { "name": "erp-party", "deps": [] },
+    { "name": "erp-workflow", "deps": [] }
   ]
 }

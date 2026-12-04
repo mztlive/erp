@@ -52,8 +52,7 @@ pub async fn mark_all_read(
 fn http_error(error: NotificationError) -> Error {
     match error {
         NotificationError::NotFound => Error::notification_missing(),
-        NotificationError::Invalid(message) => Error::BadRequest(message.into()),
-        other => Error::Internal(other.to_string()),
+        other => other.into(),
     }
 }
 

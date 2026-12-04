@@ -16,7 +16,7 @@ use mongodb::Database;
 use parents::ApprovalParents;
 use persistence_core::Executor;
 
-use crate::errors::map_workflow_error;
+use crate::errors::workflow_port_error;
 use crate::{Error, Result};
 
 // 管理访问必须覆盖完整来源对象；缺失来源和未接入类型一律拒绝。
@@ -38,7 +38,7 @@ pub(super) async fn readable(
         else {
             return Ok(false);
         };
-        return Ok(erp_workflow::authorization::approval_management::order_readable(
+        return erp_workflow::authorization::approval_management::order_readable(
             authorization,
             actor,
             order_kind,
@@ -46,7 +46,7 @@ pub(super) async fn readable(
             executor,
         )
         .await
-        .map_err(|error| map_workflow_error(error.into()))?);
+        .map_err(workflow_port_error);
     }
     if kind == DocumentType::StockAdjustment {
         return stock_readable(db, authorization, actor, id, executor).await;
@@ -80,7 +80,6 @@ async fn stock_readable(
 ) -> Result<bool> {
     match erp_inventory::service::inventory::readable_stock_adjustment(db, authorization, actor, id, executor)
         .await
-        .map_err(Error::from)
     {
         Ok(_) => Ok(true),
         Err(Error::Forbidden(_) | Error::NotFound(_)) => Ok(false),

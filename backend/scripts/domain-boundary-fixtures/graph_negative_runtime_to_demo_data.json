@@ -1,0 +1,6 @@
+{
+  "packages": [
+    { "name": "erp-runtime", "deps": [{ "name": "erp-demo-data", "kind": "normal" }] },
+    { "name": "erp-demo-data", "deps": [] }
+  ]
+}

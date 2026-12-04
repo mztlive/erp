@@ -152,7 +152,6 @@ impl CatalogWorkItems for WorkItemService {
                 executor,
             )
             .await
-            .map_err(Into::into)
     }
 
     async fn ensure_domain_decision_access(

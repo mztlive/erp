@@ -11,7 +11,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use crate::execution::persist_log;
-use crate::{AuditActorLogs, AuditLog, AuditLogData, Error, Result, prepare_business_log};
+use crate::{AuditActorLogs, AuditLog, AuditLogData, Result, prepare_business_log};
 
 /// 装配身份域的审计 Port，写入时复用调用方的事务执行器。
 pub fn identity_audit(db: Database) -> Arc<dyn IdentityAuditPort> {
@@ -37,7 +37,7 @@ impl IdentityAuditPort for MongoIdentityAudit {
         resource_type: &str,
         resource_id: String,
     ) -> erp_identity::Result<PreparedResourceAudit> {
-        let log = actor.resource_log(action, resource_type, resource_id).map_err(map_audit_error)?;
+        let log = actor.resource_log(action, resource_type, resource_id)?;
         Ok(from_log(&log))
     }
 
@@ -46,8 +46,8 @@ impl IdentityAuditPort for MongoIdentityAudit {
         audit: &PreparedResourceAudit,
         executor: &mut dyn Executor,
     ) -> erp_identity::Result<()> {
-        let log = to_log(audit).map_err(map_audit_error)?;
-        persist_log(&self.db, &log, executor).await.map_err(map_audit_error)?;
+        let log = to_log(audit)?;
+        persist_log(&self.db, &log, executor).await?;
         Ok(())
     }
 }
@@ -96,25 +96,6 @@ fn to_log(audit: &PreparedResourceAudit) -> Result<AuditLog> {
         .with_actor_name_snapshot(context.actor_name_snapshot)?
         .with_request_id(context.request_id)?
         .with_event_sequence(context.event_sequence.get())
-}
-
-fn map_audit_error(error: Error) -> erp_identity::Error {
-    use erp_identity::Error as IdentityError;
-    match error {
-        Error::Internal(payload) => IdentityError::Internal(payload),
-        Error::NotFound(payload) => IdentityError::NotFound(payload),
-        Error::ValidationError(payload) => IdentityError::ValidationError(payload),
-        Error::InvalidInput(payload) => IdentityError::InvalidInput(payload),
-        Error::BusinessLogicError(payload) => IdentityError::BusinessLogicError(payload),
-        Error::ConflictError(payload) => IdentityError::ConflictError(payload),
-        Error::ReceiptDuplicate(payload) => IdentityError::ReceiptDuplicate(payload),
-        Error::TransientTransaction(payload) => IdentityError::TransientTransaction(payload),
-        Error::Forbidden(payload) => IdentityError::Forbidden(payload),
-        Error::Unauthenticated(payload) => IdentityError::Unauthenticated(payload),
-        Error::Logic(payload) => IdentityError::Logic(payload),
-        Error::OutcomeUnknown(payload) => IdentityError::OutcomeUnknown(payload),
-        Error::RepositoryError(payload) => IdentityError::RepositoryError(payload),
-    }
 }
 
 #[cfg(test)]
@@ -204,35 +185,5 @@ mod tests {
             .unwrap();
         let prepared = from_log(&log).with_actor_name_snapshot(Some("unsafe\nname".into()));
         assert!(to_log(&prepared).is_err());
-    }
-
-    #[test]
-    fn audit_error_mapping_preserves_typed_transaction_sources() {
-        let duplicate =
-            map_audit_error(Error::ReceiptDuplicate(persistence_core::Error::OptimisticLockingError));
-        assert!(matches!(
-            duplicate,
-            erp_identity::Error::ReceiptDuplicate(persistence_core::Error::OptimisticLockingError)
-        ));
-        let transient =
-            map_audit_error(Error::TransientTransaction(persistence_core::Error::OptimisticLockingError));
-        assert!(matches!(
-            transient,
-            erp_identity::Error::TransientTransaction(persistence_core::Error::OptimisticLockingError)
-        ));
-        let unknown = map_audit_error(Error::OutcomeUnknown(persistence_core::Error::OptimisticLockingError));
-        assert!(matches!(
-            unknown,
-            erp_identity::Error::OutcomeUnknown(persistence_core::Error::OptimisticLockingError)
-        ));
-        let repository =
-            map_audit_error(Error::RepositoryError(persistence_core::Error::OptimisticLockingError));
-        assert!(matches!(
-            repository,
-            erp_identity::Error::RepositoryError(persistence_core::Error::OptimisticLockingError)
-        ));
-        assert!(
-            matches!(map_audit_error(Error::Forbidden("original".into())), erp_identity::Error::Forbidden(message) if message == "original")
-        );
     }
 }

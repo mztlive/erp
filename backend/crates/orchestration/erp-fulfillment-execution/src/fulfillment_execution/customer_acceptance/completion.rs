@@ -253,7 +253,7 @@ async fn wake_customer_receipts(
         .acceptance_lines_by_acceptance_ids(&[CustomerAcceptanceId::new(&acceptance.base.id)], executor)
         .await?;
     let sales_line_ids = lines.iter().map(|line| line.sales_order_line_id.to_string()).collect::<Vec<_>>();
-    Ok(wake_sales_line_receipts(db, &sales_line_ids, executor).await?)
+    wake_sales_line_receipts(db, &sales_line_ids, executor).await
 }
 
 #[cfg(test)]

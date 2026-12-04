@@ -110,9 +110,7 @@ impl PurchaseOrderProcess {
             crate::errors::messages::procure_to_pay::purchase_order_submission_already_submitted()
         })?;
 
-        let binding = find_approval_binding(&self.db, command.purchase_order_id, executor)
-            .await
-            .map_err(Error::from)?;
+        let binding = find_approval_binding(&self.db, command.purchase_order_id, executor).await?;
         let binding = require_frozen_binding(binding.as_ref())?.clone();
 
         let draft_id =

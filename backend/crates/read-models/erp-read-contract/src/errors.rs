@@ -1,5 +1,9 @@
 use crate::Error;
 
+pub(crate) fn contract_detail_not_visible() -> Error {
+    Error::NotFound("合同不存在或无权查看".into())
+}
+
 pub(crate) fn contract_attachment_not_visible() -> Error {
     Error::NotFound("合同附件不存在或无权查看".into())
 }

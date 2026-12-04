@@ -50,7 +50,7 @@ impl SupplierPortalProcess {
             move |this, actor, executor| {
                 Box::pin(async move {
                     this.validate_availability_unit(&actor, &id, &input, executor).await?;
-                    Ok(PortalOfferingService::new(this.db)
+                    PortalOfferingService::new(this.db)
                         .update_availability_with_change(
                             &actor.supplier_id,
                             &actor.audit_actor(),
@@ -58,7 +58,7 @@ impl SupplierPortalProcess {
                             &input,
                             executor,
                         )
-                        .await?)
+                        .await
                 })
             },
         )

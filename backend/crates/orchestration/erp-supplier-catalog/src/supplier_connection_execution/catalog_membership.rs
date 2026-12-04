@@ -220,7 +220,7 @@ impl MembershipReconciliationPort for MembershipReconciliation<'_> {
         let connection = SupplierApiService::new(self.process.db.clone())
             .load_connection(&self.run.connection_id, &mut NoTransaction)
             .await
-            .map_err(|error| classify(error.into()))?;
+            .map_err(classify)?;
         verify_connection(&connection, self.run).map_err(classify)?;
         self.process.gateway.catalog_scope(&connection).await
     }

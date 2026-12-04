@@ -222,7 +222,7 @@ impl ReceivableProcess {
 // 草稿保存沿用已登记的新建/修改事件，不向审计写入表单原文。
 fn draft_audit(actor: &AuditActor, id: &str, existing_id: Option<&str>) -> Result<AuditLog> {
     let action = if existing_id.is_some() { "customer_receipt.update" } else { "customer_receipt.create" };
-    Ok(actor.clone().resource_log(action, "customer_receipt", id.to_owned())?)
+    actor.clone().resource_log(action, "customer_receipt", id.to_owned())
 }
 
 #[cfg(test)]

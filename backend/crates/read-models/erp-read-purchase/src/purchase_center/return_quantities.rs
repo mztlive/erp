@@ -29,5 +29,5 @@ pub(super) async fn returned_quantities_by_current_line(
                 warehouse_outbound: row.warehouse_outbound,
             })
             .collect::<Vec<_>>();
-    Ok(by_current_line(db, std::slice::from_ref(order), current_lines, &returned, executor).await?)
+    by_current_line(db, std::slice::from_ref(order), current_lines, &returned, executor).await
 }

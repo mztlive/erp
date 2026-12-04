@@ -93,6 +93,7 @@ members = [
   "crates/platform/entity-core",
   "crates/platform/entity-macros",
   "crates/platform/id-generator",
+  "crates/platform/erp-sensitive-data",
   "crates/platform/storage",
   # 测试支持
   "crates/testing/test-support",
@@ -184,6 +185,7 @@ bpm = { path = "crates/platform/bpm" }
 entity-core = { path = "crates/platform/entity-core" }
 entity-macros = { path = "crates/platform/entity-macros" }
 id-generator = { path = "crates/platform/id-generator" }
+erp-sensitive-data = { path = "crates/platform/erp-sensitive-data" }
 storage = { path = "crates/platform/storage" }
 # 测试支持
 test-support = { path = "crates/testing/test-support" }

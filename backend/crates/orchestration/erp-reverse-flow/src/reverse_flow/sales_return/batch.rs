@@ -344,11 +344,11 @@ fn batch_audit(
     case_id: String,
     sequence: u32,
 ) -> Result<AuditLog> {
-    Ok(actor
+    actor
         .clone()
         .resource_log(action, RESOURCE, case_id)?
         .with_command_id(Some(command.id().to_owned()))?
-        .with_event_sequence(sequence)?)
+        .with_event_sequence(sequence)
 }
 
 struct BatchDraft {

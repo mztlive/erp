@@ -10,7 +10,9 @@ use validator::Validate;
 
 use super::ContractService;
 use crate::dto::contract::{ContractDetailView, ContractSalesAccessRequest};
+use crate::entity::contract::Contract;
 use crate::error::{Error, Result};
+use crate::ports::ContractDetailProjection;
 use crate::repository::ContractExt;
 
 impl ContractService {
@@ -24,6 +26,7 @@ impl ContractService {
         id: &str,
         request: ContractSalesAccessRequest,
         actor: &AuditActor,
+        projection: impl ContractDetailProjection,
     ) -> Result<ContractDetailView> {
         request.validate()?;
 
@@ -33,21 +36,23 @@ impl ContractService {
         self.db
             .client()
             .with_transaction(move |executor| {
-                Box::pin(
-                    async move { service.sales_access_stage(&contract_id, request, &actor, executor).await },
-                )
+                Box::pin(async move {
+                    let contract =
+                        service.sales_access_stage(&contract_id, request, &actor, executor).await?;
+                    projection.project(contract, executor).await
+                })
             })
             .await
     }
 
-    // 在原快照执行固定共享授权，再读取版本、修改共享关系并生成命令回包。
+    // 在原快照执行固定共享授权，再读取版本并修改共享关系。
     async fn sales_access_stage(
         &self,
         id: &str,
         request: ContractSalesAccessRequest,
         actor: &AuditActor,
         executor: &mut dyn Executor,
-    ) -> Result<ContractDetailView> {
+    ) -> Result<Contract> {
         self.data_scope
             .authorization
             .require(actor, &internal::CONTRACT_SALES_ACCESS, AccessTarget::record(id)?, executor)
@@ -73,7 +78,7 @@ impl ContractService {
         self.db.contracts().update(&mut contract, executor).await?;
         persist_prepared(&self.db, &audit, executor).await?;
 
-        self.detail_view(contract, executor).await
+        Ok(contract)
     }
 }
 

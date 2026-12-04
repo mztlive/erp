@@ -59,7 +59,6 @@ pub(crate) mod contract {
     pub(crate) const ENTITY_NORMALIZE_REQUIRED_TEXT: &str = "负责销售账号过长";
     pub(crate) const INVOICING_REQUIRED: &str = "开票类型不能为空";
     pub(crate) const INVOICING_TOO_LONG: &str = "开票类型过长";
-    pub(crate) const LOAD_CONTRACT_DETAIL_CONTRACT_NOT_FOUND_OR_INACCESSIBLE: &str = "合同不存在或无权查看";
     pub(crate) const NEW_NORMALIZE_REQUIRED_TEXT: &str = "税点不能为空";
     pub(crate) const NORMALIZED_ORGANIZATION_INVALID: &str = "勾选包含下级组织时，请先选择一个组织";
     pub(crate) const PAYMENT_NAME_REQUIRED: &str = "付款条件名称不能为空";

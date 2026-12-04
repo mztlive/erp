@@ -42,7 +42,7 @@ impl From<ApplyError> for Error {
     fn from(error: ApplyError) -> Self {
         match error {
             ApplyError::DuplicateReceipt => super::idempotency::payload_conflict_error(),
-            ApplyError::VersionConflict => Error::concurrent_modification(),
+            ApplyError::VersionConflict => crate::error::concurrent_modification(),
             ApplyError::DomainActionFailed(message) | ApplyError::Invariant(message) => {
                 Error::BusinessLogicError(message)
             },

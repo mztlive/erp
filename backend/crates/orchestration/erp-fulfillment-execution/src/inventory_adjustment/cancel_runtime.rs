@@ -206,7 +206,7 @@ async fn replay_cancel_step(
         return Err(crate::errors::messages::inventory_adjustment::withdraw_record_conflict());
     }
     if !matches!(input.identity.classify(Some(&receipt)), ReceiptBranch::SamePayload(_)) {
-        return Err(payload_conflict_error().into());
+        return Err(payload_conflict_error());
     }
 
     let adjustment = db
@@ -234,7 +234,7 @@ async fn ensure_replay_terminal(
     }
     if let Some(receipt) = receipt {
         if !fact.matches_request(&input.id, &input.request, input.actor.id(), &input.reason) {
-            return Err(payload_conflict_error().into());
+            return Err(payload_conflict_error());
         }
         ensure_receipt(&fact, receipt)?;
     }

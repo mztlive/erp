@@ -177,7 +177,7 @@ impl ReturnsProcess {
         let id = submission.id.as_str();
         let actor = &submission.actor;
         let subject = receipt_reversal_subject_ref(id)?;
-        let binding = find_approval_binding(&self.db, id, executor).await.map_err(crate::Error::from)?;
+        let binding = find_approval_binding(&self.db, id, executor).await?;
         let binding = require_receipt_reversal_binding(binding.as_ref())?.clone();
 
         let now = Instant::now();

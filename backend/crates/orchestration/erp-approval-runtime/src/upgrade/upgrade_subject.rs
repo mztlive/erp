@@ -185,21 +185,15 @@ impl ApprovalUpgradeSubjects {
     }
 }
 
-// 生成审批绑定升级视图时，同名错误原样交给工作流；没有对应变体的流程错误收成内部错误。
-fn map_upgrade_error(error: Error) -> erp_workflow::Error {
+// 无法向审批绑定查询公开的命令错误继续按内部错误处理。
+fn upgrade_subject_error(error: Error) -> Error {
     match error {
-        Error::ValidationError(message) => erp_workflow::Error::ValidationError(message),
-        Error::InvalidInput(message) => erp_workflow::Error::InvalidInput(message),
-        Error::NotFound(message) => erp_workflow::Error::NotFound(message),
-        Error::BusinessLogicError(message) => erp_workflow::Error::BusinessLogicError(message),
-        Error::ConflictError(message) => erp_workflow::Error::ConflictError(message),
-        Error::Forbidden(message) => erp_workflow::Error::Forbidden(message),
-        Error::Unauthenticated(message) => erp_workflow::Error::Unauthenticated(message),
-        Error::Internal(message) => erp_workflow::Error::Internal(message),
-        Error::Logic(error) => erp_workflow::Error::Logic(error),
-        Error::OutcomeUnknown(error) => erp_workflow::Error::OutcomeUnknown(error),
-        Error::RepositoryError(error) => erp_workflow::Error::RepositoryError(error),
-        other => erp_workflow::Error::Internal(other.to_string()),
+        Error::ReceiptDuplicate(_)
+        | Error::TransientTransaction(_)
+        | Error::Rbac(_)
+        | Error::CommittedResultUnavailable(_)
+        | Error::Coded(_) => Error::Internal(error.to_string()),
+        other => other,
     }
 }
 
@@ -213,7 +207,7 @@ impl erp_workflow::UpgradeSubjectPort for ApprovalUpgradeSubjects {
     ) -> erp_workflow::Result<erp_workflow::ApprovalUpgradeSubjectFacts> {
         load_approval_upgrade_subject_facts(&self.db, document_type, document_id, executor)
             .await
-            .map_err(map_upgrade_error)
+            .map_err(upgrade_subject_error)
     }
 
     async fn ensure_initial_unsubmitted(
@@ -223,7 +217,7 @@ impl erp_workflow::UpgradeSubjectPort for ApprovalUpgradeSubjects {
     ) -> erp_workflow::Result<()> {
         ensure_initial_unsubmitted_approval_upgrade_subject(&self.db, facts, executor)
             .await
-            .map_err(map_upgrade_error)
+            .map_err(upgrade_subject_error)
     }
 }
 

@@ -186,7 +186,7 @@ impl ReturnsReadService {
             {
                 Ok(()) => return Ok(true),
                 Err(IdentityError::Forbidden(_)) => {},
-                Err(err) => return Err(err.into()),
+                Err(err) => return Err(err),
             }
         }
         if self.authorization.has_permission(actor, &sales_order_permissions::DETAIL, executor).await? {
@@ -215,7 +215,7 @@ impl ReturnsReadService {
                 {
                     Ok(()) => return Ok(true),
                     Err(IdentityError::Forbidden(_)) => {},
-                    Err(err) => return Err(err.into()),
+                    Err(err) => return Err(err),
                 }
             }
         }

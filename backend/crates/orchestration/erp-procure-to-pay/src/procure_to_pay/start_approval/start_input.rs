@@ -143,7 +143,7 @@ pub(crate) fn plan_purchase_approval_start(
 fn map_start_plan_error(error: bpm::engine::EngineError) -> Error {
     match error {
         bpm::engine::EngineError::InvalidCommand(message) => Error::ConflictError(message.to_string()),
-        other => Error::from(map_engine_error(other)),
+        other => map_engine_error(other),
     }
 }
 

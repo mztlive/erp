@@ -373,8 +373,7 @@ async fn persist_created_customer_refund(
         context: BindingRevalidationContext::new(organization_id, actor.id().to_string()),
     };
     let document =
-        new_registered_document(&refund.base.id, DocumentType::CustomerRefund, refund.refund_no.clone())
-            .map_err(crate::Error::from)?;
+        new_registered_document(&refund.base.id, DocumentType::CustomerRefund, refund.refund_no.clone())?;
     let audit =
         actor.clone().resource_log("customer_refund.create", "customer_refund", refund.base.id.clone())?;
 

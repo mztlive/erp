@@ -38,8 +38,8 @@ impl ContractCreationPort for CreationFacts {
             model: None,
             as_of: Instant::now(),
         };
-        let ids = ResourceTargets::new(&[customer_id]).map_err(Error::from)?;
-        let mut rows = self.0.load(&context, &ids, executor).await.map_err(Error::from)?;
+        let ids = ResourceTargets::new(&[customer_id])?;
+        let mut rows = self.0.load(&context, &ids, executor).await?;
         if rows.len() != 1 || rows[0].resource != "customer" || rows[0].id != customer_id {
             return Err(Error::NotFound(
                 crate::error::messages::authorization::CUSTOMER_NOT_FOUND_OR_INACCESSIBLE.into(),

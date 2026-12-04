@@ -35,13 +35,10 @@ struct MongoCreated<'a> {
 impl CommitPort for MongoCreated<'_> {
     type Output = ();
     async fn domain(&mut self, executor: &mut dyn Executor) -> Result<Self::Output> {
-        SupplierOfferingService::new(self.db.clone())
-            .persist_created(self.prepared, executor)
-            .await
-            .map_err(Into::into)
+        SupplierOfferingService::new(self.db.clone()).persist_created(self.prepared, executor).await
     }
     async fn audit(&mut self, executor: &mut dyn Executor) -> Result<()> {
-        persist_log(self.db, self.audit, executor).await.map_err(Into::into)
+        persist_log(self.db, self.audit, executor).await
     }
 }
 // 提交新建供给的领域事实与原审计，复用传入的同一事务执行器。
@@ -68,13 +65,10 @@ struct MongoRevised<'a> {
 impl CommitPort for MongoRevised<'_> {
     type Output = ReviseSupplierOfferingResult;
     async fn domain(&mut self, executor: &mut dyn Executor) -> Result<Self::Output> {
-        SupplierOfferingService::new(self.db.clone())
-            .persist_revised(self.prepared, executor)
-            .await
-            .map_err(Into::into)
+        SupplierOfferingService::new(self.db.clone()).persist_revised(self.prepared, executor).await
     }
     async fn audit(&mut self, executor: &mut dyn Executor) -> Result<()> {
-        persist_log(self.db, self.audit, executor).await.map_err(Into::into)
+        persist_log(self.db, self.audit, executor).await
     }
 }
 // 提交供给修订的领域事实与原审计，复用传入的同一事务执行器。
@@ -101,13 +95,10 @@ struct MongoAvailability<'a> {
 impl CommitPort for MongoAvailability<'_> {
     type Output = UpdateSupplierOfferingAvailabilityResult;
     async fn domain(&mut self, executor: &mut dyn Executor) -> Result<Self::Output> {
-        SupplierOfferingService::new(self.db.clone())
-            .persist_availability(self.prepared, executor)
-            .await
-            .map_err(Into::into)
+        SupplierOfferingService::new(self.db.clone()).persist_availability(self.prepared, executor).await
     }
     async fn audit(&mut self, executor: &mut dyn Executor) -> Result<()> {
-        persist_log(self.db, self.audit, executor).await.map_err(Into::into)
+        persist_log(self.db, self.audit, executor).await
     }
 }
 // 提交可供状态的领域事实与原审计，复用传入的同一事务执行器。

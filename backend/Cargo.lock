@@ -1251,10 +1251,9 @@ dependencies = [
  "erp-audit",
  "erp-identity",
  "erp-notification",
- "erp-party",
  "erp-runtime-ports",
+ "erp-sensitive-data",
  "erp-support",
- "erp-workflow",
  "mongodb",
  "serde",
  "storage",
@@ -2292,6 +2291,7 @@ dependencies = [
  "entity-core",
  "entity-macros",
  "erp-core",
+ "erp-query-error",
  "mongodb",
  "persistence-core",
  "serde",
@@ -2351,10 +2351,8 @@ dependencies = [
 name = "erp-party"
 version = "0.1.0"
 dependencies = [
- "aes-gcm",
  "application-core",
  "async-trait",
- "base64 0.23.1",
  "entity-core",
  "entity-macros",
  "erp-audit",
@@ -2362,14 +2360,13 @@ dependencies = [
  "erp-identity",
  "erp-permissions",
  "erp-query-error",
- "hmac 0.13.0",
+ "erp-sensitive-data",
  "id-generator",
  "mongodb",
  "persistence-core",
  "regex",
  "serde",
  "serde_json",
- "sha2 0.11.3",
  "thiserror",
  "tokio",
  "tracing",
@@ -3016,7 +3013,6 @@ dependencies = [
  "erp-catalog",
  "erp-contract",
  "erp-customer",
- "erp-demo-data",
  "erp-finance",
  "erp-flow-wiring",
  "erp-fulfillment",
@@ -3092,6 +3088,20 @@ dependencies = [
  "tracing",
  "uuid",
  "validator",
+]
+
+[[package]]
+name = "erp-sensitive-data"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "base64 0.23.1",
+ "erp-query-error",
+ "hmac 0.13.0",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tracing",
 ]
 
 [[package]]

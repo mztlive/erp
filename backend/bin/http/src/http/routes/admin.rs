@@ -1,5 +1,8 @@
+use std::sync::Arc;
+
 use axum::routing::{delete, get, post, put};
 use axum::{Router, middleware};
+use erp_http_approvals::ApprovalRuntimeService;
 use erp_permissions as permissions;
 use erp_resource_grants::ResourceGrantRuntime;
 
@@ -9,14 +12,18 @@ use crate::http::routes::{party, permission_route};
 use crate::http::state::HttpState;
 
 /// 把各领域路由合并到 `/admin` 并统一验证后台 JWT。路由权限标记供目录生成，操作与对象访问仍由业务用例授权。
-pub fn routes(state: HttpState, resource_grants: ResourceGrantRuntime) -> Router<HttpState> {
+pub fn routes(
+    state: HttpState,
+    resource_grants: ResourceGrantRuntime,
+    approval_runtime: Arc<ApprovalRuntimeService>,
+) -> Router<HttpState> {
     Router::new()
         .merge(account_routes())
         .merge(role_routes())
         .merge(audit_log_routes())
         .merge(procurement_responsibility_routes())
         .merge(erp_http_platform::access_control_routes(resource_grants))
-        .merge(erp_http_approvals::approval_instance_routes())
+        .merge(erp_http_approvals::approval_instance_routes(approval_runtime))
         .merge(erp_http_platform::bulk_job_routes())
         .merge(erp_http_commerce::catalog_routes())
         .merge(erp_http_commerce::contract_routes())

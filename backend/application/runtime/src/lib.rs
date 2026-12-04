@@ -7,14 +7,15 @@ mod telemetry;
 use std::sync::Arc;
 
 use config::{Config, S3Config, SafeConfig};
-use erp_app::{Application, ApplicationApproval, ApplicationAuthorization};
+use erp_app::{Application, ApplicationAuthorization, ApplicationSupport};
 use erp_approval_dispatch::LiveApprovalActions;
 use erp_approval_runtime::startup::{ApprovalServices, build};
 use erp_audit::shared_rbac_service;
 use erp_flow_wiring::return_finance;
 use erp_resource_grants::ResourceGrantRuntime;
 use erp_supplier_wiring::SupplierWiring;
-use erp_workflow::ApprovalDomainActionPort;
+use erp_workflow::service::document_registry::support_documents::MongoBusinessDocument;
+use erp_workflow::{ApprovalDomainActionPort, ApprovalNotificationOutboxPort, ApprovalRuntimeService};
 use mongodb::Database;
 pub use shutdown::{drain, shutdown_signal};
 use storage::{S3Storage, S3StorageConfig};
@@ -24,6 +25,14 @@ use tracing::{info, warn};
 
 /// 进程启动和退出错误。
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+/// 由进程入口注入实际消费者的业务服务。
+pub struct ProcessServices {
+    pub suppliers: SupplierWiring,
+    pub resource_grants: ResourceGrantRuntime,
+    pub approval_runtime: Arc<ApprovalRuntimeService>,
+    pub approval_outbox: Arc<ApprovalNotificationOutboxPort>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct DbConfigKey {
@@ -97,10 +106,8 @@ fn approval(
     db: Database,
     authorization: &ApplicationAuthorization,
     actions: Arc<dyn ApprovalDomainActionPort>,
-) -> ApplicationApproval {
-    let ApprovalServices { runtime, outbox, notifications } =
-        build(db, authorization.rbac.clone(), authorization.authorization.clone(), actions);
-    ApplicationApproval { approval_runtime_service: runtime, approval_outbox: outbox, notifications }
+) -> ApprovalServices {
+    build(db, authorization.rbac.clone(), authorization.authorization.clone(), actions)
 }
 
 /// 为路由单元测试组装完整授权和失败关闭的跨域写入端口。
@@ -109,30 +116,30 @@ pub fn assemble_fail_closed(
     db: Database,
     config: SafeConfig,
     storage: S3Storage,
-) -> Result<(Application, ResourceGrantRuntime)> {
-    use erp_app::ExternalConnectorReadiness;
+) -> Result<(Application, ProcessServices)> {
     use erp_runtime_ports::FailClosedReturnFinance;
     use erp_workflow::FailClosedApprovalActionPort;
 
     let (authorization, resource_grants) = authorization(db.clone())?;
-    let approval = approval(db.clone(), &authorization, Arc::new(FailClosedApprovalActionPort));
+    let suppliers = SupplierWiring::fail_closed();
+    let ApprovalServices { runtime: approval_runtime, outbox: approval_outbox, notifications } =
+        approval(db.clone(), &authorization, Arc::new(FailClosedApprovalActionPort));
+    let support =
+        ApplicationSupport { business_documents: MongoBusinessDocument::shared(db.clone()), notifications };
     let application = Application::new_with_connectors(
         db,
         config,
         storage,
-        ExternalConnectorReadiness::FAIL_CLOSED,
-        approval,
+        suppliers.readiness(),
+        support,
         Arc::new(FailClosedReturnFinance),
         authorization,
     );
-    Ok((application, resource_grants))
+    Ok((application, ProcessServices { suppliers, resource_grants, approval_runtime, approval_outbox }))
 }
 
 /// 连接共享资源，验证事务支持并建立各领域索引。
-pub async fn connect(
-    cfg: SafeConfig,
-    config: &Config,
-) -> Result<(Application, SupplierWiring, ResourceGrantRuntime)> {
+pub async fn connect(cfg: SafeConfig, config: &Config) -> Result<(Application, ProcessServices)> {
     let storage = build_storage(&config.s3)?;
     let (_, db) = persistence_core::connect(&config.database.uri, &config.database.db_name).await?;
     let suppliers = SupplierWiring::from_database(config, db.clone())?;
@@ -142,20 +149,23 @@ pub async fn connect(
         authorization.rbac.clone(),
         authorization.authorization.clone(),
     );
-    let approval = approval(db.clone(), &authorization, actions);
+    let ApprovalServices { runtime: approval_runtime, outbox: approval_outbox, notifications } =
+        approval(db.clone(), &authorization, actions);
+    let support =
+        ApplicationSupport { business_documents: MongoBusinessDocument::shared(db.clone()), notifications };
     let state = Application::new_with_connectors(
         db.clone(),
         cfg,
         storage,
         suppliers.readiness(),
-        approval,
+        support,
         return_finance(db),
         authorization,
     );
     persistence_core::ensure_transaction_support(&state.db()).await?;
     crate::indexes::ensure_indexes(&state.db()).await?;
     ensure_registered_approval_policies()?;
-    Ok((state, suppliers, resource_grants))
+    Ok((state, ProcessServices { suppliers, resource_grants, approval_runtime, approval_outbox }))
 }
 
 /// 预热存储并监听配置，进程服务结束时停止监听。

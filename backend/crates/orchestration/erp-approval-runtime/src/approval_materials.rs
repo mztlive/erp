@@ -36,7 +36,7 @@ impl ApprovalMaterialTarget<'_> {
             if self.source_revision_id.is_some() {
                 return Err(crate::errors::messages::approval_materials::staff_submission_restricted());
             }
-            return Ok(runtime.copy_material_reference(actor, id, self.file_id).await?);
+            return runtime.copy_material_reference(actor, id, self.file_id).await;
         }
 
         match self.source_revision_id {

@@ -264,7 +264,7 @@ fn ensure_expected_version(label: &str, expected: u64, actual: u64) -> Result<()
     if expected == actual {
         return Ok(());
     }
-    Err(Error::version_conflict(label))
+    Err(crate::error::version_conflict(label))
 }
 
 // CAS 未应用时失败关闭。

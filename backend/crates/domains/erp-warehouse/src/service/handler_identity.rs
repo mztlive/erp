@@ -82,7 +82,7 @@ impl MongoWarehouseIdentity {
         {
             Ok(()) => Ok(true),
             Err(IdentityError::Forbidden(_)) => Ok(false),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(error),
         }
     }
 }

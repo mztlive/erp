@@ -21,7 +21,7 @@ pub async fn product_brand_create_with_assets(
     actor: AuditActor,
 ) -> Result<ProductBrandView> {
     let pending = prepare_attachments(asset_requests, &actor)?;
-    service.product_brand_create_with_assets(req, pending, &actor).await.map_err(Into::into)
+    service.product_brand_create_with_assets(req, pending, &actor).await
 }
 
 /// 编辑指定品牌时，用已装配审计与文件资产 Port 的商品服务，将可选标志登记与品牌变更一同提交。
@@ -34,7 +34,7 @@ pub async fn product_brand_update_with_assets(
     actor: AuditActor,
 ) -> Result<ProductBrandView> {
     let pending = prepare_attachments(asset_requests, &actor)?;
-    service.product_brand_update_with_assets(&id, req, pending, &actor).await.map_err(Into::into)
+    service.product_brand_update_with_assets(&id, req, pending, &actor).await
 }
 
 /// 新增商品时，用已装配数据范围、审计与文件资产 Port 的商品服务，将已上传媒体的登记与商品一同提交。
@@ -46,7 +46,7 @@ pub async fn product_create_with_assets(
     actor: AuditActor,
 ) -> Result<ProductView> {
     let pending = prepare_attachments(asset_requests, &actor)?;
-    service.product_create_with_assets(req, pending, &actor).await.map_err(Into::into)
+    service.product_create_with_assets(req, pending, &actor).await
 }
 
 /// 编辑指定商品时，用已装配数据范围、审计与文件资产 Port 的商品服务，将已上传媒体的登记与修订一同提交。
@@ -59,7 +59,7 @@ pub async fn product_update_with_assets(
     actor: AuditActor,
 ) -> Result<ProductView> {
     let pending = prepare_attachments(asset_requests, &actor)?;
-    service.product_update_with_assets(&id, req, pending, &actor).await.map_err(Into::into)
+    service.product_update_with_assets(&id, req, pending, &actor).await
 }
 
 fn prepare_attachments(

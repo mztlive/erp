@@ -66,7 +66,7 @@ impl PurchasePaymentRequestReadService {
         match self.rbac.require(actor, permission, AccessTarget::record(&request.base.id)?, executor).await {
             Ok(()) => Ok(true),
             Err(IdentityError::Forbidden(_) | IdentityError::NotFound(_)) => Ok(false),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(error),
         }
     }
 }

@@ -95,7 +95,7 @@ pub async fn create_delivery_template(
             }
 
             let service = DeliveryTemplateService::new(db.clone());
-            Ok(service.create(id, supplier, content, actor.id(), executor).await?)
+            service.create(id, supplier, content, actor.id(), executor).await
         })
     })
     .await?;
@@ -133,7 +133,7 @@ pub async fn update_delivery_template(
                 .require(&actor, &internal::DELIVERY_TEMPLATE_WRITE, AccessTarget::Operation, executor)
                 .await?;
             let service = DeliveryTemplateService::new(db.clone());
-            Ok(service.update(&id, expected_version, content, actor.id(), executor).await?)
+            service.update(&id, expected_version, content, actor.id(), executor).await
         })
     })
     .await?;

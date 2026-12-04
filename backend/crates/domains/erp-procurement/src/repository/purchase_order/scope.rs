@@ -9,6 +9,7 @@ use mongodb::options::FindOptions;
 use persistence_core::{Executor, QueryFilter, aggregate};
 
 use super::PURCHASE_ORDERS;
+use crate::error::authorization_failure;
 
 /// 当前读取阶段的完整统一授权凭证。
 #[derive(Clone)]
@@ -57,8 +58,7 @@ impl PurchaseReadScope {
             return Err(crate::error::messages::purchase_order::procurement_query_mismatch());
         }
 
-        self.access.ensure_current(executor)?;
-        Ok(())
+        self.access.ensure_current(executor).map_err(authorization_failure)
     }
 
     /// 在读取用例交付结果前复验本次实际授权依赖。
@@ -68,7 +68,7 @@ impl PurchaseReadScope {
     /// executor 为查询时的原执行器。
     pub async fn validate(&self, executor: &mut dyn Executor) -> crate::Result<()> {
         self.ensure_current(executor)?;
-        self.authorization.validate(&self.access, executor).await.map_err(Into::into)
+        self.authorization.validate(&self.access, executor).await.map_err(authorization_failure)
     }
 
     /// 将业务筛选放在完整授权阶段之前。

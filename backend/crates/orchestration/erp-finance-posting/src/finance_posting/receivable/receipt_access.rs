@@ -18,9 +18,9 @@ pub(super) async fn require_receipt_owner(
     id: &str,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    Ok(authorization
+    authorization
         .require(actor, &receivable::CUSTOMER_RECEIPT_SUBMIT, AccessTarget::record(id)?, executor)
-        .await?)
+        .await
 }
 
 // 先重验账号与提交操作资格，再读取完整回款来源；全程使用同一执行器。账号、提交权限和完整资金来源资格都通过时无返回值。

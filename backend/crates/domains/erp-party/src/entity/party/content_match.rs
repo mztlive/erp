@@ -10,36 +10,7 @@ use super::party_address::{AddressType, PartyAddress};
 use super::party_bank_account::PartyBankAccount;
 use super::party_contact::PartyContact;
 
-/// 调用方预计算的查询指纹（HMAC 十六进制结果）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct QueryFingerprint(String);
-
-impl QueryFingerprint {
-    /// 包装已经由 Service/crypto port 算好的查询指纹。
-    ///
-    /// 本方法不持有密钥、不计算 HMAC、不接受敏感明文。
-    ///
-    /// # 参数
-    /// * `hex` - 预计算的指纹字符串
-    ///
-    /// 返回可供实体比较的强类型指纹。
-    ///
-    /// 失败条件：无。指纹格式由计算方保证。
-    ///
-    /// 不得在此计算 HMAC 或接收密钥。
-    pub fn from_precomputed(hex: impl Into<String>) -> Self {
-        Self(hex.into())
-    }
-
-    /// 返回指纹字符串。
-    ///
-    /// 返回预计算指纹的借用。
-    ///
-    /// 指纹不是明文，但仍不得写入日志以外的敏感上下文。
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
+pub use erp_sensitive_data::QueryFingerprint;
 
 /// 敏感字段相对既有事实的比较方式。
 #[derive(Debug, Clone, PartialEq, Eq)]

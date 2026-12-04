@@ -19,8 +19,7 @@ use erp_import_wiring::{
 use erp_order_to_cash::background::SalesSelectionTaskAdapter;
 use erp_order_to_cash::sales_selection::SalesSelectionProcess;
 use erp_order_to_cash::wiring::sales_services;
-use erp_resource_grants::ResourceGrantRuntime;
-use erp_runtime::Result;
+use erp_runtime::{ProcessServices, Result};
 use erp_supplier_catalog::background::{
     DeliveryCoverageRefreshAdapter, SellableProjectionRefreshAdapter, SupplierCatalogAdoptionTaskAdapter,
     SupplierCatalogTaskAdapter,
@@ -29,7 +28,7 @@ use erp_supplier_catalog::delivery_coverage_refresh::DeliveryCoverageRefreshProc
 use erp_supplier_catalog::sellable_projection_refresh::SellableProjectionRefresher;
 use erp_supplier_catalog::source_media::SourceMediaWorker;
 use erp_supplier_catalog::supplier_connection_execution::CatalogTaskControl;
-use erp_supplier_wiring::{SupplierServices, SupplierWiring};
+use erp_supplier_wiring::SupplierServices;
 pub use server::run;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -52,11 +51,8 @@ impl Workers {
     // 先完成所有可失败装配，再启动任何循环。
     // 进程唯一的常驻执行器集合。
     // 依赖装配或旧调度回执恢复失败时拒绝启动。
-    pub(crate) async fn start(
-        state: Application,
-        suppliers: SupplierWiring,
-        resource_grants: ResourceGrantRuntime,
-    ) -> Result<Self> {
+    pub(crate) async fn start(state: Application, services: ProcessServices) -> Result<Self> {
+        let ProcessServices { suppliers, resource_grants, approval_outbox, .. } = services;
         let config = state.config_snapshot().xxl_job.ok_or(crate::errors::SCHEDULER_CONFIGURATION_MISSING)?;
         let catalog = CatalogTaskControl::default();
         let supplier_services = suppliers.services(&state);
@@ -106,7 +102,7 @@ impl Workers {
         )));
         tasks.push(tokio::spawn(data_transfer::run(state.clone(), receive)));
         let orders = supplier_orders::spawn(state.clone(), suppliers);
-        let outbox = ApprovalOutboxWorker::start(state.approval_outbox_port());
+        let outbox = ApprovalOutboxWorker::start(approval_outbox);
         Ok(Self { stop, tasks, catalog, orders, outbox, xxl })
     }
 

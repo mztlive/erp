@@ -58,10 +58,6 @@ pub(crate) mod party {
 
     pub(crate) const BASE_IS_DELETED_IS_ACTIVE_INVALID: &str =
         "已有主体不可复用，请先核对其启停状态和主体类型";
-    pub(crate) fn claims_expires_at_now_invalid() -> Error {
-        Error::ValidationError("查看敏感资料的授权已失效，请刷新页面后重新申请查看".into())
-    }
-
     pub(crate) const CLOSE_DATE_DISALLOWED: &str = "关闭日期不能早于生效开始日期";
     pub(crate) const COLLECTION_ACCOUNT_INVALID: &str = "主体存在多个当前默认收款账户，请先修复主数据";
     pub(crate) const COMPANY_DETAIL_SNAPSHOT_NOT_FOUND: &str = "主体不存在";
@@ -72,28 +68,8 @@ pub(crate) mod party {
     pub(crate) const CONTACT_REQUIRED: &str = "联系人姓名不能为空";
     pub(crate) const CONTACT_TOO_LONG: &str = "联系人姓名过长";
     pub(crate) const CURRENT_REVISION_NAME_MISSING: &str = "该往来主体缺少当前名称资料，请联系管理员核对档案";
-    pub(crate) fn data_failed() -> Error {
-        Error::Internal("敏感数据加密初始化失败".into())
-    }
-
-    pub(crate) fn data_generate_failed() -> Error {
-        Error::Internal("敏感数据随机数生成失败".into())
-    }
-
-    pub(crate) fn decrypt_data_failed() -> Error {
-        Error::Internal("敏感数据解密初始化失败".into())
-    }
-
-    pub(crate) fn encrypt_data_failed() -> Error {
-        Error::Internal("敏感数据加密失败".into())
-    }
-
     pub(crate) const END_DATE_REQUIRED: &str = "生效结束日期必须晚于生效开始日期";
     pub(crate) const ENSURE_PARTY_INVALID: &str = "资料事实不属于指定主体";
-    pub(crate) fn field_token_failed() -> Error {
-        Error::Internal("敏感字段令牌序列化失败".into())
-    }
-
     pub(crate) const LEGAL_NAME_CHARS_COUNT_INVALID: &str = "公司全称必填且不超过 256 字，别名不超过 32 个";
     pub(crate) const LIMIT_INVALID: &str = "主体修订号已达到上限";
     pub(crate) const LINE_NO_REQUIRED: &str = "联行号必须为 12 位数字";
@@ -122,19 +98,11 @@ pub(crate) mod party {
     pub(crate) const PARTY_NAME_TOO_LONG: &str = "银行名称过长";
     pub(crate) const PARTY_NORMALIZE_REQUIRED_TEXT: &str = "账号不能为空";
     pub(crate) const ACCOUNT_NAME_TOO_LONG: &str = "账号过长";
-    pub(crate) fn read_unreadable() -> Error {
-        Error::ValidationError("无法读取这项敏感资料，请联系管理员核对资料".into())
-    }
-
     pub(crate) const REASON_CHANGED: &str = "变更原因不能为空";
     pub(crate) const REASON_CHANGED_TOO_LONG: &str = "变更原因过长";
     pub(crate) const REVISION_BASE_IS_DELETED_INVALID: &str = "已有主体的当前资料不完整，请先修复主体资料";
     pub(crate) const REVISION_INVALID: &str = "所选资料版本不属于该往来主体，请刷新后重新选择";
     pub(crate) const REVISION_MISSING: &str = "缺少公司版本，请刷新后重试";
-    pub(crate) fn sign_field_token_failed() -> Error {
-        Error::Internal("敏感字段令牌签名初始化失败".into())
-    }
-
     pub(crate) const SUPPLIER_BLOCKED: &str = "请在供应商资料页面修改该供应商的主体资料";
     pub(crate) const TRANSACTION_REQUIRED: &str = "公司回读必须使用快照事务";
     pub(crate) const UPDATE_REVISION_INVALID: &str = "当前资料已有更新版本，请刷新核对后再试";
@@ -146,14 +114,6 @@ pub(crate) mod party {
     pub(crate) const VALUE_CHARS_COUNT_INVALID: &str = "税号过长";
     pub(crate) const VALUE_INVALID: &str = "税号不能为空";
     pub(crate) const VALUE_LEN_CHARS_INVALID: &str = "统一社会信用代码必须是 18 位字母数字";
-    pub(crate) fn verify_reveal_token_invalid() -> Error {
-        Error::ValidationError("查看敏感资料的凭证无效，请重新打开该资料页面".into())
-    }
-
-    pub(crate) fn verify_signature_field_token_failed() -> Error {
-        Error::Internal("敏感字段令牌验签初始化失败".into())
-    }
-
     pub(crate) const BANK_ACCOUNT_VERSION: &str = "账户版本";
 }
 

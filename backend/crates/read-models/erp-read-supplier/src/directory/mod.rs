@@ -172,8 +172,7 @@ impl SupplierDirectoryReadService {
         let maintainer_names = self
             .accounts
             .names(std::slice::from_ref(&loaded.bundle.supplier.maintainer_user_id), executor)
-            .await
-            .map_err(erp_supplier::Error::from)?;
+            .await?;
 
         assemble_supplier_views(SupplierViewAssembleInput {
             rows: vec![row],

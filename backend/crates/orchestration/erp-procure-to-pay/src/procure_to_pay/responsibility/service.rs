@@ -184,9 +184,9 @@ impl ProcurementResponsibilityProcess {
         data: &ProcurementResponsibilityRuleData,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(ProcurementResponsibilityService::new(self.db.clone())
+        ProcurementResponsibilityService::new(self.db.clone())
             .validate_selector_reference(data, &ResponsibilityFactsAdapter { db: self.db.clone() }, executor)
-            .await?)
+            .await
     }
 }
 

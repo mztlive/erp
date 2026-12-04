@@ -96,7 +96,9 @@ impl BuiltinRoleTemplate {
                 permissions.push(permission.clone());
             } else if permission.action() == "*" {
                 for action in Self::read_actions(permission.resource()) {
-                    permissions.push(Permission::parse(format!("{}:{action}", permission.resource()))?);
+                    let expanded = Permission::parse(format!("{}:{action}", permission.resource()))
+                        .map_err(erp_core::Error::from)?;
+                    permissions.push(expanded);
                 }
             } else if matches!(permission.action(), "list" | "detail" | "read" | "reveal") {
                 permissions.push(permission.clone());

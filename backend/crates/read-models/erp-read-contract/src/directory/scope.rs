@@ -41,7 +41,7 @@ impl ContractListReadService {
             load_list_filter_and_search(&self.db, &self.access, &self.accounts, &context, query, executor)
                 .await?;
 
-        context.ensure_current(executor).map_err(erp_contract::Error::from)?;
+        context.ensure_current(executor)?;
         finish_list_snapshot(&self.db, filter, search, versions, context, executor)
             .await
             .map(|(view, context)| ContractSnapshot { view, context })
@@ -63,7 +63,7 @@ impl ContractListReadService {
                 .await?;
 
         context.scope_version = fingerprint_version(&context.scope_version, &versions, &search)?;
-        context.validate(executor).await.map_err(erp_contract::Error::from)?;
+        context.validate(executor).await?;
         Ok(context.scope_version)
     }
 }
@@ -101,7 +101,7 @@ async fn load_list_filter_and_search(
     filter.require_existing_customers(customer_facts.iter().map(|fact| fact.id.clone()).collect());
 
     let owner_ids = db.contract().list_owner_ids(&filter, executor).await?;
-    let owner_names = accounts.names(&owner_ids, executor).await.map_err(erp_contract::Error::from)?;
+    let owner_names = accounts.names(&owner_ids, executor).await?;
 
     let search = ContractSearch {
         q: query.q.clone(),
@@ -146,7 +146,7 @@ async fn finish_list_snapshot(
         metrics: result.metrics.into_iter().next().unwrap_or_default(),
     };
 
-    context.validate(executor).await.map_err(erp_contract::Error::from)?;
+    context.validate(executor).await?;
     Ok((view, context))
 }
 
@@ -258,12 +258,8 @@ async fn requested_contract_owners(
     let organization = data_scope.organization();
     let expanded = organization
         .expand_org_units(org_ids.as_slice(), query.include_descendants.unwrap_or(false), executor)
-        .await
-        .map_err(erp_contract::Error::from)?;
-    let members = organization
-        .org_member_ids(&expanded, context.as_of(), executor)
-        .await
-        .map_err(erp_contract::Error::from)?;
+        .await?;
+    let members = organization.org_member_ids(&expanded, context.as_of(), executor).await?;
     if members.len() > 10_000 {
         return Err(errors::organization_query_exceeded());
     }

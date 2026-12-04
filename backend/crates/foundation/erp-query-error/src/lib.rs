@@ -1,7 +1,6 @@
 //! 应用错误类型、稳定码和持久化错误映射合同。
 
 mod approval_code;
-mod domain;
 pub mod duplicate;
 use application_core::{ErrorClass, ValidationIssues};
 pub use approval_code::ErrorCode as WorkflowErrorCode;
@@ -56,7 +55,7 @@ pub enum Error {
     CommittedResultUnavailable(String),
 
     #[error("数据库错误：{0}")]
-    RepositoryError(persistence_core::Error),
+    RepositoryError(#[source] persistence_core::Error),
 
     #[error("{0}")]
     Coded(WorkflowErrorCode),
@@ -77,9 +76,9 @@ impl Error {
             Self::Internal(_)
             | Self::Rbac(_)
             | Self::Logic(_)
-            | Self::RepositoryError(_)
             | Self::OutcomeUnknown(_)
             | Self::CommittedResultUnavailable(_) => ErrorClass::Internal,
+            Self::RepositoryError(_) => ErrorClass::Internal,
             Self::ConflictError(_) | Self::ReceiptDuplicate(_) | Self::TransientTransaction(_) => {
                 ErrorClass::Conflict
             },
@@ -153,6 +152,18 @@ impl From<String> for Error {
 impl From<&str> for Error {
     fn from(message: &str) -> Self {
         Self::Internal(message.to_owned())
+    }
+}
+
+impl From<mongodb::error::Error> for Error {
+    fn from(error: mongodb::error::Error) -> Self {
+        persistence_core::Error::from(error).into()
+    }
+}
+
+impl From<serde_json::Error> for Error {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Internal(error.to_string())
     }
 }
 

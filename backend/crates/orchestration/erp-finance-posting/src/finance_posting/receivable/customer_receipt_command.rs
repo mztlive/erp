@@ -103,7 +103,7 @@ pub(super) struct MongoReceiptCommandWrites<'a> {
 impl AuditEventSink for MongoReceiptCommandWrites<'_> {
     type Error = Error;
     async fn persist(&self, log: &AuditLog, executor: &mut dyn Executor) -> Result<()> {
-        MongoAuditEventSink::new(self.db).persist(log, executor).await.map_err(Error::from)
+        MongoAuditEventSink::new(self.db).persist(log, executor).await
     }
 }
 
@@ -190,8 +190,8 @@ pub(super) fn receipt_command_context(
     command: &CommandReceipt,
     actor: &AuditActor,
 ) -> Result<BusinessEventContext> {
-    Ok(BusinessEventContext::new(actor.clone(), receipt_action(command)?)?
-        .with_command_id(Some(command.id().to_string()))?)
+    BusinessEventContext::new(actor.clone(), receipt_action(command)?)?
+        .with_command_id(Some(command.id().to_string()))
 }
 
 // 动作目录仅包含本文件拥有的两类成功财务命令。

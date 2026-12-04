@@ -227,9 +227,7 @@ async fn check_optional_fields(
         (request.contacts.is_some(), party::CONTACT_CREATE, CONTACT_CREATE_DENIED),
         (request.addresses.is_some(), party::ADDRESS_CREATE, ADDRESS_CREATE_DENIED),
     ] {
-        if present
-            && !authorization.has_permission(actor, &permission, executor).await.map_err(Error::from)?
-        {
+        if present && !authorization.has_permission(actor, &permission, executor).await? {
             return Err(RowError::Rejected(message.into()));
         }
     }

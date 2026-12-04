@@ -69,7 +69,6 @@ impl InventoryLedgerAuthorization for MongoInventoryAuthorization {
         warehouse_authorization(&self.db, &self.authorization, action)
             .require(actor, warehouse, executor)
             .await
-            .map_err(Into::into)
     }
 
     async fn allowed_warehouses(
@@ -85,7 +84,7 @@ impl InventoryLedgerAuthorization for MongoInventoryAuthorization {
         {
             Ok(ids) => Ok(ids.into_iter().collect()),
             Err(IdentityError::Forbidden(_)) => Ok(BTreeSet::new()),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(error),
         }
     }
 }

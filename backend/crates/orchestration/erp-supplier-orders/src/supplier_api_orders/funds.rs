@@ -28,7 +28,7 @@ pub fn execution_budget(
             crate::errors::messages::supplier_api_orders::EXECUTION_BUDGET_BLOCKED.into(),
         )
     })?;
-    Ok(read_budget(execution, &codec.decrypt(encrypted)?)?)
+    read_budget(execution, &codec.decrypt(encrypted)?)
 }
 
 impl SupplierApiOrderProcess {

@@ -97,7 +97,6 @@ impl RequestAccess for MongoAccess<'_> {
             .authorization
             .require(actor, &action.source_permission(), AccessTarget::record(id)?, executor)
             .await
-            .map_err(Error::from)
         {
             Ok(()) => Ok(true),
             Err(Error::Forbidden(_) | Error::NotFound(_)) => Ok(false),

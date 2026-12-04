@@ -174,7 +174,7 @@ impl SupplierAfterSalesProcess {
             .find_items_by_order_ids(&[SupplierFulfillmentOrderId::new(&order.base.id)], executor)
             .await?;
         self.ensure_refund_balance(row, &items, executor).await?;
-        Ok(row.validate_application(request)?)
+        row.validate_application(request)
     }
 
     async fn complete_refund(

@@ -181,7 +181,7 @@ pub(super) async fn optional_approval_binding(
     document_id: &str,
     executor: &mut dyn Executor,
 ) -> crate::Result<Option<ApprovalDefinitionBinding>> {
-    binding_or_none(find_approval_binding(db, document_id, executor).await.map_err(crate::Error::from))
+    binding_or_none(find_approval_binding(db, document_id, executor).await)
 }
 
 fn binding_or_none(

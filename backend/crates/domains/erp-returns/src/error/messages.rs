@@ -1,5 +1,7 @@
 //! 按业务能力管理的错误文案。
 
+use crate::Error;
+
 pub(crate) mod approval {
     pub(crate) const APPROVAL_SUBMISSION_REVISION_CHANGED: &str = "审批提交版本已变化，请刷新后重试";
 }
@@ -348,8 +350,6 @@ pub(crate) mod supplier_refund {
     pub(crate) const REFUND_PAYABLE_SOURCE_REQUIRED: &str = "退款必须指向原付款或原应付";
 }
 
-impl crate::Error {
-    pub(crate) fn net_effective_quantity_overflow() -> Self {
-        Self::ValidationError("净有效数量计算溢出".into())
-    }
+pub(crate) fn net_effective_quantity_overflow() -> Error {
+    Error::ValidationError("净有效数量计算溢出".into())
 }

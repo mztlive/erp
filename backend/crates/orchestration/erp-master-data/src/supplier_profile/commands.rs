@@ -171,7 +171,7 @@ impl SupplierProfileProcess {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         let (permission, target) = target.authorization(org)?;
-        Ok(self.authorization.rbac.require(actor, &permission, target, executor).await?)
+        self.authorization.rbac.require(actor, &permission, target, executor).await
     }
 
     // 命令记录必须加入当前事务。

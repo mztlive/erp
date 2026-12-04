@@ -34,7 +34,7 @@ pub(super) async fn load_cancel_runtime(
     subject_version: u32,
     executor: &mut dyn Executor,
 ) -> Result<LoadedCancelRuntime> {
-    Ok(document_cancel_runtime(
+    document_cancel_runtime(
         db,
         binding,
         subject,
@@ -42,7 +42,7 @@ pub(super) async fn load_cancel_runtime(
         CHANGE_APPROVAL_DEFINITION_MISSING,
         executor,
     )
-    .await?)
+    .await
 }
 
 /// 构造统一 `cancel_approval` 输入。
@@ -60,7 +60,7 @@ pub fn build_sales_change_cancel_input(
     receipt: Option<bpm::model::ApprovalCommandReceipt>,
     now: Instant,
 ) -> Result<CancelExecutionInput> {
-    Ok(runtime.cancel_input(reason, actor_id, idempotency_key, receipt, now)?)
+    runtime.cancel_input(reason, actor_id, idempotency_key, receipt, now)
 }
 
 /// 销售变更撤回事务写入集合。

@@ -299,8 +299,7 @@ impl PurchaseOrderProcess {
             .with_business_org_unit_id(Some(order.business_org_unit_id.clone()))
             .with_scope_owner_user_id(Some(order.current_owner_user_id()?.to_string())),
         };
-        let document = new_registered_document(&change.base.id, DocumentType::PurchaseChangeOrder, "")
-            .map_err(Error::from)?;
+        let document = new_registered_document(&change.base.id, DocumentType::PurchaseChangeOrder, "")?;
         let audit = actor.clone().resource_log(
             "purchase_change_order.create",
             "purchase_change_order",
@@ -463,7 +462,7 @@ impl PurchaseOrderProcess {
         executor: &mut dyn Executor,
     ) -> Result<PurchaseChangeApprovalContext> {
         let subject = purchase_change_order_subject_ref(dispatch.id)?;
-        let binding = find_approval_binding(&self.db, dispatch.id, executor).await.map_err(Error::from)?;
+        let binding = find_approval_binding(&self.db, dispatch.id, executor).await?;
         let binding = require_frozen_binding(binding.as_ref())?.clone();
 
         let now = Instant::now();
@@ -519,7 +518,7 @@ impl PurchaseOrderProcess {
             receipt: existing_receipt,
             now: context.now,
         })?;
-        Ok(prepare_start(start_input)?)
+        prepare_start(start_input)
     }
 
     // 准备审计后提交原写入计划，只有原持久化错误进入有界恢复。
@@ -610,7 +609,7 @@ impl PurchaseOrderProcess {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         let adapter = purchase_change_order_adapter()?;
-        let binding = find_approval_binding(&self.db, id, executor).await.map_err(Error::from)?;
+        let binding = find_approval_binding(&self.db, id, executor).await?;
         let binding = require_frozen_binding(binding.as_ref())?.clone();
         let subject = purchase_change_order_subject_ref(id)?;
         let runtime =

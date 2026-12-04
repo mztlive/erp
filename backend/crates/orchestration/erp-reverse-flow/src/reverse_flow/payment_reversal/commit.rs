@@ -36,7 +36,7 @@ use super::{
     load_payment_reversal_context, persist_bound_payment_reversal_document, validate_payment_reversal_source,
 };
 use crate::reverse_flow::command_recovery::{CommitApproval, commit_audits, save_commit};
-use crate::{Error, Result, ReverseFlowPorts};
+use crate::{Result, ReverseFlowPorts};
 
 impl ReturnsProcess {
     /// 发现原供应商付款需冲正时，一次创建付款冲正单并启动审批，不在此入口执行资金冲正。
@@ -147,8 +147,7 @@ impl ReturnsProcess {
             context: BindingRevalidationContext::new(organization_id.clone(), actor.id().to_string()),
         };
         let document =
-            new_registered_document(&id, DocumentType::PaymentReversal, reversal.reversal_no.clone())
-                .map_err(Error::from)?;
+            new_registered_document(&id, DocumentType::PaymentReversal, reversal.reversal_no.clone())?;
 
         let audits = commit_audits(actor, receipt, &id)?;
         let approval = CommitApproval {
@@ -272,7 +271,7 @@ async fn prepare_commit_start(
         receipt: None,
         now: approval.now,
     })?;
-    Ok(prepare_start(start_input)?)
+    prepare_start(start_input)
 }
 
 #[cfg(test)]

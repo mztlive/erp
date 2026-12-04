@@ -1,7 +1,7 @@
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use config::{Config, SafeConfig};
-use erp_resource_grants::ResourceGrantRuntime;
+use erp_runtime::ProcessServices;
 use erp_supplier_wiring::SupplierWiring;
 use mongodb::Client;
 use mongodb::options::{ClientOptions, ServerAddress};
@@ -12,7 +12,7 @@ use super::create;
 use crate::http::state::HttpState;
 
 // 为供应商路由认证单测构造本地 HTTP 状态；请求应在访问 MongoDB 或对象存储前被拒绝。
-fn state() -> (HttpState, ResourceGrantRuntime) {
+fn state() -> (HttpState, ProcessServices) {
     let config = Config::from_toml_str(
         r#"
 [xxl_job]
@@ -50,14 +50,13 @@ public_base_url = "http://127.0.0.1:1"
         "http://127.0.0.1:1",
     ))
     .unwrap();
-    let (app, resource_grants) =
-        erp_runtime::assemble_fail_closed(db, SafeConfig::new(config), storage).unwrap();
-    (HttpState::from_application(app), resource_grants)
+    let (app, services) = erp_runtime::assemble_fail_closed(db, SafeConfig::new(config), storage).unwrap();
+    (HttpState::from_application(app), services)
 }
 
 fn app() -> axum::Router {
-    let (state, resource_grants) = state();
-    create(state, SupplierWiring::fail_closed(), resource_grants)
+    let (state, services) = state();
+    create(state, services.suppliers, services.resource_grants, services.approval_runtime)
 }
 
 // 向生产供应商上传路由提交未认证请求，确认身份校验先于业务资格预检及文件处理。

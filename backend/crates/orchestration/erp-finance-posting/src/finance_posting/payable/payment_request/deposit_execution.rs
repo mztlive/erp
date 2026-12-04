@@ -38,7 +38,7 @@ fn execution_budget(
         .request_encrypted
         .as_ref()
         .ok_or_else(crate::errors::messages::finance_posting::supplier_fulfillment_missing)?;
-    Ok(read_execution_budget(execution, &codec.decrypt(encrypted)?)?)
+    read_execution_budget(execution, &codec.decrypt(encrypted)?)
 }
 
 const ACTION: &str = "purchase_payment_request.deposit.execute";

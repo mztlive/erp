@@ -17,7 +17,7 @@ use erp_procurement::entity::purchase_order::{
     SalesProcurementCoverage, SourceImpactReason,
 };
 use erp_procurement::repository::purchase_source_update::list_by_sales_order;
-use erp_query_error::{Error, Result};
+use erp_query_error::Result;
 use erp_returns::dto::OrderLineReturnQuantityView;
 use erp_sales::entity::sales_order::SalesOrder;
 use erp_supplier::SupplierExt;
@@ -115,7 +115,6 @@ fn line_return_quantities(
         .map(|line| {
             let id = &line.revision_line.sales_order_line_id;
             OrderLineReturnQuantityView::new(id.as_ref(), line.goods_line.quantity, returned.get(id).copied())
-                .map_err(Error::from)
         })
         .collect()
 }

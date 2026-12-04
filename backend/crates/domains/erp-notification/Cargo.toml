@@ -9,6 +9,7 @@ async-trait = { workspace = true }
 entity-core = { workspace = true }
 entity-macros = { workspace = true }
 erp-core = { workspace = true }
+erp-query-error = { workspace = true }
 mongodb = { workspace = true }
 persistence-core = { workspace = true }
 serde = { workspace = true }

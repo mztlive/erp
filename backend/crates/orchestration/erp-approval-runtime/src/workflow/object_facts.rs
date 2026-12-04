@@ -12,7 +12,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::purchase_responsibility;
-use crate::errors::map_workflow_error;
+use crate::errors::workflow_port_error;
 
 /// 工作项命令消费的领域对象事实。
 #[derive(Clone)]
@@ -37,7 +37,7 @@ impl ObjectFactPort for WorkflowObjectFacts {
         id: &str,
         executor: &mut dyn Executor,
     ) -> WorkflowResult<Option<TaskSubject>> {
-        super::task_subject::load(&self.db, kind, id, executor).await.map_err(map_workflow_error)
+        super::task_subject::load(&self.db, kind, id, executor).await.map_err(workflow_port_error)
     }
     async fn counterparty_is_active(
         &self,

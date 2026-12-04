@@ -18,7 +18,6 @@ use erp_http_core::http::handler::file_asset::{
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
 use erp_permissions::sales_order;
-use erp_query_error::Error as BusinessError;
 use erp_sales::service::sales_order::access::SalesAccess;
 use erp_support::{
     AttachToDocumentRequest, DestroyFileAssetRequest, DocumentAttachmentView, FileAssetListItemView,
@@ -126,7 +125,7 @@ pub async fn file_asset_upload(
     let mut asset = match result {
         Ok(asset) => asset,
         Err(error) => {
-            let error = BusinessError::from(error);
+            let error = error;
             if should_compensate_pending_assets(&error) {
                 delete_pending_asset_objects(&state, &cleanup).await;
             }

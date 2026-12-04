@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::State;
@@ -5,6 +6,7 @@ use axum::http::StatusCode;
 use axum::http::header::HeaderName;
 use axum::routing::get;
 use axum::{Extension, Router, middleware};
+use erp_http_approvals::ApprovalRuntimeService;
 use erp_resource_grants::ResourceGrantRuntime;
 use erp_supplier_wiring::SupplierWiring;
 use tower::ServiceBuilder;
@@ -34,15 +36,16 @@ pub fn create(
     app_state: HttpState,
     suppliers: SupplierWiring,
     resource_grants: ResourceGrantRuntime,
+    approval_runtime: Arc<ApprovalRuntimeService>,
 ) -> Router {
     let api_routes = Router::new()
         .route("/health", get(health))
         .route("/ready", get(readiness))
         .merge(public::routes(app_state.clone()))
         .merge(erp_http_supply::supplier_callbacks_routes())
-        .nest("/account", account::routes(app_state.clone()))
+        .nest("/account", account::routes(app_state.clone(), approval_runtime.clone()))
         .nest("/supplier-portal", erp_http_supply::supplier_portal_routes(app_state.clone()))
-        .nest("/admin", admin::routes(app_state.clone(), resource_grants));
+        .nest("/admin", admin::routes(app_state.clone(), resource_grants, approval_runtime));
 
     Router::new().merge(api_routes).with_state(app_state).layer(Extension(suppliers)).layer(
         ServiceBuilder::new()

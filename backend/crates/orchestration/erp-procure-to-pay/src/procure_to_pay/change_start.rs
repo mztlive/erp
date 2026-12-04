@@ -48,9 +48,7 @@ pub(super) async fn load_bound_definition_graph(
     binding: &ApprovalDefinitionBinding,
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    read::bound_definition_graph(db, binding, CHANGE_APPROVAL_DEFINITION_MISSING, executor)
-        .await
-        .map_err(Error::from)
+    read::bound_definition_graph(db, binding, CHANGE_APPROVAL_DEFINITION_MISSING, executor).await
 }
 
 // 采购变更提交时，沿调用方执行器按主体、冻结提交版本和原幂等键查启动回执；没有原回执返回 `None`。
@@ -71,7 +69,6 @@ pub(super) async fn load_start_receipt(
         executor,
     )
     .await
-    .map_err(Error::from)
 }
 
 /// 采购变更启动输入。

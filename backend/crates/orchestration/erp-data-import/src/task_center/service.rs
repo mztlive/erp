@@ -344,7 +344,7 @@ async fn fetch_contract_summaries(
     owner: &str,
 ) -> Result<Vec<erp_contract::ContractImportSummaryRow>> {
     let mut tx = NoTransaction;
-    Ok(list_summaries_by_owner(db, owner, &mut tx).await?)
+    list_summaries_by_owner(db, owner, &mut tx).await
 }
 
 async fn fetch_adoption_batches(
@@ -370,7 +370,7 @@ async fn fetch_batch_counts(db: &Database, batch_ids: &[&str]) -> Result<HashMap
 
 async fn fetch_connection_codes(db: &Database, ids: &[&str]) -> Result<HashMap<String, String>> {
     let mut tx = NoTransaction;
-    Ok(find_connection_codes_by_ids(db, ids, &mut tx).await?)
+    find_connection_codes_by_ids(db, ids, &mut tx).await
 }
 
 async fn fetch_booklets(db: &Database, ids: &[&str]) -> Result<Vec<SalesSelectionBooklet>> {
@@ -380,7 +380,7 @@ async fn fetch_booklets(db: &Database, ids: &[&str]) -> Result<Vec<SalesSelectio
 
 async fn fetch_job_inputs(db: &Database, ids: &[BackgroundJobId]) -> Result<HashMap<String, Vec<u8>>> {
     let mut tx = NoTransaction;
-    Ok(db.bulk_job().find_job_inputs(ids, CONTEXT_FORMAT, &mut tx).await?)
+    db.bulk_job().find_job_inputs(ids, CONTEXT_FORMAT, &mut tx).await
 }
 
 async fn fetch_file_assets(db: &Database, ids: &[FileAssetId]) -> Result<Vec<erp_support::FileAsset>> {

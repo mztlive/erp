@@ -147,8 +147,7 @@ async fn register_created_electronic_delivery_document(
         &record.base.id,
         DocumentType::ElectronicDelivery,
         record.fulfillment_no.clone(),
-    )
-    .map_err(crate::Error::from)?;
+    )?;
     persist_unbound_electronic_delivery_document(db, workflow, document, &bind_command, actor, executor).await
 }
 

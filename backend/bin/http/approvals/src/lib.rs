@@ -3,6 +3,8 @@ pub mod approval_instance;
 pub mod inventory;
 pub mod work_item;
 
+pub use erp_workflow::ApprovalRuntimeService;
+
 #[path = "routes/approval_instance.rs"]
 mod route_approval_instance;
 pub use route_approval_instance::routes as approval_instance_routes;

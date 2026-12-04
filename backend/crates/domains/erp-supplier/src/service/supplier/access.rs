@@ -57,10 +57,7 @@ impl SupplierAccess {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         ensure_permission(permission)?;
-        Ok(self
-            .authorization
-            .require(actor, permission, AccessTarget::record(supplier_id)?, executor)
-            .await?)
+        self.authorization.require(actor, permission, AccessTarget::record(supplier_id)?, executor).await
     }
 
     /// 交接落库前使用 `HANDOVER` 同时授权持久化供应商和拟保存的维护人、业务组织；两端任一不可访问或事实
@@ -71,8 +68,7 @@ impl SupplierAccess {
         candidate: &SupplierAccount,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(self
-            .authorization
+        self.authorization
             .require(
                 actor,
                 &supplier::HANDOVER,
@@ -87,7 +83,7 @@ impl SupplierAccess {
                 },
                 executor,
             )
-            .await?)
+            .await
     }
 
     /// 在原事务读取拟指定维护人的有效主属组织，再按导入创建权限授权该候选。缺主属组织或无创建范围均拒绝，

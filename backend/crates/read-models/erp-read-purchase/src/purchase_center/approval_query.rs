@@ -108,9 +108,9 @@ async fn load_bound_definition_graph(
     binding: &ApprovalDefinitionBinding,
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    Ok(bound_definition_graph(db, binding, PURCHASE_APPROVAL_DEFINITION_MISSING, executor).await?)
+    bound_definition_graph(db, binding, PURCHASE_APPROVAL_DEFINITION_MISSING, executor).await
 }
 // 处理采购审批详情时，生成采购审批主体，非法身份保持原参数错误。
 fn purchase_order_subject_ref(id: &str) -> Result<SubjectRef> {
-    read_subject_ref(DocumentType::PurchaseOrder, id).map_err(Into::into)
+    read_subject_ref(DocumentType::PurchaseOrder, id)
 }

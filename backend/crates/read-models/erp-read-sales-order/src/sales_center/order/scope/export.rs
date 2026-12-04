@@ -90,7 +90,7 @@ impl ExportRead for SalesOrderReadService {
             Err(IdentityError::Forbidden(_) | IdentityError::Unauthenticated(_)) => {
                 return Ok(HashMap::new());
             },
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
         let scope = contract_scope(access, authorization.clone());
         let mut numbers = HashMap::new();

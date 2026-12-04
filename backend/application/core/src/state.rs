@@ -4,10 +4,9 @@ use std::sync::Arc;
 use config::{Config, SafeConfig};
 use erp_identity::{AuthorizationService, SharedRbacService};
 use erp_notification::NotificationService;
-use erp_party::SensitiveDataCodec;
 use erp_runtime_ports::ReturnFinancePort;
-use erp_workflow::ApprovalNotificationOutboxPort;
-use erp_workflow::service::approval::execution::ApprovalRuntimeService;
+use erp_sensitive_data::SensitiveDataCodec;
+use erp_support::BusinessDocumentPort;
 use mongodb::Database;
 use storage::S3Storage;
 use tokio::sync::watch;
@@ -20,10 +19,9 @@ pub struct ApplicationAuthorization {
     pub authorization: Arc<AuthorizationService>,
 }
 
-/// 进程启动时装配并注入的审批和通知服务。
-pub struct ApplicationApproval {
-    pub approval_runtime_service: Arc<ApprovalRuntimeService>,
-    pub approval_outbox: Arc<ApprovalNotificationOutboxPort>,
+/// 进程启动时装配并注入的支撑域服务和端口。
+pub struct ApplicationSupport {
+    pub business_documents: Arc<dyn BusinessDocumentPort>,
     pub notifications: NotificationService,
 }
 
@@ -35,8 +33,7 @@ pub struct Application {
     authorization: Arc<AuthorizationService>,
     storage: Arc<S3Storage>,
     sensitive_data: Arc<SensitiveDataCodec>,
-    approval_runtime_service: Arc<ApprovalRuntimeService>,
-    approval_outbox: Arc<ApprovalNotificationOutboxPort>,
+    business_documents: Arc<dyn BusinessDocumentPort>,
     notifications: NotificationService,
     external_connector_readiness: ExternalConnectorReadiness,
     return_finance: Arc<dyn ReturnFinancePort>,
@@ -55,14 +52,14 @@ impl Application {
         config: SafeConfig,
         storage: S3Storage,
         external_connector_readiness: ExternalConnectorReadiness,
-        approval: ApplicationApproval,
+        support: ApplicationSupport,
         return_finance: Arc<dyn ReturnFinancePort>,
         authorization: ApplicationAuthorization,
     ) -> Self {
         let sensitive_data =
             Arc::new(SensitiveDataCodec::from_secret(config.snapshot().app.secret.as_bytes()));
         let ApplicationAuthorization { rbac, authorization } = authorization;
-        let ApplicationApproval { approval_runtime_service, approval_outbox, notifications } = approval;
+        let ApplicationSupport { business_documents, notifications } = support;
         Self {
             db,
             config,
@@ -70,8 +67,7 @@ impl Application {
             authorization,
             storage: Arc::new(storage),
             sensitive_data,
-            approval_runtime_service,
-            approval_outbox,
+            business_documents,
             notifications,
             external_connector_readiness,
             return_finance,
@@ -112,14 +108,9 @@ impl Application {
         Arc::clone(&self.rbac)
     }
 
-    /// 取出进程启动时装配的共享审批运行时，供 HTTP 及业务编排复用；未切换到该运行时的类型仍须拒绝执行。
-    pub fn approval_runtime_service(&self) -> Arc<ApprovalRuntimeService> {
-        Arc::clone(&self.approval_runtime_service)
-    }
-
-    /// 取出共享审批通知 outbox 端口，供调用方使用工作流合同而非直接访问审批仓储。
-    pub fn approval_outbox_port(&self) -> Arc<ApprovalNotificationOutboxPort> {
-        Arc::clone(&self.approval_outbox)
+    /// 返回文件资产与后台任务用例共用的单据读取端口。
+    pub(crate) fn business_documents(&self) -> Arc<dyn BusinessDocumentPort> {
+        Arc::clone(&self.business_documents)
     }
 
     /// 从当前组合根读取各外部连接器的配置状态，供 HTTP `/ready` 使用。

@@ -973,8 +973,7 @@ pub(super) async fn register_created_sales_return_document(
 ) -> Result<()> {
     let bind_command = sales_return_case_bind_command(case, order, actor.id())?;
     let document =
-        new_registered_document(&case.base.id, DocumentType::SalesReturnCase, case.return_no.clone())
-            .map_err(crate::Error::from)?;
+        new_registered_document(&case.base.id, DocumentType::SalesReturnCase, case.return_no.clone())?;
     persist_bound_sales_return_document(db, rbac, document, &bind_command, actor, executor).await
 }
 

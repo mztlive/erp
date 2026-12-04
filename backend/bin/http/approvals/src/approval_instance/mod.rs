@@ -11,6 +11,8 @@ pub mod http;
 pub mod materials;
 pub mod progress;
 
+use std::sync::Arc;
+
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
@@ -35,13 +37,13 @@ type ApprovalResult<T> = std::result::Result<ApiResponse<T>, ApprovalHttpError>;
 
 /// 接收当前开放审批任务的通过或驳回命令，将认证账号、任务版本和幂等键交给审批运行时。受阻结果映射为 409；请求不接受客户端自报身份。
 pub async fn submit_decision(
-    State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     headers: HeaderMap,
     Json(request): Json<SubmitDecisionHttpRequest>,
 ) -> ApprovalResult<serde_json::Value> {
     let command = decision_command(request, actor.id(), &headers)?;
-    let view = runtime_service(&state)
+    let view = runtime
         .submit_decision(
             &actor,
             &command.work_item_id,
@@ -58,6 +60,7 @@ pub async fn submit_decision(
 /// 为审批工作台列出 `mine|started|managed|blocked` 的实例摘要、统计及续页游标；视图与状态搭配非法时返回 422，而不是假空列表。
 pub async fn instance_list(
     State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     headers: HeaderMap,
     PreparedInstanceListQuery { view, query, page, filters }: PreparedInstanceListQuery,
@@ -65,14 +68,8 @@ pub async fn instance_list(
     let mut executor = persistence_core::NoTransaction;
     let reader = WorkbenchReadService::new(state.application().db());
     let page = match page {
-        Some(page) => {
-            reader.approval_workspace_list(runtime_service(&state), actor, query, filters, page).await
-        },
-        None => {
-            reader
-                .approval_instance_list(runtime_service(&state).as_ref(), &actor, query, &mut executor)
-                .await
-        },
+        Some(page) => reader.approval_workspace_list(runtime, actor, query, filters, page).await,
+        None => reader.approval_instance_list(runtime.as_ref(), &actor, query, &mut executor).await,
     }
     .map_err(|error| ApprovalHttpError::from_service(error, &headers))?;
     let next_cursor = page.next_cursor.map(|cursor| InstanceListCursor::from_runtime(view, cursor).encode());
@@ -87,13 +84,13 @@ pub async fn instance_list(
 
 /// 打开审批实例时读取当前责任和最近最多 20 条执行摘要；完整执行记录使用 `history_next_cursor` 续读。无权者看不到实例是否存在。
 pub async fn instance_detail(
-    State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> ApprovalResult<serde_json::Value> {
     let _ = http::DETAIL_HISTORY_LIMIT;
-    let view = runtime_service(&state)
+    let view = runtime
         .instance_detail(&actor, &id)
         .await
         .map_err(|error| ApprovalHttpError::from_service(error, &headers))?;
@@ -102,7 +99,7 @@ pub async fn instance_detail(
 
 /// 展开完整审批轨迹时按执行序号分页，默认升序；页大小或游标非法时返回 422。
 pub async fn instance_history(
-    State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
     headers: HeaderMap,
@@ -112,7 +109,7 @@ pub async fn instance_history(
         query.normalized_limit().map_err(|message| ApprovalHttpError::unprocessable(message, &headers))?;
     let after_execution_no =
         query.normalized_cursor().map_err(|message| ApprovalHttpError::unprocessable(message, &headers))?;
-    let page = runtime_service(&state)
+    let page = runtime
         .instance_history(&actor, &id, after_execution_no, limit, query.order)
         .await
         .map_err(|error| ApprovalHttpError::from_service(error, &headers))?;
@@ -121,12 +118,12 @@ pub async fn instance_history(
 
 /// 为受阻实例查询当前唯一合法恢复方式。运行时同时核验管理动作权限与实例范围，不向越权请求透露实例是否存在。
 pub async fn recovery_options(
-    State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> ApprovalResult<serde_json::Value> {
-    let view = runtime_service(&state)
+    let view = runtime
         .recovery_options(&actor, &id)
         .await
         .map_err(|error| ApprovalHttpError::from_service(error, &headers))?;
@@ -135,14 +132,14 @@ pub async fn recovery_options(
 
 /// 恢复当前审批人时在原实例上新建执行与待办；目标人、决定、节点及恢复类型由运行时控制，不接受客户端指定。版本或依赖无效时拒绝。
 pub async fn resume_current_approver(
-    State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     headers: HeaderMap,
     Path(id): Path<String>,
     Json(request): Json<ResumeApproverHttpRequest>,
 ) -> ApprovalResult<serde_json::Value> {
     let command = resume_command(id, request, actor.id(), &headers)?;
-    let view = runtime_service(&state)
+    let view = runtime
         .resume_current_approver(&actor, command)
         .await
         .map_err(|error| ApprovalHttpError::from_service(error, &headers))?;
@@ -151,14 +148,14 @@ pub async fn resume_current_approver(
 
 /// 取消非人员一致性原因的受阻实例；人员失效时拒绝取消。不能借此提交新定义、修复值、下一节点或目标人。
 pub async fn cancel_blocked(
-    State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     headers: HeaderMap,
     Path(id): Path<String>,
     Json(request): Json<CancelBlockedHttpRequest>,
 ) -> ApprovalResult<serde_json::Value> {
     let command = cancel_blocked_command(id, request, actor.id(), &headers)?;
-    let view = runtime_service(&state)
+    let view = runtime
         .cancel_blocked(&actor, command)
         .await
         .map_err(|error| ApprovalHttpError::from_service(error, &headers))?;
@@ -167,7 +164,7 @@ pub async fn cancel_blocked(
 
 /// 未提交单据需要换绑时，令审批运行时选择当前已发布定义；带自选定义 ID 的请求在反序列化阶段拒绝。
 pub async fn upgrade_binding(
-    State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     headers: HeaderMap,
     Path((document_type, document_id)): Path<(DocumentType, String)>,
@@ -177,7 +174,7 @@ pub async fn upgrade_binding(
     let expected_document_version = parse_version(&request.expected_document_version, "单据", &headers)?;
     let expected_approval_binding_version =
         parse_version(&request.expected_approval_binding_version, "审批绑定", &headers)?;
-    let view = runtime_service(&state)
+    let view = runtime
         .upgrade_binding(
             &actor,
             UpgradeBindingCommand {
@@ -192,11 +189,6 @@ pub async fn upgrade_binding(
         .await
         .map_err(|error| ApprovalHttpError::from_service(error, &headers))?;
     ok_json(view)
-}
-
-// 从组合根取出共享审批运行时，供 Handler 执行实例查询与审批命令，不在 HTTP 层重建审批行为。
-fn runtime_service(state: &HttpState) -> std::sync::Arc<ApprovalRuntimeService> {
-    state.application().approval_runtime_service()
 }
 
 // 在审批 Handler 成功返回视图时序列化为统一 JSON 信封，序列化失败走审批错误边界。

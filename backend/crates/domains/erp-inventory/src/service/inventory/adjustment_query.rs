@@ -20,11 +20,11 @@ pub async fn readable_stock_adjustment(
     executor: &mut dyn Executor,
 ) -> Result<StockAdjustment> {
     ensure_adjustment_snapshot(executor)?;
-    let target = AccessTarget::record(id).map_err(|error| hide_unreadable_adjustment(error.into()))?;
+    let target = AccessTarget::record(id).map_err(hide_unreadable_adjustment)?;
     authorization
         .require(actor, &inventory::STOCK_ADJUSTMENT_DETAIL, target, executor)
         .await
-        .map_err(|error| hide_unreadable_adjustment(error.into()))?;
+        .map_err(hide_unreadable_adjustment)?;
     load_adjustment(db, id, executor).await
 }
 

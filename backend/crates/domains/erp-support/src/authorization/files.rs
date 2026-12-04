@@ -60,8 +60,7 @@ async fn require_files(
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
         return Err(IdentityError::ValidationError(
             crate::error::messages::authorization::WRITE_TRANSACTION_REQUIRED.into(),
-        )
-        .into());
+        ));
     }
 
     if ids.is_empty() {

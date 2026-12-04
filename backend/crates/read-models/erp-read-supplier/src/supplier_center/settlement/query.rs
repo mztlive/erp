@@ -257,9 +257,8 @@ impl SupplierSettlementReadService {
         item: &WorkItem,
         executor: &mut dyn Executor,
     ) -> Result<(Vec<String>, Vec<dto::SettlementReviewActionBlockerView>)> {
-        let result = require_reviewer(&self.identity, actor, &item.base.id, item.base.version, executor)
-            .await
-            .map_err(Error::from);
+        let result =
+            require_reviewer(&self.identity, actor, &item.base.id, item.base.version, executor).await;
         let authorized = match result {
             Ok(()) => true,
             Err(Error::Forbidden(_) | Error::NotFound(_)) => false,

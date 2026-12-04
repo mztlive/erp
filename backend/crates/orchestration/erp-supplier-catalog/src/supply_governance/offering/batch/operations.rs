@@ -10,8 +10,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::{BatchOperation, Targeted};
+use crate::Result;
 use crate::supply_governance::SupplierOfferingProcess;
-use crate::{Error, Result};
 
 // 序列化已完成命令，不携带数据库错误细节。
 fn result_value<T: Serialize>(value: T) -> Result<Value> {
@@ -106,10 +106,7 @@ impl BatchOperation for Targeted<UpdateSupplierOfferingAvailabilityRequest> {
             .client()
             .with_transaction(move |executor| {
                 Box::pin(async move {
-                    domain
-                        .prepare_availability(&input.offering_id, &input.command, &actor, executor)
-                        .await
-                        .map_err(Error::from)
+                    domain.prepare_availability(&input.offering_id, &input.command, &actor, executor).await
                 })
             })
             .await?;

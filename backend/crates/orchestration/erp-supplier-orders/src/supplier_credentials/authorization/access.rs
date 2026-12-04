@@ -32,13 +32,11 @@ impl ConnectionAccess {
         self.authorization
             .require(actor, &connection_permission(action)?, AccessTarget::record(id)?, executor)
             .await
-            .map_err(ProcessError::from)
             .map_err(conceal_missing)?;
 
         let connection = SupplierApiService::new(self.db.clone())
             .load_connection(id, executor)
             .await
-            .map_err(ProcessError::from)
             .map_err(conceal_missing)?;
         if connection.connector_type != Some(SupplierConnectorType::JdVop) {
             return Err(ProcessError::Forbidden(

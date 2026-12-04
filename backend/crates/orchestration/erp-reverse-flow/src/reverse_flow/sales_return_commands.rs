@@ -278,9 +278,9 @@ pub(super) fn attempt_context(
     id: &str,
     command_id: Option<String>,
 ) -> Result<BusinessEventContext> {
-    Ok(BusinessEventContext::new(actor.clone(), registered_action(action, CASE)?)?
+    BusinessEventContext::new(actor.clone(), registered_action(action, CASE)?)?
         .with_target(Some(id.to_owned()), None)?
-        .with_command_id(command_id)?)
+        .with_command_id(command_id)
 }
 
 #[cfg(test)]

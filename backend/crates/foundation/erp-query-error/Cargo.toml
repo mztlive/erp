@@ -8,10 +8,8 @@ autotests = false
 application-core = { workspace = true }
 erp-core = { workspace = true }
 erp-permissions = { workspace = true }
+mongodb = { workspace = true }
 persistence-core = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 validator = { workspace = true }
-
-[dev-dependencies]
-mongodb = { workspace = true }
-serde_json = { workspace = true }

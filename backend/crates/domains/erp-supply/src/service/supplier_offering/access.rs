@@ -50,7 +50,7 @@ impl OfferingAccess {
         permission: &Permission,
         executor: &mut dyn Executor,
     ) -> Result<CompiledScope> {
-        Ok(self.authorization()?.resolve(actor, permission, executor).await?)
+        self.authorization()?.resolve(actor, permission, executor).await
     }
 
     /// 在详情、条款历史或写命令读取前，用原事务和指定动作授权真实供给，再读取实体。缺记录返回 `NotFound`；
@@ -78,8 +78,7 @@ impl OfferingAccess {
         offering: &SupplierOffering,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(self
-            .authorization()?
+        self.authorization()?
             .service
             .require(
                 actor,
@@ -96,7 +95,7 @@ impl OfferingAccess {
                 },
                 executor,
             )
-            .await?)
+            .await
     }
 
     /// 查询账号在解析时点的唯一主属组织。
@@ -109,7 +108,7 @@ impl OfferingAccess {
         at: erp_core::common::time::Instant,
         executor: &mut dyn Executor,
     ) -> Result<Option<String>> {
-        Ok(OrganizationDirectoryService::new(self.db.clone()).own_org(user_id, at, executor).await?)
+        OrganizationDirectoryService::new(self.db.clone()).own_org(user_id, at, executor).await
     }
 
     /// 解析拟写入的维护人及其主属组织，缺组织阻断。
@@ -142,8 +141,7 @@ impl OfferingAccess {
         offering: &SupplierOffering,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(self
-            .authorization()?
+        self.authorization()?
             .service
             .require(
                 actor,
@@ -157,7 +155,7 @@ impl OfferingAccess {
                 }),
                 executor,
             )
-            .await?)
+            .await
     }
 
     /// 检查共享资料当前动作的功能资格；对象操作另行检查完整目标。

@@ -51,13 +51,13 @@ impl SupplierApiOrderProcess {
             .map(approved_expense)
             .collect::<Result<Vec<_>>>()?;
 
-        Ok(ApprovedExecutionBudget::freeze(
+        ApprovedExecutionBudget::freeze(
             &execution.purchase_order_revision_id,
             &execution.base.id,
             &goods,
             &expenses,
             &groups,
-        )?)
+        )
     }
 }
 

@@ -192,7 +192,7 @@ async fn load_change_snapshot(
         .require_object(actor, &sales_order_permissions::DETAIL, change.sales_order_id.as_ref(), executor)
         .await?;
 
-    let binding = match find_approval_binding(db, id, executor).await.map_err(crate::Error::from) {
+    let binding = match find_approval_binding(db, id, executor).await {
         Ok(binding) => binding,
         Err(Error::NotFound(_)) => None,
         Err(error) => return Err(error),

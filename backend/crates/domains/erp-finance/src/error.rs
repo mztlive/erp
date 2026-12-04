@@ -19,15 +19,15 @@ mod tests {
     #[test]
     fn authorization_errors_preserve_their_original_classification() {
         assert!(
-            matches!(Error::from(IdentityError::Forbidden("denied".into())), Error::Forbidden(value) if value == "denied")
+            matches!(IdentityError::Forbidden("denied".into()), Error::Forbidden(value) if value == "denied")
         );
         assert!(
-            matches!(Error::from(IdentityError::ConflictError("expired".into())), Error::ConflictError(value) if value == "expired")
+            matches!(IdentityError::ConflictError("expired".into()), Error::ConflictError(value) if value == "expired")
         );
         assert!(
-            matches!(Error::from(IdentityError::ValidationError("wrong model".into())), Error::ValidationError(value) if value == "wrong model")
+            matches!(IdentityError::ValidationError("wrong model".into()), Error::ValidationError(value) if value == "wrong model")
         );
-        let rbac_error = Error::from(IdentityError::Rbac("unavailable".into()));
+        let rbac_error = IdentityError::Rbac("unavailable".into());
         assert_eq!(rbac_error.class(), ErrorClass::Internal);
         assert!(matches!(rbac_error, Error::Rbac(value) if value == "unavailable"));
     }

@@ -101,7 +101,7 @@ impl ProductImportProcess {
         let id = match created {
             Ok(view) => ProductBrandId::new(view.id),
             Err(erp_catalog::Error::ConflictError(_)) => self.read_brand_after_conflict(name).await?,
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
         cache.brands.insert(name.to_string(), id.clone());
         Ok(id)

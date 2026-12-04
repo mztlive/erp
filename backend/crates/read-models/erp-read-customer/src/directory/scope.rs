@@ -426,13 +426,8 @@ async fn apply_org_unit_filter(
     let expanded = data_scope
         .organization()
         .expand_org_units(org_ids.as_slice(), query.include_descendants.unwrap_or(false), executor)
-        .await
-        .map_err(erp_customer::Error::from)?;
-    let members = data_scope
-        .organization()
-        .org_member_ids(&expanded, context.as_of, executor)
-        .await
-        .map_err(erp_customer::Error::from)?;
+        .await?;
+    let members = data_scope.organization().org_member_ids(&expanded, context.as_of, executor).await?;
     ensure_limit(members.len(), ORGANIZATION_MEMBER_LIMIT)?;
 
     Ok(Some(current_owner_customer_ids(db, ids.as_deref(), &members, as_of, executor).await?))
@@ -521,7 +516,7 @@ async fn hydrate_rows(
     let assignments =
         db.customer_assignments().list_active_for_customers(&customer_ids, as_of, executor).await?;
     let account_ids: Vec<String> = assignments.iter().map(|assignment| assignment.user_id.clone()).collect();
-    let account_names = accounts.names(&account_ids, executor).await.map_err(erp_customer::Error::from)?;
+    let account_names = accounts.names(&account_ids, executor).await?;
 
     Ok(assemble_customer_views(rows, identities, assignments, actor_user_id, requested_scope, account_names))
 }

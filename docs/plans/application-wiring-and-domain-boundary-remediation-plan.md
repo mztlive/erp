@@ -148,7 +148,7 @@ flowchart TD
 
 | Crate 路径与包名 | 根治后的唯一职责 | 允许依赖上限 | 谁依赖它 |
 | :--- | :--- | :--- | :--- |
-| `application/core` (`erp-app`) | **轻量进程共享运行时句柄（`Application`）**：仅持有 `Database`、`SafeConfig`、`SharedRbacService`、`Arc<AuthorizationService>`、`S3Storage`、`SensitiveDataCodec`、`NotificationService` 及已擦除类型的端口 Trait Object（`ApprovalRuntimePort`、`ExternalConnectorPorts`、`ReturnFinancePort`） | `foundation`、`platform`、`config`、支撑域（`identity`/`audit`/`support`/`notification`）及极窄端口 trait（**严禁依赖 `read-models` 与业务链 `orchestration`**） | `erp-http-core`、`erp-http-*`、`erp-worker`、`cli`、`erp-runtime` |
+| `application/core` (`erp-app`) | **轻量进程共享运行时句柄（`Application`）**，持有数据库、配置、身份与授权、对象存储、敏感数据编解码器、通知、连接器就绪状态及单据读取和退货财务端口 | `foundation`、`platform`、`config`、支撑域（`identity`/`audit`/`support`/`notification`）及极窄端口 trait（**严禁依赖核心业务域、`read-models` 与业务链 `orchestration`**） | `erp-http-core`、`erp-http-*`、`erp-worker`、`cli`、`erp-runtime` |
 | `application/auth-wiring` (`erp-auth-wiring`，新建) | **统一授权完整装配器**：汇总各业务域公开的 `AccessFactsPort` 与 `AccessMapping`，产出通过完整启动校验的 `Arc<AuthorizationService>` 与 `ResourceGrantRuntime` | `foundation`、`domains`、必要的授权桥接编排库 | **仅 `erp-runtime` 与授权集成单测**（任何 `erp-http-*` 均不依赖它！） |
 | `application/approval-dispatch`（已有） | 审批通过/驳回/取消的领域动作分派表（实现 `ApprovalActionSource`） | 审批涉及的领域与编排库 | **仅 `erp-runtime`** |
 | `application/flow` (`erp-flow-wiring`，已有) | 退货财务与逆向履约命令端口接线 | `erp-finance-posting`、`erp-fulfillment-execution`、`erp-reverse-flow` | `erp-runtime`、`erp-http-trade`、`erp-http-commerce` |
@@ -255,12 +255,12 @@ flowchart TD
    - `approval_source.rs` + `approval_source/parents.rs`（审批管理员沿退款单/冲正单/库存调整单反查可授权父单据）；
    - `order_source.rs`、`object_facts.rs`、`counterparty_accounts.rs`、`task_subject.rs`、`authorization.rs`（`WorkflowAuth` 与 `WorkflowObjectFacts`）。
 2. **顺带消除泛型穿透（呼应编译提速方案 1.1）**：
-   - 将 `WorkItemService<WorkflowAuth>` 与 `ApprovalRuntimeService<WorkflowAuth>` 上的泛型参数 `<A>` 改为内部持有 `Arc<dyn WorkflowAuthorizationPort>`，使 `erp-app` 仅需保存非泛型的 `Arc<ApprovalRuntimeService>`。
+   - 将 `WorkItemService<WorkflowAuth>` 与 `ApprovalRuntimeService<WorkflowAuth>` 上的泛型参数 `<A>` 改为内部持有 `Arc<dyn WorkflowAuthorizationPort>`。`erp-runtime` 将非泛型审批服务交给使用它的业务入口。
 
 #### 3.3 统一授权绑定拆出独立的 `application/auth-wiring`（`erp-auth-wiring`）
 
 - **单域自身的 `AccessFactsPort` 与 `AccessMapping`**：全部下沉回各自所属业务领域的 `authorization` 子模块（大部分领域如 `procurement`、`inventory`、`sales` 已如此实现；将 `commerce.rs` 中的 `PurchaseHistoryMapping` 等剩余单域实现一并下沉至所属域或 `erp-approval-runtime`）；
-- **跨多域聚合的复杂任务/门户授权映射**（如 `authorization/tasks.rs`、`authorization/tasks/detail.rs` 的 12 表 `$lookup` 映射、`authorization/suppliers/material.rs`、`authorization/approvals*`、`authorization/finance*`）连同总装入口 `authorization::build(db, rbac)` 整体迁入新建的 **`backend/application/auth-wiring`** crate；
+- **跨多域的任务、门户、审批与财务授权映射**由 **`backend/application/auth-wiring`** 的 `build(db, rbac)` 统一注册。工作项详情的跨集合 `$lookup` 与外键投影由 `erp-approval-runtime` 提供，装配层通过 `TaskDetailSources` 和 `task_detail_mapping` 接入映射，遵守 §5.2 的原始 Mongo 边界。
 - **关键收益**：`erp-auth-wiring` 只在进程启动时由 `erp-runtime` 调用一次，产出 `Arc<AuthorizationService>` 注入 `Application`。从此任何业务 HTTP 路由 crate 都与 2,900 行的全局授权绑定表彻底解耦。
 
 #### 3.4 剥离测试模拟网关与独立组合测试
@@ -278,12 +278,13 @@ flowchart TD
 
 | 原 `Application` 成员 / 方法 | 处理方式 | 目标归属位置 |
 | :--- | :--- | :--- |
-| `db()`, `config_snapshot()`, `subscribe_config()`, `storage()`, `sensitive_data()`, `rbac()`, `authorization()`, `notifications()`, `approval_runtime_service()`, `approval_outbox_port()`, `external_connector_readiness()`, `return_finance()` | **保留在 `erp-app`** | 真正的进程级共享单例句柄，供所有入口零编译负担读取 |
-| `Application::new_with_connectors(...)` | **简化签名保留在 `erp-app`** | 直接接收由 `erp-runtime` 启动时构造好的 `Arc<AuthorizationService>`、`ResourceGrantRuntime`、`Arc<ApprovalRuntimeService>`、`ExternalConnectorPorts` |
+| `db()`, `config_snapshot()`, `subscribe_config()`, `storage()`, `sensitive_data()`, `rbac()`, `authorization()`, `notifications()`, `external_connector_readiness()`, `return_finance()` | **保留在 `erp-app`** | 进程级共享单例句柄，供所有入口读取 |
+| `approval_runtime_service()`, `approval_outbox_port()` 和 `ResourceGrantRuntime` | **由启动组合根按需交给入口** | 审批、通知投递与记录授权的实际调用方复用同一次启动装配的句柄 |
+| `Application::new_with_connectors(...)` | **简化签名保留在 `erp-app`** | 接收授权、通知、单据读取、退货财务和连接器就绪状态 |
 | `sales_order_read()`, `sales_change_read()`, `catalog_center()`, `integration_center()`, `customer_profile_read_service()`, `supplier_fulfillment_list_read_service()`, `inventory_adjustment_read()`, `contract_attachments()` | **从 `erp-app` 移除** | 各 `erp-read-*` 提供直接接收 `(db, authorization, ...)` 的公开 `new` 构造器，由实际调用该查询的 `erp-http-<slice>` 直接构造 |
 | `sales_inquiry_process()`, `customer_profile_process()`, `supplier_profile_process()`, `inventory_adjustment_process()`, `integration_resolution()` | **从 `erp-app` 移除** | 由各自所属编排库（`erp-order-to-cash`、`erp-master-data`、`erp-fulfillment-execution`）暴露简洁 `new(db, authorization, ...)`，在消费它的 HTTP/Worker 入口直接构造 |
-| `demo_master_data_process()` + `application/demo_data.rs` | **从 `erp-app` 移除** | 移入 `erp-http-platform` / `cli`（彻底解除全站对 `erp-demo-data` 的编译依赖） |
-| 京东 VOP / 蛋糕叔叔协议实例化（`application/supplier_connectors.rs`）及供应商 API 订单/售后/跟踪/消息 Worker 方法 | **迁入 `application/supplier-wiring`**（或 `erp-runtime` + `erp-supplier-orders`） | `erp-runtime` 启动时装配连接器注册表注入 `Application`；只有 `erp-http-supply` 与 `erp-worker` 按需依赖 `supplier-wiring` |
+| `demo_master_data_process()` + `application/demo_data.rs` | **从 `erp-app` 移除** | `erp-http-platform` 提供流程和索引入口，Web API 在提供服务前建立索引，共享运行时及 Worker 无须依赖 `erp-demo-data` |
+| 京东 VOP / 蛋糕叔叔协议实例化（`application/supplier_connectors.rs`）及供应商 API 订单/售后/跟踪/消息 Worker 方法 | **迁入 `application/supplier-wiring`**（或 `erp-runtime` + `erp-supplier-orders`） | `erp-runtime` 启动时装配连接器并注入供应商 HTTP 入口和 Worker，向 `Application` 提供就绪状态 |
 
 ---
 
@@ -299,10 +300,10 @@ backend/application/
 │   ├── Cargo.toml
 │   ├── README.md
 │   └── src/
-│       ├── lib.rs                # 导出 Application, ExternalConnectorPorts, ConnectorMode 等核心类型
+│       ├── lib.rs                # 导出 Application 及共享句柄装配类型
 │       ├── state.rs              # Application 共享状态结构体与基础访问器
-│       ├── connectors.rs         # ExternalConnectorPorts 抽象容器与 FailClosed 默认实现
-│       └── services.rs           # 仅保留无外域重依赖的基础/支撑服务便捷获取器（party/file_asset/bulk_job 等）
+│       ├── connectors.rs         # 外部连接器就绪状态与 FailClosed 默认值
+│       └── services.rs           # 支撑服务便捷获取器（身份审计、文件资产、批量任务和业务来源）
 ├── auth-wiring/                  # erp-auth-wiring：统一授权 Facts & Mapping 完整绑定表
 ├── approval-dispatch/            # erp-approval-dispatch：审批通过/驳回领域动作注册表（已有）
 ├── flow/                         # erp-flow-wiring：逆向退货与财务端口接线（已有）
@@ -325,7 +326,7 @@ backend/application/
    - **硬性规则**：禁止 `erp-app` 和 `erp-http-core` 依赖任何 `"layer": "read-models"`、任何业务链路 `"layer": "orchestration"`（除极窄审批运行时端口如确实需要）以及任何 `"layer": "adapters"` 外部协议库。谁再往 `erp-app` 塞业务 Process 或 ReadModel，`check-domain-boundaries.sh` 立即报错拦截。
 3. **门禁三：`application/` 层禁止原始 Mongo 查询与 BSON 聚合管道门禁（`domain_boundaries.py`）**
    - 将现有的 `SERVICE_MONGO_RULES`（禁止 `doc!`、`Bson`、`Document`、`.collection()`、`.aggregate()`、`.find_many()` 等原始数据库与聚合操作）扩展应用到 `backend/application/` 全目录；
-   - 强制所有数据查询、外键 `$lookup` 与投影留在拥有集合的 `domains` 或 `read-models` 中，彻底杜绝 `wiring` 再次演变成“法外仓储层”。
+   - 原始数据查询由集合拥有域提供，跨域展示由 `read-models` 组合。审批编排负责工作项详情的授权来源聚合，`application/` 通过类型化入口组装这些实现。
 
 ---
 
@@ -356,7 +357,7 @@ git diff --check
 ./scripts/check-audit-boundaries.sh
 
 # 3. 路由权限与审计动作目录漂移检查（阶段一、二涉及错误/审计调整时必跑）
-python3 ../scripts/generate-permissions.py
+python3 scripts/generate-permissions.py
 ./scripts/check-permissions-drift.sh
 
 # 4. 全工作区静态检查、Clippy 与库内单元测试（无外部 Mongo/S3 依赖）

@@ -145,7 +145,7 @@ impl BusinessTransfers {
             return Err(messages::task_forbidden());
         }
         if kind == TransferKind::PortalBatch {
-            return self.portal_actor_with(input, actor, executor).await?.require_write().map_err(Into::into);
+            return self.portal_actor_with(input, actor, executor).await?.require_write();
         }
         function_access(&self.authorization, kind, input, actor, executor).await
     }

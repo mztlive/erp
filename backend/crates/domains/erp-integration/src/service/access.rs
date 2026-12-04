@@ -40,12 +40,12 @@ impl IntegrationAccess {
         permission: &Permission,
         executor: &mut dyn Executor,
     ) -> Result<CompiledAccess> {
-        Ok(self.service.query(actor, permission, executor).await?)
+        self.service.query(actor, permission, executor).await
     }
 
     /// 交付集成列表前，用原读取执行器复验本次查询凭证；账号、权限、映射或事实版本变化时不交付结果。
     pub async fn validate(&self, access: &CompiledAccess, executor: &mut dyn Executor) -> Result<()> {
-        Ok(self.service.validate(access, executor).await?)
+        self.service.validate(access, executor).await
     }
 
     /// 在原执行器上检查集成处理入口：新建错误任务或差异只检查功能资格，已有记录的操作按实际对象做完整授权。
@@ -64,7 +64,7 @@ impl IntegrationAccess {
         } else {
             AccessTarget::record(id)?
         };
-        Ok(self.service.require(actor, permission, target, executor).await?)
+        self.service.require(actor, permission, target, executor).await
     }
     /// 无正式任务的差异进入直接对账前，在写事务内检查实际差异、当前处理人归属和固定决定资格。
     /// 任一条件不满足即拒绝；决定的乐观锁版本由命令执行阶段核对。
@@ -74,10 +74,9 @@ impl IntegrationAccess {
         id: &str,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(self
-            .service
+        self.service
             .require(actor, &integration_ops::DIFFERENCE_DECISION, AccessTarget::record(id)?, executor)
-            .await?)
+            .await
     }
 
     /// 查询处理人在解析时点的唯一主属组织。
@@ -112,9 +111,9 @@ impl IntegrationAccess {
         include_descendants: bool,
         executor: &mut dyn Executor,
     ) -> Result<BTreeSet<String>> {
-        Ok(OrganizationDirectoryService::new(self.db.clone())
+        OrganizationDirectoryService::new(self.db.clone())
             .expand_org_units(org_unit_ids, include_descendants, executor)
-            .await?)
+            .await
     }
 }
 

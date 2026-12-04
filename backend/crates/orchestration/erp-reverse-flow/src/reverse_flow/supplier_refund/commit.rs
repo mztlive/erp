@@ -37,7 +37,7 @@ use super::{
     load_supplier_refund_org_id, persist_bound_supplier_refund_document, validate_supplier_refund_source,
 };
 use crate::reverse_flow::command_recovery::{CommitApproval, commit_audits, save_commit};
-use crate::{Error, Result, ReverseFlowPorts};
+use crate::{Result, ReverseFlowPorts};
 
 impl ReturnsProcess {
     /// 需从原供应商付款发起退款审批时，一次创建并提交退款单。原事务校验付款来源，并一并写入单据注册、定义绑定、
@@ -144,8 +144,7 @@ impl ReturnsProcess {
             business_object_version: refund.base.version,
             context: BindingRevalidationContext::new(organization_id.clone(), actor.id().to_string()),
         };
-        let document = new_registered_document(&id, DocumentType::SupplierRefund, refund.refund_no.clone())
-            .map_err(Error::from)?;
+        let document = new_registered_document(&id, DocumentType::SupplierRefund, refund.refund_no.clone())?;
 
         let audits = commit_audits(actor, receipt, &id)?;
         let approval = CommitApproval {
@@ -270,7 +269,7 @@ async fn prepare_commit_start(
         receipt: None,
         now: approval.now,
     })?;
-    Ok(prepare_start(start_input)?)
+    prepare_start(start_input)
 }
 
 #[cfg(test)]

@@ -59,11 +59,7 @@ impl CatalogService {
         permission: &Permission,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        self.data_scope
-            .authorization
-            .require(actor, permission, AccessTarget::Operation, executor)
-            .await
-            .map_err(Into::into)
+        self.data_scope.authorization.require(actor, permission, AccessTarget::Operation, executor).await
     }
 }
 

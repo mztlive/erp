@@ -5,6 +5,7 @@ use mongodb::Database;
 use persistence_core::NoTransaction;
 
 use super::AuditFailure;
+use crate::error::audit_write_error;
 use crate::{AuditAttempt, AuditAttemptExt, BusinessEventContext, Result};
 #[cfg(test)]
 use crate::{AuditAttemptResult, Error};
@@ -27,7 +28,7 @@ impl<'a> MongoAuditAttemptSink<'a> {
 #[async_trait]
 impl AuditAttemptSink for MongoAuditAttemptSink<'_> {
     async fn persist_attempt(&self, attempt: &AuditAttempt) -> Result<()> {
-        self.0.audit_attempts().create(attempt, &mut NoTransaction).await?;
+        self.0.audit_attempts().create(attempt, &mut NoTransaction).await.map_err(audit_write_error)?;
         Ok(())
     }
 }

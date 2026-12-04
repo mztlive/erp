@@ -49,6 +49,12 @@
         "crates/platform/entity-macros"
       ]
     },
+    "erp-sensitive-data": {
+      "layer": "platform",
+      "paths": [
+        "crates/platform/erp-sensitive-data"
+      ]
+    },
     "erp-approval-runtime": {
       "layer": "orchestration",
       "paths": [
@@ -940,10 +946,9 @@
         "erp-audit",
         "erp-identity",
         "erp-notification",
-        "erp-party",
         "erp-runtime-ports",
+        "erp-sensitive-data",
         "erp-support",
-        "erp-workflow",
         "mongodb",
         "serde",
         "storage",

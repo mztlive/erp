@@ -1763,8 +1763,7 @@ pub(super) async fn register_created_purchase_return_document(
         &order.base.id,
         DocumentType::PurchaseReturnOrder,
         order.purchase_return_no.clone(),
-    )
-    .map_err(crate::Error::from)?;
+    )?;
     persist_bound_purchase_return_document(db, rbac, document, &bind_command, actor, executor).await
 }
 

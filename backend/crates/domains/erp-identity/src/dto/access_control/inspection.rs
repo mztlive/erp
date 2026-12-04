@@ -27,7 +27,9 @@ impl AccessInspectionRequest {
             return Err(crate::error::messages::access_control::selection_staff_invalid());
         }
 
-        scope_spec::kind(&Permission::parse(format!("{}:{}", self.resource, self.action))?)?;
+        let permission =
+            Permission::parse(format!("{}:{}", self.resource, self.action)).map_err(erp_core::Error::from)?;
+        scope_spec::kind(&permission)?;
         if let Some(id) = &self.object_id {
             if id.trim().is_empty() || id.len() > 128 {
                 return Err(crate::error::messages::access_control::access_control_selection_invalid());

@@ -80,7 +80,7 @@ impl DemoMasterDataProcess {
                 self.ensure_account_role(actor, spec).await?;
                 Ok(false)
             },
-            Err(error) => Err(error.into()),
+            Err(error) => Err(error),
         }
     }
 

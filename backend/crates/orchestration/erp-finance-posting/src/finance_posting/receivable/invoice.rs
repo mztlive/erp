@@ -365,7 +365,7 @@ async fn persist_unbound_invoice_document(
 
     let binding = rbac.runtime.bind_document(db, bind_command, actor, executor).await?;
     apply_invoice_create_binding(&mut document, binding)?;
-    persist_registered_document(db, &document, executor).await.map_err(crate::Error::from)
+    persist_registered_document(db, &document, executor).await
 }
 
 // 为已构造发票登记 `BusinessDocument` 并调用统一绑定端口。
@@ -385,8 +385,7 @@ pub(super) async fn register_created_invoice_document(
         &invoice.base.id,
         DocumentType::Invoice,
         invoice.invoice_no.clone().unwrap_or_else(|| format!("开票登记-{}", invoice.base.id)),
-    )
-    .map_err(crate::Error::from)?;
+    )?;
     persist_unbound_invoice_document(db, rbac, document, &bind_command, actor, executor).await
 }
 

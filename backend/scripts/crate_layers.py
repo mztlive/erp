@@ -108,8 +108,8 @@ def dependency_errors(edges: Any) -> list[str]:
             errors.append(f"基础或技术 crate 不得依赖 ERP 上层: {label}")
         if target_layer == "testing" and kind != "dev":
             errors.append(f"测试辅助仅允许 dev-dependency: {label}")
-        if dst == "erp-demo-data" and layer not in {"bin", "application"}:
-            errors.append(f"演示数据仅允许由应用入口按需调用: {label}")
+        if dst == "erp-demo-data" and src not in {"cli", "erp-http-platform"}:
+            errors.append(f"演示数据仅允许由平台 HTTP 或 CLI 入口按需调用: {label}")
         if layer == "application" and target_layer == "bin":
             errors.append(f"共享应用装配不得依赖进程专属代码: {label}")
         if src in {"erp-server", "erp-worker"} and dst == "cli":

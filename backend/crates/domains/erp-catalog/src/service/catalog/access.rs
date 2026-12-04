@@ -77,7 +77,7 @@ impl CatalogAccess {
         if permission.resource() != "product" {
             return Err(crate::error::messages::catalog::product_resource_disallowed());
         }
-        Ok(self.authorization.require(actor, permission, AccessTarget::record(id)?, executor).await?)
+        self.authorization.require(actor, permission, AccessTarget::record(id)?, executor).await
     }
 
     /// 商品创建事务中对即将持久化的真实候选执行固定创建政策，不能用客户端声明代替该对象事实。
@@ -88,8 +88,7 @@ impl CatalogAccess {
         product: &Product,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(self
-            .authorization
+        self.authorization
             .require(
                 actor,
                 &catalog::PRODUCT_PRODUCT_CREATE,
@@ -102,7 +101,7 @@ impl CatalogAccess {
                 }),
                 executor,
             )
-            .await?)
+            .await
     }
 
     /// 展开请求组织及其可选下级，与授权用同一执行器。
@@ -114,9 +113,9 @@ impl CatalogAccess {
         include_descendants: bool,
         executor: &mut dyn Executor,
     ) -> Result<std::collections::BTreeSet<String>> {
-        Ok(OrganizationDirectoryService::new(self.db.clone())
+        OrganizationDirectoryService::new(self.db.clone())
             .expand_org_units(org_unit_ids, include_descendants, executor)
-            .await?)
+            .await
     }
 
     /// 查询账号在解析时点的唯一主属组织。
@@ -130,7 +129,7 @@ impl CatalogAccess {
         at: erp_core::common::time::Instant,
         executor: &mut dyn Executor,
     ) -> Result<Option<String>> {
-        Ok(OrganizationDirectoryService::new(self.db.clone()).own_org(user_id, at, executor).await?)
+        OrganizationDirectoryService::new(self.db.clone()).own_org(user_id, at, executor).await
     }
 
     /// 解析拟写入的维护人及其主属组织，缺组织阻断。

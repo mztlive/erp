@@ -117,12 +117,8 @@ pub fn execute_payment_reversal_domain_action(
     action: ApprovalDomainAction,
 ) -> Result<()> {
     match action {
-        ApprovalDomainAction::PaymentReversalPost => {
-            ensure_payment_reversal_final_approve_posting(reversal).map_err(Error::from)
-        },
-        ApprovalDomainAction::PaymentReversalCancelApproval => {
-            cancel_payment_reversal_to_draft(reversal).map_err(Error::from)
-        },
+        ApprovalDomainAction::PaymentReversalPost => ensure_payment_reversal_final_approve_posting(reversal),
+        ApprovalDomainAction::PaymentReversalCancelApproval => cancel_payment_reversal_to_draft(reversal),
         _ => Err(crate::errors::messages::reverse_flow::payment_approval_unsupported()),
     }
 }
@@ -133,7 +129,7 @@ pub fn execute_payment_reversal_domain_action(
 ///
 /// `organization_id` 为单据责任组织（原付款供应商往来主体）。组织与审批人均非空时允许读取。组织或审批人为空时返回校验错误。
 pub fn payment_reversal_object_readable(organization_id: &str, assignee_user_id: &str) -> Result<bool> {
-    document_object_readable(organization_id, assignee_user_id).map_err(Into::into)
+    document_object_readable(organization_id, assignee_user_id)
 }
 
 /// 责任组织取往来主体，不得用空串或当前登录人组织补位。

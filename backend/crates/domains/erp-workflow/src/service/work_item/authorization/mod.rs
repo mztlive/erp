@@ -93,7 +93,7 @@ impl WorkItemAuthorization {
         id: &str,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(self.service.require(actor, permission, AccessTarget::record(id)?, executor).await?)
+        self.service.require(actor, permission, AccessTarget::record(id)?, executor).await
     }
 }
 /// 提供任务的持久化事实读取器。

@@ -105,7 +105,7 @@ impl SupplierSettlementProcess {
         executor: &mut dyn Executor,
     ) -> Result<StatementPreparation> {
         let org = self.domain().access().require_create(actor, actor.id(), executor).await?;
-        Ok(self.domain().prepare_statement(req, actor.id(), &org, executor).await?)
+        self.domain().prepare_statement(req, actor.id(), &org, executor).await
     }
 
     /// 为未提交复核的草稿按同一供应商、期间和冻结策略拉取最新来源，先核对路径、单据版本及旧来源摘要。
@@ -322,7 +322,7 @@ fn refresh_audit(
     statement: &SupplierSettlementStatement,
     actor: &AuditActor,
 ) -> Result<AuditLog> {
-    Ok(actor
+    actor
         .clone()
         .resource_log_with_id(
             audit_id.clone(),
@@ -332,7 +332,7 @@ fn refresh_audit(
             Some("结算来源资料刷新结果已登记".to_string()),
         )?
         .with_command_id(Some(audit_id))?
-        .with_resource_number(Some(statement.statement_no.clone()))?)
+        .with_resource_number(Some(statement.statement_no.clone()))
 }
 
 fn refresh_result(

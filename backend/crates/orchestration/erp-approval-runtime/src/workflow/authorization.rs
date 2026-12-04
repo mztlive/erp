@@ -16,7 +16,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::errors::approval_business_object_missing;
-use crate::errors::map_workflow_error as map_service;
+use crate::errors::workflow_port_error;
 use crate::resource_grants::append_assignments;
 use crate::{Error, Result};
 
@@ -54,7 +54,7 @@ impl WorkflowAuthorizationPort for WorkflowAuth {
             executor,
         )
         .await
-        .map_err(|error| map_service(error.into()))
+        .map_err(workflow_port_error)
     }
 
     async fn append_assignment_grants(
@@ -62,7 +62,7 @@ impl WorkflowAuthorizationPort for WorkflowAuth {
         writes: &PlannedWrites,
         executor: &mut dyn Executor,
     ) -> WorkflowResult<()> {
-        append_assignments(&self.db, writes, executor).await.map_err(map_service)
+        append_assignments(&self.db, writes, executor).await.map_err(workflow_port_error)
     }
 
     async fn supplier_portal_request_reviewable(
@@ -73,7 +73,7 @@ impl WorkflowAuthorizationPort for WorkflowAuth {
     ) -> WorkflowResult<bool> {
         portal_request_reviewable(&self.db, &self.authorization, actor, request_id, executor)
             .await
-            .map_err(map_service)
+            .map_err(workflow_port_error)
     }
     async fn supplier_portal_request_readable(
         &self,
@@ -83,7 +83,7 @@ impl WorkflowAuthorizationPort for WorkflowAuth {
     ) -> WorkflowResult<bool> {
         portal_request_readable(&self.db, &self.authorization, actor, request_id, executor)
             .await
-            .map_err(map_service)
+            .map_err(workflow_port_error)
     }
     async fn approval_source_readable(
         &self,
@@ -101,7 +101,7 @@ impl WorkflowAuthorizationPort for WorkflowAuth {
             executor,
         )
         .await
-        .map_err(map_service)
+        .map_err(workflow_port_error)
     }
 
     // 在提交原执行器中复用合同详情授权，来源客户责任由合同领域解释。
@@ -118,8 +118,7 @@ impl WorkflowAuthorizationPort for WorkflowAuth {
             .authorization
             .require(actor, &contract::DETAIL, AccessTarget::record(contract_id)?, executor)
             .await
-            .map(|_| ())
-            .map_err(Error::from);
+            .map(|_| ());
         contract_readable_result(result)
     }
 
@@ -133,7 +132,7 @@ impl WorkflowAuthorizationPort for WorkflowAuth {
         let facts = if let Some(kind) = OrderTaskSource::approval_kind(document_type) {
             let Some(source) = crate::order_source::load(&self.db, kind, document_id, executor)
                 .await
-                .map_err(|error| map_service(error.into()))?
+                .map_err(|error| workflow_port_error(error.into()))?
             else {
                 return Err(approval_business_object_missing());
             };
@@ -141,7 +140,7 @@ impl WorkflowAuthorizationPort for WorkflowAuth {
         } else {
             document_binding_facts(&self.db, document_type, document_id, executor).await
         };
-        facts.map_err(map_service)?.ok_or_else(approval_business_object_missing)
+        facts.map_err(workflow_port_error)?.ok_or_else(approval_business_object_missing)
     }
 }
 
@@ -150,7 +149,7 @@ fn contract_readable_result(result: Result<()>) -> WorkflowResult<bool> {
     match result {
         Ok(()) => Ok(true),
         Err(Error::Forbidden(_) | Error::NotFound(_)) => Ok(false),
-        Err(error) => Err(map_service(error)),
+        Err(error) => Err(workflow_port_error(error)),
     }
 }
 
@@ -177,7 +176,8 @@ mod tests {
 
     #[test]
     fn workflow_port_rejects_impossible_committed_result() {
-        let error = map_service(Error::CommittedResultUnavailable("unreadable invoice contents".into()));
+        let error =
+            workflow_port_error(Error::CommittedResultUnavailable("unreadable invoice contents".into()));
         assert!(matches!(
             error,
             WorkflowError::Internal(message) if message == "WORKFLOW_PORT_UNEXPECTED_COMMITTED_RESPONSE"
@@ -186,25 +186,26 @@ mod tests {
 
     #[test]
     fn workflow_error_mapping_preserves_source_variants_and_repository_reclassification() {
-        let repository = map_service(Error::RepositoryError(persistence_core::Error::OptimisticLockingError));
+        let repository =
+            workflow_port_error(Error::RepositoryError(persistence_core::Error::OptimisticLockingError));
         assert!(
             matches!(repository, WorkflowError::ConflictError(message) if message == "当前资料已有更新版本，请刷新核对后再试")
         );
         assert!(matches!(
-            map_service(Error::ReceiptDuplicate(persistence_core::Error::OptimisticLockingError)),
+            workflow_port_error(Error::ReceiptDuplicate(persistence_core::Error::OptimisticLockingError)),
             WorkflowError::ReceiptDuplicate(persistence_core::Error::OptimisticLockingError)
         ));
         assert!(matches!(
-            map_service(Error::TransientTransaction(persistence_core::Error::OptimisticLockingError)),
+            workflow_port_error(Error::TransientTransaction(persistence_core::Error::OptimisticLockingError)),
             WorkflowError::TransientTransaction(persistence_core::Error::OptimisticLockingError)
         ));
         assert!(matches!(
-            map_service(Error::OutcomeUnknown(persistence_core::Error::OptimisticLockingError)),
+            workflow_port_error(Error::OutcomeUnknown(persistence_core::Error::OptimisticLockingError)),
             WorkflowError::OutcomeUnknown(persistence_core::Error::OptimisticLockingError)
         ));
         macro_rules! preserves_message {
             ($variant:ident) => {
-                let mapped = map_service(Error::$variant("original".into()));
+                let mapped = workflow_port_error(Error::$variant("original".into()));
                 assert!(matches!(mapped, WorkflowError::$variant(message) if message == "original"));
             };
         }
@@ -217,10 +218,10 @@ mod tests {
         preserves_message!(Unauthenticated);
         preserves_message!(Rbac);
         assert!(
-            matches!(map_service(Error::Logic(erp_core::Error::from("original"))), WorkflowError::Logic(error) if error.to_string() == "original")
+            matches!(workflow_port_error(Error::Logic(erp_core::Error::from("original"))), WorkflowError::Logic(error) if error.to_string() == "original")
         );
         for code in ErrorCode::ALL {
-            let mapped = map_service(Error::Coded(code));
+            let mapped = workflow_port_error(Error::Coded(code));
             assert_eq!(mapped.to_string(), code.to_string());
             assert_eq!(mapped.class(), code.class());
             assert!(mapped.code().is_some());

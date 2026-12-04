@@ -490,7 +490,7 @@ async fn acceptance_qualification(
     {
         Ok(()) => {},
         Err(IdentityError::Forbidden(_)) => return Ok(None),
-        Err(error) => return Err(error.into()),
+        Err(error) => return Err(error),
     }
 
     Ok(authorization.permissions(&actor, &[], executor).await?.map(|qualified| qualified.account().clone()))

@@ -108,9 +108,7 @@ impl AuthorizationPort for AuthorizationService {
         id: &str,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        self.require(actor, &inventory::STOCK_ADJUSTMENT_DETAIL, AccessTarget::record(id)?, executor)
-            .await
-            .map_err(Into::into)
+        self.require(actor, &inventory::STOCK_ADJUSTMENT_DETAIL, AccessTarget::record(id)?, executor).await
     }
 
     async fn require_adjustment_update(
@@ -119,9 +117,7 @@ impl AuthorizationPort for AuthorizationService {
         id: &str,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        self.require(actor, &inventory::STOCK_ADJUSTMENT_UPDATE, AccessTarget::record(id)?, executor)
-            .await
-            .map_err(Into::into)
+        self.require(actor, &inventory::STOCK_ADJUSTMENT_UPDATE, AccessTarget::record(id)?, executor).await
     }
 }
 
@@ -227,7 +223,7 @@ impl InventoryQuery {
         if self.compiled.model().output != QueryOutput::Object {
             return Err(crate::error::messages::ports::inventory_query_required());
         }
-        self.compiled.ensure_current(executor).map_err(Into::into)
+        self.compiled.ensure_current(executor)
     }
 
     /// 在读取用例交付前复验本次真实授权依赖。
@@ -236,7 +232,7 @@ impl InventoryQuery {
     /// 任一依赖失效时拒绝交付。
     pub async fn validate(&self, executor: &mut dyn Executor) -> Result<()> {
         self.ensure_current(executor)?;
-        self.authorization.validate(&self.compiled, executor).await.map_err(Into::into)
+        self.authorization.validate(&self.compiled, executor).await
     }
 }
 
@@ -264,7 +260,7 @@ impl InventoryAuthorization {
         let has_warehouse = match warehouses.has_warehouse(actor, action, executor).await {
             Ok(exists) => exists,
             Err(erp_identity::Error::Forbidden(_)) => return Ok(Self::new(true, None)),
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
         match authorization.query(actor, &action.permission(), executor).await {
             Ok(compiled) => {
@@ -272,7 +268,7 @@ impl InventoryAuthorization {
                 Ok(Self::new(true, Some((action, query))))
             },
             Err(erp_identity::Error::Forbidden(_)) => Ok(Self::new(true, None)),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(error),
         }
     }
 

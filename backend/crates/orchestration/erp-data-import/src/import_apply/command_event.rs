@@ -18,11 +18,11 @@ pub(super) fn import_event_context(
     label: &'static str,
     identity: &StructuredCommandReceipt,
 ) -> Result<BusinessEventContext> {
-    Ok(BusinessEventContext::new(
+    BusinessEventContext::new(
         actor.clone(),
         AuditAction { code: action, resource_type: resource, label, version: 1, allowed_fields: &[] },
     )?
-    .with_command_id(Some(identity.command_id.clone()))?)
+    .with_command_id(Some(identity.command_id.clone()))
 }
 
 // 结果只记录当前动作成功及正式目标，不写入任意导入载荷或解释文本。

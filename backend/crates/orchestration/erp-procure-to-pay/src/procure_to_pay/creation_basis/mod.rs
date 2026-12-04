@@ -20,5 +20,5 @@ pub use erp_read_purchase::purchase_center::repository::{
 };
 /// 保持跨域命令原冲突类别。返回采购领域构造的供给数量变化冲突，类别经 `Into` 转入流程错误。
 pub fn procurement_quantity_changed() -> crate::Error {
-    erp_procurement::service::purchase_order::creation_basis::procurement_quantity_changed().into()
+    erp_procurement::service::purchase_order::creation_basis::procurement_quantity_changed()
 }

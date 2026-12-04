@@ -436,7 +436,7 @@ impl ApprovalRuntimeService {
                 executor,
             )
             .await
-            .map_err(|error| match Error::from(error) {
+            .map_err(|error| match error {
                 Error::Forbidden(_) | Error::NotFound(_) => hidden_not_found(),
                 other => other,
             })
@@ -456,7 +456,7 @@ impl ApprovalRuntimeService {
                 executor,
             )
             .await
-            .map_err(|error| match Error::from(error) {
+            .map_err(|error| match error {
                 Error::Forbidden(_) | Error::NotFound(_) => hidden_not_found(),
                 other => other,
             })

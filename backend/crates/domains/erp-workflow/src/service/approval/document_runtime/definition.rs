@@ -9,7 +9,7 @@ use crate::{BpmExt, Error, Result};
 
 pub fn invalid_approval_steps(error: ModelError) -> Error {
     tracing::warn!(%error, "审批环节数量或顺序异常");
-    Error::approval_steps_invalid()
+    crate::error::messages::approval::approval_steps_invalid()
 }
 
 /// 提交确认和绑定卡共用的节点摘要。
@@ -63,7 +63,7 @@ pub async fn binding_route(
         .load_definition_graph(&binding.approval_process_definition_id, ex)
         .await?
         .filter(|graph| graph.definition.definition_version == binding.approval_definition_version)
-        .ok_or_else(Error::approval_binding_route_missing)?;
+        .ok_or_else(crate::error::messages::approval::approval_binding_route_missing)?;
 
     let nodes = graph
         .ordered_nodes()

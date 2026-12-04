@@ -312,7 +312,7 @@ async fn write_expense_receipt(
 }
 
 fn expense_audit(command: &ExpenseCommand, receipt: &CreationReceipt) -> Result<AuditLog> {
-    Ok(command
+    command
         .actor
         .clone()
         .resource_log_with_id(
@@ -324,5 +324,5 @@ fn expense_audit(command: &ExpenseCommand, receipt: &CreationReceipt) -> Result<
         )?
         .with_command_id(Some(command.identity.receipt_id().to_string()))?
         .with_resource_number(Some(receipt.purchase_no.clone()))?
-        .with_event_sequence(PurchaseCreationEventSequence::standalone().created())?)
+        .with_event_sequence(PurchaseCreationEventSequence::standalone().created())
 }

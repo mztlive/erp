@@ -1,12 +1,4 @@
-//! 敏感值指纹的带密钥 HMAC-SHA256 实现（数据模型 §4.5.5 / P1 §2.1）。
-//!
-//! 本模块在实体目录内提供 HMAC-SHA256（hex 编码）与字段规范化函数，
-//! 供 `party_bank_account.account_number_query_hmac`、
-//! `party_contact.mobile_query_hmac`、`party_address.address_query_hmac`
-//! 的指纹生成使用。禁止裸摘要（§4.5.5：低熵敏感值的精确查询必须使用
-//! 带密钥的 HMAC，禁止可离线枚举的裸摘要）。
-//!
-//! HMAC-SHA256 使用本 crate 依赖 `hmac` + `sha2`；RFC 4231 测试向量锁定正确性。
+//! 带密钥的查询指纹与敏感字段的标准化。
 
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
@@ -38,17 +30,17 @@ fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
 // * `data` - 规范化后的明文
 //
 // 返回 64 位小写 hex 指纹。
-pub(crate) fn hmac_sha256_hex(key: &[u8], data: &[u8]) -> String {
+fn hmac_sha256_hex(key: &[u8], data: &[u8]) -> String {
     hmac_sha256(key, data).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-// 规范化银行账号：去首尾空白并移除空格、连字符与下划线。
-//
-// # 参数
-// * `plain` - 账号明文
-//
-// 返回可用于指纹与精确查询的规范化账号。
-pub(crate) fn normalize_account_number(plain: &str) -> String {
+/// 规范化银行账号：去首尾空白并移除空格、连字符与下划线。
+///
+/// # 参数
+/// * `plain` - 账号明文
+///
+/// 返回可用于指纹与精确查询的规范化账号。
+pub fn normalize_account_number(plain: &str) -> String {
     plain.chars().filter(|ch| !ch.is_whitespace() && *ch != '-' && *ch != '_').collect()
 }
 
@@ -58,18 +50,64 @@ pub(crate) fn normalize_account_number(plain: &str) -> String {
 // * `plain` - 手机号明文
 //
 // 返回可用于指纹与精确查询的规范化手机号。
-pub(crate) fn normalize_mobile(plain: &str) -> String {
+fn normalize_mobile(plain: &str) -> String {
     plain.trim().to_string()
 }
 
-// 规范化地址文本：去首尾空白并折叠内部连续空白为单个空格。
-//
-// # 参数
-// * `plain` - 地址明文
-//
-// 返回可用于指纹与精确查询的规范化地址。
-pub(crate) fn normalize_address(plain: &str) -> String {
+/// 规范化地址文本：去首尾空白并折叠内部连续空白为单个空格。
+///
+/// # 参数
+/// * `plain` - 地址明文
+///
+/// 返回可用于指纹与精确查询的规范化地址。
+pub fn normalize_address(plain: &str) -> String {
     plain.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// 调用方预计算的查询指纹（HMAC 十六进制结果）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueryFingerprint(String);
+
+impl QueryFingerprint {
+    /// 包装已经由 Service/crypto port 算好的查询指纹。
+    ///
+    /// 本方法不持有密钥、不计算 HMAC、不接受敏感明文。
+    ///
+    /// # 参数
+    /// * `hex` - 预计算的指纹字符串
+    ///
+    /// 返回可供实体比较的强类型指纹。
+    ///
+    /// 失败条件：无。指纹格式由计算方保证。
+    ///
+    /// 不得在此计算 HMAC 或接收密钥。
+    pub fn from_precomputed(hex: impl Into<String>) -> Self {
+        Self(hex.into())
+    }
+
+    /// 返回指纹字符串。
+    ///
+    /// 返回预计算指纹的借用。
+    ///
+    /// 指纹不是明文，但仍不得写入日志以外的敏感上下文。
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// 用查询密钥计算已规范化的银行账号指纹。
+pub fn account_number_fingerprint(plain: &str, key: &[u8]) -> String {
+    hmac_sha256_hex(key, normalize_account_number(plain).as_bytes())
+}
+
+/// 用查询密钥计算已规范化的手机号指纹。
+pub fn mobile_fingerprint(plain: &str, key: &[u8]) -> String {
+    hmac_sha256_hex(key, normalize_mobile(plain).as_bytes())
+}
+
+/// 用查询密钥计算已规范化的地址指纹。
+pub fn address_fingerprint(plain: &str, key: &[u8]) -> String {
+    hmac_sha256_hex(key, normalize_address(plain).as_bytes())
 }
 
 #[cfg(test)]

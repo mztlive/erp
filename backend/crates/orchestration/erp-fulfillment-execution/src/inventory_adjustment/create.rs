@@ -68,8 +68,7 @@ impl InventoryAdjustmentProcess {
         let audit =
             actor.clone().resource_log("stock_adjustment.create", "stock_adjustment", id.to_string())?;
         let document =
-            new_registered_document(&id, DocumentType::StockAdjustment, adjustment.adjustment_no.clone())
-                .map_err(crate::Error::from)?;
+            new_registered_document(&id, DocumentType::StockAdjustment, adjustment.adjustment_no.clone())?;
         let bind_command = BindPublishedDefinitionCommand {
             document_type: DocumentType::StockAdjustment,
             business_object_id: id.to_string(),
@@ -283,7 +282,7 @@ async fn persist_bound_document(
         Error::Internal(crate::errors::messages::inventory_adjustment::INVENTORY_BINDING_REQUIRED.to_string())
     })?;
     attach_published_binding(document, binding.clone())?;
-    persist_registered_document(db, document, executor).await.map_err(crate::Error::from)?;
+    persist_registered_document(db, document, executor).await?;
     Ok(binding)
 }
 

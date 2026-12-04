@@ -76,7 +76,6 @@ impl CatalogQualificationPort for MongoOfferingQualification {
             &self.db, id, kind, on_date, executor,
         )
         .await
-        .map_err(Into::into)
     }
 }
 #[async_trait]

@@ -216,8 +216,7 @@ async fn register_created_delivery_document(
 ) -> Result<()> {
     let bind_command = delivery_bind_command(delivery, actor.id())?;
     let document =
-        new_registered_document(&delivery.base.id, DocumentType::Delivery, delivery.delivery_no.clone())
-            .map_err(crate::Error::from)?;
+        new_registered_document(&delivery.base.id, DocumentType::Delivery, delivery.delivery_no.clone())?;
     persist_unbound_delivery_document(db, workflow, document, &bind_command, actor, executor).await
 }
 

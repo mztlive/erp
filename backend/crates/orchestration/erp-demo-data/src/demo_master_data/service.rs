@@ -201,7 +201,7 @@ impl DemoMasterDataProcess {
                 push_notice(notices, format!("未生成供应商：{message}"));
                 Ok(None)
             },
-            Err(error) => Err(error.into()),
+            Err(error) => Err(error),
         }
     }
 

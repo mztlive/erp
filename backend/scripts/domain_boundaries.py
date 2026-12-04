@@ -21,8 +21,14 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from audit_boundaries import block_end, find_test_ranges, is_excluded_path, mask_ranges, skip_balanced, submodule_paths
+from crate_layers import (
+    SHARED_CRATE_ALLOWLISTS,
+    dependency_errors as layer_dependency_errors,
+    load_registry,
+    member_directories,
+)
 from cutover_workspace import _code_and_literals, active_source_paths, workspace_errors
-from crate_layers import dependency_errors as layer_dependency_errors, load_registry, member_directories
+from index_conflict_messages import check_duplicate_index_messages, message_declarations, unique_index_names
 
 
 FOUNDATION = {name for name, entry in load_registry().items() if entry["layer"] == "foundation"}
@@ -357,6 +363,8 @@ def forbidden_graph_errors(graph: Graph) -> list[str]:
             errors.append(f"OCR 技术客户端不得依赖业务或应用组合层: {label}")
         if forbidden_domain_dependency(src, dst):
             errors.append(f"领域依赖方向不允许: {label}")
+        if src in SHARED_CRATE_ALLOWLISTS and dst in CORE_DOMAINS:
+            errors.append(f"共享 crate 不得依赖核心业务域: {label}")
         if src in FOUNDATION and dst in BUSINESS_DOMAINS | COMPOSITION:
             errors.append(f"基础 crate 不得依赖业务/组合层: {label}")
         if src == "bpm" and dst in BPM_FORBIDDEN_PACKAGES | BUSINESS_DOMAINS | COMPOSITION:
@@ -754,6 +762,11 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
         ("application_mongo_negative.rs", require_hit),
     ):
         assertion(name, application_mongo_errors(name, read_text(fixture_dir / name)))
+    registered = message_declarations(read_text(fixture_dir / "index_conflict_messages.rs"))["catalog"]
+    declared = unique_index_names(read_text(fixture_dir / "index_conflict_declarations.rs"))
+    require_empty("index_conflict_declarations", sorted(declared - registered))
+    if registered - declared != {"uk_renamed"}:
+        result.errors.append("冲突提示检查必须识别实际唯一索引，并拒绝已改名、非唯一和仅测试使用的索引")
     root_path = Path("application/auth-wiring/src/lib.rs")
     expected_test_paths = {
         root_path.with_name("fixture.rs"), root_path.parent / "fixture",
@@ -767,6 +780,7 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
         "graph_negative_domain_to_ocr.json",
         "graph_negative_domain_to_ai.json",
         "graph_negative_domain_to_domain.json",
+        "graph_negative_runtime_to_demo_data.json",
         "graph_negative_support_to_core_domain.json",
         "graph_negative_read_model_to_read_model.json",
         "graph_negative_identity_to_domain.json",
@@ -788,7 +802,10 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
     )
     for edge in shared_deps.edges:
         label = f"{edge.from_package} -[{edge.kind}]-> {edge.to_package}"
-        require_hit(label, forbidden_graph_errors(Graph(shared_deps.packages, [edge])))
+        errors = forbidden_graph_errors(Graph(shared_deps.packages, [edge]))
+        require_hit(label, errors)
+        if edge.to_package in CORE_DOMAINS and not any("共享 crate 不得依赖核心业务域:" in error for error in errors):
+            result.errors.append(f"核心业务域不得加入共享 crate 白名单 [{label}]")
 
     aliases = {
         "customer_query": "erp-read-customer", "erp_read_sales": "erp-read-sales",
@@ -987,6 +1004,7 @@ def check_workspace(backend: Path, metadata: Mapping[str, Any]) -> CheckResult:
     backend = backend.resolve()
     result = CheckResult()
     result.errors.extend(workspace_errors(backend, metadata, REQUIRED_PACKAGES))
+    result.errors.extend(check_duplicate_index_messages(backend))
     directories, directory_errors = member_directories(backend, metadata)
     result.errors.extend(directory_errors)
     if result.errors:

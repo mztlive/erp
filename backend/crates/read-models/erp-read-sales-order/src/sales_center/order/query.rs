@@ -154,7 +154,7 @@ impl SalesOrderReadService {
                     "当前账号不能办理供给分配，请联系管理员核对账号状态和创建采购单的权限",
                 ));
             },
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
         if task_count == 0 {
             return Ok(blocked_purchase_creation_access(

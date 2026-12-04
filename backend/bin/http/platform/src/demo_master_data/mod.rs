@@ -4,6 +4,7 @@ mod wiring;
 
 use application_core::AuditActor;
 use axum::extract::{Extension, State};
+pub use erp_demo_data::demo_master_data::ensure_indexes;
 use erp_demo_data::demo_master_data::{
     ApplyDemoMasterDataRequest, DemoChunkReport, DemoFoundationReport, DemoResetReport, DemoStatus,
 };

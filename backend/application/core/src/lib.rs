@@ -4,4 +4,4 @@ mod services;
 mod state;
 
 pub use connectors::{ConnectorMode, ExternalConnectorReadiness};
-pub use state::{Application, ApplicationApproval, ApplicationAuthorization};
+pub use state::{Application, ApplicationAuthorization, ApplicationSupport};

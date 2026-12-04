@@ -280,10 +280,10 @@ fn tracking_for(execution: &ApiOrderExecution, purchase: &PurchaseOrder) -> Resu
             delivery_id: direct.then(|| format!("{}-delivery", execution.base.id)),
         })
         .collect();
-    Ok(OrderTracking::new(
+    OrderTracking::new(
         execution.base.id.clone(),
         execution.connection_id.clone(),
         execution.purchase_order_id.clone(),
         lines,
-    )?)
+    )
 }

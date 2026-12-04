@@ -24,6 +24,7 @@ use erp_http_core::http::handler::file_asset::prepare_asset_response;
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
 use erp_master_data::contract_wiring::{contract_access, contract_service};
+use erp_read_contract::ContractDetailReadService;
 use erp_read_contract::contract_attachment::ContractAttachmentReadService;
 use erp_support::FileAssetView;
 use tracing::error;
@@ -33,6 +34,11 @@ fn service(state: &HttpState) -> erp_contract::ContractService {
     contract_service(app.db(), app.authorization())
 }
 
+fn detail_service(state: &HttpState) -> ContractDetailReadService {
+    let app = state.application();
+    ContractDetailReadService::new(app.db(), contract_access(app.db(), app.authorization()))
+}
+
 /// 在维护合同共享范围时调整本合同的明确销售共享名单；此入口沿用客户人员分配资格。
 pub async fn contract_sales_access(
     State(state): State<HttpState>,
@@ -40,7 +46,7 @@ pub async fn contract_sales_access(
     Path(id): Path<String>,
     Json(request): Json<ContractSalesAccessRequest>,
 ) -> Result<ContractDetailView> {
-    let view = service(&state).set_sales_access(&id, request, &actor).await?;
+    let view = service(&state).set_sales_access(&id, request, &actor, detail_service(&state)).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -76,7 +82,7 @@ pub async fn contract_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<ContractDetailView> {
-    let view = service(&state).contract_detail(&id, &actor).await?;
+    let view = detail_service(&state).contract_detail(&id, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -148,7 +154,7 @@ pub async fn contract_terminate(
     Path(id): Path<String>,
     Json(req): Json<TerminateContractRequest>,
 ) -> Result<ContractDetailView> {
-    let view = service(&state).terminate_contract(&id, req, &actor).await?;
+    let view = service(&state).terminate_contract(&id, req, &actor, detail_service(&state)).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }

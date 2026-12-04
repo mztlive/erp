@@ -167,9 +167,9 @@ impl ProcurementResponsibilityProcess {
         inputs: &[ResolutionInput],
         executor: &mut dyn Executor,
     ) -> Result<Vec<CandidateResolution>> {
-        Ok(ProcurementResponsibilityService::new(self.db.clone())
+        ProcurementResponsibilityService::new(self.db.clone())
             .resolve_candidates(inputs, &ResponsibilityFactsAdapter { db: self.db.clone() }, executor)
-            .await?)
+            .await
     }
 
     /// 询价任务分派前，沿原事务为整单需求优先匹配询价池候选，不占用轮次。
@@ -179,9 +179,9 @@ impl ProcurementResponsibilityProcess {
         inputs: &[ResolutionInput],
         executor: &mut dyn Executor,
     ) -> Result<Vec<CandidateResolution>> {
-        Ok(ProcurementResponsibilityService::new(self.db.clone())
+        ProcurementResponsibilityService::new(self.db.clone())
             .resolve_inquiry_candidates(inputs, &ResponsibilityFactsAdapter { db: self.db.clone() }, executor)
-            .await?)
+            .await
     }
 
     // 对候选负责人执行 RBAC 校验并冻结原执行器内的策略版本。

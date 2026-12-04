@@ -78,10 +78,7 @@ impl CustomerAccess {
             ..Default::default()
         };
 
-        Ok(self
-            .service
-            .require(actor, &customer::CREATE, AccessTarget::Candidate(candidate), executor)
-            .await?)
+        self.service.require(actor, &customer::CREATE, AccessTarget::Candidate(candidate), executor).await
     }
 
     // 同时检查原客户范围与新增负责人的真实归属。
@@ -118,15 +115,14 @@ impl CustomerAccess {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         let candidate = self.ownership_candidate("", owners, executor).await?;
-        Ok(self
-            .service
+        self.service
             .require(
                 actor,
                 &customer::UPDATE,
                 AccessTarget::OwnershipChange { id: id.into(), candidate },
                 executor,
             )
-            .await?)
+            .await
     }
 
     // 从原事务中的真实负责人关系构造候选，并保留组织关系的最近变化边界。
@@ -178,7 +174,7 @@ impl CustomerAccess {
     ///
     /// 身份、映射、会话或有效期变化时拒绝。
     pub async fn validate(&self, access: &CustomerResolvedScope, executor: &mut dyn Executor) -> Result<()> {
-        Ok(self.service.validate(&access.compiled, executor).await?)
+        self.service.validate(&access.compiled, executor).await
     }
 
     /// 在固定客户目录编译本阶段完整查询条件。
@@ -249,7 +245,7 @@ impl CustomerAccess {
         self.service.require(&actor, permission, AccessTarget::record(customer_id)?, executor).await.map_err(
             |error| match error {
                 IdentityError::NotFound(_) | IdentityError::Forbidden(_) => deny_object(permission),
-                error => error.into(),
+                error => error,
             },
         )
     }
@@ -267,10 +263,9 @@ impl CustomerAccess {
         customer_id: &str,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(self
-            .service
+        self.service
             .require(actor, &internal::CUSTOMER_SELECT, AccessTarget::record(customer_id)?, executor)
-            .await?)
+            .await
     }
     /// 在独立事务检查以当前账号为首条负责人的客户创建候选。
     ///

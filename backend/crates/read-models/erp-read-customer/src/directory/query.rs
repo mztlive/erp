@@ -147,7 +147,7 @@ impl CustomerReadService {
             self.access.query_context(actor, &customer_permissions::DETAIL, executor).await.map_err(
                 |error| match error {
                     erp_customer::Error::Forbidden(_) => errors::customer_not_found_or_inaccessible(),
-                    error => error.into(),
+                    error => error,
                 },
             )?;
 
@@ -205,7 +205,7 @@ impl CustomerReadService {
             .list_active_for_customers(slice::from_ref(&account.base.id), as_of, executor)
             .await?;
         let owner_ids = CustomerAssignment::owner_ids(&assignments);
-        let names = self.accounts.names(&owner_ids, executor).await.map_err(erp_customer::Error::from)?;
+        let names = self.accounts.names(&owner_ids, executor).await?;
         let owner_user_id = owner_ids.first().cloned();
 
         let mut view: CustomerView = account.into();

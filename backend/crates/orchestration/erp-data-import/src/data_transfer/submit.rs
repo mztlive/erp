@@ -164,7 +164,7 @@ fn ensure_replay(job: &BackgroundJob, digest: &str, actor: &str) -> Result<()> {
     Ok(())
 }
 fn submission_log(job: &BackgroundJob, actor: &AuditActor) -> Result<AuditLog> {
-    Ok(actor.clone().resource_log("background_job.create", "background_job", job.base.id.clone())?)
+    actor.clone().resource_log("background_job.create", "background_job", job.base.id.clone())
 }
 fn validate_request(request: &TransferRequest) -> Result<()> {
     if request.request_id.trim().is_empty()

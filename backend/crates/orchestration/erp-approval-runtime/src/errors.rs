@@ -4,26 +4,13 @@ pub(crate) mod formatting;
 pub(crate) mod freeze;
 pub(crate) mod messages;
 
-use erp_workflow::Error as WorkflowError;
-pub(crate) fn map_workflow_error(error: Error) -> WorkflowError {
+/// 归一化工作流端口收到的仓储失败，避免把已提交的读结果异常当成可重试命令。
+pub(crate) fn workflow_port_error(error: Error) -> Error {
     match error {
-        Error::Internal(message) => WorkflowError::Internal(message),
-        Error::NotFound(message) => WorkflowError::NotFound(message),
-        Error::ValidationError(message) => WorkflowError::ValidationError(message),
-        Error::InvalidInput(message) => WorkflowError::InvalidInput(message),
-        Error::BusinessLogicError(message) => WorkflowError::BusinessLogicError(message),
-        Error::ConflictError(message) => WorkflowError::ConflictError(message),
-        Error::ReceiptDuplicate(error) => WorkflowError::ReceiptDuplicate(error),
-        Error::TransientTransaction(error) => WorkflowError::TransientTransaction(error),
-        Error::Forbidden(message) => WorkflowError::Forbidden(message),
-        Error::Unauthenticated(message) => WorkflowError::Unauthenticated(message),
-        Error::Logic(error) => WorkflowError::Logic(error),
-        Error::Rbac(message) => WorkflowError::Rbac(message),
-        Error::OutcomeUnknown(error) => WorkflowError::OutcomeUnknown(error),
         Error::CommittedResultUnavailable(_) => {
-            WorkflowError::Internal("WORKFLOW_PORT_UNEXPECTED_COMMITTED_RESPONSE".into())
+            Error::Internal("WORKFLOW_PORT_UNEXPECTED_COMMITTED_RESPONSE".into())
         },
-        Error::RepositoryError(error) => WorkflowError::from(error),
-        Error::Coded(code) => WorkflowError::Coded(code),
+        Error::RepositoryError(error) => error.into(),
+        other => other,
     }
 }

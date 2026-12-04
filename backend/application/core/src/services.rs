@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use erp_identity::IdentityAuditPort;
 use erp_support::{BulkJobService, FileAssetService, SourceRegistryService};
-use erp_workflow::service::document_registry::support_documents::MongoBusinessDocument;
 
 use crate::Application;
 
@@ -16,14 +15,14 @@ impl Application {
 
     /// 为文件资产登记与读取装配共享授权及关联业务单据的适配器。
     pub fn file_asset_service(&self) -> FileAssetService {
-        FileAssetService::new(self.db(), MongoBusinessDocument::shared(self.db()), self.authorization())
+        FileAssetService::new(self.db(), self.business_documents(), self.authorization())
     }
 
     /// 装配统一后台任务授权和业务单据事实。
     /// 使用应用共享身份设施的任务服务。
     /// 不执行 I/O；固定授权目录非法时启动失败。
     pub fn bulk_job_service(&self) -> BulkJobService {
-        BulkJobService::new(self.db(), MongoBusinessDocument::shared(self.db()), self.authorization())
+        BulkJobService::new(self.db(), self.business_documents(), self.authorization())
     }
 
     /// 为登记和读取业务来源装配共享授权。

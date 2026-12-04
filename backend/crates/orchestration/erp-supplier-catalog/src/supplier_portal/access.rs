@@ -82,7 +82,7 @@ impl SupplierPortalProcess {
             if matches!(&error, SupplierError::Forbidden(_)) {
                 self.internal_actor(actor, executor).await?;
             }
-            return Err(error.into());
+            return Err(error);
         }
         self.active_supplier(supplier_id, executor).await
     }

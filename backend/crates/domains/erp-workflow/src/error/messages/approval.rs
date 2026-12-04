@@ -652,40 +652,38 @@ pub(crate) fn engine_model_message(error: &bpm::model::ModelError) -> &'static s
     }
 }
 
-impl Error {
-    pub(crate) fn approval_binding_route_missing() -> Self {
-        Self::ConflictError("找不到这张单据提交时所用的审批流程，请联系管理员核对流程设置".into())
-    }
+pub(crate) fn approval_binding_route_missing() -> Error {
+    Error::ConflictError("找不到这张单据提交时所用的审批流程，请联系管理员核对流程设置".into())
+}
 
-    pub(crate) fn approval_execution_mismatch() -> Self {
-        Self::ConflictError("审批记录与当前审批环节不一致，请刷新后查看；如仍有问题，请联系管理员".into())
-    }
+pub(crate) fn approval_execution_mismatch() -> Error {
+    Error::ConflictError("审批记录与当前审批环节不一致，请刷新后查看；如仍有问题，请联系管理员".into())
+}
 
-    pub(crate) fn approval_instance_binding_mismatch() -> Self {
-        Self::ConflictError(
-            "审批记录与这张单据提交时的流程或版本不一致，请刷新后核对；如仍有问题，请联系管理员".into(),
-        )
-    }
+pub(crate) fn approval_instance_binding_mismatch() -> Error {
+    Error::ConflictError(
+        "审批记录与这张单据提交时的流程或版本不一致，请刷新后核对；如仍有问题，请联系管理员".into(),
+    )
+}
 
-    pub(crate) fn approval_instance_record_missing() -> Self {
-        Self::ConflictError("找不到这张单据本次提交的审批记录，请联系管理员核对".into())
-    }
+pub(crate) fn approval_instance_record_missing() -> Error {
+    Error::ConflictError("找不到这张单据本次提交的审批记录，请联系管理员核对".into())
+}
 
-    pub(crate) fn approval_steps_invalid() -> Self {
-        Self::ValidationError("审批流程的环节数量或顺序有误，请联系管理员核对流程设置".into())
-    }
+pub(crate) fn approval_steps_invalid() -> Error {
+    Error::ValidationError("审批流程的环节数量或顺序有误，请联系管理员核对流程设置".into())
+}
 
-    pub(crate) fn approval_subject_id_invalid(kind: &str) -> Self {
-        Self::ValidationError(format!("未选中有效的{}，请从单据列表重新打开", kind))
-    }
+pub(crate) fn approval_subject_id_invalid(kind: &str) -> Error {
+    Error::ValidationError(format!("未选中有效的{}，请从单据列表重新打开", kind))
+}
 
-    pub(crate) fn approval_task_binding_mismatch() -> Self {
-        Self::ConflictError("审批待办与当前单据、提交版本或审批人不一致，请从待办列表重新打开".into())
-    }
+pub(crate) fn approval_task_binding_mismatch() -> Error {
+    Error::ConflictError("审批待办与当前单据、提交版本或审批人不一致，请从待办列表重新打开".into())
+}
 
-    pub(crate) fn approval_task_count_invalid() -> Self {
-        Self::ConflictError("当前审批环节的待办数量异常，请联系管理员核对审批待办".into())
-    }
+pub(crate) fn approval_task_count_invalid() -> Error {
+    Error::ConflictError("当前审批环节的待办数量异常，请联系管理员核对审批待办".into())
 }
 
 pub(crate) fn sales_approval_material_ambiguous() -> Error {

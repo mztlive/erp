@@ -98,19 +98,15 @@ pub fn execute_sales_return_domain_action(
     action: ApprovalDomainAction,
 ) -> Result<()> {
     match action {
-        ApprovalDomainAction::SalesReturnCaseApprove => {
-            ensure_sales_return_case_final_approve(case).map_err(Error::from)
-        },
-        ApprovalDomainAction::SalesReturnCaseCancelApproval => {
-            cancel_sales_return_case_to_draft(case).map_err(Error::from)
-        },
+        ApprovalDomainAction::SalesReturnCaseApprove => ensure_sales_return_case_final_approve(case),
+        ApprovalDomainAction::SalesReturnCaseCancelApproval => cancel_sales_return_case_to_draft(case),
         _ => Err(crate::errors::messages::reverse_flow::handle_approval_unsupported()),
     }
 }
 
 /// 按单据组织判定审批人对象读取权。
 pub fn sales_return_object_readable(organization_id: &str, assignee_user_id: &str) -> Result<bool> {
-    document_object_readable(organization_id, assignee_user_id).map_err(Into::into)
+    document_object_readable(organization_id, assignee_user_id)
 }
 
 /// 责任组织取来源销售单的结算主体。

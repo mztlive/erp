@@ -1,17 +1,87 @@
-//! 合同详情的授权过滤、完整补齐与交付检查使用同一读取阶段。
+//! 合同详情在同一读取阶段授权并补齐版本时间线和负责销售姓名。
 use application_core::AuditActor;
 use async_trait::async_trait;
+use erp_contract::authorization::{CompiledScope, ContractAccess};
+use erp_contract::dto::contract::{ContractDetailView, ContractRevisionView, ContractView};
+use erp_contract::entity::contract::Contract;
+use erp_contract::ports::ContractDetailProjection;
+use erp_contract::repository::ContractExt;
+use erp_contract::repository::prelude::*;
+use erp_core::ids::ContractId;
+use erp_identity::AccountDirectoryService;
 use erp_permissions::contract;
-use persistence_core::Executor;
+use mongodb::Database;
+use persistence_core::{Executor, Transactional};
 
-use super::ContractService;
-use crate::Result;
-use crate::authorization::CompiledScope;
-use crate::dto::contract::ContractDetailView;
+use crate::{Result, errors};
+
+/// 查询合同详情并投影已经授权的命令结果。
+#[derive(Clone)]
+pub struct ContractDetailReadService {
+    db: Database,
+    access: ContractAccess,
+    accounts: AccountDirectoryService,
+}
+
+impl ContractDetailReadService {
+    /// 绑定合同数据库和共享授权服务。
+    pub fn new(db: Database, access: ContractAccess) -> Self {
+        Self { accounts: AccountDirectoryService::new(db.clone()), db, access }
+    }
+
+    /// 在读取事务中查询合同和不可变版本，补齐负责销售姓名后复核原授权凭证。
+    pub async fn contract_detail(&self, id: &str, actor: &AuditActor) -> Result<ContractDetailView> {
+        let service = self.clone();
+        let actor = actor.clone();
+        let id = id.to_owned();
+        self.db
+            .client()
+            .clone()
+            .with_transaction(move |executor| {
+                Box::pin(async move { read(&service, &id, &actor, executor).await })
+            })
+            .await
+    }
+}
+
+#[async_trait]
+impl ContractDetailProjection for ContractDetailReadService {
+    async fn project(
+        &self,
+        contract: Contract,
+        executor: &mut dyn Executor,
+    ) -> erp_contract::Result<ContractDetailView> {
+        let revisions = self
+            .db
+            .contract_revisions()
+            .list_by_contract(&ContractId::new(contract.base.id.clone()), executor)
+            .await?;
+        let shared_sales_user_ids = contract.shared_sales_user_ids.clone();
+        let view: ContractView = contract.into();
+        let names = match &view.owner_user_id {
+            Some(id) => self.accounts.names(std::slice::from_ref(id), executor).await?,
+            None => Default::default(),
+        };
+        Ok(ContractDetailView {
+            shared_sales_user_ids,
+            owner_user_name: view.owner_user_id.as_ref().and_then(|id| names.get(id).cloned()),
+            owner_user_id: view.owner_user_id,
+            id: view.id,
+            contract_no: view.contract_no,
+            customer_id: view.customer_id,
+            settlement_party_id: view.settlement_party_id,
+            status: view.status,
+            current_revision_id: view.current_revision_id,
+            created_at: view.created_at,
+            version: view.version,
+            revisions: revisions.into_iter().map(ContractRevisionView::from).collect(),
+        })
+    }
+}
 
 /// 详情读取所需的三个阶段；不对业务调用方开放授权凭证。
 #[async_trait]
-pub(super) trait DetailRead: Sync {
+trait DetailRead: Sync {
     type Scope: Send + Sync;
 
     // 在原执行器生成固定合同详情查询。
@@ -28,11 +98,11 @@ pub(super) trait DetailRead: Sync {
 }
 
 #[async_trait]
-impl DetailRead for ContractService {
+impl DetailRead for ContractDetailReadService {
     type Scope = CompiledScope;
 
     async fn query(&self, actor: &AuditActor, executor: &mut dyn Executor) -> Result<Self::Scope> {
-        self.data_scope.resolve(actor, &contract::DETAIL, executor).await
+        self.access.resolve(actor, &contract::DETAIL, executor).await
     }
 
     async fn load(
@@ -41,16 +111,22 @@ impl DetailRead for ContractService {
         scope: &Self::Scope,
         executor: &mut dyn Executor,
     ) -> Result<ContractDetailView> {
-        self.load_contract_detail(id, scope, executor).await
+        let contract = self
+            .db
+            .contracts()
+            .find_authorized(id, scope, executor)
+            .await?
+            .ok_or_else(errors::contract_detail_not_visible)?;
+        self.project(contract, executor).await
     }
 
     async fn validate(&self, scope: &Self::Scope, executor: &mut dyn Executor) -> Result<()> {
-        scope.validate(executor).await.map_err(Into::into)
+        scope.validate(executor).await
     }
 }
 
 // 业务详情只能在原查询凭证完成交付检查之后返回。
-pub(super) async fn read(
+async fn read(
     port: &impl DetailRead,
     id: &str,
     actor: &AuditActor,
@@ -71,7 +147,7 @@ mod tests {
 
     use super::*;
     use crate::Error;
-    use crate::entity::contract::ContractStatus;
+    use erp_contract::entity::contract::ContractStatus;
 
     struct Reads {
         denied: bool,

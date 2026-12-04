@@ -300,7 +300,7 @@ pub fn reject_legacy_card_sales_work_item(work_item_type: &str) -> Result<()> {
 ///
 /// `organization_id` 为单据责任组织。组织与审批人均非空时允许读取。组织或审批人为空时返回校验错误。
 pub fn sales_order_object_readable(organization_id: &str, assignee_user_id: &str) -> Result<bool> {
-    document_object_readable(organization_id, assignee_user_id).map_err(Into::into)
+    document_object_readable(organization_id, assignee_user_id)
 }
 
 /// 责任组织取结算主体，不得用空串或当前登录人组织补位。返回非空责任组织。结算主体为空时返回校验错误。

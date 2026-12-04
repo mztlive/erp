@@ -330,9 +330,7 @@ impl PurchaseOrderProcess {
                     let organization_id = purchase_order_responsible_org_id(&order)?;
                     let _ = purchase_order_object_readable(&organization_id, &actor_id)?;
 
-                    let binding = find_approval_binding(&db, &purchase_order_id, executor)
-                        .await
-                        .map_err(Error::from)?;
+                    let binding = find_approval_binding(&db, &purchase_order_id, executor).await?;
                     let binding = require_frozen_binding(binding.as_ref())?;
                     let subject = purchase_order_subject_ref(&purchase_order_id)?;
 

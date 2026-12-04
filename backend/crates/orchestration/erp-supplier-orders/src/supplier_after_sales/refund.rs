@@ -247,7 +247,7 @@ impl SupplierAfterSalesProcess {
         {
             return Err(crate::errors::messages::supplier_after_sales::refund_blocked());
         }
-        Ok(row.ensure_remaining(&previous, items)?)
+        row.ensure_remaining(&previous, items)
     }
 
     async fn persist_refund_intent(

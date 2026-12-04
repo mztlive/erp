@@ -40,7 +40,7 @@ pub(super) async fn load_cancel_runtime(
     executor: &mut dyn Executor,
 ) -> Result<LoadedCancelRuntime> {
     let missing_message = approval_definition_missing(document_type.label());
-    Ok(document_cancel_runtime(db, binding, subject, subject_version, &missing_message, executor).await?)
+    document_cancel_runtime(db, binding, subject, subject_version, &missing_message, executor).await
 }
 
 // 按撤回身份查询可能已写入的 BPM 撤回收据，供重试安全回放。
@@ -62,7 +62,7 @@ pub(super) async fn load_cancel_receipt(
         reason: reason.trim(),
         actor_id,
     })?;
-    Ok(find_document_cancel_receipt(db, &identity, executor).await?)
+    find_document_cancel_receipt(db, &identity, executor).await
 }
 
 /// 构造统一 `cancel_approval` 输入。
@@ -80,7 +80,7 @@ pub fn build_customer_refund_cancel_input(
     receipt: Option<bpm::model::ApprovalCommandReceipt>,
     now: Instant,
 ) -> Result<CancelExecutionInput> {
-    Ok(runtime.cancel_input(reason, actor_id, idempotency_key, receipt, now)?)
+    runtime.cancel_input(reason, actor_id, idempotency_key, receipt, now)
 }
 
 /// 客户退款撤回事务写入集合。

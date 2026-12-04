@@ -88,6 +88,7 @@ impl From<erp_identity::Error> for Error {
             erp_identity::Error::TransientTransaction(v) => Self::TransientTransaction(v),
             erp_identity::Error::OutcomeUnknown(v) => Self::OutcomeUnknown(v),
             erp_identity::Error::RepositoryError(v) => Self::RepositoryError(v),
+            other => Self::Internal(other.to_string()),
         }
     }
 }

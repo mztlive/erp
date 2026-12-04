@@ -564,7 +564,7 @@ fn map_binding_upgrade_error(error: ApprovalBindingUpgradeError) -> Error {
         ApprovalBindingUpgradeError::ApprovalStarted => {
             crate::error::messages::approval::approval_update_disallowed()
         },
-        ApprovalBindingUpgradeError::VersionConflict => Error::concurrent_modification(),
+        ApprovalBindingUpgradeError::VersionConflict => crate::error::concurrent_modification(),
         ApprovalBindingUpgradeError::EmptyReason => crate::error::messages::approval::update_reason_invalid(),
         ApprovalBindingUpgradeError::BindingInvariant(error) => Error::Logic(error),
     }

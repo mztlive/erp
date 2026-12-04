@@ -17,8 +17,8 @@ use erp_core::validation::{normalize_optional_text, normalize_required_text};
 use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
-use super::sensitive::{hmac_sha256_hex, normalize_account_number};
 use super::status::EffectiveRecordStatus;
+use erp_sensitive_data::{account_number_fingerprint, normalize_account_number};
 
 /// 账户编号最大长度。
 const BANK_ACCOUNT_NO_MAX_LEN: usize = 64;
@@ -176,7 +176,7 @@ impl PartyBankAccount {
     ///
     /// 返回指纹字符串。
     pub fn account_number_fingerprint(plain: &str, key: &[u8]) -> String {
-        hmac_sha256_hex(key, normalize_account_number(plain).as_bytes())
+        account_number_fingerprint(plain, key)
     }
 
     /// 根据开户资料构造账户及账号查询指纹，供新开户档案写入；明文账号由调用方另行加密。

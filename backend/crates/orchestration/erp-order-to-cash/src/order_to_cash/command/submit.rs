@@ -436,7 +436,7 @@ impl SalesOrderCommandProcess {
         let ports = sales_approval_ports(start.order.business_type)?;
         let subject = subject_ref_for_sales_business(start.order.business_type, start.id)
             .map_err(|error| Error::ValidationError(error.to_string()))?;
-        let binding = find_approval_binding(&self.db, start.id, executor).await.map_err(Error::from)?;
+        let binding = find_approval_binding(&self.db, start.id, executor).await?;
         let binding = require_frozen_binding(binding.as_ref())?.clone();
 
         execute_sales_order_domain_action(&mut start.order, ports.on_approval_start, actor.id())?;
@@ -512,7 +512,7 @@ impl SalesOrderCommandProcess {
             receipt,
             now: context.now,
         })?;
-        prepare_start(input).map_err(Error::from)
+        prepare_start(input)
     }
 
     // 从独立回执恢复原提交快照及行，再重验当前提交访问资格。

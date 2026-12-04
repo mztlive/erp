@@ -8,7 +8,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use crate::errors::messages::reverse_flow::approval_definition_missing;
-use crate::{Error, Result, ReverseFlowPorts};
+use crate::{Result, ReverseFlowPorts};
 
 /// 加载绑定定义并解析新申请负责人；收据回放恢复原实例指派。
 ///
@@ -38,7 +38,7 @@ pub async fn load_bound_definition_graph_with_executor(
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
     let missing_message = approval_definition_missing(document_type.label());
-    read::bound_definition_graph(db, binding, &missing_message, executor).await.map_err(Error::from)
+    read::bound_definition_graph(db, binding, &missing_message, executor).await
 }
 
 /// 按精确单据类型依次读取当前 V3 与已知历史 StartApproval 作用域。
@@ -54,7 +54,5 @@ pub async fn load_start_receipt_for_document_type(
     idempotency_key: &str,
     executor: &mut dyn Executor,
 ) -> Result<Option<bpm::model::ApprovalCommandReceipt>> {
-    read::start_receipt(db, document_type, subject, subject_version, idempotency_key, executor)
-        .await
-        .map_err(Error::from)
+    read::start_receipt(db, document_type, subject, subject_version, idempotency_key, executor).await
 }

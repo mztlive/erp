@@ -145,8 +145,7 @@ async fn register_created_service_fulfillment_document(
         &record.base.id,
         DocumentType::ServiceFulfillment,
         record.fulfillment_no.clone(),
-    )
-    .map_err(crate::Error::from)?;
+    )?;
     persist_unbound_service_fulfillment_document(db, workflow, document, &bind_command, actor, executor).await
 }
 

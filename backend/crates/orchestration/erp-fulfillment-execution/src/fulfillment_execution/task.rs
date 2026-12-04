@@ -394,7 +394,7 @@ pub async fn ensure_fulfillment_owner_eligible(
         Err(IdentityError::Forbidden(_)) => {
             Err(crate::errors::messages::fulfillment_execution::fulfillment_permission_invalid())
         },
-        Err(error) => Err(error.into()),
+        Err(error) => Err(error),
     }
 }
 

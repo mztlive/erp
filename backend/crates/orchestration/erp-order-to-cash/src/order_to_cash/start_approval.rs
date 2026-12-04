@@ -37,9 +37,9 @@ use super::SalesOrderCommandProcess;
 use super::adapter::sales_order_object_readable;
 use super::adapters::catalog::CatalogQualificationAdapter;
 use super::authorization::SalesCommandAccess;
+use crate::Result;
 use crate::errors::messages::order_to_cash::ORDER_APPROVAL_DEFINITION_MISSING;
 use crate::order_to_cash::command_event::{SalesCommandEvent, replay_submission_with_executor};
-use crate::{Error, Result};
 
 // 使用调用方执行器加载绑定定义图，供创建并提交的同一事务复用。
 //
@@ -49,9 +49,7 @@ pub(super) async fn load_bound_definition_graph_with_executor(
     binding: &ApprovalDefinitionBinding,
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    read::bound_definition_graph(db, binding, ORDER_APPROVAL_DEFINITION_MISSING, executor)
-        .await
-        .map_err(Error::from)
+    read::bound_definition_graph(db, binding, ORDER_APPROVAL_DEFINITION_MISSING, executor).await
 }
 
 // 销售提交时，按实际单据类型、审批主体、冻结版本和原幂等键在原事务查询已提交启动回执。
@@ -64,9 +62,7 @@ pub(super) async fn load_start_receipt(
     idempotency_key: &str,
     executor: &mut dyn Executor,
 ) -> Result<Option<bpm::model::ApprovalCommandReceipt>> {
-    read::start_receipt(db, document_type, subject, subject_version, idempotency_key, executor)
-        .await
-        .map_err(Error::from)
+    read::start_receipt(db, document_type, subject, subject_version, idempotency_key, executor).await
 }
 
 /// 销售单启动输入。
@@ -141,7 +137,7 @@ pub(super) fn build_sales_order_start_input(input: SalesOrderStartInput<'_>) -> 
         .map_err(|_| crate::errors::messages::shared::submission_unavailable())?;
     let timestamp = Timestamp::from_utc(now.as_utc());
     let bindings = start_bindings_from_graph(&graph, organization_id)?;
-    Ok(assemble_start_input(
+    assemble_start_input(
         graph,
         bindings,
         StartInputContext {
@@ -155,7 +151,7 @@ pub(super) fn build_sales_order_start_input(input: SalesOrderStartInput<'_>) -> 
             receipt,
             now: timestamp,
         },
-    )?)
+    )
 }
 
 // 为定义全部节点冻结启动绑定，并按单据组织重验对象读取权。
@@ -165,14 +161,14 @@ fn start_bindings_from_graph(
     graph: &DefinitionGraph,
     organization_id: &str,
 ) -> Result<Vec<StartAssigneeBinding>> {
-    Ok(start_bindings(
+    start_bindings(
         graph,
         |assignee| match sales_order_object_readable(organization_id, assignee) {
             Ok(_) => None,
             Err(_) => Some(AuthorizationFailure::CannotReadSubject),
         },
         "审批定义没有节点，无法启动销售单审批",
-    )?)
+    )
 }
 
 /// 销售提交事务内需要一并写入的冻结提交。

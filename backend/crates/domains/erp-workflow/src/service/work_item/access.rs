@@ -127,7 +127,7 @@ impl WorkItemService {
                 executor,
             )
             .await
-            .map_err(|error| task_read_error(error.into()))?;
+            .map_err(task_read_error)?;
         self.ensure_task_current(item, executor).await.map_err(task_read_error)
     }
 }

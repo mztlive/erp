@@ -63,11 +63,9 @@ impl<A: WorkflowAuthorizationPort> DocumentAccess<A> {
             ReadPolicy::SalesReturn => self.sales_return(actor, &document.id, executor).await,
             ReadPolicy::PurchaseReturn => self.purchase_return(actor, &document.id, executor).await,
             ReadPolicy::Fulfillment => self.fulfillment(actor, document, executor).await,
-            ReadPolicy::ApprovalSource => self
-                .approval
-                .approval_source_readable(actor, document.kind, &document.id, executor)
-                .await
-                .map_err(Into::into),
+            ReadPolicy::ApprovalSource => {
+                self.approval.approval_source_readable(actor, document.kind, &document.id, executor).await
+            },
         }
     }
 

@@ -42,7 +42,7 @@ impl SupplierOfferingProcess {
         self.db
             .client()
             .with_transaction(move |executor| {
-                Box::pin(async move { Ok(domain.created_result(&request, &actor, executor).await?) })
+                Box::pin(async move { domain.created_result(&request, &actor, executor).await })
             })
             .await
     }
@@ -64,7 +64,7 @@ impl SupplierOfferingProcess {
         self.db
             .client()
             .with_transaction(move |executor| {
-                Box::pin(async move { Ok(domain.revised_result(&id, &request, &actor, executor).await?) })
+                Box::pin(async move { domain.revised_result(&id, &request, &actor, executor).await })
             })
             .await
     }
@@ -86,9 +86,7 @@ impl SupplierOfferingProcess {
         self.db
             .client()
             .with_transaction(move |executor| {
-                Box::pin(
-                    async move { Ok(domain.availability_result(&id, &request, &actor, executor).await?) },
-                )
+                Box::pin(async move { domain.availability_result(&id, &request, &actor, executor).await })
             })
             .await
     }

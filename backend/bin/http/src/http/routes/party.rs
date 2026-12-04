@@ -164,7 +164,7 @@ mod tests {
     use crate::http::routes::admin;
 
     // 为主体路由单测初始化惰性客户端；测试只覆盖认证与参数边界，不访问 MongoDB 或 S3。
-    fn state() -> (HttpState, erp_resource_grants::ResourceGrantRuntime) {
+    fn state() -> (HttpState, erp_runtime::ProcessServices) {
         let config = Config::from_toml_str(
             r#"
             [xxl_job]
@@ -197,15 +197,16 @@ access_token = "test-token-123456"
             "http://127.0.0.1:1",
         ))
         .unwrap();
-        let (app, resource_grants) =
+        let (app, services) =
             erp_runtime::assemble_fail_closed(db, SafeConfig::new(config), storage).unwrap();
-        (HttpState::from_application(app), resource_grants)
+        (HttpState::from_application(app), services)
     }
 
     #[tokio::test]
     async fn settlement_directory_keeps_admin_authentication() {
-        let (state, resource_grants) = state();
-        let app = admin::routes(state.clone(), resource_grants).with_state(state);
+        let (state, services) = state();
+        let app = admin::routes(state.clone(), services.resource_grants, services.approval_runtime)
+            .with_state(state);
         for path in ["/settlement-parties", "/settlement-parties/selected?ids=company"] {
             let response =
                 app.clone().oneshot(Request::builder().uri(path).body(Body::empty()).unwrap()).await.unwrap();

@@ -28,5 +28,5 @@ pub(crate) async fn can_list_purchases(
     let Some(actor) = actor else {
         return Ok(false);
     };
-    Ok(rbac.has_permission(actor, &purchase_order::LIST, executor).await?)
+    rbac.has_permission(actor, &purchase_order::LIST, executor).await
 }

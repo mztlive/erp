@@ -18,7 +18,7 @@ use crate::{Error, Result};
 //
 // 动作未登记、资源类型不匹配，或操作人身份、动作元数据无效时返回校验错误。
 pub(super) fn context(actor: &AuditActor, action: &str, resource: &str) -> Result<BusinessEventContext> {
-    Ok(BusinessEventContext::new(actor.clone(), registered_action(action, resource)?)?)
+    BusinessEventContext::new(actor.clone(), registered_action(action, resource)?)
 }
 
 pub(super) struct CreateImport {

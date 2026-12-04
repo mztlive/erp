@@ -86,7 +86,7 @@ impl ApprovalRuntimeService {
                     document_type_counts: None,
                 });
             },
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
 
         let page = self.mine_task_page(actor, query, &access, executor).await?;

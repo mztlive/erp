@@ -23,8 +23,8 @@ use erp_workflow::service::work_item::{
     WorkItemConflictKind, WorkItemMutationOutcome, WorkItemReassignCandidateView,
 };
 use erp_workflow::{
-    Error as WorkflowError, ErrorCode, WorkItemListParams, WorkItemPageView, WorkItemReadService,
-    WorkItemStatsParams, WorkItemStatsView, WorkItemView,
+    ErrorCode, WorkItemListParams, WorkItemPageView, WorkItemReadService, WorkItemStatsParams,
+    WorkItemStatsView, WorkItemView,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -86,14 +86,6 @@ pub enum WorkItemActionError {
     ApprovalProtected(ApprovalHttpError),
     /// 其余错误沿用统一 HTTP 错误合同。
     Other(HttpError),
-}
-
-impl From<WorkflowError> for WorkItemActionError {
-    // 沿用流程命令的 HTTP 错误分类。
-    // 返回责任命令错误。
-    fn from(error: WorkflowError) -> Self {
-        ProcessError::from(error).into()
-    }
 }
 
 impl From<ProcessError> for WorkItemActionError {

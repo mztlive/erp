@@ -36,7 +36,7 @@ impl PurchaseOrderProcess {
                         )
                         .await?;
 
-                    Ok(domain.change_draft(&change, &order, executor).await?)
+                    domain.change_draft(&change, &order, executor).await
                 })
             })
             .await

@@ -296,13 +296,13 @@ fn availability_log(
         registered_action(command.action(), "supplier_portal_request")?,
     )?
     .with_command_id(Some(command.id().into()))?;
-    Ok(context.log(BusinessEventContent {
+    context.log(BusinessEventContent {
         target_id: change.current.offering_id,
         target_number: None,
         result: BusinessEventResult::Succeeded,
         field_changes: changes,
         facts,
-    })?)
+    })
 }
 fn quantity_state(value: Option<&str>) -> AuditValue {
     match value {

@@ -188,13 +188,13 @@ fn rejection_log(command: &CommandReceipt, actor: &PortalActor) -> Result<AuditL
         registered_action(command.action(), "supplier_portal_request")?,
     )?
     .with_command_id(Some(command.id().to_string()))?;
-    Ok(context.log(BusinessEventContent {
+    context.log(BusinessEventContent {
         target_id: actor.supplier_id.clone(),
         target_number: None,
         result: BusinessEventResult::Rejected,
         field_changes: Vec::new(),
         facts: Vec::new(),
-    })?)
+    })
 }
 
 #[cfg(test)]

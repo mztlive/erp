@@ -13,7 +13,7 @@
 | `read-models/` | 按业务场景组合多域只读事实，具体归属见[读模型列表](#跨域读模型) |
 | `adapters/` | 具体外部协议和 `erp-contract-recognition` 等技术实现 |
 | `foundation/` | `erp-core`、`erp-permissions`、`application-core`、`persistence-core`、`erp-query-error`、`erp-runtime-ports` |
-| `platform/` | `bpm`、`storage`、`aliyun-ocr`、`entity-core`、`entity-macros`、`id-generator`、`background-runtime` |
+| `platform/` | `bpm`、`storage`、`aliyun-ocr`、`entity-core`、`entity-macros`、`id-generator`、`background-runtime`、`erp-sensitive-data` |
 | `testing/` | `test-support`；仅在允许的 dev-dependency 中接入 |
 
 只使用上级 `backend/Cargo.toml` workspace。新增或迁移成员必须同步修改 workspace 路径、[层次与依赖登记](../scripts/crate-layers.json)、本导航和成员 README。跨层依赖统一通过 `workspace = true` 引用；不得以遗漏扫描目录、增加豁免或测试依赖绕过边界。

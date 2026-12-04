@@ -55,7 +55,7 @@ impl PurchaseOrderProcess {
                 )
             })
             .collect::<HashMap<_, _>>();
-        Ok(enrich_change_lines(lines, &by_stable_id)?)
+        enrich_change_lines(lines, &by_stable_id)
     }
     // 保留原行校验/金额、付款代码解析、提交序号查询及 ID 分配的顺序。
     //

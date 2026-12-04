@@ -9,10 +9,9 @@ config = { workspace = true }
 erp-audit = { workspace = true }
 erp-identity = { workspace = true }
 erp-notification = { workspace = true }
-erp-party = { workspace = true }
 erp-runtime-ports = { workspace = true }
+erp-sensitive-data = { workspace = true }
 erp-support = { workspace = true }
-erp-workflow = { workspace = true }
 mongodb = { workspace = true }
 serde = { workspace = true }
 storage = { workspace = true }

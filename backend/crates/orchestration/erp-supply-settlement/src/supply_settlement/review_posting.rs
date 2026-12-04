@@ -174,7 +174,7 @@ async fn persist_review_result(input: &Posting<'_>, ex: &mut dyn Executor) -> Re
 
 // 为本次财务复核构造单次可读审计事件；原决定及金额由领域回执负责恢复，不依赖审计文案。
 fn review_audit(input: &Posting<'_>) -> Result<erp_audit::AuditLog> {
-    Ok(input
+    input
         .actor
         .clone()
         .resource_log_with_id(
@@ -185,7 +185,7 @@ fn review_audit(input: &Posting<'_>) -> Result<erp_audit::AuditLog> {
             Some("供应商结算财务复核决定已登记".to_string()),
         )?
         .with_command_id(Some(input.audit_id.clone()))?
-        .with_resource_number(Some(input.statement.statement_no.clone()))?)
+        .with_resource_number(Some(input.statement.statement_no.clone()))
 }
 // 沿原事务依次执行授权、岗位分离、明细和差异复验、主题复验，再写结算单、任务、应付、成本、回执和审计。
 // 任一步失败即停止；成功返回正式回执，未生成回执视为内部错误。

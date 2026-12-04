@@ -36,8 +36,8 @@ use persistence_core::Executor;
 
 use super::adapter::sales_change_order_object_readable;
 use super::submission_receipt::receipt_write_error;
+use crate::Result;
 use crate::errors::messages::sales_change::CHANGE_APPROVAL_DEFINITION_MISSING;
-use crate::{Error, Result};
 
 // 加载绑定定义图。缺失时失败关闭，不得用空图启动。
 //
@@ -47,9 +47,7 @@ pub(super) async fn load_bound_definition_graph(
     binding: &ApprovalDefinitionBinding,
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    read::bound_definition_graph(db, binding, CHANGE_APPROVAL_DEFINITION_MISSING, executor)
-        .await
-        .map_err(Error::from)
+    read::bound_definition_graph(db, binding, CHANGE_APPROVAL_DEFINITION_MISSING, executor).await
 }
 
 // 销售变更提交时，沿调用方执行器按审批主体、冻结版本和原幂等键查启动回执。
@@ -70,7 +68,6 @@ pub(super) async fn load_start_receipt(
         executor,
     )
     .await
-    .map_err(Error::from)
 }
 
 /// 销售变更启动输入。
@@ -144,7 +141,7 @@ pub(super) fn build_sales_change_start_input(
         .map_err(|_| crate::errors::messages::shared::submission_unavailable())?;
     let timestamp = Timestamp::from_utc(now.as_utc());
     let bindings = start_bindings_from_graph(&graph, organization_id)?;
-    Ok(assemble_start_input(
+    assemble_start_input(
         graph,
         bindings,
         StartInputContext {
@@ -158,7 +155,7 @@ pub(super) fn build_sales_change_start_input(
             receipt,
             now: timestamp,
         },
-    )?)
+    )
 }
 
 // 为定义全部节点冻结启动绑定，并按单据组织重验对象读取权。
@@ -168,14 +165,14 @@ fn start_bindings_from_graph(
     graph: &DefinitionGraph,
     organization_id: &str,
 ) -> Result<Vec<StartAssigneeBinding>> {
-    Ok(start_bindings(
+    start_bindings(
         graph,
         |assignee| match sales_change_order_object_readable(organization_id, assignee) {
             Ok(_) => None,
             Err(_) => Some(AuthorizationFailure::CannotReadSubject),
         },
         "审批定义没有节点，无法启动销售变更审批",
-    )?)
+    )
 }
 
 /// 销售变更提交事务内需要一并写入的冻结提交。

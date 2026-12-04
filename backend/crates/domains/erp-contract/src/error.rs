@@ -1,102 +1,11 @@
-//! 合同领域应用错误，保留原有唯一索引冲突映射。
+//! 领域使用统一业务错误，本模块维护所属业务错误构造和文案。
 
 pub(crate) mod formatting;
-
 pub(crate) mod messages;
 
-use application_core::{ValidationIssues, impl_application_error_conversions, impl_domain_error_class};
-use persistence_core::impl_repository_error;
+pub use erp_query_error::{Error, Result};
 
-/// Contract-domain result alias.
-pub type Result<T> = std::result::Result<T, Error>;
-
-impl_application_error_conversions!(Error);
-
-/// Contract archive, revision and query errors.
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error("系统内部错误: {0}")]
-    Internal(String),
-
-    #[error("数据不存在: {0}")]
-    NotFound(String),
-
-    #[error("参数验证失败: {0}")]
-    ValidationError(String),
-
-    /// 字段校验明细，跨边界不得压成字符串。
-    #[error(transparent)]
-    InvalidInput(#[from] ValidationIssues),
-
-    #[error("业务逻辑错误: {0}")]
-    BusinessLogicError(String),
-
-    #[error("数据冲突: {0}")]
-    ConflictError(String),
-
-    #[error("数据冲突: 数据已存在，请勿重复提交")]
-    ReceiptDuplicate(#[source] persistence_core::Error),
-
-    #[error("数据冲突: 并发事务冲突，请重试")]
-    TransientTransaction(#[source] persistence_core::Error),
-
-    #[error("权限不足: {0}")]
-    Forbidden(String),
-
-    #[error("认证失败: {0}")]
-    Unauthenticated(String),
-
-    #[error(transparent)]
-    Logic(#[from] erp_core::Error),
-
-    #[error("操作结果暂无法确认，请查询当前状态后再决定是否重试")]
-    OutcomeUnknown(#[source] persistence_core::Error),
-
-    #[error("数据库错误：{0}")]
-    RepositoryError(persistence_core::Error),
-}
-
-impl_domain_error_class!(Error);
-
-impl_repository_error!(
-    Error,
-    duplicate =
-        |error| { Error::ConflictError(duplicate_index_conflict_message(error.duplicate_index_name())) }
-);
-
-// 将合同域唯一索引名称映射为面向用户的冲突提示。
-fn duplicate_index_conflict_message(index_name: Option<&str>) -> String {
-    index_name.and_then(known_duplicate_index_message).unwrap_or("数据已存在，请勿重复提交").to_string()
-}
-
-/// 返回本域已知唯一索引的固定冲突提示。
-/// 精确命中本域注册索引时返回原提示；未知名称返回 `None`，由调用边界选择通用提示。
-/// `index_name` 为已由 persistence-core 提取的 MongoDB 索引名称。
-/// 不匹配子串或前后缀、不规范化索引名称，不拥有其他领域或 HTTP 历史索引的提示。
 pub use erp_query_error::duplicate::contract as known_duplicate_index_message;
-
-impl From<erp_identity::Error> for Error {
-    fn from(error: erp_identity::Error) -> Self {
-        match error {
-            erp_identity::Error::Internal(v) | erp_identity::Error::Rbac(v) => Self::Internal(v),
-            erp_identity::Error::NotFound(v) => Self::NotFound(v),
-            erp_identity::Error::ValidationError(v) => Self::ValidationError(v),
-            erp_identity::Error::InvalidInput(v) => Self::InvalidInput(v),
-            erp_identity::Error::BusinessLogicError(v) => Self::BusinessLogicError(v),
-            erp_identity::Error::ConflictError(v) => Self::ConflictError(v),
-            erp_identity::Error::Forbidden(v) => Self::Forbidden(v),
-            erp_identity::Error::Unauthenticated(v) => Self::Unauthenticated(v),
-            erp_identity::Error::Logic(v) => Self::Logic(v),
-            erp_identity::Error::ReceiptDuplicate(v) => Self::ReceiptDuplicate(v),
-            erp_identity::Error::TransientTransaction(v) => Self::TransientTransaction(v),
-            erp_identity::Error::OutcomeUnknown(v) => Self::OutcomeUnknown(v),
-            erp_identity::Error::RepositoryError(v) => Self::from(v),
-        }
-    }
-}
-
-erp_query_error::impl_query_error_conversion!(Error);
-erp_audit::impl_audit_error_conversion!(Error);
 
 #[cfg(test)]
 mod tests {
@@ -108,7 +17,7 @@ mod tests {
     #[test]
     fn contract_number_duplicate_index_maps_to_contract_message() {
         assert_eq!(
-            super::duplicate_index_conflict_message(Some("uk_contracts_contract_no")),
+            erp_query_error::duplicate::conflict_message(Some("uk_contracts_contract_no")),
             "合同编号已存在"
         );
         let generic = Error::from(persistence_core::Error::DuplicateKey(MongoError::custom("duplicate key")));

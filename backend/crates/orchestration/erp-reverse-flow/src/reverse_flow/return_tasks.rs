@@ -367,7 +367,7 @@ pub(super) async fn assign_sales_return_finance_tasks(
         {
             Ok(owner) => owner,
             Err(_) if !modern => continue,
-            Err(err) => return Err(err.into()),
+            Err(err) => return Err(err),
         };
         let task = WorkItem::new_with_responsibility_key(
             WorkItemId::new(next_id()),

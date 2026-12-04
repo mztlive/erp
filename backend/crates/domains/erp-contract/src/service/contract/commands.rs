@@ -10,6 +10,7 @@ use super::{ContractService, conflict_if_stale_version, plan_next_revision};
 use crate::Result;
 use crate::dto::contract::{ArchiveContractRevisionRequest, ContractDetailView, TerminateContractRequest};
 use crate::entity::contract::Contract;
+use crate::ports::ContractDetailProjection;
 use crate::repository::ContractExt;
 use crate::repository::prelude::*;
 
@@ -21,6 +22,7 @@ impl ContractService {
         id: &str,
         req: ArchiveContractRevisionRequest,
         actor: &AuditActor,
+        projection: impl ContractDetailProjection,
     ) -> Result<ContractDetailView> {
         req.validate()?;
 
@@ -28,19 +30,22 @@ impl ContractService {
         self.db
             .client()
             .with_transaction(move |executor| {
-                Box::pin(async move { service.archive_stage(&id, req, &actor, executor).await })
+                Box::pin(async move {
+                    let contract = service.archive_stage(&id, req, &actor, executor).await?;
+                    projection.project(contract, executor).await
+                })
             })
             .await
     }
 
-    // 在原写事务先授权，再核对原合同版本并读取历史最大修订号；追加修订、切换当前指针和写审计后用同一执行器装配结果。
+    // 在原写事务先授权，再核对原合同版本并读取历史最大修订号，随后追加修订、切换当前指针和写审计。
     async fn archive_stage(
         &self,
         id: &str,
         req: ArchiveContractRevisionRequest,
         actor: &AuditActor,
         executor: &mut dyn Executor,
-    ) -> Result<ContractDetailView> {
+    ) -> Result<Contract> {
         let contract = self.command_contract(actor, &contract::ARCHIVE_REVISION, id, executor).await?;
         conflict_if_stale_version(contract.matches_version(req.version))?;
 
@@ -63,7 +68,7 @@ impl ContractService {
             .await?;
         persist_prepared(&self.db, &audit, executor).await?;
 
-        self.detail_view(planned.contract, executor).await
+        Ok(planned.contract)
     }
 
     /// 合同终止时保持既有销售引用与历史修订，只在原授权事务变更对应稳定合同的状态并记录审计。
@@ -73,6 +78,7 @@ impl ContractService {
         id: &str,
         req: TerminateContractRequest,
         actor: &AuditActor,
+        projection: impl ContractDetailProjection,
     ) -> Result<ContractDetailView> {
         req.validate()?;
 
@@ -80,19 +86,22 @@ impl ContractService {
         self.db
             .client()
             .with_transaction(move |executor| {
-                Box::pin(async move { service.terminate_stage(&id, req, &actor, executor).await })
+                Box::pin(async move {
+                    let contract = service.terminate_stage(&id, req, &actor, executor).await?;
+                    projection.project(contract, executor).await
+                })
             })
             .await
     }
 
-    // 终止命令在写事务内先检查对象授权，再核对版本和状态并写回审计。命令回包沿原执行器装配，不附加详情菜单资格。
+    // 终止命令在写事务内先检查对象授权，再核对版本和状态并写回审计。
     async fn terminate_stage(
         &self,
         id: &str,
         req: TerminateContractRequest,
         actor: &AuditActor,
         executor: &mut dyn Executor,
-    ) -> Result<ContractDetailView> {
+    ) -> Result<Contract> {
         let mut contract = self.command_contract(actor, &contract::TERMINATE, id, executor).await?;
         conflict_if_stale_version(contract.matches_version(req.version))?;
         contract.terminate(actor.id())?;
@@ -102,7 +111,7 @@ impl ContractService {
         self.db.contracts().update(&mut contract, executor).await?;
         persist_prepared(&self.db, &audit, executor).await?;
 
-        self.detail_view(contract, executor).await
+        Ok(contract)
     }
 
     // 命令处理中先按固定动作检查实际合同对象授权，再读取原合同供版本及业务状态检查；授权失败不继续读取。

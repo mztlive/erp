@@ -11,7 +11,7 @@ use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::SupplierSettlementProcess;
-use crate::{Error, Result};
+use crate::Result;
 impl SupplierSettlementProcess {
     /// 逐行核验并登记不可变来源批次，供结算试算回读。
     /// 成本及退款三元组仅从 D32 正式事实派生；客户端只能补充运费、服务费、取消时间和供应商账单行，且必须提供正式证据引用。
@@ -51,12 +51,10 @@ impl SupplierSettlementProcess {
                             executor,
                         )
                         .await?;
-                    Ok::<_, Error>(
-                        process
-                            .domain()
-                            .replay_source(&req.request_id, &source_request_hash(&req), executor)
-                            .await?,
-                    )
+                    process
+                        .domain()
+                        .replay_source(&req.request_id, &source_request_hash(&req), executor)
+                        .await
                 })
             })
             .await?;

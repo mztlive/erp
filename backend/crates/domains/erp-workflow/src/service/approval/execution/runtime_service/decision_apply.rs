@@ -355,8 +355,7 @@ async fn submit_decision_apply(
             },
             executor,
         )
-        .await
-        .map_err(Error::from);
+        .await;
     if let Err(error) = authorization_result {
         if matches!(error, Error::Forbidden(_)) {
             decision_source_readiness(rbac, actor, &loaded.snapshot, executor).await?;
@@ -704,7 +703,7 @@ pub(super) fn map_approval_task_error(error: ApprovalDecisionTaskError) -> Error
     match error {
         ApprovalDecisionTaskError::NotCurrentOwner => crate::error::messages::approval::approval_forbidden(),
         ApprovalDecisionTaskError::VersionConflict => {
-            Error::version_conflict(crate::error::messages::approval::TASK_VERSION_CONFLICT)
+            crate::error::version_conflict(crate::error::messages::approval::TASK_VERSION_CONFLICT)
         },
         ApprovalDecisionTaskError::NotDocumentApproval
         | ApprovalDecisionTaskError::NotOpen

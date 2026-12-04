@@ -56,9 +56,7 @@ pub(super) async fn load_bound_definition_graph_with_executor(
     binding: &ApprovalDefinitionBinding,
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    read::exact_bound_definition_graph(db, binding, APPROVAL_DEFINITION_MISSING, executor)
-        .await
-        .map_err(Error::from)
+    read::exact_bound_definition_graph(db, binding, APPROVAL_DEFINITION_MISSING, executor).await
 }
 
 /// 使用完整库存提交身份规划启动；禁止调用方在规划后覆盖 receipt digest。
@@ -83,7 +81,7 @@ pub fn prepare_stock_adjustment_start(
         &input.binding_id,
         input.definition_version,
     )?;
-    prepare_start_with_identity(input, identity).map_err(Error::from)
+    prepare_start_with_identity(input, identity)
 }
 
 // 按当前 V3、历史无前缀作用域顺序读取规范幂等键对应的启动收据。
@@ -93,7 +91,7 @@ async fn find_stock_adjustment_start_receipt(
     key: &IdempotencyKey,
     executor: &mut dyn Executor,
 ) -> Result<Option<ApprovalCommandReceipt>> {
-    read::start_receipt_for_scopes(db, scopes, key, executor).await.map_err(Error::from)
+    read::start_receipt_for_scopes(db, scopes, key, executor).await
 }
 
 /// 在同一数据库快照内先按稳定作用域解析启动收据，再重验当前权限与结果事实。
@@ -132,7 +130,7 @@ pub async fn reconcile_stock_adjustment_start_receipt(
         binding.approval_definition_version,
     )?;
     if !matches!(identity.classify(Some(&receipt)), ReceiptBranch::SamePayload(_)) {
-        return Err(payload_conflict_error().into());
+        return Err(payload_conflict_error());
     }
 
     let adjustment = db
@@ -392,7 +390,7 @@ pub async fn build_stock_adjustment_start_input(
         .map_err(|_| crate::errors::messages::inventory_adjustment::submission_unavailable())?;
     let timestamp = Timestamp::from_utc(now.as_utc());
     let bindings = start_bindings_from_graph(db, rbac, &graph, actor_id, organization_id, executor).await?;
-    Ok(assemble_start_input(
+    assemble_start_input(
         graph,
         bindings,
         StartInputContext {
@@ -406,7 +404,7 @@ pub async fn build_stock_adjustment_start_input(
             receipt,
             now: timestamp,
         },
-    )?)
+    )
 }
 
 // 为定义全部节点冻结启动绑定，并重验候选人账号、权限与职责分离。
@@ -425,7 +423,7 @@ async fn start_bindings_from_graph(
 ) -> Result<Vec<StartAssigneeBinding>> {
     revalidate_stock_adjustment_start_candidates(db, rbac, graph, initiator_id, organization_id, executor)
         .await?;
-    Ok(start_bindings(graph, |_| None, "审批定义没有节点，无法启动库存调整审批")?)
+    start_bindings(graph, |_| None, "审批定义没有节点，无法启动库存调整审批")
 }
 
 // 在调用方快照内重验责任组织非空、职责分离，以及候选人是有效后台账号且具备审批读取和决定权限。

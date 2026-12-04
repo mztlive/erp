@@ -305,8 +305,7 @@ async fn render_change(
     order: PurchaseOrder,
     executor: &mut dyn Executor,
 ) -> Result<PurchaseChangeOrderView> {
-    let binding = match find_approval_binding(db, &change.base.id, executor).await.map_err(crate::Error::from)
-    {
+    let binding = match find_approval_binding(db, &change.base.id, executor).await {
         Ok(binding) => binding,
         Err(Error::NotFound(_)) => None,
         Err(error) => return Err(error),

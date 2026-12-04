@@ -88,7 +88,7 @@ impl<'a> ResolvedInquiryQuote<'a> {
     }
 
     fn into_quote(self, inquiry: &SalesInquiry, recorded_by: &str) -> Result<InquiryQuote> {
-        Ok(InquiryQuote::new(
+        InquiryQuote::new(
             next_id(),
             InquiryQuoteData {
                 quote_id: self.input.quote_id.clone().unwrap_or_else(next_id),
@@ -102,7 +102,7 @@ impl<'a> ResolvedInquiryQuote<'a> {
                 internal_note: self.input.internal_note.clone(),
                 recorded_by: recorded_by.to_string(),
             },
-        )?)
+        )
     }
 }
 
@@ -153,7 +153,7 @@ impl InquiryQuoteTermsInput {
                 })
                 .collect(),
         };
-        Ok(terms.validated()?)
+        terms.validated()
     }
 }
 
@@ -301,7 +301,7 @@ impl SalesInquiryProcess {
         }
 
         self.attach_internal_files(actor, &id, &req.basis.attachment_ids, executor).await?;
-        Ok(service.save_fee_basis(&basis, executor).await?)
+        service.save_fee_basis(&basis, executor).await
     }
 
     async fn attach_internal_files(

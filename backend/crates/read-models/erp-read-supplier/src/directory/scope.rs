@@ -105,12 +105,12 @@ impl SupplierDirectoryReadService {
         executor: &mut dyn Executor,
     ) -> Result<SupplierSnapshot> {
         let mut context = self.data_scope.resolve(actor, &supplier::LIST, executor).await?;
-        context.ensure_current(executor).map_err(erp_supplier::Error::from)?;
+        context.ensure_current(executor)?;
         let input = build_list_input(query, &context, &self.db, executor).await?;
         fingerprint_scope(&self.db, &mut context, &input, executor).await?;
 
         if !hydrate {
-            context.validate(executor).await.map_err(erp_supplier::Error::from)?;
+            context.validate(executor).await?;
             return Ok(SupplierSnapshot {
                 items: Vec::new(),
                 total: 0,
@@ -278,7 +278,7 @@ async fn hydrate_snapshot(args: HydrateArgs<'_>) -> Result<SupplierSnapshot> {
     let (parties, revisions) = db.party().list_with_current_revisions(&bundle.party_ids, executor).await?;
     let entity_names = load_entity_names(db, &bundle.profiles, executor).await?;
     let maintainer_ids = unique_ids(bundle.page.items.iter().map(|row| row.maintainer_user_id.clone()));
-    let names = accounts.names(&maintainer_ids, executor).await.map_err(erp_supplier::Error::from)?;
+    let names = accounts.names(&maintainer_ids, executor).await?;
 
     let items = assemble_supplier_views(SupplierViewAssembleInput {
         rows: bundle.page.items,
@@ -292,7 +292,7 @@ async fn hydrate_snapshot(args: HydrateArgs<'_>) -> Result<SupplierSnapshot> {
         as_of: erp_core::common::time::BusinessDate::today(),
     });
 
-    context.validate(executor).await.map_err(erp_supplier::Error::from)?;
+    context.validate(executor).await?;
     Ok(SupplierSnapshot { items, total, page, page_size, context })
 }
 

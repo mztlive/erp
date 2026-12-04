@@ -72,7 +72,8 @@ impl PolicyBundleService {
             .await?
             .into_iter()
             .map(|(resource, action)| Permission::parse(format!("{resource}:{action}")))
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(erp_core::Error::from)?;
         PolicyRoleState::from_parts(role, permissions, parents, subjects)
     }
 }

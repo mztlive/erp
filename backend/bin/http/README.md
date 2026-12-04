@@ -25,7 +25,7 @@ cargo run -p erp-worker --bin erp-worker -- --config-path ./config.worker.local.
 | `bin/http/{approvals,commerce,platform,supply,trade,import}/` | 业务 HTTP 路由和协议处理 |
 | `bin/worker/src/` | 注册后台任务，提供探针和 XXL-JOB 协议，监督和排空任务 |
 | `application/runtime/` | 日志和配置、基础资源、共享索引初始化、更新监听、停止信号与排空时限 |
-| `application/core/` | 进程共享资源及授权、审批、通知句柄 |
+| `application/core/` | 进程共享资源及授权、通知、单据读取句柄 |
 | `application/auth-wiring/` | 启动时注册并校验全量授权事实和映射 |
 | `application/supplier-wiring/` | 供应商协议及其 HTTP、Worker 入口的专用装配 |
 | `application/{import,flow,approval-dispatch,timeline-access}/` | 导入、逆向流程、审批分派和时间线的专用装配 |
@@ -34,7 +34,8 @@ cargo run -p erp-worker --bin erp-worker -- --config-path ./config.worker.local.
 2. 启动组合根构造共享资源和端口。业务入口按需构造所属领域 Service、Process 和 ReadModel。
 3. `HttpState` 持有 HTTP 专属缓存与请求任务边界，通过 `application()` 访问共享状态。Worker 直接使用 `Application`。
 4. Handler 只提取协议输入、传递已认证身份、调用用例并包装响应。单域用例归拥有领域，跨域写入归所属编排库，跨域读取调用 `crates/read-models/` 下对应业务 crate 的公开入口。
-5. HTTP 和 worker 启动时由 `erp-runtime` 调用 `erp_auth_wiring::build(db, rbac)`，将完整校验后的 `Arc<AuthorizationService>` 注入 `Application`。`authorization()` 只克隆该 `Arc`；业务工厂注入同一实例。共享服务不得保存请求身份、事务、候选对象或授权结果。
+5. Web API 在开始接收请求前初始化平台演示数据索引。审批运行时由启动组合根注入审批和个人收件路由，Worker 从同一组合根获取审批通知 outbox。
+6. HTTP 和 worker 启动时由 `erp-runtime` 调用 `erp_auth_wiring::build(db, rbac)`，将完整校验后的 `Arc<AuthorizationService>` 注入 `Application`。`authorization()` 只克隆该 `Arc`；业务工厂注入同一实例。共享服务不得保存请求身份、事务、候选对象或授权结果。
 
 ## 记录读取授权装配
 

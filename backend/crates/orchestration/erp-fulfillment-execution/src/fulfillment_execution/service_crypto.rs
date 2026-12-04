@@ -11,7 +11,7 @@ impl ServiceLocationCryptoPort for ServiceCryptoAdapter<'_> {
     type Error = crate::Error;
 
     fn encrypt(&self, plaintext: &str) -> crate::Result<String> {
-        Ok(self.0.encrypt(plaintext)?)
+        self.0.encrypt(plaintext)
     }
 }
 

@@ -40,8 +40,8 @@ use super::super::payment_subject::revalidate_payment_subject;
 use super::super::procurement_task_sync::sync_purchase_source_updates;
 use super::super::source_recheck::ensure_source_unaffected;
 use super::supply_selection::revalidate_selected_supply;
+use crate::Result;
 use crate::procure_to_pay::PurchaseOrderPorts;
-use crate::{Error, Result};
 
 /// 来源销售已变更并影响本采购时的提交提示。
 const SUBMIT_SOURCE_AFFECTED: &str = "来源销售已变更并影响本采购，请先修改草稿按新销售版本保存后再提交";
@@ -214,7 +214,7 @@ impl StartSteps for StartPosting<'_> {
             },
             StartStep::Runtime => self.runtime(executor).await,
             StartStep::CommandReceipt => self.command_receipt(executor).await,
-            StartStep::Audit => persist_log(self.db, &self.input.audit, executor).await.map_err(Error::from),
+            StartStep::Audit => persist_log(self.db, &self.input.audit, executor).await,
         }
     }
 }

@@ -181,7 +181,7 @@ impl ApprovalRuntimeService {
         if access.permission() != &internal::APPROVAL_COPY_DETAIL {
             return Err(crate::error::messages::approval::permission_invalid());
         }
-        Ok(self.authorization.validate(access, executor).await?)
+        self.authorization.validate(access, executor).await
     }
 
     /// 文件读取前后用同一收件关系和冻结允许清单授权。
@@ -298,7 +298,7 @@ impl ApprovalRuntimeService {
     ) -> Result<(ApprovalCopyReceipt, ApprovalSubjectSnapshot, ApprovalProcessInstance, CompiledAccess)> {
         let access =
             self.authorization.query(actor, &internal::APPROVAL_COPY_DETAIL, ex).await.map_err(|error| {
-                match Error::from(error) {
+                match error {
                     Error::Forbidden(_) | Error::NotFound(_) => copy_not_found(),
                     error => error,
                 }

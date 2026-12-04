@@ -30,10 +30,7 @@ impl ContractAccess {
     /// 处理合同识别任务时，在调用方快照中检查当前账号的固定导入功能资格；正式归档仍须检查实际客户创建候选。
     /// 无资格、非快照执行器或身份设施故障时拒绝。
     pub async fn require_import(&self, actor: &AuditActor, executor: &mut dyn Executor) -> Result<()> {
-        Ok(self
-            .authorization
-            .require(actor, &internal::CONTRACT_IMPORT, AccessTarget::Operation, executor)
-            .await?)
+        self.authorization.require(actor, &internal::CONTRACT_IMPORT, AccessTarget::Operation, executor).await
     }
 
     /// 绑定完整固定模型和共享身份设施。
@@ -75,7 +72,7 @@ impl ContractAccess {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         ensure_permission(permission)?;
-        Ok(self.authorization.require(&actor, permission, AccessTarget::record(id)?, executor).await?)
+        self.authorization.require(&actor, permission, AccessTarget::record(id)?, executor).await
     }
 
     /// 检查真实客户来源的归档资格。
@@ -91,10 +88,9 @@ impl ContractAccess {
         self.require_import(actor, executor).await?;
 
         let candidate = self.creation.candidate(actor, customer_id, executor).await?;
-        Ok(self
-            .authorization
+        self.authorization
             .require(actor, &contract::CREATE, AccessTarget::Candidate(candidate), executor)
-            .await?)
+            .await
     }
 
     /// 返回筛选所需的身份域组织目录。

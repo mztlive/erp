@@ -105,8 +105,7 @@ impl ResponsibilityCommand {
 
     // 用结算单和本次稳定命令号构造责任变更成功审计，供业务更新后在同一事务登记。
     fn audit(&self, number: Option<String>) -> Result<AuditLog> {
-        Ok(self
-            .actor
+        self.actor
             .clone()
             .resource_log_with_id(
                 self.audit_id.clone(),
@@ -116,7 +115,7 @@ impl ResponsibilityCommand {
                 Some("供应商结算责任已更新".to_string()),
             )?
             .with_command_id(Some(self.audit_id.clone()))?
-            .with_resource_number(number)?)
+            .with_resource_number(number)
     }
 }
 

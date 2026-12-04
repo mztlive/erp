@@ -1,153 +1,32 @@
-//! 采购领域错误及原唯一索引冲突映射。
+//! 领域使用统一业务错误，本模块维护所属业务错误构造和文案。
 
 pub(crate) mod formatting;
-
 pub(crate) mod messages;
 
-use application_core::{ErrorClass, ValidationIssues, impl_application_error_conversions};
-use persistence_core::impl_repository_error;
+pub use erp_query_error::{Error, Result};
 
-/// 采购领域结果别名。
-pub type Result<T> = std::result::Result<T, Error>;
-
-impl_application_error_conversions!(Error);
-
-/// 采购订单与责任规则错误。
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error("系统内部错误: {0}")]
-    Internal(String),
-
-    #[error("数据不存在: {0}")]
-    NotFound(String),
-
-    #[error("参数验证失败: {0}")]
-    ValidationError(String),
-
-    /// 字段校验明细，跨边界不得压成字符串。
-    #[error(transparent)]
-    InvalidInput(#[from] ValidationIssues),
-
-    #[error("业务逻辑错误: {0}")]
-    BusinessLogicError(String),
-
-    #[error("数据冲突: {0}")]
-    ConflictError(String),
-
-    #[error("数据冲突: 数据已存在，请勿重复提交")]
-    ReceiptDuplicate(#[source] persistence_core::Error),
-
-    #[error("数据冲突: 并发事务冲突，请重试")]
-    TransientTransaction(#[source] persistence_core::Error),
-
-    #[error("权限不足: {0}")]
-    Forbidden(String),
-
-    #[error("认证失败: {0}")]
-    Unauthenticated(String),
-
-    #[error(transparent)]
-    Logic(#[from] erp_core::Error),
-
-    #[error("操作结果暂无法确认，请查询当前状态后再决定是否重试")]
-    OutcomeUnknown(#[source] persistence_core::Error),
-
-    #[error("数据库错误：{0}")]
-    RepositoryError(persistence_core::Error),
-}
-
-impl Error {
-    /// 返回 HTTP 映射使用的稳定错误分类；调用方不得解析展示文案。
-    ///
-    /// `Internal` 与 `Logic` 为 `ErrorClass::Internal`；`ConflictError` 为
-    /// `ErrorClass::Conflict`；`BusinessLogicError`、`ValidationError` 与 `NotFound` 为
-    /// `ErrorClass::BusinessRule`；`Forbidden` 与 `Unauthenticated` 为
-    /// `ErrorClass::Forbidden`；`RepositoryError`、`ReceiptDuplicate`、
-    /// `TransientTransaction` 与 `OutcomeUnknown`按其内嵌仓储错误分类。
-    pub fn class(&self) -> ErrorClass {
-        match self {
-            Self::Internal(_) | Self::Logic(_) => ErrorClass::Internal,
-            Self::RepositoryError(error) => persistence_error_class(error),
-            Self::ConflictError(_) => ErrorClass::Conflict,
-            Self::ReceiptDuplicate(error) | Self::TransientTransaction(error) => {
-                persistence_error_class(error)
-            },
-            Self::BusinessLogicError(_)
-            | Self::ValidationError(_)
-            | Self::InvalidInput(_)
-            | Self::NotFound(_) => ErrorClass::BusinessRule,
-            Self::Forbidden(_) | Self::Unauthenticated(_) => ErrorClass::Forbidden,
-            Self::OutcomeUnknown(error) => persistence_error_class(error),
-        }
-    }
-
-    /// 采购类型与采购来源单据不一致。
-    pub fn basis_purchase_type_mismatch() -> Self {
-        Self::ValidationError("采购类型与采购来源单据不一致，请核对后重试".to_string())
-    }
-
-    /// 付款条件与采购来源单据不一致。
-    pub fn basis_payment_term_mismatch() -> Self {
-        Self::ValidationError("付款条件与采购来源单据不一致，请核对后重试".to_string())
-    }
-
-    /// 采购预计交付日晚于销售承诺期限。返回交付日越界校验错误（文案与历史调用点一致）。
-    pub fn delivery_beyond_sales_due(sales_due: impl std::fmt::Display) -> Self {
-        Self::ValidationError(format!("预计交付日不能晚于销售承诺期限 {sales_due}"))
-    }
-}
-
-impl_repository_error!(
-    Error,
-    duplicate = |error| { Error::ConflictError(duplicate_key_conflict_message(&error)) }
-);
-
-// 将持久化源错误映射为稳定错误分类（唯一分类入口）。
-//
-// 唯一键冲突、乐观锁与瞬态事务冲突为可重试/冲突语义；未知提交结果与其它仓储失败为内部错误。`Logic(erp_core::Error)`
-// 不经过本函数：领域基元错误无稳定分类（字符串负载或状态迁移），保持 `Internal`。不新增错误变体：`web-api` 的 `boundary_error!`
-// 按变体穷举映射，新增变体会破坏其穷举性（该 crate 不在本组可改范围）。
-fn persistence_error_class(error: &persistence_core::Error) -> ErrorClass {
-    match error {
-        persistence_core::Error::DuplicateKey(_)
-        | persistence_core::Error::OptimisticLockingError
-        | persistence_core::Error::TransientTransactionConflict(_) => ErrorClass::Conflict,
-        _ => ErrorClass::Internal,
-    }
-}
-
-// 将唯一键冲突映射为面向用户的冲突提示。
-fn duplicate_key_conflict_message(error: &persistence_core::Error) -> String {
-    duplicate_index_conflict_message(error.duplicate_index_name())
-}
-
-// 将采购域唯一索引名称映射为面向用户的冲突提示。
-//
-// 创建依据和责任选择器保留原专用文案，其余唯一索引使用原通用文案。
-fn duplicate_index_conflict_message(index_name: Option<&str>) -> String {
-    index_name.and_then(known_duplicate_index_message).unwrap_or("数据已存在，请勿重复提交").to_string()
-}
-
-/// 返回本域已知唯一索引的固定冲突提示。
-///
-/// 不匹配子串或前后缀、不规范化索引名称，不拥有其他领域或 HTTP 历史索引的提示。
-///
-/// 精确命中本域注册索引时返回原提示；未知名称返回 `None`，由调用边界选择通用提示。
 pub use erp_query_error::duplicate::procurement as known_duplicate_index_message;
 
-impl From<erp_identity::Error> for Error {
-    fn from(error: erp_identity::Error) -> Self {
-        match error {
-            erp_identity::Error::Forbidden(message) => Self::Forbidden(message),
-            erp_identity::Error::ConflictError(message) => Self::ConflictError(message),
-            erp_identity::Error::ValidationError(message) => Self::ValidationError(message),
-            erp_identity::Error::RepositoryError(error) => Self::from(error),
-            other => Self::Internal(other.to_string()),
-        }
-    }
+pub(crate) fn basis_purchase_type_mismatch() -> Error {
+    Error::ValidationError("采购类型与采购来源单据不一致，请核对后重试".to_string())
 }
 
-erp_query_error::impl_query_error_conversion!(Error);
+pub(crate) fn basis_payment_term_mismatch() -> Error {
+    Error::ValidationError("付款条件与采购来源单据不一致，请核对后重试".to_string())
+}
+
+pub(crate) fn delivery_beyond_sales_due(sales_due: impl std::fmt::Display) -> Error {
+    Error::ValidationError(format!("预计交付日不能晚于销售承诺期限 {sales_due}"))
+}
+
+/// 采购授权保留已公开的拒绝、并发与参数校验语义；其余设施失败按内部错误处理。
+pub(crate) fn authorization_failure(error: Error) -> Error {
+    match error {
+        Error::Forbidden(_) | Error::ConflictError(_) | Error::ValidationError(_) => error,
+        Error::RepositoryError(source) => source.into(),
+        other => Error::Internal(other.to_string()),
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -163,15 +42,15 @@ mod tests {
         assert_eq!(generic.to_string(), "数据冲突: 数据已存在，请勿重复提交");
 
         assert_eq!(
-            super::duplicate_index_conflict_message(Some("uk_purchase_orders_purchase_no")),
+            erp_query_error::duplicate::conflict_message(Some("uk_purchase_orders_purchase_no")),
             "数据已存在，请勿重复提交"
         );
         assert_eq!(
-            super::duplicate_index_conflict_message(Some("uk_purchase_order_submissions_order_no")),
+            erp_query_error::duplicate::conflict_message(Some("uk_purchase_order_submissions_order_no")),
             "数据已存在，请勿重复提交"
         );
         assert_eq!(
-            super::duplicate_index_conflict_message(Some("uk_purchase_change_submissions_order_no")),
+            erp_query_error::duplicate::conflict_message(Some("uk_purchase_change_submissions_order_no")),
             "数据已存在，请勿重复提交"
         );
     }
@@ -179,11 +58,13 @@ mod tests {
     #[test]
     fn procurement_special_unique_messages_are_preserved() {
         assert_eq!(
-            super::duplicate_index_conflict_message(Some("uk_purchase_orders_creation_basis")),
+            erp_query_error::duplicate::conflict_message(Some("uk_purchase_orders_creation_basis")),
             "该采购来源已生成采购单"
         );
         assert_eq!(
-            super::duplicate_index_conflict_message(Some("uk_procurement_responsibility_active_selector")),
+            erp_query_error::duplicate::conflict_message(Some(
+                "uk_procurement_responsibility_active_selector"
+            )),
             "同一匹配条件只能启用一个负责人池，请编辑现有规则添加人员"
         );
     }
@@ -210,22 +91,34 @@ mod tests {
         assert_eq!(Error::RepositoryError(database).class(), ErrorClass::Internal);
 
         let conflict_source = persistence_core::Error::DuplicateKey(MongoError::custom("duplicate key"));
-        assert_eq!(Error::RepositoryError(conflict_source).class(), ErrorClass::Conflict);
+        assert_eq!(Error::from(conflict_source).class(), ErrorClass::Conflict);
     }
 
     #[test]
     fn named_basis_constructors_keep_original_texts_and_classes() {
-        let type_mismatch = Error::basis_purchase_type_mismatch();
+        let type_mismatch = super::basis_purchase_type_mismatch();
         assert_eq!(type_mismatch.to_string(), "参数验证失败: 采购类型与采购来源单据不一致，请核对后重试");
         assert_eq!(type_mismatch.class(), ErrorClass::BusinessRule);
 
-        let term_mismatch = Error::basis_payment_term_mismatch();
+        let term_mismatch = super::basis_payment_term_mismatch();
         assert_eq!(term_mismatch.to_string(), "参数验证失败: 付款条件与采购来源单据不一致，请核对后重试");
         assert_eq!(term_mismatch.class(), ErrorClass::BusinessRule);
 
-        let delivery = Error::delivery_beyond_sales_due("2026-10-31");
+        let delivery = super::delivery_beyond_sales_due("2026-10-31");
         assert_eq!(delivery.to_string(), "参数验证失败: 预计交付日不能晚于销售承诺期限 2026-10-31");
         assert_eq!(delivery.class(), ErrorClass::BusinessRule);
+    }
+
+    #[test]
+    fn authorization_failure_keeps_the_existing_public_classification() {
+        let denied = super::authorization_failure(Error::Forbidden("denied".into()));
+        assert!(matches!(denied, Error::Forbidden(message) if message == "denied"));
+
+        let failure = super::authorization_failure(Error::Unauthenticated("disabled".into()));
+        assert!(matches!(failure, Error::Internal(_)));
+
+        let repository = Error::RepositoryError(persistence_core::Error::OptimisticLockingError);
+        assert!(matches!(super::authorization_failure(repository), Error::ConflictError(_)));
     }
 
     #[test]

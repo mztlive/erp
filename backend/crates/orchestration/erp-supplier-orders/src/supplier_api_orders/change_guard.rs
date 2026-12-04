@@ -13,8 +13,8 @@ use erp_supply::repository::SupplierFulfillmentExt;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::supplier_deposits::prepare_execution_funds_replacement;
-use crate::{Error, Result};
 
 /// 在采购变更根事务内替代未发单或已经可信取消的旧 API 执行。
 ///
@@ -63,7 +63,7 @@ async fn prepare_replacement(
 ) -> Result<()> {
     let Some(mut order) = db.supplier_fulfillment_orders().find_by_id(&execution.base.id, executor).await?
     else {
-        return execution.stop_for_purchase_change(replacement_revision).map_err(Error::from);
+        return execution.stop_for_purchase_change(replacement_revision);
     };
     if order.ensure_unsubmitted().is_ok() && execution.ensure_unsent_for_purchase_change().is_ok() {
         execution.stop_for_purchase_change(replacement_revision)?;

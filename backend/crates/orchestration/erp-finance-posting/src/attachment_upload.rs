@@ -74,7 +74,7 @@ async fn authorize_upload(
     upload: FinanceAttachmentUpload,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    Ok(authorization.require(actor, &upload.permission(), AccessTarget::Operation, executor).await?)
+    authorization.require(actor, &upload.permission(), AccessTarget::Operation, executor).await
 }
 
 #[cfg(test)]

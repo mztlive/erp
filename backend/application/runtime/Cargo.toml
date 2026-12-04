@@ -19,7 +19,6 @@ erp-audit = { workspace = true }
 erp-catalog = { workspace = true }
 erp-contract = { workspace = true }
 erp-customer = { workspace = true }
-erp-demo-data = { workspace = true }
 erp-finance = { workspace = true }
 erp-flow-wiring = { workspace = true }
 erp-fulfillment = { workspace = true }

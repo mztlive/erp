@@ -2,7 +2,8 @@ use erp_core::money::Quantity;
 use rust_decimal::Decimal;
 use serde::Serialize;
 
-use crate::{Error, Result};
+use crate::Result;
+use crate::error::messages as errors;
 
 /// 订单当前生效行的独立退货数量与净有效数量。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -21,7 +22,7 @@ impl OrderLineReturnQuantityView {
         let net = ordered
             .to_decimal()
             .checked_sub(returned_quantity.to_decimal())
-            .ok_or_else(Error::net_effective_quantity_overflow)?;
+            .ok_or_else(errors::net_effective_quantity_overflow)?;
         Ok(Self {
             line_id: line_id.to_owned(),
             returned_quantity,

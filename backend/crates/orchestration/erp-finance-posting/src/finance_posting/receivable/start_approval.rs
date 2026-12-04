@@ -30,7 +30,7 @@ use persistence_core::Executor;
 
 use super::adapter::customer_receipt_object_readable;
 use crate::errors::messages::finance_posting::RECEIPT_APPROVAL_DEFINITION_MISSING;
-use crate::{Error, FinancePostingPorts, Result};
+use crate::{FinancePostingPorts, Result};
 
 // 使用调用方执行器加载绑定定义图。
 //
@@ -40,9 +40,7 @@ pub(crate) async fn load_bound_definition_graph_with_executor(
     binding: &ApprovalDefinitionBinding,
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    read::bound_definition_graph(db, binding, RECEIPT_APPROVAL_DEFINITION_MISSING, executor)
-        .await
-        .map_err(Error::from)
+    read::bound_definition_graph(db, binding, RECEIPT_APPROVAL_DEFINITION_MISSING, executor).await
 }
 
 // 使用调用方执行器读取候选启动收据。
@@ -66,7 +64,6 @@ pub(crate) async fn load_start_receipt_with_executor(
         executor,
     )
     .await
-    .map_err(Error::from)
 }
 
 /// 客户回款启动输入。
@@ -142,7 +139,7 @@ pub(crate) fn build_document_start_input(input: DocumentStartInput<'_>) -> Resul
     let timestamp = Timestamp::from_utc(now.as_utc());
 
     let bindings = start_bindings_from_graph(&graph, organization_id)?;
-    Ok(assemble_start_input(
+    assemble_start_input(
         graph,
         bindings,
         StartInputContext {
@@ -156,7 +153,7 @@ pub(crate) fn build_document_start_input(input: DocumentStartInput<'_>) -> Resul
             receipt,
             now: timestamp,
         },
-    )?)
+    )
 }
 
 // 为定义全部节点冻结启动绑定，并按单据组织重验对象读取权。
@@ -166,14 +163,14 @@ fn start_bindings_from_graph(
     graph: &DefinitionGraph,
     organization_id: &str,
 ) -> Result<Vec<StartAssigneeBinding>> {
-    Ok(start_bindings(
+    start_bindings(
         graph,
         |assignee| match customer_receipt_object_readable(organization_id, assignee) {
             Ok(_) => None,
             Err(_) => Some(AuthorizationFailure::CannotReadSubject),
         },
         "审批定义没有节点，无法启动客户回款审批",
-    )?)
+    )
 }
 
 /// 客户回款启动事务写入集合。

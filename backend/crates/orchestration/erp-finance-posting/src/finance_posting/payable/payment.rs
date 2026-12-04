@@ -519,8 +519,7 @@ impl SupplierPaymentTransaction {
             &payment.base.id,
             DocumentType::SupplierPayment,
             payment.payment_no.clone(),
-        )
-        .map_err(crate::Error::from)?;
+        )?;
         persist_unbound_supplier_payment_document(
             &self.db,
             &self.rbac,
@@ -559,7 +558,7 @@ async fn persist_unbound_supplier_payment_document(
             crate::errors::messages::finance_posting::SUPPLIER_PAYMENT_DISALLOWED.to_string(),
         ));
     }
-    persist_registered_document(db, &document, executor).await.map_err(crate::Error::from)
+    persist_registered_document(db, &document, executor).await
 }
 
 #[cfg(test)]

@@ -1,26 +1,28 @@
 //! 发起人进展计数和已读确认协议适配。
 
+use std::sync::Arc;
+
 use application_core::AuditActor;
 use axum::Extension;
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::HeaderMap;
 use erp_http_core::http::extractor::Json;
 use erp_http_core::http::response::ApiResponse;
-use erp_http_core::http::state::HttpState;
+use erp_workflow::ApprovalRuntimeService;
 use erp_workflow::dto::approval_progress::{ApprovalProgressCount, ReadApprovalProgressRequest};
 
+use super::ApprovalResult;
 use super::error::{ApprovalHttpError, parse_version};
-use super::{ApprovalResult, runtime_service};
 
 /// 返回本人发起审批的未读进展数量。
 /// 按审批单计数的未读数量。
 /// 没有读取权限、账号失效或存储失败时返回对应 HTTP 错误。
 pub async fn count(
-    State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     headers: HeaderMap,
 ) -> ApprovalResult<ApprovalProgressCount> {
-    let unread_count = runtime_service(&state)
+    let unread_count = runtime
         .started_unread_count(&actor)
         .await
         .map_err(|error| ApprovalHttpError::from_service(error, &headers))?;
@@ -31,14 +33,14 @@ pub async fn count(
 /// 成功返回空；旧版本确认不清除更新的进展。
 /// 非法版本返回 400，无权或实例缺失返回 404，存储错误按统一目录映射。
 pub async fn mark_read(
-    State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
     headers: HeaderMap,
     Json(request): Json<ReadApprovalProgressRequest>,
 ) -> ApprovalResult<()> {
     let version = parse_version(&request.observed_instance_version, "查看版本", &headers)?;
-    runtime_service(&state)
+    runtime
         .mark_progress_read(&actor, &id, version)
         .await
         .map_err(|error| ApprovalHttpError::from_service(error, &headers))?;

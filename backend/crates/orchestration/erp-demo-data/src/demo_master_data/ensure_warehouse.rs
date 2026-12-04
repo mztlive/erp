@@ -57,7 +57,7 @@ impl DemoMasterDataProcess {
             Err(erp_warehouse::Error::BusinessLogicError(message)) => {
                 return Ok(EnsureOutcome::Notice(format!("未生成仓库：{message}")));
             },
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
 
         record::save(&self.db, step, view.id.clone(), Vec::new()).await?;
