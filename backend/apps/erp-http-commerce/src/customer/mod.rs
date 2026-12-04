@@ -8,6 +8,11 @@ pub mod import;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
+use erp_app::http::errors::{Error, Result};
+use erp_app::http::extractor::{Json, Query};
+use erp_app::http::response::ApiResponse;
+use erp_app::http::state::HttpState;
+use erp_app::wiring::{contract_access, customer_access, funds_access};
 use erp_customer::{
     CreateCustomerRequest, CustomerAssignmentListParams, CustomerAssignmentRequest, CustomerAssignmentView,
     CustomerDetailView, CustomerListParams, CustomerListView, CustomerProfileDetailView,
@@ -15,13 +20,7 @@ use erp_customer::{
     RevealCustomerSensitiveRequest, SaveCustomerProfileRequest, UpdateCustomerRequest,
 };
 use erp_master_data::delete_customer;
-use erp_read_models::{CustomerCenterReadService, CustomerCenterReceivableView, CustomerCenterRelatedView};
-
-use erp_app::http::errors::{Error, Result};
-use erp_app::http::extractor::{Json, Query};
-use erp_app::http::response::ApiResponse;
-use erp_app::http::state::HttpState;
-use erp_app::wiring::{contract_access, customer_access, funds_access};
+use erp_read_customer::{CustomerCenterReadService, CustomerCenterReceivableView, CustomerCenterRelatedView};
 
 /// 接收完整客户建档请求并交由主数据 Process 原子写入，而不是从 HTTP 分别保存各部分资料。
 pub async fn customer_profile_create(
@@ -242,11 +241,11 @@ mod tests {
     use axum::body::Body;
     use axum::extract::FromRequest;
     use axum::http::{Request, StatusCode, Uri};
+    use erp_app::http::extractor::Query;
     use erp_customer::{CustomerProfileOperation, Error as CustomerError};
     use serde_json::json;
 
     use super::*;
-    use erp_app::http::extractor::Query;
 
     #[tokio::test]
     async fn customer_profile_http_requires_explicit_boolean_reuse_consent() {

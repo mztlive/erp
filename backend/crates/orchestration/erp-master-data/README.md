@@ -8,7 +8,7 @@
 - `erp-catalog` 拥有商品、SKU 和字典，`erp-supply` 拥有供应商针对 SKU 的供给；两者分别保存各自的维护归属和交接回执。`erp-warehouse` 拥有仓库 SKU 策略，策略不是库存余额。
 - `erp-contract` 拥有合同身份、不可变修订及 PDF 关联，`erp-support` 拥有文件资产元数据，`erp-audit` 拥有审计记录；文件字节由对象存储保存。审计记录不能替代业务回执。
 
-客户资料详情必须调用 [`erp-read-models::customer_center::profile::CustomerProfileReadService`](../../read-models/erp-read-models/src/customer_center/profile/mod.rs)，由它在授权快照中组合客户、主体、归属和账号名称，交付前复验凭证。客户资料写入仍走 `CustomerProfileProcess`；该 Process 的命令结果回读不是资料详情查询。本库不依赖 `erp-read-models`。
+应用读取客户资料详情时，直接调用 [`erp_read_customer::customer_center::profile::CustomerProfileReadService`](../../read-models/erp-read-customer/src/customer_center/profile/mod.rs)，在授权快照中组合客户、主体、归属和账号名称，交付前复验凭证。客户资料写入及其命令结果回读由 `CustomerProfileProcess` 负责。
 
 ## 目录结构
 

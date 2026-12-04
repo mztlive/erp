@@ -11,15 +11,15 @@ use erp_core::money::Amount;
 use erp_customer::CustomerAccess;
 use erp_identity::AuthorizationService;
 use erp_permissions::{contract, customer as customer_permissions, sales_order as sales_order_permissions};
+use erp_read_models::finance::funds_scope::FundsAccess;
+use erp_read_models::sales_center::access::SalesAccess;
 use erp_sales::entity::sales_order::{CloseStatus, CommercialStatus};
 use mongodb::Database;
 use persistence_core::Transactional;
 use serde::Serialize;
 
 use super::repository::CustomerCenterRelatedRow;
-use crate::finance::funds_scope::FundsAccess;
-use crate::sales_center::access::SalesAccess;
-use crate::{Error, Result};
+use crate::{Error, Result, errors};
 
 const RECENT_RELATED_LIMIT: u32 = 5;
 
@@ -132,7 +132,7 @@ impl CustomerCenterReadService {
                             executor,
                         )
                         .await?
-                        .ok_or_else(Error::customer_not_found)?;
+                        .ok_or_else(errors::customer_not_found)?;
                     contracts.validate(executor).await?;
 
                     let (sales_context, sales) = SalesAccess::new(this.db.clone(), this.rbac.clone())
@@ -147,7 +147,7 @@ impl CustomerCenterReadService {
                             executor,
                         )
                         .await?
-                        .ok_or_else(Error::customer_not_found)?;
+                        .ok_or_else(errors::customer_not_found)?;
                     sales_context.validate(executor).await?;
 
                     result.sales_orders = sales_result.sales_orders;

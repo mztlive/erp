@@ -16,7 +16,7 @@ Build ERP HTTP and CLI entrypoints from domain crates, named processes, and read
 - `apps/cli/` – Operator CLI for `init-admin` and `reset-password`.
 - `crates/foundation/` – Shared values (`erp-core`), permission values and catalog (`erp-permissions`), application contracts (`application-core`) and persistence mechanisms (`persistence-core`).
 - `apps/erp-server/README.md` – Required ownership, process startup and shutdown contracts.
-- `crates/read-models/` – Cross-domain queries and projections for business documents, the workbench, catalog, returns, supplier operations, reporting and the sales timeline.
+- `crates/read-models/` – Cross-domain queries and projections for business documents, the customer center, the workbench, catalog, returns, supplier operations, reporting and the sales timeline.
 - Other `crates/domains/erp-*` – Business domains with independent normal/build/dev dependency boundaries.
 - Legacy `database/tests` and `services/tests` – Historical archives only; preserve bytes and exclude them from Cargo targets.
 - `config/` – Config loader with CLI args and optional Nacos hot-reload.

@@ -24,7 +24,7 @@ use persistence_core::{Executor, Transactional};
 
 use super::CustomerProfileReadService;
 use super::display::{self, ProfileDisplay};
-use crate::{Error, Result};
+use crate::{Error, Result, errors};
 
 impl CustomerProfileReadService {
     /// 处理客户资料详情时，查询客户资料对象中心的当前事实、历史版本与敏感字段揭示入口。
@@ -65,7 +65,7 @@ impl CustomerProfileReadService {
             .parties()
             .find_party(&account.party_id, executor)
             .await?
-            .ok_or_else(Error::customer_party_not_found)?;
+            .ok_or_else(errors::customer_party_not_found)?;
         let revisions = self.db.party_revisions().list_revision_history(&account.party_id, executor).await?;
         let current_revision =
             party.current_revision(&revisions).map_err(|error| Error::Internal(error.to_string()))?.clone();
@@ -119,7 +119,7 @@ impl CustomerProfileReadService {
             self.authorization
                 .permissions(actor, display::PERMISSIONS, executor)
                 .await?
-                .ok_or_else(Error::account_inactive)?
+                .ok_or_else(errors::account_inactive)?
                 .permissions(),
         );
         let contacts = display.filter(&party_permissions::CONTACT_DETAIL, contacts);

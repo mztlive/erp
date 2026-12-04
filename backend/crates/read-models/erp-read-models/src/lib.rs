@@ -11,15 +11,9 @@ pub use support::{
 };
 
 pub mod contract_attachment;
-pub mod customer_center;
 pub mod fulfillment_queue;
 pub mod workbench;
 
-pub use customer_center::{
-    CustomerCenterContractRow, CustomerCenterContractView, CustomerCenterReadService,
-    CustomerCenterReceivableView, CustomerCenterRelatedRow, CustomerCenterRelatedView,
-    CustomerCenterRepository, CustomerCenterSalesOrderRow, CustomerCenterSalesOrderView,
-};
 pub use fulfillment_queue::{
     FulfillmentQueueFilter, FulfillmentQueueItemRow, FulfillmentQueueMetricRow, FulfillmentQueueRepository,
     FulfillmentQueueRepositoryPage,

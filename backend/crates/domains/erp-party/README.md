@@ -50,7 +50,7 @@
 
 | 边界 | 分工 |
 | --- | --- |
-| [erp-customer](../erp-customer/README.md) | 拥有客户账户、销售负责人和分配事实；通过 `PartyId` 引用共享企业资料。客户详情的跨域拼装由 [erp-read-models](../../read-models/erp-read-models/src/customer_center/profile/query.rs) 负责。 |
+| [erp-customer](../erp-customer/README.md) | 拥有客户账户、销售负责人和分配事实，通过 `PartyId` 引用共享企业资料。客户详情的跨域拼装由 [erp-read-customer](../../read-models/erp-read-customer/src/customer_center/profile/query.rs) 负责。 |
 | [erp-supplier](../erp-supplier/README.md) | 拥有供应商账户、维护人、商务资料、能力和资质。供应商详情先校验对象范围，再通过 Port 读取主体事实。通用主体服务的更新、软删除和四类附属资料的列表、新增、更新会检查供应商角色；已挂角色时改走供应商档案。 |
 | [erp-master-data](../../orchestration/erp-master-data/README.md) | `CustomerProfileProcess`、`SupplierProfileProcess` 负责根级建档和修订，在同一事务核验权限及更新时的主体/账户双版本，保存主体侧和各自领域的资料、命令回执及成功审计。通用主体软删除也由[命名流程](../../orchestration/erp-master-data/src/party.rs)在同一事务封装 `PartyService` 和成功审计。 |
 | 服务端启动与本域同步 | `web-api` 决定何时执行启动同步并以失败阻断启动，`PartyService` 负责清单的身份核对、资料合并和审计。同步不调用客户或供应商档案流程，不创建客户或供应商账户。 |

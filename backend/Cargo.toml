@@ -51,6 +51,7 @@ members = [
   "crates/orchestration/erp-supply-settlement",
   # 读模型
   "crates/read-models/erp-read-catalog",
+  "crates/read-models/erp-read-customer",
   "crates/read-models/erp-read-models",
   "crates/read-models/erp-read-reporting",
   "crates/read-models/erp-read-returns",
@@ -129,6 +130,7 @@ erp-supplier-orders = { path = "crates/orchestration/erp-supplier-orders" }
 erp-supply-settlement = { path = "crates/orchestration/erp-supply-settlement" }
 # 读模型
 erp-read-catalog = { path = "crates/read-models/erp-read-catalog" }
+erp-read-customer = { path = "crates/read-models/erp-read-customer" }
 erp-read-models = { path = "crates/read-models/erp-read-models" }
 erp-read-reporting = { path = "crates/read-models/erp-read-reporting" }
 erp-read-returns = { path = "crates/read-models/erp-read-returns" }

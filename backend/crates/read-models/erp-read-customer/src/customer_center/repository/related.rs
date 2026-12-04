@@ -72,7 +72,7 @@ impl<'a> CustomerCenterRepository<'a> {
     ) -> Result<Option<CustomerCenterRelatedRow>> {
         let recent_limit = i64::from(recent_limit);
         if recent_limit == 0 {
-            return Err(crate::errors::customers::recent_customer_document_limit());
+            return Err(crate::errors::recent_customer_document_limit());
         }
 
         let denied = [doc! { "$match": { "$expr": false } }];

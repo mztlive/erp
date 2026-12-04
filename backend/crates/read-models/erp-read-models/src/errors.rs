@@ -2,7 +2,6 @@
 
 pub(crate) mod approval;
 mod catalog;
-pub(crate) mod customers;
 pub(crate) mod finance;
 pub(crate) mod fulfillment;
 pub(crate) mod integration;

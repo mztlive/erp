@@ -5,7 +5,7 @@ use erp_party::{PartyAddress, PartyBankAccount, PartyContact, SensitiveFieldKind
 use erp_permissions::{Permission, party, payable};
 
 use super::CustomerProfileReadService;
-use crate::{Error, Result};
+use crate::{Result, errors};
 impl CustomerProfileReadService {
     // 处理客户敏感字段时，为每条当前敏感事实签发一分钟有效的字段级令牌。
     //
@@ -81,7 +81,7 @@ impl CustomerProfileReadService {
 }
 // 处理客户敏感字段时，读取当前时刻的 Unix 秒；负值或溢出不能签发令牌。
 fn unix_now() -> Result<u64> {
-    u64::try_from(Instant::now().unix_secs()).map_err(|_| Error::system_time_invalid())
+    u64::try_from(Instant::now().unix_secs()).map_err(|_| errors::system_time_invalid())
 }
 
 // 处理客户敏感字段时，生成不可逆末四位掩码。

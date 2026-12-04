@@ -511,6 +511,12 @@
         "crates/read-models/erp-read-catalog"
       ]
     },
+    "erp-read-customer": {
+      "layer": "read-models",
+      "paths": [
+        "crates/read-models/erp-read-customer"
+      ]
+    },
     "erp-read-models": {
       "layer": "read-models",
       "paths": [
