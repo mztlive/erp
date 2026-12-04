@@ -93,7 +93,7 @@ SERVICE_MONGO_RULES = {
     "find_many_sorted": re.compile(r"\.\s*find_many_sorted\s*\("),
     "find_one_by_field": re.compile(r"\.\s*find_one_by_field\s*\("),
     "exists": re.compile(r"\.\s*exists\s*\("),
-    "raw_collection": re.compile(r"\.\s*collection(?:_with_type)?\s*(?:\(|::\s*<)"),
+    "raw_collection": re.compile(r"\.\s*collection(?:_with_(?:type|options))?\s*(?:\(|::\s*<)"),
     "aggregate": re.compile(r"\.\s*aggregate\s*\("),
     "count_documents": re.compile(r"\.\s*count_documents\s*\("),
     "distinct": re.compile(r"\.\s*distinct\s*\("),
@@ -501,7 +501,10 @@ def resolved_rust_path(path: str, bindings: Mapping[str, str]) -> str:
 
 QUALIFIED_RUST_PATH = re.compile(rf"\b{IDENT}(?:\s*::\s*{IDENT})+")
 EXTERN_CRATE_ALIAS = re.compile(rf"\bextern\s+crate\s+({IDENT})\s+as\s+({IDENT})\s*;")
-APPLICATION_MONGO_COLLECTION = re.compile(r"^mongodb::(?:sync::)?Collection(?:$|::)")
+SIMPLE_TYPE_ALIAS = re.compile(rf"\btype\s+({IDENT})\s*=\s*(?:::)?\s*({IDENT}(?:\s*::\s*{IDENT})*)\s*;")
+APPLICATION_MONGO_ACCESS = re.compile(
+    r"^mongodb::(?:sync::)?(?:Collection(?:$|::)|Database::(?:collection(?:_with_options)?|aggregate|run_command)$)"
+)
 APPLICATION_MONGO_QUERY = re.compile(r"\.\s*(find_one_and_(?:delete|replace|update)|estimated_document_count)\s*\(")
 
 
@@ -512,15 +515,17 @@ def application_mongo_errors(path: str, source: str, crate_aliases: Mapping[str,
     code = mask_ranges(code, ranges)
     errors = scan_service_mongo(path, code, scope="应用组合层")
 
-    # Plain `.find()` is also an iterator method. Identify the driver from collection types and imports.
-    if "Collection" in code:
+    # Database is a legal wiring handle. Check its associated operations and collection types
+    # by their resolved driver paths, leaving iterator methods and ordinary constructors alone.
+    if any(token in code for token in ("Collection", "collection", "aggregate", "run_command")):
         imports: dict[str, str] = {}
         paths = extract_use_paths(code, imports)
         extern_aliases = {alias: name for name, alias in EXTERN_CRATE_ALIAS.findall(code)}
-        bindings = {**(crate_aliases or {}), **extern_aliases, **imports}
+        type_aliases = {alias: re.sub(r"\s+", "", target) for alias, target in SIMPLE_TYPE_ALIAS.findall(code)}
+        bindings = {**(crate_aliases or {}), **extern_aliases, **imports, **type_aliases}
         paths.extend(re.sub(r"\s+", "", match[0]) for match in QUALIFIED_RUST_PATH.finditer(code))
-        if any(APPLICATION_MONGO_COLLECTION.match(resolved_rust_path(target, bindings)) for target in paths):
-            errors.append(f"应用组合层直接使用 Mongo 集合: {path}")
+        if any(APPLICATION_MONGO_ACCESS.match(resolved_rust_path(target, bindings)) for target in paths):
+            errors.append(f"应用组合层直接使用 Mongo 集合或数据库查询: {path}")
     if query := APPLICATION_MONGO_QUERY.search(code):
         errors.append(f"应用组合层 原始 Mongo 操作 {query[1]}: {path}")
     return errors
@@ -821,6 +826,8 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
     ))
     mongo_positive = "application_mongo_positive.rs"
     require_empty(mongo_positive, application_mongo_errors(mongo_positive, read_text(fixture_dir / mongo_positive)))
+    collection_options = "application_mongo_collection_options_negative.rs"
+    require_hit(collection_options, application_mongo_errors(collection_options, read_text(fixture_dir / collection_options)))
     mongo_negative = read_text(fixture_dir / "application_mongo_negative.rs")
     for path in (
         "application/core/src/module.rs",
@@ -837,6 +844,10 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
         ("aliased_collection_find", "use driver::{Collection as Rows}; fn load() { Rows::<Row>::find(rows, filter); }", {"driver": "mongodb"}),
         ("aliased_qualified_find", "use mongodb as driver; fn load() { driver::Collection::find(rows, filter); }", {}),
         ("extern_aliased_find", "extern crate mongodb as driver; fn load() { driver::Collection::find(rows, filter); }", {}),
+        ("database_collection", "fn load(db: &mongodb::Database) { mongodb::Database::collection::<Row>(db, name).find(filter); }", {}),
+        ("imported_database", "use mongodb::Database; fn load() { Database::collection_with_options::<Row>(db, name, options); }", {}),
+        ("aliased_sync_database", "use driver::sync::{Database as Db}; fn load() { Db::collection::<Row>(db, name); }", {"driver": "mongodb"}),
+        ("database_type_alias", "use mongodb::Database; type Db = Database; fn load() { Db::aggregate(db, stages); }", {}),
         ("inferred_find_one_and_delete", "fn load() { rows.find_one_and_delete(filter); }", {}),
         ("spaced_find_one", "fn load() { rows.\nfind_one(filter); }", {}),
         ("spaced_write", "fn store() { rows. /* comment */ insert_one(row); }", {}),
