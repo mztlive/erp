@@ -7,7 +7,7 @@ use erp_core::common::time::Instant;
 use erp_core::ids::WorkItemId;
 use erp_fulfillment_execution::supply_execution::receipt::persist_supply_receipt;
 use erp_identity::AuthorizationService;
-use erp_read_models::supplier_center::settlement::require_reviewer;
+use erp_read_supplier::supplier_center::settlement::require_reviewer;
 use erp_supply::command_receipt::repository::{SupplyCommandReceiptExt, SupplyCommandReceiptReadExt};
 use erp_supply::command_receipt::{ReviewDecisionReceipt, ReviewSubmissionReceipt, SupplyCommandResult};
 use erp_supply::entity::supplier_settlement::{

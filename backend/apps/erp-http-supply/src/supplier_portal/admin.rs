@@ -1,13 +1,17 @@
 //! 内部专项接口仍使用真实后台身份、专属权限及目标对象范围。
 use std::sync::Arc;
 
-use super::read_authorization::PortalReadAuthorization;
 use application_core::{AuditActor, PageView};
 use axum::Extension;
 use axum::extract::{Path, State};
+use erp_app::http::errors::{Error, Result};
+use erp_app::http::extractor::{Json, Query};
+use erp_app::http::response::ApiResponse;
+use erp_app::http::state::HttpState;
+use erp_app::wiring::{catalog_services, purchase_access};
 use erp_catalog::portal::{CatalogPortalService, DictionaryCandidate, DictionaryKind};
 use erp_identity::{PortalAccountCreate, PortalAccountUpdate, PortalAccountView, PortalRole};
-use erp_read_models::supplier_portal::{
+use erp_read_supplier::supplier_portal::{
     PortalAdminListParams, PortalListParams, PortalOfferingImpactReadService, SupplierPortalReadService,
 };
 use erp_supplier_catalog::supplier_portal::{PortalGrantInput, PortalReview};
@@ -18,11 +22,7 @@ use serde_json::{Value, to_value};
 
 use super::process;
 use super::read::DictionaryParams;
-use erp_app::http::errors::{Error, Result};
-use erp_app::http::extractor::{Json, Query};
-use erp_app::http::response::ApiResponse;
-use erp_app::http::state::HttpState;
-use erp_app::wiring::{catalog_services, purchase_access};
+use super::read_authorization::PortalReadAuthorization;
 
 /// 协议层账号开通允许字段；内部角色及组织不属于外部身份。
 #[derive(Deserialize)]

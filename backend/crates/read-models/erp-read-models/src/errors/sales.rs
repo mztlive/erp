@@ -1,20 +1,8 @@
 use super::Error;
 
 impl Error {
-    pub(crate) fn approval_history_limit() -> Self {
-        Self::ValidationError("审批历史过多，请按单据查看".into())
-    }
-
-    pub(crate) fn approval_material_changed() -> Self {
-        Self::ConflictError("审批资料已变化，请刷新".into())
-    }
-
     pub(crate) fn approval_sales_submission_missing() -> Self {
         Self::ConflictError("本次审批对应的销售提交不存在，请联系管理员核对".into())
-    }
-
-    pub(crate) fn approval_source_unavailable() -> Self {
-        Self::NotFound("审批来源不可用".into())
     }
 
     pub(crate) fn completed_inquiry_records_missing() -> Self {
@@ -270,18 +258,6 @@ impl Error {
 
     pub(crate) fn source_sales_revision_approval_mismatch() -> Self {
         Self::ConflictError("来源销售版本与本次审批资料不一致".into())
-    }
-
-    pub(crate) fn timeline_page_size_invalid() -> Self {
-        Self::ValidationError("每次读取条数须为 1 至 100".into())
-    }
-
-    pub(crate) fn timeline_position_invalid() -> Self {
-        Self::ValidationError("时间线位置无效，请刷新后重试".into())
-    }
-
-    pub(crate) fn timeline_related_record_limit() -> Self {
-        Self::ValidationError("关联记录过多，请按单据查看办理动态".into())
     }
 }
 

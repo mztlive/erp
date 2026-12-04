@@ -49,7 +49,7 @@
 
 [读取服务](src/read.rs) 在同一快照事务中先用 `AuthorizationService::require` 检查 [`admin::AUDIT_LOG_LIST_AUDIT_LOGS`](../../foundation/erp-permissions/src/admin.rs)（`audit_log:list`）和 `AccessTarget::Operation`，再验证、归一化查询参数，并以同一执行器读取分页和总数。无资格、身份设施失败或参数非法时不查询审计集合，错误按原分类返回。管理端列表没有免授权的服务入口，列表权限也不授予关联业务对象或敏感信息的读取资格。
 
-列表只查 `audit_logs`，返回 `items + total`，保留单项既有字段及可选的 `structured_event`。`event_result` 按结构化命令结果精确筛选，`resource_number` 按事件中的业务编号快照作字面筛选，不解析消息。缺失的历史快照不在列表查询时回填。跨域读模型使用的是另一条路径：例如 [销售时间线](../../read-models/erp-read-models/src/sales_timeline/query.rs) 先授权销售单和关联对象，再以原执行器通过 [`timeline_events`](src/repository/timeline.rs) 读取这些对象的结构化成功事件；仓储方法本身不替调用方授权。
+列表只查 `audit_logs`，返回 `items + total`，保留单项既有字段及可选的 `structured_event`。`event_result` 按结构化命令结果精确筛选，`resource_number` 按事件中的业务编号快照作字面筛选，不解析消息。缺失的历史快照不在列表查询时回填。跨域读模型使用的是另一条路径：例如 [销售时间线](../../read-models/erp-read-timeline/src/sales_timeline/query.rs) 先授权销售单和关联对象，再以原执行器通过 [`timeline_events`](src/repository/timeline.rs) 读取这些对象的结构化成功事件；仓储方法本身不替调用方授权。
 
 ## 修改执行要求
 

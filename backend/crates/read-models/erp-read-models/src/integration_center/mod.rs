@@ -5,6 +5,10 @@ pub(crate) mod error_labels;
 mod error_task;
 mod list;
 pub use error_detail::IntegrationErrorDetailView;
+
+pub use crate::errors::integration::{
+    connection_job_failure_note, health_check_failure_note, skipped_item_note,
+};
 mod reconciliation_difference;
 mod repository;
 use std::sync::Arc;

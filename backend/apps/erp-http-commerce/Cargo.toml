@@ -23,6 +23,8 @@ erp-order-to-cash = { workspace = true }
 erp-permissions = { workspace = true }
 erp-procurement = { workspace = true }
 erp-read-models = { workspace = true }
+erp-read-reporting = { workspace = true }
+erp-read-timeline = { workspace = true }
 erp-sales = { workspace = true }
 erp-supply = { workspace = true }
 erp-support = { workspace = true }

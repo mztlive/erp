@@ -193,7 +193,7 @@ from_domain!(erp_supply);
 
 from_domain!(erp_finance);
 
-from_domain!(erp_read_models, Rbac, Coded);
+from_domain!(erp_read_supplier, Rbac, Coded);
 
 from_domain!(erp_supplier_orders, Rbac, Coded);
 
@@ -421,7 +421,7 @@ mod tests {
 
     #[test]
     fn read_model_bridge_preserves_typed_errors_and_workflow_code() {
-        let error = Error::from(erp_read_models::Error::ReceiptDuplicate(named_duplicate("receipt-index")));
+        let error = Error::from(erp_read_supplier::Error::ReceiptDuplicate(named_duplicate("receipt-index")));
         assert!(
             matches!(&error, Error::ReceiptDuplicate(source) if source.duplicate_index_name() == Some("receipt-index"))
         );
@@ -429,10 +429,10 @@ mod tests {
 
         let code = WorkflowErrorCode::ApprovalAlreadyStarted;
         assert!(
-            matches!(Error::from(erp_read_models::Error::Coded(code)), Error::Coded(actual) if actual == code)
+            matches!(Error::from(erp_read_supplier::Error::Coded(code)), Error::Coded(actual) if actual == code)
         );
         assert!(
-            matches!(Error::from(erp_read_models::Error::Rbac("rbac".to_string())), Error::Rbac(message) if message == "rbac")
+            matches!(Error::from(erp_read_supplier::Error::Rbac("rbac".to_string())), Error::Rbac(message) if message == "rbac")
         );
     }
 }

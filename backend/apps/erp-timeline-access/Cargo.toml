@@ -14,6 +14,7 @@ erp-permissions = { workspace = true }
 erp-procurement = { workspace = true }
 erp-read-models = { workspace = true }
 erp-read-returns = { workspace = true }
+erp-read-timeline = { workspace = true }
 erp-returns = { workspace = true }
 erp-workflow = { workspace = true }
 mongodb = { workspace = true }

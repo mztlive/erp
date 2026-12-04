@@ -1,0 +1,36 @@
+[package]
+name = "erp-read-supplier"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+application-core = { workspace = true }
+async-trait = { workspace = true }
+entity-core = { workspace = true }
+erp-catalog = { workspace = true }
+erp-core = { workspace = true }
+erp-fulfillment = { workspace = true }
+erp-identity = { workspace = true }
+erp-party = { workspace = true }
+erp-permissions = { workspace = true }
+erp-procurement = { workspace = true }
+erp-read-catalog = { workspace = true }
+erp-read-models = { workspace = true }
+erp-supplier = { workspace = true }
+erp-supply = { workspace = true }
+erp-support = { workspace = true }
+erp-workflow = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+validator = { workspace = true }
+
+[dev-dependencies]
+erp-identity = { workspace = true, features = ["test-support"] }
+persistence-core = { workspace = true, features = ["test-support"] }
+test-support = { workspace = true }
+tokio = { workspace = true, features = ["rt", "macros"] }

@@ -9,11 +9,16 @@ pub mod read;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
+use erp_app::http::errors::{Error, Result};
+use erp_app::http::extractor::{Json, Query};
+use erp_app::http::response::ApiResponse;
+use erp_app::http::state::HttpState;
+use erp_app::wiring::{offering_access, scoped_offering_service};
 use erp_master_data::offering_handover::OfferingHandoverPorts;
 use erp_master_data::{handover_offering, offering_handover_candidates as load_offering_handover_candidates};
 use erp_permissions::internal;
-use erp_read_models::supplier_center::offering::dto::SupplierOfferingListParams;
-use erp_read_models::supplier_center::{
+use erp_read_supplier::supplier_center::offering::dto::SupplierOfferingListParams;
+use erp_read_supplier::supplier_center::{
     MongoOfferingProcurementOwners, SupplierOfferingListView, SupplierOfferingReadService,
 };
 use erp_supply::dto::supplier_offering::{
@@ -26,12 +31,6 @@ use erp_supply::{
     HandoverCandidateView, HandoverSupplierOfferingRequest, HandoverSupplierOfferingView, OfferingAccess,
 };
 use persistence_core::NoTransaction;
-
-use erp_app::http::errors::{Error, Result};
-use erp_app::http::extractor::{Json, Query};
-use erp_app::http::response::ApiResponse;
-use erp_app::http::state::HttpState;
-use erp_app::wiring::{offering_access, scoped_offering_service};
 
 /// 按请求条件查询供应商供给列表。
 /// 返回供给分页列表；无成本权限时自动清除成本字段。

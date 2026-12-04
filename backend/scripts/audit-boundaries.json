@@ -122,7 +122,7 @@
       "removal_condition": "仅展示已授权集成异常及其唯一关联待办的结构化成功审计；禁止用于业务状态、原任务身份、开放动作或命令恢复判断，移除处理历史入口时同步删除本登记。"
     },
     {
-      "path": "crates/read-models/erp-read-models/src/sales_timeline/history.rs",
+      "path": "crates/read-models/erp-read-timeline/src/sales_timeline/history.rs",
       "function": "audit",
       "operation": "audit_logs.timeline_events",
       "max_occurrences": 1,
@@ -133,7 +133,7 @@
       "removal_condition": "仅用于已授权销售及任务时间线的成功事件展示；禁止向业务状态、审批资格或命令恢复返回权威事实，移除时间线入口时同步删除本登记。"
     },
     {
-      "path": "crates/read-models/erp-read-models/src/sales_timeline/repository/approval_history.rs",
+      "path": "crates/read-models/erp-read-timeline/src/sales_timeline/repository/approval_history.rs",
       "function": "recovery_events",
       "operation": "audit_logs.timeline_events",
       "max_occurrences": 1,

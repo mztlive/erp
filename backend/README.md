@@ -7,7 +7,7 @@ Build ERP HTTP and CLI entrypoints from domain crates, named processes, and read
 - **Server application (`apps/erp-server`)**: JWT authentication for ERP operators, Casbin RBAC backed by MongoDB, account management, and authenticated image upload to S3-compatible object storage.
 - **Ops CLI (`apps/cli`)**: Initialize the super admin or reset an existing admin password. Commands may reuse `erp_server::wiring` through a one-way dependency while keeping an independent CLI runtime.
 - **Persistence (`crates/foundation/persistence-core`)**: Generic repositories, executors, transaction support, and Mongo helpers. Domain crates own concrete repositories, collection accessors, and index definitions.
-- **Business domains (`crates/domains/erp-*`)**: 19 domains own entities, DTOs, rules, repositories and services. Cross-domain writes belong to their owning orchestration crate; mixed queries belong to `erp-read-models`. Ordinary domains must not depend on other business domains.
+- **Business domains (`crates/domains/erp-*`)**: 19 domains own entities, DTOs, rules, repositories and services. Cross-domain writes belong to their owning orchestration crate; mixed queries belong to the responsible crate under `crates/read-models/`. Ordinary domains must not depend on other business domains.
 - **Shared crates (`crates/`)**: coordination-free UUID generation (`id-generator`), S3-compatible object storage (`storage`), and proc macros for entities and permissions.
 
 ## Project Layout
@@ -16,7 +16,7 @@ Build ERP HTTP and CLI entrypoints from domain crates, named processes, and read
 - `apps/cli/` – Operator CLI for `init-admin` and `reset-password`.
 - `crates/foundation/` – Shared values (`erp-core`), permission values and catalog (`erp-permissions`), application contracts (`application-core`) and persistence mechanisms (`persistence-core`).
 - `apps/erp-server/README.md` – Required ownership, process startup and shutdown contracts.
-- `crates/read-models/erp-read-models` – Mixed queries, display projections and the shared work-item fact reader.
+- `crates/read-models/` – Cross-domain queries and projections for business documents, the workbench, catalog, returns, supplier operations, reporting and the sales timeline.
 - Other `crates/domains/erp-*` – Business domains with independent normal/build/dev dependency boundaries.
 - Legacy `database/tests` and `services/tests` – Historical archives only; preserve bytes and exclude them from Cargo targets.
 - `config/` – Config loader with CLI args and optional Nacos hot-reload.

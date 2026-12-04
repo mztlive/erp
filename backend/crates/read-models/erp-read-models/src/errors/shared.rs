@@ -17,20 +17,8 @@ impl Error {
         Self::NotFound("客户退款单不存在".into())
     }
 
-    pub(crate) fn data_scope_changed(detail: &str) -> Self {
+    pub fn data_scope_changed(detail: &str) -> Self {
         Self::ConflictError(format!("DATA_SCOPE_CHANGED：{detail}"))
-    }
-
-    pub(crate) fn date_format_invalid() -> Self {
-        Self::ValidationError("请选择有效日期，或按「2026-01-31」的格式填写".into())
-    }
-
-    pub(crate) fn end_date_invalid() -> Self {
-        Self::ValidationError("结束日期无效".into())
-    }
-
-    pub(crate) fn historical_candidate_limit() -> Self {
-        Self::ValidationError("历史候选超过 10000 项，请缩小期间或指定客户".into())
     }
 
     pub(crate) fn integration_detail_authorization_model_mismatch() -> Self {
@@ -45,15 +33,11 @@ impl Error {
         Self::NotFound("集成对象不存在或无权查看".into())
     }
 
-    pub(crate) fn matching_sales_order_limit() -> Self {
-        Self::ValidationError("匹配销售单超过 10000 单，请缩小期间或指定客户".into())
-    }
-
     pub(crate) fn net_effective_quantity_overflow() -> Self {
         Self::ValidationError("净有效数量计算溢出".into())
     }
 
-    pub(crate) fn organization_required_for_descendants() -> Self {
+    pub fn organization_required_for_descendants() -> Self {
         Self::ValidationError("包含下级时必须提供组织筛选".into())
     }
 
@@ -69,7 +53,7 @@ impl Error {
         Self::NotFound("采购单不存在".into())
     }
 
-    pub(crate) fn purchase_order_not_visible() -> Self {
+    pub fn purchase_order_not_visible() -> Self {
         Self::NotFound("采购单不存在或无权查看".into())
     }
 
@@ -111,14 +95,6 @@ impl Error {
 
     pub fn supplier_refund_not_found() -> Self {
         Self::NotFound("供应商退款单不存在".into())
-    }
-
-    pub(crate) fn report_text_filter_too_long() -> Self {
-        Self::ValidationError("筛选文本过长".into())
-    }
-
-    pub(crate) fn report_date_range_invalid() -> Self {
-        Self::ValidationError("结束日期不得早于开始日期，且查询期间最多 367 天，请重新选择日期".into())
     }
 
     pub fn data_scope_requires_refresh() -> Self {

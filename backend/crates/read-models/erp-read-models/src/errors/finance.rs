@@ -312,14 +312,6 @@ impl Error {
         Self::BusinessLogicError("账户待处理资金记录超过读取上限，请先分批核实原记录".into())
     }
 
-    pub(crate) fn profit_loss_cost_allocation_limit() -> Self {
-        Self::ValidationError("成本分配超过 100000 条，请缩小范围".into())
-    }
-
-    pub(crate) fn profit_loss_sales_revision_missing() -> Self {
-        Self::ConflictError("销售单缺少匹配的正式版本，无法生成盈亏".into())
-    }
-
     pub(crate) fn purchase_candidate_count_overflow() -> Self {
         Self::Internal("可申请采购单总数超过范围".into())
     }
@@ -404,10 +396,6 @@ impl Error {
         Self::NotFound("应收来源版本不存在或不匹配".into())
     }
 
-    pub(crate) fn sales_effective_date_missing() -> Self {
-        Self::ConflictError("销售单缺少生效日期".into())
-    }
-
     pub(crate) fn sales_fee_order_not_visible() -> Self {
         Self::NotFound("销售单不存在或无权查看附加费用".into())
     }
@@ -416,20 +404,12 @@ impl Error {
         Self::NotFound("销售应收不存在".into())
     }
 
-    pub(crate) fn sales_revision_revenue_mismatch() -> Self {
-        Self::ConflictError("销售版本表头与明细收入不一致".into())
-    }
-
     pub(crate) fn source_sales_current_revision_not_found() -> Self {
         Self::NotFound("来源销售单当前正式版本不存在".into())
     }
 
     pub(crate) fn source_sales_effective_revision_mismatch() -> Self {
         Self::ConflictError("来源销售单生效版本不匹配".into())
-    }
-
-    pub(crate) fn statistic_amount_overflow() -> Self {
-        Self::ValidationError("统计金额超出范围".into())
     }
 
     pub(crate) fn submitted_payment_frozen_definition_missing() -> Self {
@@ -480,50 +460,6 @@ impl Error {
 
     pub(crate) fn whole_receipt_download_forbidden() -> Self {
         Self::Forbidden("当前仅可查看部分核销份额，不能下载整笔回款凭证".into())
-    }
-
-    pub(crate) fn profit_loss_period_basis_invalid() -> Self {
-        Self::ValidationError("请选择销售单生效日口径".into())
-    }
-
-    pub(crate) fn profit_loss_coverage_filter_invalid() -> Self {
-        Self::ValidationError("请在成本筛选中选择「已覆盖」「未覆盖」或「全部」".into())
-    }
-
-    pub(crate) fn profit_loss_group_unsupported() -> Self {
-        Self::ValidationError("不支持该盈亏分组".into())
-    }
-
-    pub(crate) fn profit_loss_pagination_invalid() -> Self {
-        Self::ValidationError("分页参数无效".into())
-    }
-
-    pub(crate) fn profit_loss_query_expired() -> Self {
-        Self::ValidationError("当前盈亏报表查询已失效，请从第一页重新查询".into())
-    }
-
-    pub(crate) fn profit_loss_attribution_group_invalid() -> Self {
-        Self::ValidationError("未选中有效的历史归属分组，请返回盈亏报表重新选择".into())
-    }
-
-    pub(crate) fn profit_loss_attribution_identity_invalid() -> Self {
-        Self::ValidationError("未选中有效的历史归属人员或组织，请返回盈亏报表重新选择".into())
-    }
-
-    pub(crate) fn profit_loss_sort_invalid() -> Self {
-        Self::ValidationError("排序参数无效".into())
-    }
-
-    pub(crate) fn profit_loss_sort_field_unsupported() -> Self {
-        Self::ValidationError("不支持该排序字段".into())
-    }
-
-    pub(crate) fn profit_loss_cost_type_invalid() -> Self {
-        Self::ValidationError("当前成本类型不在可选范围内，请重新选择费用类别".into())
-    }
-
-    pub(crate) fn profit_loss_scope_version_required() -> Self {
-        Self::data_scope_changed("无法继续查看盈亏报表的后续页，请从第一页刷新后再翻页")
     }
 
     pub(crate) fn payment_request_source_paused() -> Self {

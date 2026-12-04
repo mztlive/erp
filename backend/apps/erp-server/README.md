@@ -60,7 +60,7 @@ src/
 1. `http/` 与 `worker/` 均消费 `wiring/`，不得相互依赖。
 2. `wiring/` 持有共享资源并装配 Service、Process、ReadModel 和 Port；不得依赖 HTTP 类型、启动常驻循环或管理进程退出。
 3. `HttpState` 持有 HTTP 专属缓存与请求任务边界，通过 `application()` 访问业务装配。Worker 直接使用 `Application`。
-4. Handler 只提取协议输入、传递已认证身份、调用用例并包装响应。单域用例归拥有领域，跨域写入归所属编排库，跨域读取归 `erp-read-models`。
+4. Handler 只提取协议输入、传递已认证身份、调用用例并包装响应。单域用例归拥有领域，跨域写入归所属编排库，跨域读取调用 `crates/read-models/` 下对应业务 crate 的公开入口。
 5. HTTP 和 worker 各自在启动时调用 `wiring::authorization::build(db, rbac)`，将完整校验后的 `Arc<AuthorizationService>` 保存在 `Application`。`authorization()` 只克隆该 `Arc`；业务工厂注入同一实例。共享服务不得保存请求身份、事务、候选对象或授权结果。
 
 ## 记录读取授权装配

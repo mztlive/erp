@@ -1,5 +1,7 @@
 //! 定向目录的有界集合联查与字段允许列表。
 
+mod pipeline;
+
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_catalog::CatalogExt;
 use erp_supply::portal::PortalSupplyExt;
@@ -7,10 +9,10 @@ use erp_supply::repository::SupplierOfferingExt;
 use mongodb::bson::{Document, deserialize_from_document, doc};
 use mongodb::{Collection, Database};
 use persistence_core::Executor;
+use pipeline::{catalog_projection, current_catalog_facts, join};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use super::pipeline::{catalog_projection, current_catalog_facts, join};
 use super::{CatalogReadError, PortalCatalogSku};
 
 #[derive(Deserialize)]

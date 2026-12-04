@@ -1,8 +1,12 @@
 //! 门户命令只进入跨域过程，响应再次采用外部字段允许列表。
 use axum::Extension;
 use axum::extract::{Path, State};
+use erp_app::http::errors::{Error, Result};
+use erp_app::http::extractor::Json;
+use erp_app::http::response::ApiResponse;
+use erp_app::http::state::HttpState;
 use erp_identity::PortalActor;
-use erp_read_models::supplier_portal::SupplierPortalReadService;
+use erp_read_supplier::supplier_portal::SupplierPortalReadService;
 use erp_supplier_catalog::supplier_portal::{
     CooperationSave, NewProductSave, PortalBatchInput, PortalBatchResult, PortalTransition,
 };
@@ -10,10 +14,6 @@ use erp_supply::portal::{PortalAvailabilityInput, PortalQuoteInput};
 use serde_json::{Value, to_value};
 
 use super::process;
-use erp_app::http::errors::{Error, Result};
-use erp_app::http::extractor::Json;
-use erp_app::http::response::ApiResponse;
-use erp_app::http::state::HttpState;
 
 /// 直接维护自己的人工供给可供事实。
 /// 本次可供结果及版本。

@@ -6,7 +6,7 @@
 
 - [供给域 `erp-supply`](../../domains/erp-supply/src/service/supplier_settlement/mod.rs) 持有结算单、冻结明细、差异、补证和来源批次，负责试算、不变式、状态迁移和仓储。正式履约、退款及退款分配是结算的上游事实；供应商流水是待核验的证据，不能替代这些事实。
 - [工作流域 `erp-workflow`](../../domains/erp-workflow/README.md) 持有工作项及其资格、责任和状态规则；复核决定由结算领域保存。[财务域 `erp-finance`](../../domains/erp-finance/README.md) 持有应付子账、原始分录和成本事实；本 crate 传入结算事实并协调写入，不重写财务规则。
-- [供应商结算读模型](../../read-models/erp-read-models/src/supplier_center/settlement/mod.rs) 负责结算单列表、跨域详情与展示投影；供给域提供明细、差异和来源概要等单域读取。本 crate 只保留命令相关的候选查询和访问检查，不以页面按钮或投影替代写入授权。
+- [供应商结算读模型](../../read-models/erp-read-supplier/src/supplier_center/settlement/mod.rs) 负责结算单列表、跨域详情与展示投影；供给域提供明细、差异和来源概要等单域读取。本 crate 只保留命令相关的候选查询和访问检查，不以页面按钮或投影替代写入授权。
 
 ## 目录结构
 

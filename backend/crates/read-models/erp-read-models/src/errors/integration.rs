@@ -22,7 +22,8 @@ fn connection_failure_note(code: Option<&str>, fallback: &'static str) -> &'stat
     }
 }
 
-pub(crate) fn connection_job_failure_note(summary: &str) -> String {
+/// 按供应商连接任务的错误码返回脱敏提示。
+pub fn connection_job_failure_note(summary: &str) -> String {
     let code = summary.split_once(':').map(|(code, _)| code.trim());
     connection_failure_note(code, "供应商连接任务未完成，请查看任务进度；如仍失败，请联系管理员").into()
 }
@@ -78,7 +79,8 @@ pub(crate) fn integration_error_next_step(error_class: ErrorClass) -> &'static s
     }
 }
 
-pub(crate) fn skipped_item_note(sample: &str) -> String {
+/// 生成跳过商品的脱敏提示，只保留可验证的商品位置。
+pub fn skipped_item_note(sample: &str) -> String {
     let fallback = "供应商有一项商品资料未能同步，请核对供应商商品及规格资料";
     if sample == "商品池授权范围需要核实；已保留本次观察，未按缺项撤回商品" {
         return CATALOG_SCOPE_UNCONFIRMED.into();
@@ -109,6 +111,7 @@ pub(crate) fn skipped_item_note(sample: &str) -> String {
     note.into()
 }
 
-pub(crate) fn health_check_failure_note(code: Option<&str>) -> String {
+/// 按供应商连接检查的错误码返回脱敏提示。
+pub fn health_check_failure_note(code: Option<&str>) -> String {
     connection_failure_note(code, "供应商连接检查未通过，请核对连接设置；如仍失败，请联系管理员").into()
 }

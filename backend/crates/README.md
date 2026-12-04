@@ -10,7 +10,7 @@
 | --- | --- |
 | `domains/` | 20 个业务领域；保留原包名、实体、服务、仓储和集合归属 |
 | `orchestration/` | 13 个编排库按业务链路执行跨域命令与事务；依赖必须逐项登记 |
-| `read-models/` | `erp-read-catalog`、`erp-read-models`、`erp-read-returns` 组合只读事实 |
+| `read-models/` | 按业务场景组合多域只读事实，具体归属见[读模型列表](#跨域读模型) |
 | `adapters/` | 具体外部协议和 `erp-contract-recognition` 等技术实现 |
 | `foundation/` | `erp-core`、`erp-permissions`、`application-core`、`persistence-core` |
 | `platform/` | `bpm`、`storage`、`aliyun-ocr`、`entity-core`、`entity-macros`、`id-generator`、`background-runtime` |
@@ -24,8 +24,7 @@
 | --- | --- | --- |
 | 管理一种业务对象，维护它的规则、查询和数据 | 对应业务领域 crate | 客户分配放 erp-customer，库存预占放 erp-inventory |
 | 一个操作需要多个领域共同完成 | 下表所属业务编排库 | 提交销售单并启动审批；收货过账并更新库存 |
-| 一个查询需要组合多个领域的信息 | [erp-read-catalog](read-models/erp-read-catalog/README.md) | 商品供给、配送覆盖、采购选源及供应商门户目录的跨域读模型。 |
-| [erp-read-models](read-models/erp-read-models/README.md) | 客户资料组合主体和账号；询价、选品及供应商列表组合外域事实 |
+| 一个查询需要组合多个领域的信息 | 对应业务的[读模型 crate](#跨域读模型) | 销售时间线组合单据与任务动态，供应商中心组合供给、履约与结算事实 |
 | 定义公共权限编码、资源标识或目录 | [erp-permissions](foundation/erp-permissions/README.md) | 定义内置权限常量，供 identity 和 server 生成器共同使用 |
 | 多个领域需要相同的金额、数量、时间类型 | [erp-core](foundation/erp-core/README.md) | 使用 Amount 计算金额，使用 BusinessDate 表达到期日 |
 | 多个用例需要相同的请求处理约定 | [application-core](foundation/application-core/README.md) | 分页结构、调用人上下文、命令重试匹配 |
@@ -92,8 +91,17 @@
 | [erp-approval-runtime](orchestration/erp-approval-runtime/README.md) | 审批启动、材料冻结、精确实例回放及已注入授权的共有运行步骤。 |
 | [erp-file-assets](orchestration/erp-file-assets/README.md) | 文件资产批次、跨域附件形态转换及同事务审计协调。 |
 | [erp-demo-data](orchestration/erp-demo-data/README.md) | 仅由演示入口和 CLI 按配置调用的演示数据。 |
+
+### 跨域读模型
+
+| Crate | 用途 |
+| --- | --- |
 | [erp-read-catalog](read-models/erp-read-catalog/README.md) | 商品供给、配送覆盖、采购选源及供应商门户目录的跨域读模型。 |
-| [erp-read-models](read-models/erp-read-models/README.md) | 组合多个业务领域的数据，返回客户中心、采购列表、工作台和财务报表等场景需要的查询结果。 |
+| [erp-read-models](read-models/erp-read-models/README.md) | 组合客户与合同、销售、采购、履约、财务单据和工作台的只读事实。 |
+| [erp-read-returns](read-models/erp-read-returns/README.md) | 查询销售退货、采购退货、退款和冲正的跨域详情。 |
+| [erp-read-reporting](read-models/erp-read-reporting/README.md) | 查询和导出客户经营质量及非卡券实际经营盈亏。 |
+| [erp-read-supplier](read-models/erp-read-supplier/README.md) | 查询供应商中心和门户的供给、履约、结算、合作与申请。 |
+| [erp-read-timeline](read-models/erp-read-timeline/README.md) | 查询销售单的业务事件、审批历史及关联任务动态。 |
 
 ## 共享基础：按复用能力查找
 
@@ -130,14 +138,14 @@
 | Port | 消费方声明的接口，说明自己需要什么外部能力或事实 | 接口由消费方定义，实际实现由组合层或应用装配 |
 | Adapter | 将 Port 接到实际提供方的实现 | 组合层负责跨领域接线，避免业务领域直接相互依赖 |
 | 事实 | 已保存且可作为判断依据的业务记录或其必要字段 | 从拥有领域获取，遵守其权限与版本语义 |
-| 投影 / ReadModel | 从业务事实中选择、组合或汇总出的读取结果 | 复杂跨域查询放 erp-read-models；不要求另建读数据库 |
+| 投影 / ReadModel | 从业务事实中选择、组合或汇总出的读取结果 | 按场景选择 `read-models/` 下的业务 crate |
 | Executor | 仓储操作使用的执行上下文，决定是否加入调用方事务 | 同一原子用例沿用同一执行器 |
 | 幂等 / 命令回执 | 同一操作重试时识别原请求并返回已执行结果，防止重复产生业务效果 | 通用匹配规则归 application-core，实际记录由拥有领域保存 |
 
 ## 依赖与接入要求
 
 1. 业务领域的 normal、build、dev 依赖允许指向 erp-identity 的公开身份与授权服务；其余领域之间及领域到组合层仍禁止直接依赖。erp-identity 禁止反向依赖业务领域、组合层或应用。基础库和通用技术组件不得依赖 identity。其余外域事实通过窄 Port 或输入事实接入。
-2. 编排库只依赖实际消费的领域、读模型和明确下层能力；编排之间仅允许 [crate-layers.json](../scripts/crate-layers.json) 登记的单向依赖。erp-read-models 允许读取多个领域，不得依赖编排库。共享基础 crate 不得持有业务实体或依赖业务领域。
+2. 编排库只依赖实际消费的领域、读模型和明确下层能力；编排之间仅允许 [crate-layers.json](../scripts/crate-layers.json) 登记的单向依赖。读模型 crate 可依赖多个领域的公开读取接口。应用和编排库直接依赖所用读模型，读模型不得反向依赖编排库。共享基础 crate 不得持有业务实体或依赖业务领域。
 3. HTTP、CLI 等应用负责装配具体服务和适配器；CLI 可按需单向复用 `erp_server::wiring`，不挂载 HTTP 或启动 worker 常驻循环；`erp-server` 不得依赖 `cli`，两者均不得直接依赖 `bpm`。test-support 仅作为 dev-dependency 使用。
 4. bpm 只接收调用方提供的模型、人员资格、ID 和时间；ERP 政策与持久化由 erp-workflow 接入。
 5. 不得恢复 entities、database、services 旧三层 crate 或兼容转发层，历史归档不得接入活动 Cargo target。

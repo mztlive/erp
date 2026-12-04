@@ -16,7 +16,7 @@ use erp_read_models::approval_subject::ApprovalUpgradeReadModel;
 use erp_read_models::contract_attachment::ContractAttachmentReadService;
 use erp_read_models::customer_center::profile::CustomerProfileReadService;
 use erp_read_models::integration_center::IntegrationCenterReadService;
-use erp_read_models::supplier_center::SupplierFulfillmentListReadService;
+use erp_read_supplier::supplier_center::SupplierFulfillmentListReadService;
 use erp_supplier_catalog::integration_resolution::IntegrationResolutionProcess;
 use erp_supplier_catalog::integration_resolution::evidence_adapter::MongoIntegrationEvidenceAuthority;
 use erp_supplier_catalog::wiring::CatalogWorkItems;
@@ -365,8 +365,8 @@ impl Application {
     /// 为供应商连接详情装配带授权的读模型；引用解析和能力投影使用同一批运行时连接器。
     pub fn supplier_api_read_service(
         &self,
-    ) -> erp_read_models::supplier_center::supplier_api::SupplierApiReadService {
-        erp_read_models::supplier_center::supplier_api::SupplierApiReadService::new(
+    ) -> erp_read_supplier::supplier_center::supplier_api::SupplierApiReadService {
+        erp_read_supplier::supplier_center::supplier_api::SupplierApiReadService::new(
             self.db(),
             self.authorization(),
         )

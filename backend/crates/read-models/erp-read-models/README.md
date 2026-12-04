@@ -11,7 +11,7 @@
 
 ### 使用场景
 
-当一个查询必须同时使用多域事实才能确定可见结果、筛选或汇总口径时，放在本库。只处理一个领域自身事实的查询仍由该领域提供；需要原子更新多个领域的用例交给对应 Process。
+客户、合同、销售、采购、履约、财务单据和工作台需要组合多域事实时，使用本库对应模块。销售时间线、供应商中心与门户、经营报表分别使用 [erp-read-timeline](../erp-read-timeline/README.md)、[erp-read-supplier](../erp-read-supplier/README.md) 和 [erp-read-reporting](../erp-read-reporting/README.md)。只处理一个领域自身事实的查询仍由该领域提供；需要原子更新多个领域的用例交给对应 Process。
 
 ## 目录结构
 
@@ -20,10 +20,10 @@
 | 分组 | 源码入口与职责 |
 | --- | --- |
 | 客户与合同 | [`customer_center`](src/customer_center/mod.rs)：客户资料、合同与销售摘要、应收汇总；[`contract_attachment`](src/contract_attachment/mod.rs)：合同附件元数据与预览。 |
-| 销售与采购 | [`sales_center`](src/sales_center/mod.rs)：[销售单](src/sales_center/order/mod.rs)、[询价](src/sales_center/inquiry/mod.rs)、[选品册与方案](src/sales_center/selection/mod.rs)；[`sales_timeline`](src/sales_timeline/mod.rs)：销售全流程与任务动态；[`purchase_center`](src/purchase_center/mod.rs)：采购列表、对象中心、创建依据与责任规则。 |
-| 商品、供给与供应商 | [`catalog_center`](src/catalog_center/mod.rs)：商品中心、配送覆盖及采购责任；[`catalog_supply`](../erp-read-catalog/src/catalog_supply/mod.rs)：商品与供给的跨域聚合及可售资格；[`supplier_center`](src/supplier_center/mod.rs)：供给、连接、履约及结算；[`supplier_portal`](src/supplier_portal/mod.rs)：门户的商品、合作和申请视图。 |
+| 销售与采购 | [`sales_center`](src/sales_center/mod.rs)：[销售单](src/sales_center/order/mod.rs)、[询价](src/sales_center/inquiry/mod.rs)、[选品册与方案](src/sales_center/selection/mod.rs)；[`purchase_center`](src/purchase_center/mod.rs)：采购列表、对象中心、创建依据与责任规则。 |
+| 商品与供给 | [`catalog_center`](src/catalog_center/mod.rs)：商品中心、配送覆盖及采购责任；[`catalog_supply`](../erp-read-catalog/src/catalog_supply/mod.rs)：商品与供给的跨域聚合及可售资格。 |
 | 履约、库存与逆向业务 | [`fulfillment_center`](src/fulfillment_center/mod.rs)：客户验收资格与登记结果；[`fulfillment_queue`](src/fulfillment_queue/mod.rs)：履约队列聚合仓储；[`inventory_center`](src/inventory_center/mod.rs)：库存调整详情与审批投影；[`returns_center`](src/returns_center/mod.rs)：采购退货、退款及冲正相关跨域视图。 |
-| 财务与经营报表 | [`finance`](src/finance/mod.rs)：应收应付、收付款与开票单据、成本和[非卡券实际经营盈亏](src/finance/actual_profit_loss/mod.rs)；[`customer_quality`](src/customer_quality/mod.rs)：按当前主责或首次生效归属分别查询及导出客户经营质量；[`historical_directory`](src/historical_directory.rs)：报表共用的历史人员及组织目录合同。 |
+| 财务单据 | [`finance`](src/finance/mod.rs) 组合应收应付、收付款、开票单据与成本事实。 |
 | 工作台、审批与授权检查 | [`workbench`](src/workbench/mod.rs)：业务对象事实、审批材料与简报、履约责任队列入口；内部 [`approval_runtime`](src/approval_runtime/mod.rs) 组装单据审批运行信息；[`approval_subject`](src/approval_subject/mod.rs) 读取审批绑定升级所需的强业务事实；[`access_inspection`](src/access_inspection.rs) 检查权限配置及已接入的销售单条件，不交付单据。 |
 | 导入与集成 | [`import_center`](src/import_center.rs)：导入批次与来源系统名称；[`integration_center`](src/integration_center/mod.rs)：集成异常、对账差异及其责任与证据。 |
 
@@ -52,7 +52,7 @@
 - **客户中心。** [`CustomerCenterReadService::related`](src/customer_center/service.rs) 在同一读取事务确认客户详情资格，分别解析合同、销售列表范围。[关联聚合](src/customer_center/repository/related.rs) 先按各自范围过滤，再用 `$facet` 分别取最近摘要，以及不受摘要条数限制的有效合同和进行中销售单计数；服务沿原执行器复验各范围。`receivable` 另以[应收来源授权](src/finance/funds_scope/receivable.rs)限定和汇总可读子账，并在交付前复验。
 - **采购列表。** [`PurchaseOrderReadService::purchase_order_list`](src/purchase_center/query.rs) 在[首个快照](src/purchase_center/scope.rs)解析采购列表授权和外域关键词匹配。采购仓储负责范围内的筛选、排序、分页及总数；[列表事实读取](src/purchase_center/repository/list_facts.rs) 批量补齐当前页的供应商法定名称、来源销售单号、负责人、提交或版本及财务核销状态，不逐行查询。原快照先校验原凭证；后续页必须回传范围版本，交付前在独立快照重新计算授权范围与全部匹配采购单的版本指纹，变化则拒绝交付。
 - **履约责任队列。** [工作台入口](src/workbench/fulfillment_queue.rs) 通过 `WorkItemReadService` 取得正式任务授权，在同一事务对当前账号负责的开放履约作业做关联查询、分页与指标聚合，返回前复验任务授权。
-- **经营报表。** [实际经营盈亏](src/finance/actual_profit_loss/mod.rs) 的列表和导出共用授权读取：按可见销售单读正式销售版本和财务成本分配，按完整匹配集计算指标；交付前在新快照复核授权与销售单范围版本，不按供应商推测成本归属。
+- **经营报表。** [实际经营盈亏](../erp-read-reporting/src/actual_profit_loss/mod.rs) 的列表和导出共用授权读取：按可见销售单读正式销售版本和财务成本分配，按完整匹配集计算指标；交付前在新快照复核授权与销售单范围版本，不按供应商推测成本归属。
 
 ### 使用与边界要求
 
@@ -68,7 +68,8 @@
 | 客户账户自身资料的普通列表、分配记录 | [erp-customer](../../domains/erp-customer/README.md) 的 Service/Repository。 |
 | 完整客户资料详情，或客户关联的合同、销售与应收摘要 | 本库的 [`customer_center/profile`](src/customer_center/profile/mod.rs) 或 [`customer_center`](src/customer_center/service.rs)；资料详情还须按字段权限裁剪从属资料和敏感字段令牌。 |
 | 采购列表补齐供应商名称、销售单号、负责人等外域事实 | 本库的 [`purchase_center`](src/purchase_center/mod.rs)。 |
-| 询价、选品册与方案、供应商履约列表及结算列表 | 必须使用本库的 [`inquiry`](src/sales_center/inquiry/mod.rs)、[`selection`](src/sales_center/selection/mod.rs)、[`fulfillment_list`](src/supplier_center/fulfillment_list.rs) 或 [`settlement/list`](src/supplier_center/settlement/list.rs)，复用其原权限常量、授权结果和事务快照。 |
+| 询价、选品册与方案 | 使用本库的 [`inquiry`](src/sales_center/inquiry/mod.rs) 和 [`selection`](src/sales_center/selection/mod.rs)，复用其原权限常量、授权结果和事务快照。 |
+| 供应商履约与结算列表 | 使用 `erp-read-supplier` 的[履约列表](../erp-read-supplier/src/supplier_center/fulfillment_list.rs)和[结算列表](../erp-read-supplier/src/supplier_center/settlement/list.rs)，复用其原权限常量、授权结果和事务快照。 |
 | 通用任务列表、详情、统计与人员显示名 | [erp-workflow 的 `WorkItemReadService`](../../domains/erp-workflow/README.md#任务查询与关联链路)。 |
 | 跨业务审批材料、简报及履约业务队列 | 本库的 [`workbench`](src/workbench/mod.rs)；任务列表可见性不能代替业务材料授权。 |
 | 销售退货单域列表、详情和命令结果装配 | [erp-returns](../../domains/erp-returns/README.md)：列表与详情使用 `SalesReturnQueryService`；已完成命令授权的结果装配使用 `ReturnsService::load_sales_return_case_view` 并传入原 `Executor`。本库不保留这些查询入口。 |

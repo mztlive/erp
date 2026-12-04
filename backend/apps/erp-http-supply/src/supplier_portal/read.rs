@@ -2,23 +2,22 @@
 use application_core::PageView;
 use axum::Extension;
 use axum::extract::{Path, State};
+use erp_app::http::errors::{Error, Result};
+use erp_app::http::extractor::Query;
+use erp_app::http::response::ApiResponse;
+use erp_app::http::state::HttpState;
 use erp_catalog::ProductKind;
 use erp_catalog::portal::{
     CatalogPortalService, CategoryMappingSuggestion, DictionaryCandidate, DictionaryKind,
 };
 use erp_identity::PortalActor;
-use erp_read_models::supplier_center::offering::portal::{
+use erp_read_supplier::supplier_center::offering::portal::{
     PortalOfferingParams, PortalOfferingReadService, PortalOfferingView, PortalRevisionView,
 };
-use erp_read_models::supplier_portal::{PortalListParams, SupplierPortalReadService};
+use erp_read_supplier::supplier_portal::{PortalListParams, SupplierPortalReadService};
 use persistence_core::NoTransaction;
 use serde::Deserialize;
 use serde_json::{Value, to_value};
-
-use erp_app::http::errors::{Error, Result};
-use erp_app::http::extractor::Query;
-use erp_app::http::response::ApiResponse;
-use erp_app::http::state::HttpState;
 
 /// 读取当前门户身份的必要展示资料。
 /// 当前账号和供应商必要展示资料。

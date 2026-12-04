@@ -7,8 +7,16 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Multipart, Path, State};
 use axum::response::Response;
+use erp_app::http::errors::{Error, Result};
+use erp_app::http::extractor::Query;
+use erp_app::http::handler::file_asset::{
+    asset_download_response, finish_asset_command, read_asset, revalidate_asset,
+};
+use erp_app::http::response::ApiResponse;
+use erp_app::http::state::HttpState;
+use erp_app::http::upload::{ValidatedPortalAsset, extract_file};
 use erp_identity::PortalActor;
-use erp_read_models::supplier_portal::PortalSkuImageSource;
+use erp_read_supplier::supplier_portal::PortalSkuImageSource;
 use erp_supplier_catalog::supplier_portal::{PortalAssetView, PreparedPortalAsset, SupplierPortalProcess};
 use erp_support::{
     FileAssetView, PendingFileAssetRequest, RegisterFileAssetRequest, RetentionClass, SensitivityClass,
@@ -26,14 +34,6 @@ use zune_jpeg::JpegDecoder;
 
 use super::asset_pdf::inspect_pdf;
 use super::process;
-use erp_app::http::errors::{Error, Result};
-use erp_app::http::extractor::Query;
-use erp_app::http::handler::file_asset::{
-    asset_download_response, finish_asset_command, read_asset, revalidate_asset,
-};
-use erp_app::http::response::ApiResponse;
-use erp_app::http::state::HttpState;
-use erp_app::http::upload::{ValidatedPortalAsset, extract_file};
 
 /// 将上传协议的查询字段拆成过程参数，不接受客户端文件治理元数据。
 #[derive(Debug, Deserialize)]

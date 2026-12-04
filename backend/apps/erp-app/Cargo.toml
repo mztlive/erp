@@ -44,6 +44,8 @@ erp-permissions = { workspace = true }
 erp-procure-to-pay = { workspace = true }
 erp-procurement = { workspace = true }
 erp-read-models = { workspace = true }
+erp-read-reporting = { workspace = true }
+erp-read-supplier = { workspace = true }
 erp-returns = { workspace = true }
 erp-sales = { workspace = true }
 erp-supplier = { workspace = true }

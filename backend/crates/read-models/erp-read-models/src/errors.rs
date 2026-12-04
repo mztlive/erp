@@ -11,7 +11,6 @@ pub(crate) mod procurement;
 pub mod returns;
 pub(crate) mod sales;
 mod shared;
-mod suppliers;
 mod workbench;
 
 use application_core::ValidationIssues;

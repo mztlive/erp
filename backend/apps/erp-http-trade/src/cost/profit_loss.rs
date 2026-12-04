@@ -2,17 +2,16 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::State;
-use erp_permissions::cost;
-use erp_read_models::finance::actual_profit_loss::dto::{
-    PeriodBasisConfig, ProfitLossExport, ProfitLossQuery, ProfitLossView,
-};
-use erp_read_models::finance::actual_profit_loss::{ActualProfitLossReadModel, ProfitLossAccess};
-use persistence_core::NoTransaction;
-
 use erp_app::http::errors::{Error, Result};
 use erp_app::http::extractor::{Json, Query};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_permissions::cost;
+use erp_read_reporting::actual_profit_loss::dto::{
+    PeriodBasisConfig, ProfitLossExport, ProfitLossQuery, ProfitLossView,
+};
+use erp_read_reporting::actual_profit_loss::{ActualProfitLossReadModel, ProfitLossAccess};
+use persistence_core::NoTransaction;
 
 // 在经营分析请求中确定是否允许成本明细下钻；数据范围仍由读模型在业务事务内解析。
 async fn access(state: &HttpState, actor: &AuditActor) -> std::result::Result<ProfitLossAccess, Error> {
@@ -64,8 +63,8 @@ pub async fn export(
 pub async fn history_directory(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
-    Query(query): Query<erp_read_models::historical_directory::ProfitLossDirectoryQuery>,
-) -> Result<erp_read_models::historical_directory::HistoricalDirectoryView> {
+    Query(query): Query<erp_read_reporting::historical_directory::ProfitLossDirectoryQuery>,
+) -> Result<erp_read_reporting::historical_directory::HistoricalDirectoryView> {
     access(&state, &actor).await?;
     Ok(ApiResponse::ok_with_data(
         ActualProfitLossReadModel::new(state.application().db(), state.application().authorization())

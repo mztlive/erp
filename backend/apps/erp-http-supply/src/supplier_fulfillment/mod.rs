@@ -11,10 +11,14 @@ pub mod execution_setup;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
+use erp_app::http::errors::Result;
+use erp_app::http::extractor::{Json, Query};
+use erp_app::http::response::ApiResponse;
+use erp_app::http::state::HttpState;
 use erp_fulfillment_execution::supply_execution::dto::{
     SupplierOrderInvestigationResultView, SupplierOrderTaskCompletionResultView,
 };
-use erp_read_models::supplier_center::fulfillment_dto::SupplierFulfillmentOrderDetailView;
+use erp_read_supplier::supplier_center::fulfillment_dto::SupplierFulfillmentOrderDetailView;
 use erp_supply::dto::supplier_fulfillment::{
     FulfillmentHandoverCandidateView, HandoverFulfillmentOrderRequest, HandoverFulfillmentOrderView,
     PlaceFulfillmentOrderRequest, RecordRefundResultRequest, RecordSupplierRejectRequest,
@@ -23,11 +27,6 @@ use erp_supply::dto::supplier_fulfillment::{
     SupplierOrderObjectInvestigationCommand, SupplierOrderStatusHistoryView,
     SupplierOrderTaskCompletionCommand, SupplierOrderTaskInvestigationCommand, SupplierRefundFactView,
 };
-
-use erp_app::http::errors::Result;
-use erp_app::http::extractor::{Json, Query};
-use erp_app::http::response::ApiResponse;
-use erp_app::http::state::HttpState;
 
 /// 按请求条件查询供应商履约订单列表。
 /// `query` 为分页与筛选参数（`supplier_id`/三条状态/`external_order_no` 扁平传递）。
@@ -53,7 +52,7 @@ pub async fn supplier_fulfillment_order_detail(
     Path(id): Path<String>,
     Query(params): Query<SupplierFulfillmentOrderDetailParams>,
 ) -> Result<SupplierFulfillmentOrderDetailView> {
-    let view = erp_read_models::supplier_center::SupplierFulfillmentDetailReadService::new(
+    let view = erp_read_supplier::supplier_center::SupplierFulfillmentDetailReadService::new(
         state.application().db(),
         state.application().supplier_fulfillment_service(),
         state.application().authorization(),

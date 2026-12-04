@@ -20,7 +20,10 @@ pub(crate) mod procurement;
 mod scope;
 mod supplier_codes;
 
-pub use procurement::{MapProductProcurementOwners, MongoProductProcurementOwners, ProductProcurementOwners};
+pub use procurement::{
+    MapProductProcurementOwners, MongoProductProcurementOwners, ProductProcurementOwners,
+    SkuProcurementOwners, ensure_authorized_count,
+};
 
 /// 商品列表与可售商品列表的组合入口。
 #[derive(Clone)]

@@ -12,7 +12,7 @@ use erp_finance::service::cost::supplier_settlement::persist_settlement_costs;
 use erp_finance::service::payable::supplier_settlement::persist_settlement_payable;
 use erp_fulfillment_execution::supply_execution::receipt::persist_supply_receipt;
 use erp_identity::AuthorizationService;
-use erp_read_models::supplier_center::settlement::require_reviewer;
+use erp_read_supplier::supplier_center::settlement::require_reviewer;
 use erp_supply::command_receipt::{ReviewDecisionReceipt, SupplyCommandResult};
 use erp_supply::dto::supplier_settlement::SettlementReviewDecisionStatus;
 use erp_supply::entity::supplier_settlement::{

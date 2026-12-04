@@ -1,5 +1,5 @@
 use entity_core::BaseModel;
-use erp_read_models::supplier_center::execution_progress::{ExecutionOrderTreeView, ExecutionShipmentView};
+use erp_read_supplier::supplier_center::execution_progress::{ExecutionOrderTreeView, ExecutionShipmentView};
 use erp_supply::api_order::{ApiOrderExecution, ApiOrderSetupReceipt, ApiOrderStage};
 use erp_supply::ports::connector::address::{
     AddressRequirement, ConfirmedSupplierAddress, SupplierAddressLevel,

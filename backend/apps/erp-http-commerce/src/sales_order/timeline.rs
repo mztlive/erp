@@ -2,12 +2,11 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_read_models::sales_timeline::{TimelinePage, TimelineQuery};
-
 use erp_app::http::errors::Result;
 use erp_app::http::extractor::Query;
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_read_timeline::sales_timeline::{TimelinePage, TimelineQuery};
 use erp_timeline_access::sales_timeline_service;
 
 /// 读取销售单及关联单据的已授权时间线。

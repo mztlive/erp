@@ -1280,6 +1280,8 @@ dependencies = [
  "erp-procure-to-pay",
  "erp-procurement",
  "erp-read-models",
+ "erp-read-reporting",
+ "erp-read-supplier",
  "erp-returns",
  "erp-sales",
  "erp-supplier",
@@ -1811,6 +1813,7 @@ dependencies = [
  "erp-inventory",
  "erp-permissions",
  "erp-read-models",
+ "erp-read-timeline",
  "erp-timeline-access",
  "erp-workflow",
  "persistence-core",
@@ -1845,6 +1848,8 @@ dependencies = [
  "erp-permissions",
  "erp-procurement",
  "erp-read-models",
+ "erp-read-reporting",
+ "erp-read-timeline",
  "erp-sales",
  "erp-supply",
  "erp-support",
@@ -1913,6 +1918,7 @@ dependencies = [
  "erp-master-data",
  "erp-permissions",
  "erp-read-models",
+ "erp-read-supplier",
  "erp-supplier",
  "erp-supplier-catalog",
  "erp-supplier-orders",
@@ -1954,6 +1960,7 @@ dependencies = [
  "erp-procure-to-pay",
  "erp-procurement",
  "erp-read-models",
+ "erp-read-reporting",
  "erp-read-returns",
  "erp-returns",
  "erp-reverse-flow",
@@ -2039,6 +2046,8 @@ dependencies = [
  "erp-permissions",
  "erp-procurement",
  "erp-read-models",
+ "erp-read-reporting",
+ "erp-read-supplier",
  "erp-sales",
  "erp-supplier",
  "erp-supplier-catalog",
@@ -2382,6 +2391,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "erp-read-reporting"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "chrono",
+ "erp-core",
+ "erp-customer",
+ "erp-finance",
+ "erp-identity",
+ "erp-party",
+ "erp-permissions",
+ "erp-read-models",
+ "erp-sales",
+ "mongodb",
+ "persistence-core",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "erp-read-returns"
 version = "0.1.0"
 dependencies = [
@@ -2418,6 +2448,62 @@ dependencies = [
  "thiserror",
  "tokio",
  "validator",
+]
+
+[[package]]
+name = "erp-read-supplier"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "async-trait",
+ "entity-core",
+ "erp-catalog",
+ "erp-core",
+ "erp-fulfillment",
+ "erp-identity",
+ "erp-party",
+ "erp-permissions",
+ "erp-procurement",
+ "erp-read-catalog",
+ "erp-read-models",
+ "erp-supplier",
+ "erp-supply",
+ "erp-support",
+ "erp-workflow",
+ "mongodb",
+ "persistence-core",
+ "regex",
+ "serde",
+ "serde_json",
+ "test-support",
+ "tokio",
+ "tracing",
+ "validator",
+]
+
+[[package]]
+name = "erp-read-timeline"
+version = "0.1.0"
+dependencies = [
+ "application-core",
+ "async-trait",
+ "bpm",
+ "erp-audit",
+ "erp-core",
+ "erp-finance",
+ "erp-fulfillment",
+ "erp-identity",
+ "erp-permissions",
+ "erp-procurement",
+ "erp-read-models",
+ "erp-returns",
+ "erp-sales",
+ "erp-workflow",
+ "mongodb",
+ "persistence-core",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -2668,6 +2754,7 @@ dependencies = [
  "erp-permissions",
  "erp-procurement",
  "erp-read-models",
+ "erp-read-supplier",
  "erp-returns",
  "erp-supplier",
  "erp-supply",
@@ -2738,7 +2825,7 @@ dependencies = [
  "erp-identity",
  "erp-party",
  "erp-permissions",
- "erp-read-models",
+ "erp-read-supplier",
  "erp-supplier",
  "erp-supplier-orders",
  "erp-supply",
@@ -2793,6 +2880,7 @@ dependencies = [
  "erp-procurement",
  "erp-read-models",
  "erp-read-returns",
+ "erp-read-timeline",
  "erp-returns",
  "erp-workflow",
  "mongodb",

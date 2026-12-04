@@ -11,7 +11,7 @@
 | 单域查询和写入用例                             | 所属领域的 `service/`                                                                                        |
 | 集合访问、过滤和分页、索引定义                 | 所属领域的 `repository/` 和 `indexes`。应用只调用公开索引入口                                                |
 | 跨域写入、审批后的业务动作、事务编排           | `crates/orchestration/` 下负责该业务的 Process                                                               |
-| 跨域查询、报表、工作台投影                     | `crates/read-models/erp-read-models/`                                                                        |
+| 跨域查询、报表、工作台投影                     | `crates/read-models/` 下负责该业务查询的 crate                                                               |
 | 外域事实或外部能力接口                         | 消费方的 `ports/`。跨域实现在编排层或应用组合层接入，外部协议适配放 `crates/adapters/`                       |
 | HTTP 参数提取、路由、响应、错误映射            | `apps/erp-server/src/http/`。复用用例所在层的 DTO，数据库访问经业务入口                                      |
 | 共享资源和工厂、HTTP 专属状态、常驻任务        | 分别放 `apps/erp-server/src/wiring/`、`http/`、`worker/`。HTTP 和 worker 各自调用组合层                      |

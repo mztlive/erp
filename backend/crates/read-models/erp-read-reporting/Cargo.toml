@@ -1,0 +1,24 @@
+[package]
+name = "erp-read-reporting"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+application-core = { workspace = true }
+chrono = { workspace = true }
+erp-core = { workspace = true }
+erp-customer = { workspace = true }
+erp-finance = { workspace = true }
+erp-identity = { workspace = true }
+erp-party = { workspace = true }
+erp-permissions = { workspace = true }
+erp-read-models = { workspace = true }
+erp-sales = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }
+rust_decimal = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

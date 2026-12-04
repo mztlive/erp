@@ -26,7 +26,7 @@ const AUTHORIZED_ID_LIMIT: usize = 10_000;
 
 mod category_chain;
 
-pub(crate) use category_chain::CategoryChainCache;
+use category_chain::CategoryChainCache;
 
 /// 在授权商品集合内按采购规则解析负责人。
 #[async_trait]
@@ -103,16 +103,12 @@ impl ProductProcurementOwners for MongoProductProcurementOwners {
             .await?;
         let products = load_products(&self.db, product_ids, executor).await?;
         let skus = self.db.catalog().procurement_product_skus(product_ids, executor).await?;
-        let revisions = load_revisions(&self.db, &products, executor).await?;
         let rule_set = ProcurementResponsibilityRuleSet::new(&rules);
-        let mut categories = prefetch_category_chains(&self.db, &revisions, executor).await;
+        let mut matcher = SkuProcurementOwners::from_products(&self.db, products, executor).await?;
 
         let mut matched = HashSet::new();
         for sku in &skus {
-            if let Some(id) =
-                match_sku_owner(&mut categories, &products, &revisions, &rule_set, sku, &wanted, executor)
-                    .await
-            {
+            if let Some(id) = matcher.matching_product_id(sku, &rule_set, &wanted).await {
                 matched.insert(id.to_owned());
             }
         }
@@ -148,45 +144,61 @@ impl ProductProcurementOwners for MapProductProcurementOwners {
     }
 }
 
-// 核对商品采购负责人筛选边界时，两种列表均在候选超限时整体拒绝，不截断后继续解析。
-pub(crate) fn ensure_authorized_count(count: usize) -> Result<()> {
+/// 商品与供给查询共用的采购负责人候选数量上限。
+pub fn ensure_authorized_count(count: usize) -> Result<()> {
     if count > AUTHORIZED_ID_LIMIT {
         return Err(Error::purchase_owner_filter_limit());
     }
     Ok(())
 }
 
-pub(crate) async fn prefetch_category_chains<'a>(
-    db: &'a Database,
-    revisions: &HashMap<String, ProcurementRevisionFact>,
-    executor: &mut dyn Executor,
-) -> CategoryChainCache<'a> {
-    let mut categories = CategoryChainCache::new(db);
-    // 预读失败不终止匹配；未缓存的分类仍按 SKU 读取。
-    let _ = categories.prefetch(revisions.values().map(|row| row.category_id.as_str()), executor).await;
-    categories
+/// 同一次授权查询内供商品和供给列表复用的 SKU 负责人匹配器。
+pub struct SkuProcurementOwners<'a> {
+    products: HashMap<String, ProcurementProductFact>,
+    revisions: HashMap<String, ProcurementRevisionFact>,
+    categories: CategoryChainCache<'a>,
+    executor: &'a mut dyn Executor,
 }
 
-// 应用商品采购负责人筛选时，仅返回命中 SKU 所属商品的 ID；缺失关联或解析失败均不命中。
-pub(crate) async fn match_sku_owner<'a>(
-    categories: &mut CategoryChainCache<'_>,
-    products: &'a HashMap<String, ProcurementProductFact>,
-    revisions: &HashMap<String, ProcurementRevisionFact>,
-    rule_set: &ProcurementResponsibilityRuleSet<'_>,
-    sku: &ProcurementSkuFact,
-    wanted: &HashSet<&str>,
-    executor: &mut dyn Executor,
-) -> Option<&'a str> {
-    let product = products.get(sku.product_id.as_str())?;
-    let revision = revisions.get(product.current_revision_id.as_deref()?)?;
-    // 单个分类链读取失败只跳过当前 SKU。
-    let chain = categories.ids(&revision.category_id, executor).await.ok()?;
-    matches_procurement_owner(product.product_kind, &sku.id, chain, rule_set, wanted)
-        .then_some(product.id.as_str())
+impl<'a> SkuProcurementOwners<'a> {
+    /// 沿当前执行器批量预读商品、当前修订及分类。未缓存的分类按 SKU 读取。
+    pub async fn load(
+        db: &'a Database,
+        product_ids: &[String],
+        executor: &'a mut dyn Executor,
+    ) -> Result<Self> {
+        let products = load_products(db, product_ids, executor).await?;
+        Self::from_products(db, products, executor).await
+    }
+
+    async fn from_products(
+        db: &'a Database,
+        products: HashMap<String, ProcurementProductFact>,
+        executor: &'a mut dyn Executor,
+    ) -> Result<Self> {
+        let revisions = load_revisions(db, &products, executor).await?;
+        let mut categories = CategoryChainCache::new(db);
+        let _ = categories.prefetch(revisions.values().map(|row| row.category_id.as_str()), executor).await;
+        Ok(Self { products, revisions, categories, executor })
+    }
+
+    /// 按当前 SKU 的分类链匹配负责人，关联缺失或单个分类链读取失败时跳过当前 SKU。
+    pub async fn matching_product_id(
+        &mut self,
+        sku: &ProcurementSkuFact,
+        rule_set: &ProcurementResponsibilityRuleSet<'_>,
+        wanted: &HashSet<&str>,
+    ) -> Option<&str> {
+        let product = self.products.get(sku.product_id.as_str())?;
+        let revision = self.revisions.get(product.current_revision_id.as_deref()?)?;
+        let chain = self.categories.ids(&revision.category_id, self.executor).await.ok()?;
+        matches_procurement_owner(product.product_kind, &sku.id, chain, rule_set, wanted)
+            .then_some(product.id.as_str())
+    }
 }
 
 // 读取商品采购负责人筛选时，批量读取商品类型和当前修订指针，不装载商品完整实体。
-pub(crate) async fn load_products(
+async fn load_products(
     db: &Database,
     ids: &[String],
     executor: &mut dyn Executor,
@@ -196,7 +208,7 @@ pub(crate) async fn load_products(
 }
 
 // 读取商品采购负责人筛选时，仅读取稳定商品当前指针所引用修订的分类，不读取历史修订和全文。
-pub(crate) async fn load_revisions(
+async fn load_revisions(
     db: &Database,
     products: &HashMap<String, ProcurementProductFact>,
     executor: &mut dyn Executor,

@@ -63,16 +63,8 @@ impl SalesReadContext {
         self.authorization.validate(&self.access, executor).await?;
         Ok(())
     }
-    // 核对销售对象范围边界时，核验边界及期限，不结束本次读取阶段。
-    //
-    // 调用参数：
-    // executor 为原执行器。
-    //
-    // 本阶段仍有效时成功。
-    //
-    // 失败边界：
-    // 跨阶段或到期拒绝。
-    pub(crate) fn ensure_current(&self, executor: &mut dyn Executor) -> Result<()> {
+    /// 使用原执行器核验销售读取凭证的边界和期限，跨阶段或到期时拒绝。
+    pub fn ensure_current(&self, executor: &mut dyn Executor) -> Result<()> {
         self.access.ensure_current(executor)?;
         Ok(())
     }

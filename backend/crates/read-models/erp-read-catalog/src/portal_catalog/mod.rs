@@ -1,7 +1,6 @@
 //! 供应商门户定向目录与当前 SKU 展示图片的只读投影。
 
 mod image_source;
-mod pipeline;
 mod repository;
 
 use erp_catalog::{ListingStatus, ProductKind, SpecificationSignatureRead, read_specification_signature};

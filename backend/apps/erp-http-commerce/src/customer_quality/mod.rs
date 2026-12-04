@@ -6,16 +6,15 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::State;
-use erp_read_models::customer_quality::{
-    CurrentQualityQuery, CurrentQualityView, CustomerQualityReadModel, HistoryQualityQuery,
-    HistoryQualityView, QualityExport,
-};
-
 use erp_app::http::errors::Result;
 use erp_app::http::extractor::{Json, Query};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
 use erp_app::wiring::customer_access;
+use erp_read_reporting::customer_quality::{
+    CurrentQualityQuery, CurrentQualityView, CustomerQualityReadModel, HistoryQualityQuery,
+    HistoryQualityView, QualityExport,
+};
 
 // 为客户经营质量查询注入共享客户授权适配器，确保当前归属的取数和交付前复验使用同一授权源。
 fn read_model(state: &HttpState) -> CustomerQualityReadModel {
@@ -66,8 +65,8 @@ pub async fn quality_history_export(
 pub async fn quality_history_directory(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
-    Query(query): Query<erp_read_models::historical_directory::HistoricalDirectoryQuery>,
-) -> Result<erp_read_models::historical_directory::HistoricalDirectoryView> {
+    Query(query): Query<erp_read_reporting::historical_directory::HistoricalDirectoryQuery>,
+) -> Result<erp_read_reporting::historical_directory::HistoricalDirectoryView> {
     Ok(ApiResponse::ok_with_data(read_model(&state).history_directory(query, &actor).await?))
 }
 

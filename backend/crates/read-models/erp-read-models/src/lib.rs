@@ -6,11 +6,12 @@ mod support;
 
 pub use errors::returns::purchase_return_total_overflow;
 pub use errors::{Error, Result};
-pub use support::{OrderLineReturnQuantityView, dedup_ordered, ensure_deep_page};
+pub use support::{
+    OrderLineReturnQuantityView, dedup_ordered, dedup_sorted, dedup_trimmed_nonempty, ensure_deep_page,
+};
 
 pub mod contract_attachment;
 pub mod customer_center;
-pub mod customer_quality;
 pub mod fulfillment_queue;
 pub mod workbench;
 
@@ -33,9 +34,6 @@ pub mod finance;
 
 pub mod purchase_center;
 pub mod sales_center;
-pub mod sales_timeline;
-pub mod supplier_center;
-pub mod supplier_portal;
 
 pub mod fulfillment_center;
 
@@ -51,8 +49,6 @@ pub mod ports;
 
 #[cfg(test)]
 mod test_indexes;
-
-pub mod historical_directory;
 
 pub mod access_inspection;
 

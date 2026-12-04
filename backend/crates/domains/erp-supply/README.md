@@ -48,7 +48,7 @@
 - **领域与仓储。** `entity/` 保存不依赖 I/O 的不变式和状态迁移，`service/` 组织单域用例，仓储复用调用方的 `persistence_core::Executor`。跨域命令由具名 Process 开启根事务；同一原子写入的校验、仓储及相关 Port 使用同一执行器。供应商 HTTP、S3 等外部 I/O 不得放入数据库事务。
 - **外域事实 Port。** [QualificationPort / PortalQuoteQualificationPort](src/ports/offering_qualification.rs) 在原执行器上校验公司 SKU、供应商资格及门户报价依据；目录编排提供[实际实现](../../orchestration/erp-supplier-catalog/src/supply_governance/offering/qualification.rs)。其余外域事实以窄 Port 或显式输入传入。本域的常规、构建和测试依赖不得指向其他业务领域或组合层；`erp-identity` 的公开身份与授权 API 是例外。术语与依赖规则见[总索引](../../README.md#代码中常见名称的含义)。
 - **运行时 Port 与适配器。** [SupplierReferenceRegistry](src/ports/supplier_reference_registry.rs) 解析服务端不透明引用和部署配置，并提供能力描述；[SupplierRuntime 与 ConnectorPurpose](src/ports/connector/runtime.rs) 按连接与用途绑定 `SupplierConnector`。窄接口分别提供商品和可供、配送、订单、消息或回调、资金证据、退款及结算。`SupplierApiGateway` 兼容健康检查和目录消费入口，旧 `SupplierGateway` 保留既有动作合同，不用来隐藏多步下单。协议实现放在 [蛋糕叔叔适配器](../../adapters/erp-connector-dangaoshushu/README.md) 与 [京东 VOP 适配器](../../adapters/erp-connector-jd-vop/README.md) 等 crate：负责鉴权、传输、验签和事实归一，不读写 ERP 业务仓储。[服务端组合根](../../../apps/erp-server/src/wiring/application/supplier_connectors.rs) 按部署配置登记运行时并注入 Port；未提供的能力不视为可用。
-- **跨域读取。** [erp-read-models](../../read-models/erp-read-models/README.md) 组装需要供应商主档、连接或结算等多域事实的视图，例如[连接详情](../../read-models/erp-read-models/src/supplier_center/supplier_api/query.rs)使用运行时能力描述；无法取得描述时保留未知。协议支持某项操作不代表已获得该操作的业务授权。
+- **跨域读取。** [erp-read-supplier](../../read-models/erp-read-supplier/README.md) 组装需要供应商主档、连接或结算等多域事实的视图，例如[连接详情](../../read-models/erp-read-supplier/src/supplier_center/supplier_api/query.rs)使用运行时能力描述；无法取得描述时保留未知。协议支持某项操作不代表已获得该操作的业务授权。
 
 ### 目录、连接、订单与结算的执行边界
 

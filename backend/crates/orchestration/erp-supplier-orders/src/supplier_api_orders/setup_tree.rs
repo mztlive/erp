@@ -1,5 +1,5 @@
 //! 进度读取复用跨域 ReadModel，协议快照只在本流程解密。
-use erp_read_models::supplier_center::execution_progress::{
+use erp_read_supplier::supplier_center::execution_progress::{
     ExecutionOrderTreeView, ExecutionShipmentView, SupplierExecutionProgressReadModel,
 };
 use erp_supply::api_order::ApiOrderExecution;

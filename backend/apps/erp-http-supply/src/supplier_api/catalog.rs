@@ -2,13 +2,12 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_read_models::supplier_center::supplier_api::{CatalogQuery, CatalogView};
-use erp_supply::dto::supplier_catalog::{CatalogIdentityReviewView, ReviewCatalogIdentityRequest};
-
 use erp_app::http::errors::Result;
 use erp_app::http::extractor::{Json, Query};
 use erp_app::http::response::ApiResponse;
 use erp_app::http::state::HttpState;
+use erp_read_supplier::supplier_center::supplier_api::{CatalogQuery, CatalogView};
+use erp_supply::dto::supplier_catalog::{CatalogIdentityReviewView, ReviewCatalogIdentityRequest};
 
 /// 分页查看连接已同步的供应商商品。
 /// 目录观察、同步进度和运行记录。

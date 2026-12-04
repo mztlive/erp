@@ -31,7 +31,7 @@ mod void;
 use std::sync::Arc;
 
 use erp_identity::{AuthorizationService, SharedRbacService};
-use erp_read_models::supplier_center::settlement::dto::SettlementReviewDecisionResult;
+use erp_read_supplier::supplier_center::settlement::dto::SettlementReviewDecisionResult;
 use erp_supply::SettlementAccess;
 use erp_supply::dto::supplier_settlement as dto;
 use erp_supply::dto::supplier_settlement::*;

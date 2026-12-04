@@ -15,6 +15,7 @@ erp-approval-runtime = { workspace = true }
 erp-core = { workspace = true }
 erp-inventory = { workspace = true }
 erp-read-models = { workspace = true }
+erp-read-timeline = { workspace = true }
 erp-workflow = { workspace = true }
 persistence-core = { workspace = true }
 serde = { workspace = true }

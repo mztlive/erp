@@ -26,7 +26,8 @@ from crate_layers import dependency_errors as layer_dependency_errors, load_regi
 
 FOUNDATION = {"erp-core", "erp-permissions", "application-core", "persistence-core"}
 ORCHESTRATION = {name for name, entry in load_registry().items() if entry["layer"] == "orchestration"}
-COMPOSITION = ORCHESTRATION | {"erp-read-models"}
+READ_MODELS = {name for name, entry in load_registry().items() if entry["layer"] == "read-models"}
+COMPOSITION = ORCHESTRATION | READ_MODELS
 CONTRACT_RECOGNITION = "erp-contract-recognition"
 BUSINESS_DOMAINS = {
     "erp-identity",
@@ -68,7 +69,7 @@ BPM_FORBIDDEN_PACKAGES = {
 PLANNED_DOMAIN_PACKAGES = FOUNDATION | COMPOSITION | BUSINESS_DOMAINS
 KINDS = ("normal", "build", "dev")
 REQUIRED_PACKAGES = (
-    FOUNDATION | {"erp-read-models"} | (BUSINESS_DOMAINS - {"erp-commerce"})
+    FOUNDATION | READ_MODELS | (BUSINESS_DOMAINS - {"erp-commerce"})
     | {"bpm", "cli", "erp-server", "config", "entity-core", "entity-macros",
        "storage", "aliyun-ocr", CONTRACT_RECOGNITION, "id-generator", "test-support",
        "background-runtime", "erp-connector-jd-vop", "erp-connector-dangaoshushu",
