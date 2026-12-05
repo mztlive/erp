@@ -140,6 +140,20 @@ pub fn assemble_fail_closed(
 
 /// 连接共享资源，验证事务支持并建立各领域索引。
 pub async fn connect(cfg: SafeConfig, config: &Config) -> Result<(Application, ProcessServices)> {
+    connect_with_indexes(cfg, config, true).await
+}
+
+/// 为已按当前版本建立全部领域索引的测试库装配生产服务并验证事务支持。
+#[cfg(feature = "test-support")]
+pub async fn connect_preindexed(cfg: SafeConfig, config: &Config) -> Result<(Application, ProcessServices)> {
+    connect_with_indexes(cfg, config, false).await
+}
+
+async fn connect_with_indexes(
+    cfg: SafeConfig,
+    config: &Config,
+    create_indexes: bool,
+) -> Result<(Application, ProcessServices)> {
     let storage = build_storage(&config.s3)?;
     let (_, db) = persistence_core::connect(&config.database.uri, &config.database.db_name).await?;
     let suppliers = SupplierWiring::from_database(config, db.clone())?;
@@ -163,7 +177,9 @@ pub async fn connect(cfg: SafeConfig, config: &Config) -> Result<(Application, P
         authorization,
     );
     persistence_core::ensure_transaction_support(&state.db()).await?;
-    crate::indexes::ensure_indexes(&state.db()).await?;
+    if create_indexes {
+        crate::indexes::ensure_indexes(&state.db()).await?;
+    }
     ensure_registered_approval_policies()?;
     Ok((state, ProcessServices { suppliers, resource_grants, approval_runtime, approval_outbox }))
 }

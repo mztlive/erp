@@ -3,6 +3,8 @@ pub mod http;
 mod server;
 
 pub use server::run;
+#[cfg(feature = "integration-test")]
+pub use server::{integration_router, integration_router_preindexed};
 
 #[cfg(test)]
 #[path = "../build_catalog.rs"]

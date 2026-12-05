@@ -21,8 +21,102 @@ pub async fn run() -> Result<()> {
     let config = cfg.snapshot();
     let (state, services) = erp_runtime::connect(cfg, &config).await?;
     erp_http_platform::demo_master_data::ensure_indexes(&state.db()).await?;
-    initialize_identity(&state, &config).await?;
+    initialize_identity(&state, config.bootstrap.initial_admin_password()).await?;
     erp_runtime::serve(state, &config, async move |state, port| serve(state, port, services).await).await
+}
+
+/// 在独立的集成测试 MongoDB 副本集上装配生产 HTTP 路由，无需启动监听和进程级后台服务。
+#[cfg(feature = "integration-test")]
+pub async fn integration_router(
+    mongo_uri: &str,
+    db_name: &str,
+    admin_password: &str,
+) -> Result<axum::Router> {
+    integration_router_with_indexes(mongo_uri, db_name, admin_password, true).await
+}
+
+/// 在已建立当前版本索引的隔离测试库上装配生产 HTTP 路由并初始化身份数据。
+#[cfg(feature = "integration-test")]
+pub async fn integration_router_preindexed(
+    mongo_uri: &str,
+    db_name: &str,
+    admin_password: &str,
+) -> Result<axum::Router> {
+    integration_router_with_indexes(mongo_uri, db_name, admin_password, false).await
+}
+
+#[cfg(feature = "integration-test")]
+async fn integration_router_with_indexes(
+    mongo_uri: &str,
+    db_name: &str,
+    admin_password: &str,
+    create_indexes: bool,
+) -> Result<axum::Router> {
+    use std::time::Instant;
+
+    use config::{AppConfig, DatabaseConfig, S3Config, SafeConfig};
+
+    let loopback_target = mongo_uri
+        .strip_prefix("mongodb://127.0.0.1:")
+        .and_then(|uri| uri.split_once('/'))
+        .and_then(|(port, _)| port.parse::<u16>().ok())
+        .is_some_and(|port| port != 0);
+    let direct_connection = mongo_uri
+        .split_once('?')
+        .is_some_and(|(_, options)| options.split('&').any(|option| option == "directConnection=true"));
+    if !loopback_target || !direct_connection {
+        return Err("集成测试 MongoDB 必须直连本机副本集".into());
+    }
+    let valid_db_name = db_name == "erp_it"
+        || db_name.strip_prefix("erp_it_").is_some_and(|suffix| {
+            !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        });
+    if !valid_db_name {
+        return Err("集成测试数据库名须为 erp_it 或以 erp_it_ 开头".into());
+    }
+
+    let config = Config {
+        xxl_job: None,
+        app: AppConfig { port: 0, secret: format!("erp-it-in-process-jwt-signing-key:{admin_password}") },
+        database: DatabaseConfig { uri: mongo_uri.to_owned(), db_name: db_name.to_owned() },
+        s3: S3Config::new(
+            "erp-integration",
+            "us-east-1",
+            "erp-it-storage-access-key",
+            "erp-it-storage-secret",
+            "http://127.0.0.1:1/erp-integration",
+        )
+        .with_endpoint("http://127.0.0.1:1")
+        .with_force_path_style(true),
+        bootstrap: Default::default(),
+        demo: Default::default(),
+        aliyun_ocr: None,
+        contract_ai: None,
+        purchase_mail: None,
+        dangaoshushu: None,
+        jd_vop: None,
+    };
+    let phase = Instant::now();
+    let cfg = SafeConfig::new(config.clone());
+    let (state, services) = if create_indexes {
+        erp_runtime::connect(cfg, &config).await?
+    } else {
+        erp_runtime::connect_preindexed(cfg, &config).await?
+    };
+    let runtime = phase.elapsed().as_secs_f64();
+    let phase = Instant::now();
+    if create_indexes {
+        erp_http_platform::demo_master_data::ensure_indexes(&state.db()).await?;
+    }
+    let demo_indexes = phase.elapsed().as_secs_f64();
+    let phase = Instant::now();
+    initialize_identity(&state, Some(admin_password)).await?;
+    let identity_seed = phase.elapsed().as_secs_f64();
+    eprintln!(
+        "app_db={db_name} app_runtime_seconds={runtime:.3} app_demo_indexes_seconds={demo_indexes:.3} app_identity_seed_seconds={identity_seed:.3}"
+    );
+    let ProcessServices { suppliers, resource_grants, approval_runtime, .. } = services;
+    Ok(routes::create(HttpState::from_application(state), suppliers, resource_grants, approval_runtime))
 }
 
 async fn serve(state: Application, port: u16, services: ProcessServices) -> Result<()> {
@@ -62,11 +156,11 @@ async fn serve(state: Application, port: u16, services: ProcessServices) -> Resu
     .await
 }
 
-// 在 API 启动阶段初始化 root 与身份基础数据，按需引导管理员并同步内建公司；Worker 不重复这些操作。
-async fn initialize_identity(state: &Application, config: &Config) -> Result<()> {
+// 初始化身份基础，按需引导管理员并同步内建公司。
+async fn initialize_identity(state: &Application, admin_password: Option<&str>) -> Result<()> {
     erp_identity::ensure_root_role(&state.rbac()).await?;
     ensure_identity_foundation(&state.rbac()).await?;
-    bootstrap_initial_admin(state, config.bootstrap.initial_admin_password()).await?;
+    bootstrap_initial_admin(state, admin_password).await?;
     let changed = erp_master_data::party_wiring::party_service(state.db(), state.authorization())
         .sync_builtin_companies(state.sensitive_data())
         .await?;

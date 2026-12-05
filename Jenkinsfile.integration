@@ -1,0 +1,58 @@
+// ERP API 集成测试试点。作为独立流水线从仓库根运行。
+pipeline {
+    agent { label 'selfhost' }
+    options {
+        disableConcurrentBuilds()
+        skipDefaultCheckout(true)
+        buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '20'))
+    }
+    parameters {
+        booleanParam(name: 'FORCE_PILOT', defaultValue: false, description: '实际重跑所有已接入的访问控制试点用例。默认按结果和输入增量选择。')
+    }
+    stages {
+        stage('Checkout') {
+            steps {
+                script {
+                    // Docker Agent 只运行 Jenkins 已信任的代码。
+                    if (env.CHANGE_FORK) {
+                        error('ERP 集成试点不在 Docker Agent 上运行 fork PR。')
+                    }
+                    def checkoutInfo = checkout scm
+                    env.ERP_IT_CI_REF = env.BRANCH_NAME ?: checkoutInfo.GIT_BRANCH ?: ''
+                    env.ERP_IT_CI_CACHE = pwd(tmp: true)
+                }
+            }
+        }
+        stage('Rust API 集成测试试点') {
+            steps {
+                sh '''#!/usr/bin/env bash
+set -euo pipefail
+
+# 账本位于 Jenkins 分配的临时目录，独立于 Git 检出。
+scope=$(printf '%s\\0' "$JOB_NAME" "$ERP_IT_CI_REF" "${CHANGE_ID:-}" | sha256sum)
+export ERP_IT_STATE_DIR="$ERP_IT_CI_CACHE/erp-it/ledger/${scope%% *}"
+report_dir="$WORKSPACE/.local/erp-it/reports"
+mkdir -p "$report_dir"
+
+runner_args=(run --pilot)
+if [[ "$FORCE_PILOT" == true ]]; then
+    runner_args+=(--all)
+fi
+
+TIMEFORMAT='CI end-to-end elapsed %3R s'
+{
+    time cargo run --locked \\
+        --manifest-path backend/crates/testing/erp-it/Cargo.toml \\
+        --target-dir "$ERP_IT_CI_CACHE/erp-it/launcher-target" \\
+        -- "${runner_args[@]}"
+} 2>&1 | tee "$report_dir/$BUILD_NUMBER.log"
+'''
+            }
+        }
+    }
+    post {
+        always {
+            archiveArtifacts(artifacts: ".local/erp-it/reports/${env.BUILD_NUMBER}.log", allowEmptyArchive: true)
+        }
+    }
+}

@@ -2255,6 +2255,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "erp-it"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sha2 0.11.3",
+]
+
+[[package]]
 name = "erp-master-data"
 version = "0.1.0"
 dependencies = [
@@ -3121,12 +3129,14 @@ dependencies = [
  "erp-http-supply",
  "erp-http-trade",
  "erp-identity",
+ "erp-it",
  "erp-master-data",
  "erp-permissions",
  "erp-resource-grants",
  "erp-runtime",
  "erp-supplier-wiring",
  "mongodb",
+ "persistence-core",
  "serde_json",
  "storage",
  "syn 3.0.10",
