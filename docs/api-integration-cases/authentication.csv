@@ -1,0 +1,51 @@
+case_id,title,method,url,payload,expected_status,expected_result
+TC_166,启用的管理员登录,POST,/login,"{""account"":""${admin_account}"",""password"":""${admin_password}"",""account_kind"":""admin""}",200,success=true，data.token 为非空 JWT，用其访问 GET /account/profile 得到同一账号资料
+TC_167,登录账号名首尾空白自动裁剪,POST,/login,"{""account"":"" ${admin_account} "",""password"":""${admin_password}"",""account_kind"":""admin""}",200,预置长度 3 至 30 的账号，success=true，data.token 可读取该账号的资料
+TC_168,管理员密码错误,POST,/login,"{""account"":""${admin_account}"",""password"":""wrong-password"",""account_kind"":""admin""}",401,success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，data=null
+TC_169,不存在的账号凭证无效,POST,/login,"{""account"":""${missing_admin_account}"",""password"":""${admin_password}"",""account_kind"":""admin""}",401,success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，data=null
+TC_170,停用管理员无法登录,POST,/login,"{""account"":""${disabled_admin_account}"",""password"":""${disabled_admin_password}"",""account_kind"":""admin""}",401,success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，data=null
+TC_171,供应商账号无法在后台入口登录,POST,/login,"{""account"":""${supplier_account}"",""password"":""${supplier_password}"",""account_kind"":""supplier""}",401,success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，data=null
+TC_172,登录缺少账号类型,POST,/login,"{""account"":""${admin_account}"",""password"":""${admin_password}""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors.account_kind 存在
+TC_173,登录账号短于三字符,POST,/login,"{""account"":""ab"",""password"":""${admin_password}"",""account_kind"":""admin""}",400,success=false，code=INVALID_REQUEST，fieldErrors.account 存在
+TC_174,登录密码短于六字符,POST,/login,"{""account"":""${admin_account}"",""password"":""12345"",""account_kind"":""admin""}",400,success=false，code=INVALID_REQUEST，fieldErrors.password 存在
+TC_175,登录 JSON 语法错误,POST,/login,"{""account"":",400,以 application/json 发送原始正文，success=false，code=REQUEST_BODY_INVALID
+TC_176,登录不接受纯文本 Content-Type,POST,/login,"{""account"":""${admin_account}"",""password"":""${admin_password}"",""account_kind"":""admin""}",415,使用 Content-Type: text/plain，success=false，code=REQUEST_CONTENT_TYPE_INVALID
+TC_177,登录正文超过 4 KiB,POST,/login,${oversized_login_json},413,以 application/json 发送超过 4096 字节的 JSON 正文，success=false，code=REQUEST_BODY_UNAVAILABLE
+TC_178,登录超过单来源准入上限,POST,/login,"{""account"":""${admin_account}"",""password"":""wrong-password"",""account_kind"":""admin""}",429,从独立测试来源在 60 秒内先串行提交 20 次，再发本请求，success=false，code=RATE_LIMITED，retryable=true，Retry-After 为正数
+TC_179,已登录账号修改原密码,POST,/account/password,"{""old_password"":""${admin_password}"",""new_password"":""${new_admin_password}""}",200,success=true，data=null。新密码可登录，原密码和改密前签发的 JWT 均返回 401。成功审计记录 auth.change_password
+TC_180,修改密码时原密码错误,POST,/account/password,"{""old_password"":""wrong-password"",""new_password"":""${new_admin_password}""}",422,success=false，code=BUSINESS_RULE_BLOCKED，errorMessage=原密码不正确，请核对后重新输入。原密码和原会话仍有效
+TC_181,新密码与原密码相同,POST,/account/password,"{""old_password"":""${admin_password}"",""new_password"":""${admin_password}""}",400,success=false，code=INVALID_REQUEST，fieldErrors.new_password=新密码不能与原密码相同
+TC_182,新密码长度小于六字符,POST,/account/password,"{""old_password"":""${admin_password}"",""new_password"":""12345""}",400,success=false，code=INVALID_REQUEST，fieldErrors.new_password 存在
+TC_183,修改密码缺少原密码,POST,/account/password,"{""new_password"":""${new_admin_password}""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors.old_password 存在
+TC_184,登录短密码的下限可通过格式校验,POST,/login,"{""account"":""${minimum_password_admin_account}"",""password"":""Test06"",""account_kind"":""admin""}",200,预置启用管理员当前密码恰好为 6 个字符，success=true，data.token 可读取该账号资料
+TC_185,同一账号修改密码达到限流上限,POST,/account/password,"{""old_password"":""wrong-password"",""new_password"":""${new_admin_password}""}",429,用独立账号在 60 秒内先串行提交 10 次长度合规的错误原密码，随后发本请求。code=RATE_LIMITED，Retry-After 为正数
+TC_186,账号资料缺少 Bearer 凭证,GET,/account/profile,,401,省略 Authorization 请求头，success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，data=null
+TC_187,管理端使用过期后台令牌,GET,/admin/admins,,401,使用正常签发且已过有效期的测试 JWT，success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，data=null
+TC_188,个人资料使用非 Bearer 认证方案,GET,/account/profile,,401,Authorization: Basic dGVzdDp0ZXN0，success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，data=null
+TC_189,改密前令牌无法访问个人资料,GET,/account/profile,,401,先完成自助改密，本次请求使用改密前取得的合法 JWT，success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，data=null
+TC_190,管理端拒绝供应商门户会话,GET,/admin/admins,,401,使用供应商登录正常签发的门户 JWT，success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，data=null
+TC_191,账号停用后原令牌失效,GET,/account/profile,,401,登录后通过测试夹具停用该账号，使用停用前取得的 JWT，success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，data=null
+TC_1788,登录账号匹配区分大小写,POST,/login,"{""account"":""${upper_admin_account}"",""password"":""${admin_password}"",""account_kind"":""admin""}",401,只预置小写登录账号，传其大写形式及正确密码。success=false，code=UNAUTHENTICATED，retryable=false，data=null
+TC_1789,长度为 32 的账号与密码可登录,POST,/login,"{""account"":""${admin_account_32_chars}"",""password"":""${admin_password_32_chars}"",""account_kind"":""admin""}",200,预置启用管理员的账号和有效密码各为 32 个 ASCII 字符。success=true，data.token 可用于读取该账号资料
+TC_1790,登录账号超过 32 个字符,POST,/login,"{""account"":""aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"",""password"":""${admin_password}"",""account_kind"":""admin""}",400,success=false，code=INVALID_REQUEST，data=null，fieldErrors.account 存在
+TC_1791,登录密码超过 32 个字符,POST,/login,"{""account"":""${admin_account}"",""password"":""ppppppppppppppppppppppppppppppppp"",""account_kind"":""admin""}",400,success=false，code=INVALID_REQUEST，data=null，fieldErrors.password 存在
+TC_1792,登录账号类型未知,POST,/login,"{""account"":""${admin_account}"",""password"":""${admin_password}"",""account_kind"":""user""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors.account_kind 存在
+TC_1793,登录密码类型错误,POST,/login,"{""account"":""${admin_account}"",""password"":12345678,""account_kind"":""admin""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors.password 存在
+TC_1794,登录接受带 JSON 后缀的媒体类型,POST,/login,"{""account"":""${admin_account}"",""password"":""${admin_password}"",""account_kind"":""admin""}",200,发送 Content-Type=application/vnd.erp+json，使用正确的后台凭证。success=true，data.token 非空
+TC_1795,登录回收过期限流配额,POST,/login,"{""account"":""${admin_account}"",""password"":""${admin_password}"",""account_kind"":""admin""}",200,在隔离进程先用单一来源用完 20 次窗口配额，推进测试时钟到全部请求超出 60 秒窗口。正确凭证恢复登录且 data.token 非空
+TC_1796,后台登录并发槽全部占用,POST,/login,"{""account"":""${admin_account}"",""password"":""${admin_password}"",""account_kind"":""admin""}",429,通过认证依赖替身保持 4 个同进程、格式合法且已准入的登录请求在处理，以独立配额发起第 5 个请求。code=RATE_LIMITED，retryable=true，Retry-After=1
+TC_1797,后台登录达到进程级配额后限流,POST,/login,"{""account"":""${admin_account}"",""password"":""${admin_password}"",""account_kind"":""admin""}",429,在隔离进程通过测试夹具装入最近 60 秒内 600 条已准入记录，从仍有单来源配额的来源发起请求。code=RATE_LIMITED，retryable=true，Retry-After 为正数
+TC_1798,登录成功响应可关联成功审计,POST,/login,"{""account"":""${admin_account}"",""password"":""${admin_password}"",""account_kind"":""admin""}",200,使用独立账号登录。success=true，随后查询审计，按 auth.login 及账号核对成功记录、管理员类型和资源类型 auth
+TC_1799,登录校验账号存储故障,POST,/login,"{""account"":""${admin_account}"",""password"":""${admin_password}"",""account_kind"":""admin""}",500,隔离测试环境配置账号读取返回持久化错误。success=false，code=INTERNAL_ERROR，retryable=true，data=null，使用统一的对外失败提示
+TC_1800,后台会话收到格式无效的 Bearer 凭证,GET,/account/profile,,401,Authorization 值为 Bearer invalid-test-token。success=false，code=UNAUTHENTICATED，retryable=false，data=null
+TC_1801,后台认证方案大小写不影响有效会话,GET,/account/profile,,200,Authorization 方案使用小写 bearer，令牌由正常登录取得。success=true，data.userid 对应原账号
+TC_1802,后台令牌后附额外凭证片段,GET,/account/profile,,401,Authorization 值包含有效 Bearer 令牌及由空格分隔的额外文本。success=false，code=UNAUTHENTICATED，retryable=false，data=null
+TC_1803,后台账号软删除后原有会话失效,GET,/account/profile,,401,先正常登录，再使用测试夹具软删除该账号。用原令牌请求。success=false，code=UNAUTHENTICATED，retryable=false，data=null
+TC_1804,后台会话复验时读取账号失败,GET,/account/profile,,500,先正常取得令牌，再以依赖替身使中间件中的账号读取失败。success=false，code=INTERNAL_ERROR，retryable=true，data=null
+TC_1805,自助改密校验原密码最短长度,POST,/account/password,"{""old_password"":""12345"",""new_password"":""${new_admin_password}""}",400,success=false，code=INVALID_REQUEST，data=null，fieldErrors.old_password 存在
+TC_1806,自助改密校验新密码最长长度,POST,/account/password,"{""old_password"":""${admin_password}"",""new_password"":""nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn""}",400,success=false，code=INVALID_REQUEST，data=null，fieldErrors.new_password 存在
+TC_1807,自助改密输入包含未定义字段,POST,/account/password,"{""old_password"":""${admin_password}"",""new_password"":""${new_admin_password}"",""comment"":""额外备注""}",422,success=false，code=REQUEST_FIELD_INVALID，使用字段格式校验错误信封
+TC_1808,自助改密保留新密码尾部空格,POST,/account/password,"{""old_password"":""${admin_password}"",""new_password"":""NewPass01 ""}",200,为专用夹具账号改密。success=true，新密码带尾部空格时可登录，裁掉尾部空格的密码返回 401
+TC_1809,已认证的改密请求正文超过 4 KiB,POST,/account/password,${oversized_password_json},413,持有效后台 JWT，发送 application/json 原始正文超过 4096 字节。code=REQUEST_BODY_UNAVAILABLE，凭证和版本与提交前一致
+TC_1810,同一会话并发修改密码仅成功一次,POST,/account/password,"{""old_password"":""${admin_password}"",""new_password"":""${new_admin_password}""}",200,用同一有效会话发两次合法改密请求且新密码不同。令两个请求均完成原密码校验，再让第一笔事务提交后放行第二笔事务。恰有一条 success=true，另一请求返回 401 UNAUTHENTICATED。只保留获胜密码和一次成功改密审计
+TC_1811,未登录访问接口《已登录账号修改原密码》,POST,/account/password,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。

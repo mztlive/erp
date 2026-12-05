@@ -1,0 +1,38 @@
+case_id,title,method,url,payload,expected_status,expected_result
+TC_520,读取履约任务的采购付款信息,GET,/admin/work-items/${fulfillment_work_item_id}/purchase-payment,,200,success=true，以关联采购的履约任务请求，data 返回对应采购付款摘要
+TC_521,按销售单列出关联发票文件,GET,/admin/sales-orders/${sales_order_id}/invoice-files,,200,success=true，data 为文件数组，包含绑定到该销售单的发票及文件标识
+TC_522,下载销售单关联发票文件,GET,/admin/sales-orders/${sales_order_id}/invoice-files/${invoice_id}/${asset_id}/download,,200,以销售单绑定的发票及文件执行，附件响应字节与原始文件一致，Content-Disposition 为 attachment
+TC_523,按履约任务列出采购付款回单,GET,/admin/work-items/${fulfillment_work_item_id}/payment-receipts,,200,success=true，data 返回任务关联采购的付款回单文件数组
+TC_524,按履约任务下载采购付款回单,GET,/admin/work-items/${fulfillment_work_item_id}/payment-receipts/${supplier_payment_id}/download,,200,以任务关联的付款记录执行，返回对应回单字节，Content-Disposition 为 attachment
+TC_525,列出发票的附件清单,GET,/admin/invoices/${invoice_id}/files,,200,success=true，data 返回指定发票的文件数组，包含文件标识及文件名
+TC_526,下载发票名下的附件,GET,/admin/invoices/${invoice_id}/files/${asset_id}/download,,200,以该发票绑定的文件执行，返回文件字节，Content-Disposition 为 attachment
+TC_527,列出客户回款的附件,GET,/admin/customer-receipts/${customer_receipt_id}/files,,200,success=true，以可查看的已过账回款执行，data 为该回款附件数组
+TC_528,下载客户回款附件,GET,/admin/customer-receipts/${customer_receipt_id}/files/${asset_id}/download,,200,以该回款绑定的文件执行，返回原文件字节，Content-Disposition 为 attachment
+TC_529,列出客户回款草稿附件,GET,/admin/customer-receipts/${customer_receipt_id}/draft-files,,200,success=true，以有编辑资格的回款草稿执行，data 为该草稿的附件数组
+TC_530,下载客户回款草稿附件,GET,/admin/customer-receipts/${customer_receipt_id}/draft-files/${asset_id}/download,,200,以有编辑资格且草稿绑定该文件的账号执行，返回原文件字节，Content-Disposition 为 attachment
+TC_531,列出开票申请已关联的发票,GET,/admin/sales-invoice-requests/${invoice_request_id}/invoices,,200,success=true，以已完成开票的申请执行，data 返回该申请关联发票及附件
+TC_532,按开票申请下载关联发票附件,GET,/admin/sales-invoice-requests/${invoice_request_id}/invoices/${invoice_id}/${asset_id}/download,,200,以申请关联的发票及其文件执行，返回附件字节，Content-Disposition 为 attachment
+TC_533,销售单发票列表中没有目标附件,GET,/admin/sales-orders/${sales_order_id}/invoice-files/${invoice_id}/missing-file/download,,404,用有对应单据或任务访问权限的账号及真实单据执行。success=false，code=NOT_FOUND，data=null
+TC_534,任务中没有指定付款回单,GET,/admin/work-items/${fulfillment_work_item_id}/payment-receipts/missing-payment/download,,404,用有对应单据或任务访问权限的账号及真实单据执行。success=false，code=NOT_FOUND，data=null
+TC_535,发票没有指定文件,GET,/admin/invoices/${invoice_id}/files/missing-file/download,,404,用有对应单据或任务访问权限的账号及真实单据执行。success=false，code=NOT_FOUND，data=null
+TC_536,客户回款没有指定文件,GET,/admin/customer-receipts/${customer_receipt_id}/files/missing-file/download,,404,用有对应单据或任务访问权限的账号及真实单据执行。success=false，code=NOT_FOUND，data=null
+TC_537,客户回款草稿没有指定文件,GET,/admin/customer-receipts/${customer_receipt_id}/draft-files/missing-file/download,,404,用有对应单据或任务访问权限的账号及真实单据执行。success=false，code=NOT_FOUND，data=null
+TC_538,开票申请没有指定发票附件,GET,/admin/sales-invoice-requests/${invoice_request_id}/invoices/${invoice_id}/missing-file/download,,404,用有对应单据或任务访问权限的账号及真实单据执行。success=false，code=NOT_FOUND，data=null
+TC_2226,销售单没有正式销项发票时返回空附件数组,GET,/admin/sales-orders/${sales_order_id}/invoice-files,,200,销售单可见且仅存在未登记的发票草稿，或尚无发票。success=true，data=[]
+TC_2227,销项发票文件按销售单关联去重并过滤无效资产,GET,/admin/sales-orders/${sales_order_id}/invoice-files,,200,同一正式销项发票有多条分配指向该销售单，并关联可用文件及隔离状态文件。data 仅含可用文件一次，不返回文件存储键或整票金额
+TC_2228,开票申请列出已登记蓝票及其红字发票,GET,/admin/sales-invoice-requests/${invoice_request_id}/invoices,,200,样本申请关联已登记蓝票，另有引用该蓝票的已登记红票和一个草稿。data 含蓝票及红票，红票 original_invoice_id 等于蓝票 ID，草稿不出现，按创建时间和 ID 倒序
+TC_2229,可编辑回款草稿尚未上传凭证时返回空列表,GET,/admin/customer-receipts/${customer_receipt_id}/draft-files,,200,以有对应编辑资格的登记人读取无附件草稿。success=true，data=[]
+TC_2230,发票附件下载保留登记 MIME 并禁用缓存,GET,/admin/invoices/${invoice_id}/files/${asset_id}/download,,200,"样本为已登记发票及可下载 PDF。响应字节哈希与原 PDF 一致，Content-Type=application/pdf，Content-Disposition=attachment，Cache-Control=private, no-store，X-Content-Type-Options=nosniff"
+TC_2231,未登录访问接口《列出客户回款草稿附件》,GET,/admin/customer-receipts/${customer_receipt_id}/draft-files,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2232,未登录访问接口《下载客户回款草稿附件》,GET,/admin/customer-receipts/${customer_receipt_id}/draft-files/${asset_id}/download,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2233,未登录访问接口《列出客户回款的附件》,GET,/admin/customer-receipts/${customer_receipt_id}/files,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2234,未登录访问接口《下载客户回款附件》,GET,/admin/customer-receipts/${customer_receipt_id}/files/${asset_id}/download,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2235,未登录访问接口《列出发票的附件清单》,GET,/admin/invoices/${invoice_id}/files,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2236,未登录访问接口《下载发票名下的附件》,GET,/admin/invoices/${invoice_id}/files/${asset_id}/download,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2237,未登录访问接口《列出开票申请已关联的发票》,GET,/admin/sales-invoice-requests/${invoice_request_id}/invoices,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2238,未登录访问接口《按开票申请下载关联发票附件》,GET,/admin/sales-invoice-requests/${invoice_request_id}/invoices/${invoice_id}/${asset_id}/download,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2239,未登录访问接口《按销售单列出关联发票文件》,GET,/admin/sales-orders/${sales_order_id}/invoice-files,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2240,未登录访问接口《下载销售单关联发票文件》,GET,/admin/sales-orders/${sales_order_id}/invoice-files/${invoice_id}/${asset_id}/download,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2241,未登录访问接口《按履约任务列出采购付款回单》,GET,/admin/work-items/${fulfillment_work_item_id}/payment-receipts,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2242,未登录访问接口《按履约任务下载采购付款回单》,GET,/admin/work-items/${fulfillment_work_item_id}/payment-receipts/${supplier_payment_id}/download,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2243,未登录访问接口《读取履约任务的采购付款信息》,GET,/admin/work-items/${fulfillment_work_item_id}/purchase-payment,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
