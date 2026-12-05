@@ -1,0 +1,238 @@
+case_id,title,method,url,payload,expected_status,expected_result
+TC_216,查询商品分类列表,GET,/admin/product-categories?page=1&page_size=10,,200,success=true，data.items 按分类条件分页，包含预置分类，total 反映命中总数
+TC_217,查询商品分类列表查询参数格式错误,GET,/admin/product-categories?page=invalid&page_size=10,,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_218,创建商品分类,POST,/admin/product-categories,"{""name"": ""集成测试资料"", ""product_kind"": ""PHYSICAL""}",200,success=true，data 保存商品分类名称、业务类型及初始版本，后续查询可见
+TC_219,创建商品分类缺少name,POST,/admin/product-categories,"{""product_kind"": ""PHYSICAL""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 name
+TC_220,更新商品分类,PUT,/admin/product-categories/${product_category_id},"{""version"": ""${record_version}"", ""name"": ""集成测试分类修订""}",200,success=true，data.name 为新名称，版本递增
+TC_221,过期版本更新商品分类失败,PUT,/admin/product-categories/${product_category_id},"{""version"": 99999, ""name"": ""集成测试分类修订""}",409,success=false，code=CONFLICT，分类名称与版本保持原值
+TC_222,更新商品分类缺少version,PUT,/admin/product-categories/${product_category_id},"{""name"": ""集成测试分类修订""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 version
+TC_223,移动商品分类,PUT,/admin/product-categories/${product_category_id}/parent,"{""version"": ""${record_version}"", ""parent_category_id"": ""${target_product_category_id}""}",200,success=true，data.parent_category_id 为新父分类，分类树保持无环
+TC_224,拒绝将分类移动到自身下,PUT,/admin/product-categories/${product_category_id}/parent,"{""version"": ""${record_version}"", ""parent_category_id"": ""${product_category_id}""}",422,success=false，code=BUSINESS_RULE_BLOCKED，父分类关系保持不变
+TC_225,移动商品分类缺少version,PUT,/admin/product-categories/${product_category_id}/parent,"{""parent_category_id"": ""${target_product_category_id}""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 version
+TC_226,删除商品分类,DELETE,/admin/product-categories/${product_category_id},,200,success=true，data=null，后续按启用状态查询时已删除分类不可见
+TC_227,拒绝删除仍有子分类的商品分类,DELETE,/admin/product-categories/${category_with_children_id},,422,success=false，code=BUSINESS_RULE_BLOCKED，父子分类仍可查询
+TC_228,查询商品品牌列表,GET,/admin/product-brands?page=1&page_size=10,,200,success=true，data.items 为数组，data.total 为命中总量，data.page 与 data.page_size 反映分页
+TC_229,查询商品品牌列表查询参数格式错误,GET,/admin/product-brands?page=invalid&page_size=10,,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_230,创建商品品牌,POST,/admin/product-brands,"{""name"": ""集成测试资料""}",200,success=true，data 包含 id、status、version，复查业务数据反映本次操作
+TC_231,重复品牌编号拒绝创建,POST,/admin/product-brands,"{""name"": ""集成测试资料"", ""brand_code"": ""${existing_brand_code}""}",409,success=false，code=CONFLICT，原品牌未被覆盖
+TC_232,创建商品品牌缺少name,POST,/admin/product-brands,{},422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 name
+TC_233,提交品牌导入任务,POST,/admin/product-brands/import/jobs,"{""request_id"": ""${request_id}"", ""file_name"": ""fixture.xlsx"", ""rows"": [{""row_number"": 2, ""name"": ""集成测试资料""}]}",200,success=true，data 返回后台导入任务身份，通过任务结果核对有效行的落库记录
+TC_234,提交品牌导入任务缺少request_id,POST,/admin/product-brands/import/jobs,"{""file_name"": ""fixture.xlsx"", ""rows"": [{""row_number"": 2, ""name"": ""集成测试资料""}]}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 request_id
+TC_235,下载品牌导入待处理行,GET,/admin/product-brands/import/jobs/${brand_import_job_id}/failures,,200,success=true，data 返回原任务相应分类结果行，行序与源工作表一致
+TC_236,一次创建商品品牌及Logo,POST,/admin/product-brands/with-assets,"{""multipart"": [{""name"": ""command"", ""value"": {""name"": ""集成测试资料"", ""logo_file_asset_id"": ""pending-file:logo""}}, {""name"": ""pending-file:logo"", ""file"": ""${brand_logo}"", ""filename"": ""brand_logo.png"", ""content_type"": ""image/png""}]}",200,使用 multipart/form-data。success=true，data 返回品牌和 Logo 文件引用，读取品牌可见关联
+TC_237,一次创建商品品牌及Logo缺少command分段,POST,/admin/product-brands/with-assets,"{""multipart"": [{""name"": ""pending-file:logo"", ""file"": ""${brand_logo}"", ""filename"": ""brand_logo.png"", ""content_type"": ""image/png""}]}",400,使用 multipart/form-data。success=false，code=INVALID_REQUEST，提示缺少必填分段
+TC_238,更新商品品牌,PUT,/admin/product-brands/${product_brand_id},"{""version"": ""${record_version}"", ""name"": ""集成测试品牌修订""}",200,success=true，data 包含 id、status、version，复查业务数据反映本次操作
+TC_239,更新商品品牌缺少version,PUT,/admin/product-brands/${product_brand_id},"{""name"": ""集成测试品牌修订""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 version
+TC_240,一次更新商品品牌及Logo,PUT,/admin/product-brands/${product_brand_id}/with-assets,"{""multipart"": [{""name"": ""command"", ""value"": {""version"": ""${record_version}"", ""logo_file_asset_id"": ""pending-file:logo""}}, {""name"": ""pending-file:logo"", ""file"": ""${brand_logo}"", ""filename"": ""brand_logo.png"", ""content_type"": ""image/png""}]}",200,使用 multipart/form-data。success=true，data 返回修订后的品牌及新 Logo 引用
+TC_241,一次更新商品品牌及Logo缺少command分段,PUT,/admin/product-brands/${product_brand_id}/with-assets,"{""multipart"": [{""name"": ""pending-file:logo"", ""file"": ""${brand_logo}"", ""filename"": ""brand_logo.png"", ""content_type"": ""image/png""}]}",400,使用 multipart/form-data。success=false，code=INVALID_REQUEST，提示缺少必填分段
+TC_242,删除商品品牌,DELETE,/admin/product-brands/${product_brand_id},,200,success=true，data=null，复查业务对象反映本次操作
+TC_243,查询计量单位列表,GET,/admin/unit-of-measures?page=1&page_size=10,,200,success=true，data.items 为数组，data.total 为命中总量，data.page 与 data.page_size 反映分页
+TC_244,查询计量单位列表查询参数格式错误,GET,/admin/unit-of-measures?page=invalid&page_size=10,,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_245,创建计量单位,POST,/admin/unit-of-measures,"{""unit_code"": ""${unit_code}"", ""name"": ""集成测试资料"", ""symbol"": ""件"", ""quantity_scale"": 0}",200,success=true，data 返回单位代码、符号与数量精度，列表可查询
+TC_246,创建计量单位缺少unit_code,POST,/admin/unit-of-measures,"{""name"": ""集成测试资料"", ""symbol"": ""件"", ""quantity_scale"": 0}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 unit_code
+TC_247,更新计量单位,PUT,/admin/unit-of-measures/${unit_of_measure_id},"{""version"": ""${record_version}"", ""name"": ""集成测试计量单位修订""}",200,success=true，data 包含 id、status、version，复查业务数据反映本次操作
+TC_248,更新计量单位缺少version,PUT,/admin/unit-of-measures/${unit_of_measure_id},"{""name"": ""集成测试计量单位修订""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 version
+TC_249,删除计量单位,DELETE,/admin/unit-of-measures/${unit_of_measure_id},,200,success=true，data=null，复查业务对象反映本次操作
+TC_250,查询规格属性列表,GET,/admin/sku-attributes?page=1&page_size=10,,200,success=true，data.items 为数组，data.total 为命中总量，data.page 与 data.page_size 反映分页
+TC_251,查询规格属性列表查询参数格式错误,GET,/admin/sku-attributes?page=invalid&page_size=10,,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_252,创建规格属性,POST,/admin/sku-attributes,"{""attribute_code"": ""${attribute_code}"", ""name"": ""集成测试资料"", ""value_type"": ""enum""}",200,success=true，data 返回规格属性的代码、名称及类型
+TC_253,创建规格属性缺少attribute_code,POST,/admin/sku-attributes,"{""name"": ""集成测试资料"", ""value_type"": ""enum""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 attribute_code
+TC_254,更新规格属性,PUT,/admin/sku-attributes/${sku_attribute_id},"{""version"": ""${record_version}"", ""name"": ""集成测试规格修订""}",200,success=true，data 包含 id、status、version，复查业务数据反映本次操作
+TC_255,更新规格属性缺少version,PUT,/admin/sku-attributes/${sku_attribute_id},"{""name"": ""集成测试规格修订""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 version
+TC_256,删除规格属性,DELETE,/admin/sku-attributes/${sku_attribute_id},,200,success=true，data=null，复查业务对象反映本次操作
+TC_257,查询规格属性值列表,GET,/admin/sku-attribute-values?page=1&page_size=10,,200,success=true，data.items 为数组，data.total 为命中总量，data.page 与 data.page_size 反映分页
+TC_258,查询规格属性值列表查询参数格式错误,GET,/admin/sku-attribute-values?page=invalid&page_size=10,,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_259,创建规格属性值,POST,/admin/sku-attribute-values,"{""attribute_id"": ""${sku_attribute_id}"", ""value_code"": ""${value_code}"", ""display_value"": ""集成测试规格"", ""sort_order"": 1}",200,success=true，data 返回新规格值及关联的规格属性
+TC_260,创建规格属性值缺少attribute_id,POST,/admin/sku-attribute-values,"{""value_code"": ""${value_code}"", ""display_value"": ""集成测试规格"", ""sort_order"": 1}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 attribute_id
+TC_261,更新规格属性值,PUT,/admin/sku-attribute-values/${sku_attribute_value_id},"{""version"": ""${record_version}"", ""display_value"": ""集成测试规格值修订""}",200,success=true，data 包含 id、status、version，复查业务数据反映本次操作
+TC_262,更新规格属性值缺少version,PUT,/admin/sku-attribute-values/${sku_attribute_value_id},"{""display_value"": ""集成测试规格值修订""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 version
+TC_263,删除规格属性值,DELETE,/admin/sku-attribute-values/${sku_attribute_value_id},,200,success=true，data=null，复查业务对象反映本次操作
+TC_264,查询商品列表,GET,/admin/products?page=1&page_size=10&product_kind=PHYSICAL,,200,success=true，data 包含 scope_version
+TC_265,查询商品列表查询参数格式错误,GET,/admin/products?page=invalid&page_size=10&product_kind=PHYSICAL,,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_266,创建商品,POST,/admin/products,"{""product_kind"": ""PHYSICAL"", ""name"": ""集成测试资料"", ""category_id"": ""${product_category_id}"", ""brand_id"": ""${product_brand_id}"", ""effective_from"": ""2026-01-01"", ""skus"": [{""name"": ""集成测试资料"", ""base_unit_id"": ""${unit_of_measure_id}""}]}",200,success=true，data 返回商品 ID 及初始修订身份，商品详情和 SKU 列表可见对应初始版本
+TC_267,空 SKU 明细不能创建商品,POST,/admin/products,"{""product_kind"": ""PHYSICAL"", ""name"": ""集成测试资料"", ""category_id"": ""${product_category_id}"", ""brand_id"": ""${product_brand_id}"", ""effective_from"": ""2026-01-01"", ""skus"": []}",400,success=false，code=INVALID_REQUEST，fieldErrors 包含 skus，未创建商品
+TC_268,创建商品缺少product_kind,POST,/admin/products,"{""name"": ""集成测试资料"", ""category_id"": ""${product_category_id}"", ""brand_id"": ""${product_brand_id}"", ""effective_from"": ""2026-01-01"", ""skus"": [{""name"": ""集成测试资料"", ""base_unit_id"": ""${unit_of_measure_id}""}]}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 product_kind
+TC_269,一次创建商品及媒体,POST,/admin/products/with-assets,"{""multipart"": [{""name"": ""command"", ""value"": {""product_kind"": ""PHYSICAL"", ""name"": ""集成测试资料"", ""category_id"": ""${product_category_id}"", ""brand_id"": ""${product_brand_id}"", ""effective_from"": ""2026-01-01"", ""skus"": [{""name"": ""集成测试资料"", ""base_unit_id"": ""${unit_of_measure_id}""}], ""carousel_media"": [{""file_asset_id"": ""pending-file:carousel"", ""sort_order"": 0}]}}, {""name"": ""pending-file:carousel"", ""file"": ""${product_image}"", ""filename"": ""product_image.png"", ""content_type"": ""image/png""}]}",200,使用 multipart/form-data。success=true，data 返回新商品及初始修订，商品详情可见本次上传的轮播图
+TC_270,一次创建商品及媒体缺少command分段,POST,/admin/products/with-assets,"{""multipart"": [{""name"": ""pending-file:carousel"", ""file"": ""${product_image}"", ""filename"": ""product_image.png"", ""content_type"": ""image/png""}]}",400,使用 multipart/form-data。success=false，code=INVALID_REQUEST，提示缺少必填分段
+TC_271,导入商品报价表,POST,/admin/products/import,"{""multipart"": [{""name"": ""request_id"", ""value"": ""${request_id}""}, {""name"": ""file"", ""file"": ""${product_workbook}"", ""filename"": ""product_workbook.xlsx"", ""content_type"": ""application/vnd.openxmlformats-officedocument.spreadsheetml.sheet""}]}",200,使用 multipart/form-data。success=true，data 返回导入任务 ID，查询任务能看到本次工作簿及处理状态
+TC_272,导入商品报价表缺少file分段,POST,/admin/products/import,"{""multipart"": [{""name"": ""request_id"", ""value"": ""${request_id}""}]}",400,使用 multipart/form-data。success=false，code=INVALID_REQUEST，提示缺少必填分段
+TC_273,初始化商品直传,POST,/admin/products/import-uploads,"{""file_name"": ""fixture.xlsx"", ""byte_size"": ""${product_workbook_bytes}"", ""request_id"": ""${request_id}""}",200,success=true，data 返回 upload_id、object_key 和分片上传所需信息
+TC_274,初始化商品直传缺少file_name,POST,/admin/products/import-uploads,"{""byte_size"": ""${product_workbook_bytes}"", ""request_id"": ""${request_id}""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 file_name
+TC_275,签发商品直传分片地址,GET,/admin/products/import-uploads/${upload_id}/parts/1?object_key=${upload_object_key}&request_id=${request_id},,200,success=true，前置为当前操作者的有效直传会话，data.url 为分片 1 签名上传 URL，data.expires_in_secs 为有效期
+TC_276,签发商品直传分片地址查询缺少object_key,GET,/admin/products/import-uploads/${upload_id}/parts/1?request_id=${request_id},,400,success=false，code=QUERY_INVALID，提示查询条件格式不正确
+TC_277,合并商品直传并登记导入任务,POST,/admin/products/import-uploads/${upload_id}/complete,"{""object_key"": ""${upload_object_key}"", ""file_name"": ""fixture.xlsx"", ""byte_size"": ""${product_workbook_bytes}"", ""request_id"": ""${request_id}"", ""parts"": [{""part_number"": 1, ""etag"": ""${uploaded_part_etag}""}]}",200,success=true，前置为当前操作者已按顺序上传分片，data 返回后台导入任务身份
+TC_278,合并商品直传并登记导入任务缺少object_key,POST,/admin/products/import-uploads/${upload_id}/complete,"{""file_name"": ""fixture.xlsx"", ""byte_size"": ""${product_workbook_bytes}"", ""request_id"": ""${request_id}"", ""parts"": [{""part_number"": 1, ""etag"": ""${uploaded_part_etag}""}]}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 object_key
+TC_279,取消商品直传,DELETE,/admin/products/import-uploads/${upload_id}?object_key=${upload_object_key}&request_id=${request_id},,200,success=true，前置为当前操作者的有效直传会话，data=null，已取消的会话无法继续上传
+TC_280,取消商品直传查询缺少object_key,DELETE,/admin/products/import-uploads/${upload_id}?request_id=${request_id},,400,success=false，code=QUERY_INVALID，提示查询条件格式不正确
+TC_281,查询商品导入任务,GET,/admin/products/import-jobs?page=1&page_size=10,,200,success=true，data.items 为数组，data.total 为命中总量，data.page 与 data.page_size 反映分页
+TC_282,查询商品导入任务查询参数格式错误,GET,/admin/products/import-jobs?page=invalid&page_size=10,,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_283,查询商品导入任务详情,GET,/admin/products/import-jobs/${product_import_job_id},,200,success=true，data 包含 id、status、version
+TC_284,查询商品导入逐项结果,GET,/admin/products/import-jobs/${product_import_job_id}/items?page=1&page_size=10,,200,success=true，data 返回该导入任务的逐项结果及分页信息
+TC_285,查询商品导入逐项结果查询参数格式错误,GET,/admin/products/import-jobs/${product_import_job_id}/items?page=invalid&page_size=10,,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_286,下载商品导入分类结果,GET,/admin/products/import-jobs/${product_import_job_id}/result-rows?status=failed,,200,success=true，data 仅包含指定状态分类对应的源结果行，结果属于当前任务
+TC_287,下载商品导入分类结果查询参数格式错误,GET,/admin/products/import-jobs/${product_import_job_id}/result-rows?status=invalid,,400,success=false，code=QUERY_INVALID，提示 status 格式错误
+TC_288,修订商品及 SKU,PUT,/admin/products/${product_id},"{""version"": ""${record_version}"", ""name"": ""集成测试资料"", ""category_id"": ""${product_category_id}"", ""brand_id"": ""${product_brand_id}"", ""status"": ""active"", ""effective_from"": ""2026-01-01"", ""skus"": [{""name"": ""集成测试资料"", ""base_unit_id"": ""${unit_of_measure_id}"", ""sku_id"": ""${sku_id}"", ""expected_sku_revision_id"": ""${sku_revision_id}"", ""sku_no"": ""${sku_no}""}]}",200,success=true，前置为当前商品版本，data 返回新商品修订，保留原有 SKU 稳定身份
+TC_289,修订商品及 SKU缺少version,PUT,/admin/products/${product_id},"{""name"": ""集成测试资料"", ""category_id"": ""${product_category_id}"", ""brand_id"": ""${product_brand_id}"", ""status"": ""active"", ""effective_from"": ""2026-01-01"", ""skus"": [{""name"": ""集成测试资料"", ""base_unit_id"": ""${unit_of_measure_id}"", ""sku_id"": ""${sku_id}"", ""expected_sku_revision_id"": ""${sku_revision_id}"", ""sku_no"": ""${sku_no}""}]}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 version
+TC_290,查询商品详情,GET,/admin/products/${product_id},,200,success=true，data 包含 id、status、version
+TC_291,查询不存在的商品,GET,/admin/products/${missing_product_id},,404,success=false，code=NOT_FOUND，data=null
+TC_292,交接商品维护人,POST,/admin/products/${product_id}/handover,"{""target_user_id"": ""${target_user_id}"", ""reason"": ""集成测试业务变更"", ""expected_version"": ""${expected_version}"", ""idempotency_key"": ""${idempotency_key}""}",200,success=true，目标人为有效维护候选，data 返回交接结果，后续详情反映新维护人
+TC_293,交接商品维护人缺少target_user_id,POST,/admin/products/${product_id}/handover,"{""reason"": ""集成测试业务变更"", ""expected_version"": ""${expected_version}"", ""idempotency_key"": ""${idempotency_key}""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 target_user_id
+TC_294,查询商品交接候选,GET,/admin/products/${product_id}/handover-candidates,,200,success=true，data 为数组，条目来自当前授权数据及查询条件
+TC_295,查询商品修订详情,GET,/admin/products/${product_id}/revisions,,200,success=true，data.items 为数组，data.total 为命中总量，data.page 与 data.page_size 反映分页
+TC_296,查询商品SKU详情,GET,/admin/products/${product_id}/skus,,200,success=true，data.items 为数组，data.total 为命中总量，data.page 与 data.page_size 反映分页
+TC_297,查询商品SKU修订详情,GET,/admin/products/${product_id}/sku-revisions?sku_id=${sku_id},,200,success=true，data.items 为数组，data.total 为命中总量，data.page 与 data.page_size 反映分页
+TC_298,一次修订商品及媒体,PUT,/admin/products/${product_id}/with-assets,"{""multipart"": [{""name"": ""command"", ""value"": {""version"": ""${record_version}"", ""name"": ""集成测试资料"", ""category_id"": ""${product_category_id}"", ""brand_id"": ""${product_brand_id}"", ""status"": ""active"", ""effective_from"": ""2026-01-01"", ""skus"": [{""name"": ""集成测试资料"", ""base_unit_id"": ""${unit_of_measure_id}"", ""sku_id"": ""${sku_id}"", ""expected_sku_revision_id"": ""${sku_revision_id}"", ""sku_no"": ""${sku_no}""}], ""carousel_media"": [{""file_asset_id"": ""pending-file:carousel"", ""sort_order"": 0}]}}, {""name"": ""pending-file:carousel"", ""file"": ""${product_image}"", ""filename"": ""product_image.png"", ""content_type"": ""image/png""}]}",200,使用 multipart/form-data。success=true，前置为当前商品版本，data 返回新修订，商品详情可见更新后的媒体
+TC_299,一次修订商品及媒体缺少command分段,PUT,/admin/products/${product_id}/with-assets,"{""multipart"": [{""name"": ""pending-file:carousel"", ""file"": ""${product_image}"", ""filename"": ""product_image.png"", ""content_type"": ""image/png""}]}",400,使用 multipart/form-data。success=false，code=INVALID_REQUEST，提示缺少必填分段
+TC_300,停用商品,PUT,/admin/products/${product_id}/disable,"{""version"": ""${record_version}"", ""effective_from"": ""2026-01-01""}",200,success=true，data 返回停用后的商品，后续可售列表不再返回其 SKU
+TC_301,停用商品缺少version,PUT,/admin/products/${product_id}/disable,"{""effective_from"": ""2026-01-01""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 version
+TC_302,整组上下架商品SKU,PUT,/admin/products/${product_id}/listing-status,"{""listing_status"": ""listed""}",200,success=true，data 返回 SPU 派生上架状态和 SKU 数量，启用 SKU 按目标状态更新
+TC_303,整组上下架商品SKU缺少listing_status,PUT,/admin/products/${product_id}/listing-status,{},422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 listing_status
+TC_304,查询商品修订列表,GET,/admin/product-revisions?page=1&page_size=10,,200,success=true，data.items 为数组，data.total 为命中总量，data.page 与 data.page_size 反映分页
+TC_305,查询商品修订列表查询参数格式错误,GET,/admin/product-revisions?page=invalid&page_size=10,,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_306,查询SKU列表,GET,/admin/skus?page=1&page_size=10&product_id=${product_id},,200,success=true，data.items 为数组，data.total 为命中总量，data.page 与 data.page_size 反映分页
+TC_307,查询SKU列表查询参数格式错误,GET,/admin/skus?page=invalid&page_size=10&product_id=${product_id},,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_308,上下架单个SKU,PUT,/admin/skus/${sku_id}/listing-status,"{""version"": ""${record_version}"", ""listing_status"": ""listed""}",200,success=true，data 返回指定 SKU 的新上架状态和版本
+TC_309,单个 SKU 下架,PUT,/admin/skus/${sku_id}/listing-status,"{""version"": ""${record_version}"", ""listing_status"": ""unlisted""}",200,前置为已上架 SKU。success=true，data.listing_status=unlisted，该 SKU 不再出现在公司可售商品池
+TC_310,上下架单个SKU缺少version,PUT,/admin/skus/${sku_id}/listing-status,"{""listing_status"": ""listed""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 version
+TC_311,查询公司商品池,GET,/admin/sellable-skus?page=1&page_size=10,,200,success=true，data 返回具备销售资格的 SKU 分页，保留销售参考价，采购成本及供应商身份字段缺席
+TC_312,查询公司商品池查询参数格式错误,GET,/admin/sellable-skus?page=invalid&page_size=10,,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_313,查询商品收货地区配送提示,POST,/admin/sellable-skus/delivery-coverage,"{""lines"": [{""sku_id"": ""${sku_id}"", ""region_codes"": [""440305""]}]}",200,success=true，data 按输入 SKU 和地区返回配送覆盖提示，对应输入业务行
+TC_314,查询商品收货地区配送提示缺少lines,POST,/admin/sellable-skus/delivery-coverage,{},422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 lines
+TC_315,查询SKU修订列表,GET,/admin/sku-revisions?page=1&page_size=10,,200,success=true，data.items 为数组，data.total 为命中总量，data.page 与 data.page_size 反映分页
+TC_316,查询SKU修订列表查询参数格式错误,GET,/admin/sku-revisions?page=invalid&page_size=10,,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_317,查询卡券类目列表,GET,/admin/voucher-category-profiles?page=1&page_size=10&sku_id=${voucher_sku_id},,200,success=true，data.items 为数组，data.total 为命中总量，data.page 与 data.page_size 反映分页
+TC_318,查询卡券类目列表查询参数格式错误,GET,/admin/voucher-category-profiles?page=invalid&page_size=10&sku_id=${voucher_sku_id},,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_319,创建卡券类目,POST,/admin/voucher-categories,"{""voucher_no"": ""${voucher_no}"", ""name"": ""集成测试资料"", ""description"": ""集成测试商品介绍"", ""category_id"": ""${voucher_product_category_id}"", ""brand_id"": ""${product_brand_id}"", ""sku"": {""base_unit_id"": ""${unit_of_measure_id}""}}",200,success=true，前置为可用卡券分类及基础单位，data 返回卡券类目 SKU，后续可读配置
+TC_320,创建卡券类目缺少voucher_no,POST,/admin/voucher-categories,"{""name"": ""集成测试资料"", ""description"": ""集成测试商品介绍"", ""category_id"": ""${voucher_product_category_id}"", ""brand_id"": ""${product_brand_id}"", ""sku"": {""base_unit_id"": ""${unit_of_measure_id}""}}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 voucher_no
+TC_321,更新卡券类目,PUT,/admin/voucher-categories/${sku_id},"{""version"": 1, ""name"": ""集成测试资料"", ""description"": ""集成测试商品介绍""}",200,success=true，data 包含 id、status、version，复查业务数据反映本次操作
+TC_322,更新卡券类目缺少version,PUT,/admin/voucher-categories/${sku_id},"{""name"": ""集成测试资料"", ""description"": ""集成测试商品介绍""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 version
+TC_323,查看商品来源资料差异,GET,/admin/products/${product_id}/source-diff,,200,success=true，data 返回对应的业务数据
+TC_324,确认商品来源资料差异,POST,/admin/products/${product_id}/source-diff/resolve,"{""idempotency_key"": ""${idempotency_key}"", ""expected_product_version"": 1, ""expected_source_version"": 1, ""decisions"": [{""field"": ""NAME"", ""action"": ""ADOPT""}], ""expected_sku_versions"": {""${sku_id}"": 1}}",200,success=true，前置为指定商品与 SKU 版本和待处理来源差异，data 返回处理结果，复查差异状态已更新
+TC_325,确认商品来源资料差异缺少idempotency_key,POST,/admin/products/${product_id}/source-diff/resolve,"{""expected_product_version"": 1, ""expected_source_version"": 1, ""decisions"": [{""field"": ""NAME"", ""action"": ""ADOPT""}], ""expected_sku_versions"": {""${sku_id}"": 1}}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 idempotency_key
+TC_1857,商品分类按代码筛选无匹配,GET,/admin/product-categories?page=1&page_size=10&category_code=${unmatched_dictionary_code},,200,success=true，data.items=[]，data.total=0，data.page=1，data.page_size=10
+TC_1858,商品分类查询默认分页,GET,/admin/product-categories,,200,success=true，data.page=1，data.page_size=20，按创建时间降序
+TC_1859,商品分类查询页大小超上限时截断,GET,/admin/product-categories?page=1&page_size=999,,200,success=true，data.page_size=100，当前页条数不超过 100
+TC_1860,商品分类不支持的排序方向,GET,/admin/product-categories?page=1&page_size=10&sort_dir=newest,,400,success=false，code=INVALID_REQUEST，提示排序方向，未进行结果查询
+TC_1861,商品分类不在白名单的排序字段,GET,/admin/product-categories?page=1&page_size=10&sort_by=unlisted_sort_column,,400,success=false，code=INVALID_REQUEST，提示排序字段不支持
+TC_1862,商品分类按停用状态和代码筛选,GET,/admin/product-categories?page=1&page_size=10&status=disabled&category_code=${disabled_dictionary_code},,200,success=true，预置匹配状态和其他状态的记录，只返回代码与停用状态同时匹配的记录
+TC_1863,品牌按代码筛选无匹配,GET,/admin/product-brands?page=1&page_size=10&brand_code=${unmatched_dictionary_code},,200,success=true，data.items=[]，data.total=0，data.page=1，data.page_size=10
+TC_1864,品牌查询默认分页,GET,/admin/product-brands,,200,success=true，data.page=1，data.page_size=20，按创建时间降序
+TC_1865,品牌查询页大小超上限时截断,GET,/admin/product-brands?page=1&page_size=999,,200,success=true，data.page_size=100，当前页条数不超过 100
+TC_1866,品牌不支持的排序方向,GET,/admin/product-brands?page=1&page_size=10&sort_dir=newest,,400,success=false，code=INVALID_REQUEST，提示排序方向，未进行结果查询
+TC_1867,品牌不在白名单的排序字段,GET,/admin/product-brands?page=1&page_size=10&sort_by=unlisted_sort_column,,400,success=false，code=INVALID_REQUEST，提示排序字段不支持
+TC_1868,品牌按停用状态和代码筛选,GET,/admin/product-brands?page=1&page_size=10&status=disabled&brand_code=${disabled_dictionary_code},,200,success=true，预置匹配状态和其他状态的记录，只返回代码与停用状态同时匹配的记录
+TC_1869,过期版本更新品牌,PUT,/admin/product-brands/${product_brand_id},"{""version"": ""${stale_version}"", ""name"": ""集成测试品牌修订""}",409,success=false，code=CONFLICT，使用已被成功写入取代的版本，复查品牌仍为最新版本
+TC_1870,删除不存在的品牌,DELETE,/admin/product-brands/${missing_product_brand_id},,404,success=false，code=NOT_FOUND，无对应资源，data=null
+TC_1871,停用品牌,PUT,/admin/product-brands/${product_brand_id},"{""version"": ""${record_version}"", ""name"": ""集成测试品牌修订"", ""status"": ""disabled""}",200,success=true，data.status=disabled，版本增加，列表可按停用状态检索
+TC_1872,计量单位按代码筛选无匹配,GET,/admin/unit-of-measures?page=1&page_size=10&unit_code=${unmatched_dictionary_code},,200,success=true，data.items=[]，data.total=0，data.page=1，data.page_size=10
+TC_1873,计量单位查询默认分页,GET,/admin/unit-of-measures,,200,success=true，data.page=1，data.page_size=20，按创建时间降序
+TC_1874,计量单位查询页大小超上限时截断,GET,/admin/unit-of-measures?page=1&page_size=999,,200,success=true，data.page_size=100，当前页条数不超过 100
+TC_1875,计量单位不支持的排序方向,GET,/admin/unit-of-measures?page=1&page_size=10&sort_dir=newest,,400,success=false，code=INVALID_REQUEST，提示排序方向，未进行结果查询
+TC_1876,计量单位不在白名单的排序字段,GET,/admin/unit-of-measures?page=1&page_size=10&sort_by=unlisted_sort_column,,400,success=false，code=INVALID_REQUEST，提示排序字段不支持
+TC_1877,计量单位按停用状态和代码筛选,GET,/admin/unit-of-measures?page=1&page_size=10&status=disabled&unit_code=${disabled_dictionary_code},,200,success=true，预置匹配状态和其他状态的记录，只返回代码与停用状态同时匹配的记录
+TC_1878,过期版本更新计量单位,PUT,/admin/unit-of-measures/${unit_of_measure_id},"{""version"": ""${stale_version}"", ""name"": ""集成测试计量单位修订""}",409,success=false，code=CONFLICT，使用已被成功写入取代的版本，复查计量单位仍为最新版本
+TC_1879,删除不存在的计量单位,DELETE,/admin/unit-of-measures/${missing_unit_of_measure_id},,404,success=false，code=NOT_FOUND，无对应资源，data=null
+TC_1880,停用计量单位,PUT,/admin/unit-of-measures/${unit_of_measure_id},"{""version"": ""${record_version}"", ""name"": ""集成测试计量单位修订"", ""status"": ""disabled""}",200,success=true，data.status=disabled，版本增加，列表可按停用状态检索
+TC_1881,规格属性按代码筛选无匹配,GET,/admin/sku-attributes?page=1&page_size=10&attribute_code=${unmatched_dictionary_code},,200,success=true，data.items=[]，data.total=0，data.page=1，data.page_size=10
+TC_1882,规格属性查询默认分页,GET,/admin/sku-attributes,,200,success=true，data.page=1，data.page_size=20，按创建时间降序
+TC_1883,规格属性查询页大小超上限时截断,GET,/admin/sku-attributes?page=1&page_size=999,,200,success=true，data.page_size=100，当前页条数不超过 100
+TC_1884,规格属性不支持的排序方向,GET,/admin/sku-attributes?page=1&page_size=10&sort_dir=newest,,400,success=false，code=INVALID_REQUEST，提示排序方向，未进行结果查询
+TC_1885,规格属性不在白名单的排序字段,GET,/admin/sku-attributes?page=1&page_size=10&sort_by=unlisted_sort_column,,400,success=false，code=INVALID_REQUEST，提示排序字段不支持
+TC_1886,规格属性按停用状态和代码筛选,GET,/admin/sku-attributes?page=1&page_size=10&status=disabled&attribute_code=${disabled_dictionary_code},,200,success=true，预置匹配状态和其他状态的记录，只返回代码与停用状态同时匹配的记录
+TC_1887,过期版本更新规格属性,PUT,/admin/sku-attributes/${sku_attribute_id},"{""version"": ""${stale_version}"", ""name"": ""集成测试规格修订""}",409,success=false，code=CONFLICT，使用已被成功写入取代的版本，复查规格属性仍为最新版本
+TC_1888,删除不存在的规格属性,DELETE,/admin/sku-attributes/${missing_sku_attribute_id},,404,success=false，code=NOT_FOUND，无对应资源，data=null
+TC_1889,停用规格属性,PUT,/admin/sku-attributes/${sku_attribute_id},"{""version"": ""${record_version}"", ""name"": ""集成测试规格修订"", ""status"": ""disabled""}",200,success=true，data.status=disabled，版本增加，列表可按停用状态检索
+TC_1890,规格属性值按代码筛选无匹配,GET,/admin/sku-attribute-values?page=1&page_size=10&value_code=${unmatched_dictionary_code},,200,success=true，data.items=[]，data.total=0，data.page=1，data.page_size=10
+TC_1891,规格属性值查询默认分页,GET,/admin/sku-attribute-values,,200,success=true，data.page=1，data.page_size=20，按创建时间降序
+TC_1892,规格属性值查询页大小超上限时截断,GET,/admin/sku-attribute-values?page=1&page_size=999,,200,success=true，data.page_size=100，当前页条数不超过 100
+TC_1893,规格属性值不支持的排序方向,GET,/admin/sku-attribute-values?page=1&page_size=10&sort_dir=newest,,400,success=false，code=INVALID_REQUEST，提示排序方向，未进行结果查询
+TC_1894,规格属性值不在白名单的排序字段,GET,/admin/sku-attribute-values?page=1&page_size=10&sort_by=unlisted_sort_column,,400,success=false，code=INVALID_REQUEST，提示排序字段不支持
+TC_1895,规格属性值按停用状态和代码筛选,GET,/admin/sku-attribute-values?page=1&page_size=10&status=disabled&value_code=${disabled_dictionary_code},,200,success=true，预置匹配状态和其他状态的记录，只返回代码与停用状态同时匹配的记录
+TC_1896,过期版本更新规格属性值,PUT,/admin/sku-attribute-values/${sku_attribute_value_id},"{""version"": ""${stale_version}"", ""display_value"": ""集成测试规格值修订""}",409,success=false，code=CONFLICT，使用已被成功写入取代的版本，复查规格属性值仍为最新版本
+TC_1897,删除不存在的规格属性值,DELETE,/admin/sku-attribute-values/${missing_sku_attribute_value_id},,404,success=false，code=NOT_FOUND，无对应资源，data=null
+TC_1898,停用规格属性值,PUT,/admin/sku-attribute-values/${sku_attribute_value_id},"{""version"": ""${record_version}"", ""display_value"": ""集成测试规格值修订"", ""status"": ""disabled""}",200,success=true，data.status=disabled，版本增加，列表可按停用状态检索
+TC_1899,计量单位代码重复,POST,/admin/unit-of-measures,"{""unit_code"": ""${existing_unit_code}"", ""name"": ""集成测试资料"", ""symbol"": ""件"", ""quantity_scale"": 0}",409,success=false，code=CONFLICT，同一代码不能创建第二条记录，原记录完整保留
+TC_1900,规格属性代码重复,POST,/admin/sku-attributes,"{""attribute_code"": ""${existing_attribute_code}"", ""name"": ""集成测试资料"", ""value_type"": ""enum""}",409,success=false，code=CONFLICT，同一代码不能创建第二条记录，原记录完整保留
+TC_1901,创建子分类,POST,/admin/product-categories,"{""name"": ""集成测试资料"", ""product_kind"": ""PHYSICAL"", ""parent_category_id"": ""${parent_product_category_id}""}",200,success=true，新子分类 parent_category_id 指向预置父分类，父分类过滤只命中相应直接子分类
+TC_1902,子分类移动为根分类,PUT,/admin/product-categories/${product_category_id}/parent,"{""version"": ""${record_version}"", ""parent_category_id"": null}",200,success=true，data.parent_category_id=null，原父分类的子级查询不再包含该记录
+TC_1903,移动到不存在的父分类,PUT,/admin/product-categories/${product_category_id}/parent,"{""version"": ""${record_version}"", ""parent_category_id"": ""${missing_product_category_id}""}",404,success=false，code=NOT_FOUND，提示父分类不存在，原层级保留
+TC_1904,父分类移动到后代下,PUT,/admin/product-categories/${product_category_id}/parent,"{""version"": ""${record_version}"", ""parent_category_id"": ""${descendant_product_category_id}""}",422,success=false，code=BUSINESS_RULE_BLOCKED，检测到循环，整棵分类树保持原状
+TC_1905,售价下限高于上限,GET,/admin/products?page=1&page_size=10&product_kind=PHYSICAL&sales_price_min=20&sales_price_max=10,,400,success=false，code=INVALID_REQUEST，提示销售价格区间不合法
+TC_1906,公司商品池拒绝负售价下限,GET,/admin/sellable-skus?page=1&page_size=10&sales_price_min=-1,,400,success=false，code=INVALID_REQUEST，提示销售价格区间须为非负
+TC_1907,按集采参考价筛选公司商品池,GET,/admin/sellable-skus?page=1&page_size=10&price_kind=bulk&sales_price_min=10&sales_price_max=30,,200,success=true，返回满足 BULK 价格区间的可售 SKU，以集采参考价筛选，不以代发参考价替代
+TC_1908,商品列表筛选无结果,GET,/admin/products?page=1&page_size=10&product_kind=PHYSICAL&keyword=${unmatched_product_query},,200,success=true，data.items=[]，data.total=0
+TC_1909,同一 SPU 创建两条不同规格 SKU,POST,/admin/products,"{""product_kind"": ""PHYSICAL"", ""name"": ""集成测试资料"", ""category_id"": ""${product_category_id}"", ""brand_id"": ""${product_brand_id}"", ""effective_from"": ""2026-01-01"", ""skus"": [{""name"": ""红色杯"", ""base_unit_id"": ""${unit_of_measure_id}"", ""spec_entries"": [{""attribute_code"": ""颜色"", ""attribute_value_code"": ""红色""}]}, {""name"": ""蓝色杯"", ""base_unit_id"": ""${unit_of_measure_id}"", ""spec_entries"": [{""attribute_code"": ""颜色"", ""attribute_value_code"": ""蓝色""}]}]}",200,success=true，返回新 SPU，SKU 接口出现两条具不同规格值和稳定编号的行
+TC_1910,过期商品修订不能覆盖现有 SKU,PUT,/admin/products/${product_id},"{""version"": ""${stale_version}"", ""name"": ""集成测试资料"", ""category_id"": ""${product_category_id}"", ""brand_id"": ""${product_brand_id}"", ""status"": ""active"", ""effective_from"": ""2026-01-01"", ""skus"": [{""name"": ""集成测试资料"", ""base_unit_id"": ""${unit_of_measure_id}"", ""sku_id"": ""${sku_id}"", ""expected_sku_revision_id"": ""${sku_revision_id}"", ""sku_no"": ""${sku_no}""}]}",409,success=false，code=CONFLICT，使用已被成功写入取代的版本，复查商品及 SKU 修订仍为最新版本
+TC_1911,过期 SKU 版本不能覆盖上架状态,PUT,/admin/skus/${sku_id}/listing-status,"{""version"": ""${stale_version}"", ""listing_status"": ""listed""}",409,success=false，code=CONFLICT，使用已被成功写入取代的版本，复查SKU 上架状态仍为最新版本
+TC_1912,商品导入拒绝非 Excel 工作簿,POST,/admin/products/import,"{""multipart"": [{""name"": ""request_id"", ""value"": ""${request_id}""}, {""name"": ""file"", ""file"": ""${product_workbook}"", ""filename"": ""产品报价表.csv"", ""content_type"": ""application/vnd.openxmlformats-officedocument.spreadsheetml.sheet""}]}",400,success=false，code=INVALID_REQUEST，使用 multipart/form-data。提示仅支持 XLSX，后台没有登记导入任务
+TC_1913,品牌导入相同任务重试,POST,/admin/product-brands/import/jobs,"{""request_id"": ""${request_id}"", ""file_name"": ""fixture.xlsx"", ""rows"": [{""row_number"": 2, ""name"": ""集成测试资料""}]}",200,success=true，前置为已经用原 request_id 和相同内容成功提交。重复返回原任务身份，后台任务只登记一次
+TC_1914,品牌导入同请求号改内容,POST,/admin/product-brands/import/jobs,"{""request_id"": ""${request_id}"", ""file_name"": ""fixture.xlsx"", ""rows"": [{""row_number"": 2, ""name"": ""集成测试异载荷""}]}",409,success=false，code=CONFLICT，前置为已经提交同 request_id 的原内容。拒绝不同内容占用原请求号，原任务保留
+TC_1915,品牌批量导入保留成功及失败行,POST,/admin/product-brands/import/jobs,"{""request_id"": ""${request_id}"", ""file_name"": ""fixture.xlsx"", ""rows"": [{""row_number"": 2, ""name"": ""集成测试资料""}, {""row_number"": 3, ""name"": """"}]}",200,success=true，提交生成一个后台任务。等待处理完毕，有效行成功落库，非法空白名称行进入失败分类并保留原行号
+TC_1916,查看变更后待确认商品来源差异,GET,/admin/products/${product_id}/source-diff,,200,success=true，预置来源与 ERP 字段版本不同。返回待处理字段、来源值及公司值，商品对外展示价保持当前版本
+TC_1917,来源差异确认使用失效版本,POST,/admin/products/${product_id}/source-diff/resolve,"{""idempotency_key"": ""${idempotency_key}"", ""expected_product_version"": 1, ""expected_source_version"": ""${stale_source_version}"", ""decisions"": [{""field"": ""NAME"", ""action"": ""ADOPT""}], ""expected_sku_versions"": {""${sku_id}"": 1}}",409,success=false，code=CONFLICT，先更新源商品使比较版本过期，拒绝旧确认，商品和差异保持现有状态
+TC_1918,按地区与可配送程度筛选公司商品池,GET,/admin/sellable-skus?page=1&page_size=10&delivery_region_code=440300&delivery_extent=PARTIAL&include_freight_extra=true,,200,success=true，预置可配送与不可配送 SKU，匹配指定地区及配送程度的合格 SKU，返回对销售可见的配送提示
+TC_1919,公司商品池拒绝未知取价口径,GET,/admin/sellable-skus?page=1&page_size=10&price_kind=unknown,,400,success=false，code=QUERY_INVALID，提示查询条件格式不正确
+TC_1920,商品列表拒绝非法售价字符串,GET,/admin/products?page=1&page_size=10&product_kind=PHYSICAL&sales_price_min=oops,,400,success=false，code=QUERY_INVALID，提示查询条件格式不正确
+TC_1921,品牌导入拒绝重复 Excel 行号,POST,/admin/product-brands/import/jobs,"{""request_id"": ""${request_id}"", ""file_name"": ""fixture.xlsx"", ""rows"": [{""row_number"": 2, ""name"": ""集成测试资料""}, {""row_number"": 2, ""name"": ""第二个品牌""}]}",400,success=false，code=INVALID_REQUEST，提示源行号无效或重复，后台未登记任务
+TC_1922,品牌导入未完成时不可下载待处理行,GET,/admin/product-brands/import/jobs/${brand_import_job_id}/failures,,409,success=false，code=CONFLICT，前置为本人任务仍在运行，提示等待任务结束
+TC_1923,商品导入未完成时不可下载分类结果,GET,/admin/products/import-jobs/${product_import_job_id}/result-rows?status=failed,,409,success=false，code=CONFLICT，前置为本人任务仍在运行，提示等待任务结束
+TC_1924,已确认的商品来源差异使用原命令重试,POST,/admin/products/${product_id}/source-diff/resolve,"{""idempotency_key"": ""${idempotency_key}"", ""expected_product_version"": 1, ""expected_source_version"": 1, ""decisions"": [{""field"": ""NAME"", ""action"": ""ADOPT""}], ""expected_sku_versions"": {""${sku_id}"": 1}}",200,success=true，前置为同商品与同样决策载荷已成功，返回原处理结果，商品修订和源版本不重复递增
+TC_1925,商品来源差异改用其他决定不能重放原命令键,POST,/admin/products/${product_id}/source-diff/resolve,"{""idempotency_key"": ""${idempotency_key}"", ""expected_product_version"": 1, ""expected_source_version"": 1, ""decisions"": [{""field"": ""NAME"", ""action"": ""KEEP""}], ""expected_sku_versions"": {""${sku_id}"": 1}}",409,success=false，code=CONFLICT，先成功按来源采纳，持相同命令键改为 KEEP。拒绝异载荷，原差异效果保留
+TC_1926,未登录访问接口《删除商品品牌》,DELETE,/admin/product-brands/${product_brand_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1927,未登录访问接口《删除商品分类》,DELETE,/admin/product-categories/${product_category_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1928,未登录访问接口《取消商品直传》,DELETE,/admin/products/import-uploads/${upload_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1929,未登录访问接口《删除规格属性值》,DELETE,/admin/sku-attribute-values/${sku_attribute_value_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1930,未登录访问接口《删除规格属性》,DELETE,/admin/sku-attributes/${sku_attribute_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1931,未登录访问接口《删除计量单位》,DELETE,/admin/unit-of-measures/${unit_of_measure_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1932,未登录访问接口《查询商品品牌列表》,GET,/admin/product-brands,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1933,未登录访问接口《下载品牌导入待处理行》,GET,/admin/product-brands/import/jobs/${brand_import_job_id}/failures,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1934,未登录访问接口《查询商品分类列表》,GET,/admin/product-categories,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1935,未登录访问接口《查询商品修订列表》,GET,/admin/product-revisions,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1936,未登录访问接口《查询商品列表》,GET,/admin/products,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1937,未登录访问接口《查询商品导入任务》,GET,/admin/products/import-jobs,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1938,未登录访问接口《查询商品导入任务详情》,GET,/admin/products/import-jobs/${product_import_job_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1939,未登录访问接口《查询商品导入逐项结果》,GET,/admin/products/import-jobs/${product_import_job_id}/items,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1940,未登录访问接口《下载商品导入分类结果》,GET,/admin/products/import-jobs/${product_import_job_id}/result-rows,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1941,未登录访问接口《签发商品直传分片地址》,GET,/admin/products/import-uploads/${upload_id}/parts/1,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1942,未登录访问接口《查询商品详情》,GET,/admin/products/${product_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1943,未登录访问接口《查询商品交接候选》,GET,/admin/products/${product_id}/handover-candidates,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1944,未登录访问接口《查询商品修订详情》,GET,/admin/products/${product_id}/revisions,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1945,未登录访问接口《查询商品SKU修订详情》,GET,/admin/products/${product_id}/sku-revisions,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1946,未登录访问接口《查询商品SKU详情》,GET,/admin/products/${product_id}/skus,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1947,未登录访问接口《查看商品来源资料差异》,GET,/admin/products/${product_id}/source-diff,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1948,未登录访问接口《查询公司商品池》,GET,/admin/sellable-skus,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1949,未登录访问接口《查询规格属性值列表》,GET,/admin/sku-attribute-values,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1950,未登录访问接口《查询规格属性列表》,GET,/admin/sku-attributes,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1951,未登录访问接口《查询SKU修订列表》,GET,/admin/sku-revisions,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1952,未登录访问接口《查询SKU列表》,GET,/admin/skus,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1953,未登录访问接口《查询计量单位列表》,GET,/admin/unit-of-measures,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1954,未登录访问接口《查询卡券类目列表》,GET,/admin/voucher-category-profiles,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1955,未登录访问接口《创建商品品牌》,POST,/admin/product-brands,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1956,未登录访问接口《提交品牌导入任务》,POST,/admin/product-brands/import/jobs,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1957,未登录访问接口《一次创建商品品牌及Logo》,POST,/admin/product-brands/with-assets,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1958,未登录访问接口《创建商品分类》,POST,/admin/product-categories,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1959,未登录访问接口《创建商品》,POST,/admin/products,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1960,未登录访问接口《导入商品报价表》,POST,/admin/products/import,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1961,未登录访问接口《初始化商品直传》,POST,/admin/products/import-uploads,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1962,未登录访问接口《合并商品直传并登记导入任务》,POST,/admin/products/import-uploads/${upload_id}/complete,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1963,未登录访问接口《一次创建商品及媒体》,POST,/admin/products/with-assets,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1964,未登录访问接口《交接商品维护人》,POST,/admin/products/${product_id}/handover,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1965,未登录访问接口《确认商品来源资料差异》,POST,/admin/products/${product_id}/source-diff/resolve,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1966,未登录访问接口《查询商品收货地区配送提示》,POST,/admin/sellable-skus/delivery-coverage,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1967,未登录访问接口《创建规格属性值》,POST,/admin/sku-attribute-values,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1968,未登录访问接口《创建规格属性》,POST,/admin/sku-attributes,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1969,未登录访问接口《创建计量单位》,POST,/admin/unit-of-measures,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1970,未登录访问接口《创建卡券类目》,POST,/admin/voucher-categories,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1971,未登录访问接口《更新商品品牌》,PUT,/admin/product-brands/${product_brand_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1972,未登录访问接口《一次更新商品品牌及Logo》,PUT,/admin/product-brands/${product_brand_id}/with-assets,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1973,未登录访问接口《更新商品分类》,PUT,/admin/product-categories/${product_category_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1974,未登录访问接口《移动商品分类》,PUT,/admin/product-categories/${product_category_id}/parent,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1975,未登录访问接口《修订商品及 SKU》,PUT,/admin/products/${product_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1976,未登录访问接口《停用商品》,PUT,/admin/products/${product_id}/disable,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1977,未登录访问接口《整组上下架商品SKU》,PUT,/admin/products/${product_id}/listing-status,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1978,未登录访问接口《一次修订商品及媒体》,PUT,/admin/products/${product_id}/with-assets,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1979,未登录访问接口《更新规格属性值》,PUT,/admin/sku-attribute-values/${sku_attribute_value_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1980,未登录访问接口《更新规格属性》,PUT,/admin/sku-attributes/${sku_attribute_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1981,未登录访问接口《上下架单个SKU》,PUT,/admin/skus/${sku_id}/listing-status,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1982,未登录访问接口《更新计量单位》,PUT,/admin/unit-of-measures/${unit_of_measure_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1983,未登录访问接口《更新卡券类目》,PUT,/admin/voucher-categories/${sku_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。

@@ -1,0 +1,14 @@
+case_id,title,method,url,payload,expected_status,expected_result
+TC_161,按操作人和结果筛选审计日志,GET,/admin/audit-logs?actor_account=${audit_actor_account}&action=admin.create&success=true&page=1&page_size=10,,200,success=true，先由该账号创建管理员，data.items 仅包含匹配操作人、动作及结果的日志，data.total 为命中总数
+TC_162,按业务单号过滤无匹配审计日志,GET,/admin/audit-logs?resource_number=${missing_resource_number}&page=1&page_size=10,,200,success=true，data.items=[]，data.total=0
+TC_163,拒绝超出上限的审计日志分页大小,GET,/admin/audit-logs?page=1&page_size=101,,400,success=false，code=INVALID_REQUEST，fieldErrors 包含 page_size
+TC_164,拒绝无法解析的审计日志结果筛选,GET,/admin/audit-logs?success=yes,,400,success=false，code=QUERY_INVALID
+TC_165,无审计日志查看权限拒绝,GET,/admin/audit-logs,,403,success=false，code=PERMISSION_DENIED，使用缺少 audit_log:list 的后台账号，requiredPermission=audit_log:list
+TC_1780,审计列表默认以二十条为一页,GET,/admin/audit-logs,,200,success=true，隔离环境预置 25 条未删除审计和 1 条已软删除审计，data.items 长度为20、data.total=25
+TC_1781,审计列表页码改变而总数按同一筛选口径统计,GET,/admin/audit-logs?resource_type=admin&page=2&page_size=2,,200,success=true，预置 3 条 resource_type=admin 审计并取得同筛选首页，第二页仅 1 条且与首页 ID 无重复，data.total=3
+TC_1782,按结构化未知结果和业务单号查询审计,GET,/admin/audit-logs?event_result=unknown&resource_number=${audited_resource_number},,200,success=true，预置同单号的 unknown 和 succeeded 事件及无结构化事件的历史记录，结果只含匹配的 unknown 事件，structured_event.resource_number_snapshot 和 result 正确
+TC_1783,历史日志保持非结构化响应,GET,/admin/audit-logs?actor_account=${legacy_audit_account}&resource_type=admin,,200,success=true，预置匹配的历史日志，其 actor_account、resource_type、success、created_at 来自原记录，响应无 structured_event 字段
+TC_1784,审计成功布尔条件与结构化结果同时匹配,GET,/admin/audit-logs?resource_type=admin&success=false&event_result=rejected,,200,success=true，预置成功与驳回结构化日志及非结构化失败日志，返回的每条均命中 success=false、structured_event.result=rejected 和资源类型
+TC_1785,审计结果枚举拒绝未定义值,GET,/admin/audit-logs?event_result=processed,,400,success=false，code=QUERY_INVALID，拒绝无法解析的结构化事件结果
+TC_1786,去除账号及动作过滤条件首尾空白,GET,/admin/audit-logs?actor_account=%20${audit_actor_account}%20&action=%20admin.update%20,,200,success=true，预置该账号 admin.update 日志，结果与不带空白的同一筛选一致
+TC_1787,未登录访问接口《按操作人和结果筛选审计日志》,GET,/admin/audit-logs,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。

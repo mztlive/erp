@@ -1,0 +1,39 @@
+case_id,title,method,url,payload,expected_status,expected_result
+TC_1051,查询角色和直接权限,GET,/admin/roles,,200,success=true，data 为角色数组，包含 id、name、system、permissions、workbenches、created_at
+TC_1052,查询可分配的普通角色,GET,/admin/roles/assignable,,200,success=true，data 为角色数组，包含有权分配的启用普通角色，排除系统角色及停用角色
+TC_1053,无可分配角色查询权限拒绝,GET,/admin/roles/assignable,,403,success=false，code=PERMISSION_DENIED，使用缺少 role:assignable_list 的后台账号，requiredPermission=role:assignable_list
+TC_1054,创建配置了直接权限的普通角色,POST,/admin/roles,"{""name"": ""集成测试普通角色"", ""permissions"": [""admin:list""], ""workbenches"": []}",200,success=true，data 为新角色 ID，回查名称、直接权限及工作台配置与请求一致
+TC_1055,创建角色时名称少于两个字符,POST,/admin/roles,"{""name"": ""A"", ""permissions"": [""admin:list""], ""workbenches"": []}",400,success=false，code=INVALID_REQUEST，fieldErrors 包含 name，回查无新增角色
+TC_1056,更新角色名称及清空直接权限,PUT,/admin/roles/${custom_role_id},"{""name"": ""集成测试角色已更新"", ""permissions"": []}",200,success=true，data=null，回查新名称与空直接权限集合
+TC_1057,对已有角色提交空补丁,PUT,/admin/roles/${custom_role_id},{},200,success=true，data=null，回查角色名称、直接权限和工作台保持原值，产生更新审计
+TC_1058,拒绝修改受保护系统角色,PUT,/admin/roles/${system_role_id},"{""name"": ""修改根角色名称""}",403,success=false，code=PERMISSION_DENIED，目标为 role-root，提示系统角色不能修改，角色配置不变
+TC_1059,更新不存在的角色,PUT,/admin/roles/${missing_role_id},"{""name"": ""集成测试角色""}",404,success=false，code=NOT_FOUND，提示角色不存在
+TC_1060,删除可管理的普通角色,DELETE,/admin/roles/${custom_role_id},,200,success=true，data=null，回查无该角色，关联权限策略及角色绑定已移除
+TC_1061,拒绝删除系统角色,DELETE,/admin/roles/${system_role_id},,403,success=false，code=PERMISSION_DENIED，目标为 role-root，提示系统角色不能删除，回查角色仍存在
+TC_1062,删除不存在的角色,DELETE,/admin/roles/${missing_role_id},,404,success=false，code=NOT_FOUND，提示角色不存在
+TC_1063,预览内建岗位模板和生成资格,GET,/admin/role-templates,,200,success=true，data 含 policy_version、templates，模板项有固定 ID、permissions、state、can_generate。使用仅有 role:list 的后台账号时，所有 can_generate 均为 false
+TC_1064,按预览策略版本生成缺失的销售岗位,POST,/admin/role-templates/generate,"{""template_ids"": [""role-sales""], ""expected_policy_version"": ""${role_policy_version}""}",200,success=true，expected_policy_version 使用本次预览返回的整数，初始模板状态为 missing，data 含 id=role-sales、created=true、state=existing，角色列表可回读
+TC_1065,使用最新策略版本重新提交已有岗位,POST,/admin/role-templates/generate,"{""template_ids"": [""role-sales""], ""expected_policy_version"": ""${role_policy_version}""}",200,success=true，expected_policy_version 使用最新预览返回的整数，岗位已存在，返回 created=false，保留现有名称及状态
+TC_1066,使用过期策略版本生成岗位,POST,/admin/role-templates/generate,"{""template_ids"": [""role-sales""], ""expected_policy_version"": ""${stale_role_policy_version}""}",409,success=false，code=CONFLICT，expected_policy_version 使用过期整数，提示权限配置变化，选择的岗位整批无写入
+TC_1067,禁止空的内建岗位选择,POST,/admin/role-templates/generate,"{""template_ids"": [], ""expected_policy_version"": ""${role_policy_version}""}",400,success=false，code=INVALID_REQUEST，expected_policy_version 使用整数，提示请选择有效的内建岗位
+TC_1068,禁止重复选择同一内建岗位,POST,/admin/role-templates/generate,"{""template_ids"": [""role-sales"", ""role-sales""], ""expected_policy_version"": ""${role_policy_version}""}",400,success=false，code=INVALID_REQUEST，expected_policy_version 使用整数，提示内建岗位不能重复选择
+TC_2849,角色目录展示受保护角色及其直接权限,GET,/admin/roles,,200,success=true，记录 role-root 的 system=true，普通角色 system=false，存在继承关系的普通角色 permissions 仅列直接权限
+TC_2850,可分配角色按包含继承的完整资格筛选,GET,/admin/roles/assignable,,200,success=true，预置已启用普通角色甲和乙，甲直接及继承权限均被操作者覆盖，乙拥有操作者未覆盖的继承权限，返回甲且其 permissions 不展开继承权限，排除乙
+TC_2851,创建角色时去重权限及工作台配置,POST,/admin/roles,"{""name"": ""集成测试角色补充"", ""permissions"": [""admin:list"", ""admin:list""], ""workbenches"": [""WB-01"", ""WB-01""]}",200,success=true，data 为新角色 ID，列表只有一个 admin:list 及一个 WB-01，绑定给纯该角色的用户后其有效权限不会因此新增销售工作台需要的权限
+TC_2852,拒绝格式无效的角色权限代码,POST,/admin/roles,"{""name"": ""集成测试角色补充"", ""permissions"": [""invalid_permission""], ""workbenches"": []}",422,success=false，code=REQUEST_FIELD_INVALID，请求反序列化失败，未创建角色
+TC_2853,拒绝未知的工作台代码,PUT,/admin/roles/${custom_role_id},"{""workbenches"": [""WB-06""]}",422,success=false，code=REQUEST_FIELD_INVALID，请求反序列化失败，原工作台集合保留
+TC_2854,编辑角色仅替换工作台集合,PUT,/admin/roles/${custom_role_id},"{""workbenches"": [""WB-02""]}",200,success=true，回查工作台集合仅含 WB-02，角色名称及直接权限保持原值，写入 role.update 成功审计
+TC_2855,拒绝给普通角色授予超出操作者覆盖的权限,PUT,/admin/roles/${custom_role_id},"{""permissions"": [""audit_log:list""]}",403,success=false，code=PERMISSION_DENIED，操作者有 role:update 且覆盖目标原有权限，但无 audit_log:list，提示不能授予超出自身权限范围的角色或权限，回查原权限未变更
+TC_2856,角色删除还须覆盖目标的现有继承权限,DELETE,/admin/roles/${custom_role_id},,403,success=false，code=PERMISSION_DENIED，操作者有 role:delete，已覆盖目标直接权限且缺少其继承的一项权限，提示不能管理权限范围高于自身的账号或角色，角色和绑定未删除
+TC_2857,批量生成在混合未知模板时整体拒绝,POST,/admin/role-templates/generate,"{""template_ids"": [""role-sales"", ""unknown-role-template""], ""expected_policy_version"": ""${role_policy_version}""}",400,success=false，code=INVALID_REQUEST，版本取最新预览整数，预置销售模板未生成，提示所选内建岗位不存在或已失效，销售角色也未创建
+TC_2858,批量生成因模板权限超出授予范围而全部拒绝,POST,/admin/role-templates/generate,"{""template_ids"": [""role-sales"", ""role-warehouse""], ""expected_policy_version"": ""${role_policy_version}""}",403,success=false，code=PERMISSION_DENIED，操作者可创建角色并覆盖销售模板权限但不覆盖仓库模板的全部权限，预置两个角色均不存在，整批不产生角色或权限绑定
+TC_2859,生成内建模板时保留停用角色,POST,/admin/role-templates/generate,"{""template_ids"": [""role-sales""], ""expected_policy_version"": ""${role_policy_version}""}",200,success=true，预置 role-sales 停用并取得最新策略版本，返回 created=false、state=disabled，保留既有名称和权限，不恢复为启用
+TC_2860,生成内建模板时保留软删除身份,POST,/admin/role-templates/generate,"{""template_ids"": [""role-sales""], ""expected_policy_version"": ""${role_policy_version}""}",200,success=true，预置 role-sales 已软删除并取得最新策略版本，返回 created=false、state=deleted，角色列表仍不显示该角色
+TC_2861,只有预览资格时不能生成岗位,POST,/admin/role-templates/generate,"{""template_ids"": [""role-sales""], ""expected_policy_version"": ""${role_policy_version}""}",403,success=false，code=PERMISSION_DENIED，使用缺少 role:create 的有效后台账号，requiredPermission=role:create，版本取最新整数，模板预览所列 can_generate=false，未创建模板角色
+TC_2862,未登录访问接口《删除可管理的普通角色》,DELETE,/admin/roles/${custom_role_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2863,未登录访问接口《预览内建岗位模板和生成资格》,GET,/admin/role-templates,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2864,未登录访问接口《查询角色和直接权限》,GET,/admin/roles,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2865,未登录访问接口《查询可分配的普通角色》,GET,/admin/roles/assignable,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2866,未登录访问接口《按预览策略版本生成缺失的销售岗位》,POST,/admin/role-templates/generate,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2867,未登录访问接口《创建配置了直接权限的普通角色》,POST,/admin/roles,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2868,未登录访问接口《更新角色名称及清空直接权限》,PUT,/admin/roles/${custom_role_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。

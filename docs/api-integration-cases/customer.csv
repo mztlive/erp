@@ -1,0 +1,78 @@
+case_id,title,method,url,payload,expected_status,expected_result
+TC_405,创建完整客户资料,POST,/admin/customer-profiles,"{""idempotency_key"": ""${idempotency_key}"", ""legal_name"": ""集成测试客户主体"", ""effective_from"": ""2026-01-01"", ""change_reason"": ""集成测试业务变更""}",200,success=true，data 返回客户档案和关联主体，后续按幂等键可查同一保存结果
+TC_406,相同客户保存命令重试,POST,/admin/customer-profiles,"{""idempotency_key"": ""${idempotency_key}"", ""legal_name"": ""集成测试客户主体"", ""effective_from"": ""2026-01-01"", ""change_reason"": ""集成测试业务变更""}",200,相同账号先成功保存同一载荷再重试。success=true，返回首次客户和主体身份，仅存在一份记录
+TC_407,创建完整客户资料缺少idempotency_key,POST,/admin/customer-profiles,"{""legal_name"": ""集成测试客户主体"", ""effective_from"": ""2026-01-01"", ""change_reason"": ""集成测试业务变更""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 idempotency_key
+TC_408,查询完整客户资料,GET,/admin/customer-profiles/${customer_id},,200,success=true，data 返回对应的业务数据
+TC_409,查询客户中心合同与销售摘要,GET,/admin/customer-profiles/${customer_id}/related-summary,,200,success=true，data 返回当前客户可见合同及销售摘要，归属其他客户的记录缺席
+TC_410,查询客户中心应收汇总,GET,/admin/customer-profiles/${customer_id}/receivable-summary,,200,success=true，data 按当前客户授权返回应收汇总，可与预置应收事实核对
+TC_411,修订完整客户资料,PUT,/admin/customer-profiles/${customer_id},"{""idempotency_key"": ""${idempotency_key}"", ""legal_name"": ""集成测试客户主体修订"", ""effective_from"": ""2026-01-01"", ""change_reason"": ""集成测试业务变更"", ""expected_party_version"": ""${party_version}"", ""expected_customer_version"": ""${customer_version}""}",200,success=true，前置为当前主体及客户版本，data 返回更新后的客户与主体资料及新版本
+TC_412,客户档案期望版本冲突,PUT,/admin/customer-profiles/${customer_id},"{""idempotency_key"": ""${idempotency_key}"", ""legal_name"": ""集成测试客户主体修订"", ""effective_from"": ""2026-01-01"", ""change_reason"": ""集成测试业务变更"", ""expected_party_version"": ""${party_version}"", ""expected_customer_version"": 99999}",409,success=false，code=CONFLICT，原客户资料未变更
+TC_413,修订完整客户资料缺少idempotency_key,PUT,/admin/customer-profiles/${customer_id},"{""legal_name"": ""集成测试客户主体修订"", ""effective_from"": ""2026-01-01"", ""change_reason"": ""集成测试业务变更"", ""expected_party_version"": ""${party_version}"", ""expected_customer_version"": ""${customer_version}""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 idempotency_key
+TC_414,查询客户资料保存结果,GET,/admin/customer-profile-commands/${idempotency_key},,200,success=true，data 返回本账号同一幂等命令的保存结果，关联原客户与主体
+TC_415,查看客户敏感字段,POST,/admin/customer-sensitive-fields/reveal,"{""reveal_token"": ""${reveal_token}""}",200,success=true，前置为有揭示权限的当前账号从客户详情取得有效 reveal_token，data 返回该字段完整值
+TC_416,查看客户敏感字段缺少reveal_token,POST,/admin/customer-sensitive-fields/reveal,{},422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 reveal_token
+TC_417,查询客户列表,GET,/admin/customers?page=1&page_size=10,,200,success=true，data 返回当前客户范围内分页与范围版本，其他归属数据按授权过滤
+TC_418,普通客户入口拒绝全部授权查询口径,GET,/admin/customers?page=1&page_size=10&scope=all_authorized,,400,success=false，code=INVALID_REQUEST，提示请使用专用查询入口
+TC_419,查询客户列表查询参数格式错误,GET,/admin/customers?page=invalid&page_size=10,,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_420,查询全部有权客户,GET,/admin/customers/all-authorized?page=1&page_size=10,,200,success=true，data 返回当前账号有读取资格的客户分页，跨范围记录缺席
+TC_421,查询全部有权客户查询参数格式错误,GET,/admin/customers/all-authorized?page=invalid&page_size=10,,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_422,查询可选客户,GET,/admin/customer-options?page=1&page_size=10,,200,success=true，data 返回当前账号可选且有效的客户选项，不返回已停用对象
+TC_423,查询可选客户查询参数格式错误,GET,/admin/customer-options?page=invalid&page_size=10,,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_424,创建客户,POST,/admin/customers,"{""party_id"": ""${party_id}"", ""customer_no"": ""${customer_no}"", ""valid_from"": ""2026-01-01"", ""change_reason"": ""集成测试业务变更""}",200,success=true，data 返回绑定既有主体的客户账户，编号和生效日期与请求一致
+TC_425,创建客户缺少party_id,POST,/admin/customers,"{""customer_no"": ""${customer_no}"", ""valid_from"": ""2026-01-01"", ""change_reason"": ""集成测试业务变更""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 party_id
+TC_426,查询客户详情,GET,/admin/customers/${customer_id},,200,success=true，data 返回对应的业务数据
+TC_427,更新客户,PUT,/admin/customers/${customer_id},"{""version"": ""${record_version}"", ""status"": ""disabled""}",200,success=true，data.status=disabled，data 反映版本递增
+TC_428,更新客户缺少version,PUT,/admin/customers/${customer_id},"{""status"": ""disabled""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 version
+TC_429,删除客户,DELETE,/admin/customers/${customer_id},,200,success=true，data=null，复查已删除客户不会进入可选集合
+TC_430,提交客户导入任务,POST,/admin/customers/import/jobs,"{""request_id"": ""${request_id}"", ""file_name"": ""fixture.xlsx"", ""rows"": [{""row_number"": 2, ""legal_name"": ""集成测试客户主体""}]}",200,success=true，data 返回后台导入任务身份，通过任务结果核对有效行的落库记录
+TC_431,提交客户导入任务缺少request_id,POST,/admin/customers/import/jobs,"{""file_name"": ""fixture.xlsx"", ""rows"": [{""row_number"": 2, ""legal_name"": ""集成测试客户主体""}]}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 request_id
+TC_432,下载客户导入结果行,GET,/admin/customers/import/jobs/${customer_import_job_id}/result-rows?status=failed,,200,success=true，data 返回原任务相应分类结果行，行序与源工作表一致
+TC_433,下载客户导入结果行查询参数格式错误,GET,/admin/customers/import/jobs/${customer_import_job_id}/result-rows?status=invalid,,400,success=false，code=QUERY_INVALID，提示 status 格式错误
+TC_434,查询客户归属列表,GET,/admin/customers/${customer_id}/assignments?page=1&page_size=10,,200,success=true，data.items 为数组，data.total 为命中总量，data.page 与 data.page_size 反映分页
+TC_435,查询客户归属列表查询参数格式错误,GET,/admin/customers/${customer_id}/assignments?page=invalid&page_size=10,,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_436,调整客户归属,POST,/admin/customers/${customer_id}/assignments,"{""action"": ""assign"", ""change_reason"": ""集成测试业务变更"", ""user_id"": ""${target_sales_user_id}"", ""assignment_role"": ""OWNER"", ""valid_from"": ""2026-01-01""}",200,success=true，data 返回新增归属，当前人员、角色和有效区间与请求一致
+TC_437,结束现有客户归属,POST,/admin/customers/${customer_id}/assignments,"{""action"": ""end"", ""assignment_id"": ""${assignment_id}"", ""valid_to"": ""2026-12-31"", ""change_reason"": ""集成测试结束客户归属"", ""version"": ""${assignment_version}""}",200,前置为归属目前仍有效。success=true，归属的结束日期更新，历史归属保留
+TC_438,调整客户归属缺少action,POST,/admin/customers/${customer_id}/assignments,"{""change_reason"": ""集成测试业务变更"", ""user_id"": ""${target_sales_user_id}"", ""assignment_role"": ""OWNER"", ""valid_from"": ""2026-01-01""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 action
+TC_2086,客户导入相同任务重试,POST,/admin/customers/import/jobs,"{""request_id"": ""${request_id}"", ""file_name"": ""fixture.xlsx"", ""rows"": [{""row_number"": 2, ""legal_name"": ""集成测试客户主体""}]}",200,success=true，前置为已经用原 request_id 和相同内容成功提交。重复返回原任务身份，后台任务只登记一次
+TC_2087,客户导入同请求号改内容,POST,/admin/customers/import/jobs,"{""request_id"": ""${request_id}"", ""file_name"": ""fixture.xlsx"", ""rows"": [{""row_number"": 2, ""legal_name"": ""集成测试异载荷""}]}",409,success=false，code=CONFLICT，前置为已经提交同 request_id 的原内容。拒绝不同内容占用原请求号，原任务保留
+TC_2088,客户批量导入保留成功及失败行,POST,/admin/customers/import/jobs,"{""request_id"": ""${request_id}"", ""file_name"": ""fixture.xlsx"", ""rows"": [{""row_number"": 2, ""legal_name"": ""集成测试客户主体""}, {""row_number"": 3, ""legal_name"": """"}]}",200,success=true，提交生成一个后台任务。等待处理完毕，有效行成功落库，非法空白名称行进入失败分类并保留原行号
+TC_2089,同一客户档案保存幂等键出现异载荷,POST,/admin/customer-profiles,"{""idempotency_key"": ""${idempotency_key}"", ""legal_name"": ""集成测试客户异载荷"", ""effective_from"": ""2026-01-01"", ""change_reason"": ""集成测试业务变更""}",409,success=false，code=CONFLICT，同账号用原幂等键成功提交后改变法定名称，提示命令已用于不同内容，保持原档案
+TC_2090,客户档案默认只返回敏感值遮罩,GET,/admin/customer-profiles/${customer_id},,200,success=true，预置联系人手机、详细地址或银行账户，详情中对应字段脱敏，持有揭示权限的调用人得到短期令牌
+TC_2091,无揭示功能资格的账号拒绝读取完整客户资料,POST,/admin/customer-sensitive-fields/reveal,"{""reveal_token"": ""${reveal_token}""}",403,success=false，code=PERMISSION_DENIED，使用可登录但缺少敏感揭示功能资格的账号，返回拒绝，正文不含完整字段值
+TC_2092,客户详情隐藏其他授权范围的记录,GET,/admin/customers/${customer_id},,404,success=false，code=NOT_FOUND，使用拥有详情功能资格但无该客户对象范围的账号，提示记录不存在或无权
+TC_2093,客户档案详情隐藏其他授权范围的记录,GET,/admin/customer-profiles/${customer_id},,404,success=false，code=NOT_FOUND，使用拥有详情功能资格但无该客户对象范围的账号，提示记录不存在或无权
+TC_2094,本人客户搜索无匹配,GET,/admin/customers?page=1&page_size=10&keyword=${unmatched_customer_keyword},,200,success=true，data.items=[]，data.total=0，成功返回空分页
+TC_2095,本人客户按组织与负责人缩小查询,GET,/admin/customers?page=1&page_size=10&owner_user_ids=${sales_owner_user_id}&org_unit_ids=${business_org_unit_id},,200,success=true，预置交叉归属的控制记录。返回同时符合组织和负责人的可见客户，筛选不能扩大原授权范围
+TC_2096,本人客户拒绝空负责人参数,GET,/admin/customers?page=1&page_size=10&owner_user_ids=,,400,success=false，code=QUERY_INVALID，显式空 owner_user_ids 不能被解释为查询所有人员
+TC_2097,全部有权客户搜索无匹配,GET,/admin/customers/all-authorized?page=1&page_size=10&keyword=${unmatched_customer_keyword},,200,success=true，data.items=[]，data.total=0，成功返回空分页
+TC_2098,全部有权客户按组织与负责人缩小查询,GET,/admin/customers/all-authorized?page=1&page_size=10&owner_user_ids=${sales_owner_user_id}&org_unit_ids=${business_org_unit_id},,200,success=true，预置交叉归属的控制记录。返回同时符合组织和负责人的可见客户，筛选不能扩大原授权范围
+TC_2099,全部有权客户拒绝空负责人参数,GET,/admin/customers/all-authorized?page=1&page_size=10&owner_user_ids=,,400,success=false，code=QUERY_INVALID，显式空 owner_user_ids 不能被解释为查询所有人员
+TC_2100,可选客户搜索无匹配,GET,/admin/customer-options?page=1&page_size=10&keyword=${unmatched_customer_keyword},,200,success=true，data.items=[]，data.total=0，成功返回空分页
+TC_2101,可选客户按组织与负责人缩小查询,GET,/admin/customer-options?page=1&page_size=10&owner_user_ids=${sales_owner_user_id}&org_unit_ids=${business_org_unit_id},,200,success=true，预置交叉归属的控制记录。返回同时符合组织和负责人的可见客户，筛选不能扩大原授权范围
+TC_2102,可选客户拒绝空负责人参数,GET,/admin/customer-options?page=1&page_size=10&owner_user_ids=,,400,success=false，code=QUERY_INVALID，显式空 owner_user_ids 不能被解释为查询所有人员
+TC_2103,停用客户不出现在新业务候选,GET,/admin/customer-options?page=1&page_size=10&keyword=${disabled_customer_keyword},,200,success=true，预置名称与筛选相符的停用客户，候选为空
+TC_2104,过期客户版本不能覆盖账户状态,PUT,/admin/customers/${customer_id},"{""version"": ""${stale_version}"", ""status"": ""disabled""}",409,success=false，code=CONFLICT，使用已被成功写入取代的版本，复查客户账户状态仍为最新版本
+TC_2105,新增归属缺少开始日期,POST,/admin/customers/${customer_id}/assignments,"{""action"": ""assign"", ""change_reason"": ""集成测试业务变更"", ""user_id"": ""${target_sales_user_id}"", ""assignment_role"": ""OWNER""}",400,success=false，code=INVALID_REQUEST，业务校验提示缺少生效日期，当前人员归属无变更
+TC_2106,结束客户归属时拒绝过期版本,POST,/admin/customers/${customer_id}/assignments,"{""action"": ""end"", ""assignment_id"": ""${assignment_id}"", ""valid_to"": ""2026-12-31"", ""change_reason"": ""测试旧版本"", ""version"": ""${stale_version}""}",409,success=false，code=CONFLICT，使用已被成功写入取代的版本，复查归属日期仍为最新版本
+TC_2107,客户导入结果拒绝非提交人,GET,/admin/customers/import/jobs/${customer_import_job_id}/result-rows?status=failed,,403,success=false，code=PERMISSION_DENIED，使用同权限的另一账号，原工作表数据不下发
+TC_2108,客户导入拒绝缺少 Excel 数据行,POST,/admin/customers/import/jobs,"{""request_id"": ""${request_id}"", ""file_name"": ""fixture.xlsx"", ""rows"": []}",400,success=false，code=INVALID_REQUEST，提示至少需要一条数据行，后台未登记任务
+TC_2109,客户导入拒绝倒序 Excel 行号,POST,/admin/customers/import/jobs,"{""request_id"": ""${request_id}"", ""file_name"": ""fixture.xlsx"", ""rows"": [{""row_number"": 3, ""legal_name"": ""测试客户甲""}, {""row_number"": 2, ""legal_name"": ""测试客户乙""}]}",400,success=false，code=INVALID_REQUEST，提示 Excel 行号无效或重复，后台未登记任务
+TC_2110,客户导入未完成时不可下载分类结果,GET,/admin/customers/import/jobs/${customer_import_job_id}/result-rows?status=failed,,409,success=false，code=CONFLICT，前置为本人任务仍处理中，提示等待任务结束
+TC_2111,未登录访问接口《删除客户》,DELETE,/admin/customers/${customer_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2112,未登录访问接口《查询可选客户》,GET,/admin/customer-options,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2113,未登录访问接口《查询客户资料保存结果》,GET,/admin/customer-profile-commands/${idempotency_key},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2114,未登录访问接口《查询完整客户资料》,GET,/admin/customer-profiles/${customer_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2115,未登录访问接口《查询客户中心应收汇总》,GET,/admin/customer-profiles/${customer_id}/receivable-summary,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2116,未登录访问接口《查询客户中心合同与销售摘要》,GET,/admin/customer-profiles/${customer_id}/related-summary,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2117,未登录访问接口《查询客户列表》,GET,/admin/customers,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2118,未登录访问接口《查询全部有权客户》,GET,/admin/customers/all-authorized,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2119,未登录访问接口《下载客户导入结果行》,GET,/admin/customers/import/jobs/${customer_import_job_id}/result-rows,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2120,未登录访问接口《查询客户详情》,GET,/admin/customers/${customer_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2121,未登录访问接口《查询客户归属列表》,GET,/admin/customers/${customer_id}/assignments,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2122,未登录访问接口《创建完整客户资料》,POST,/admin/customer-profiles,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2123,未登录访问接口《查看客户敏感字段》,POST,/admin/customer-sensitive-fields/reveal,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2124,未登录访问接口《创建客户》,POST,/admin/customers,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2125,未登录访问接口《提交客户导入任务》,POST,/admin/customers/import/jobs,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2126,未登录访问接口《调整客户归属》,POST,/admin/customers/${customer_id}/assignments,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2127,未登录访问接口《修订完整客户资料》,PUT,/admin/customer-profiles/${customer_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2128,未登录访问接口《更新客户》,PUT,/admin/customers/${customer_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。

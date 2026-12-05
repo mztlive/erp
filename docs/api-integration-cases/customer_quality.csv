@@ -1,0 +1,34 @@
+case_id,title,method,url,payload,expected_status,expected_result
+TC_439,查询历史归属候选,GET,/admin/customer-quality/history/directory?from=2026-01-01&to=2026-12-31,,200,success=true，data 返回指定期间的历史冻结归属候选，人员与组织来自历史订单事实
+TC_440,查询历史归属候选查询缺少from,GET,/admin/customer-quality/history/directory?to=2026-12-31,,400,success=false，code=QUERY_INVALID，提示查询条件格式不正确
+TC_441,查询当前负责客户经营情况,GET,/admin/customer-quality/current?from=2026-01-01&to=2026-12-31&page=1&page_size=20,,200,success=true，data 返回按当前客户负责人归集的分页及范围版本，与当前归属夹具一致
+TC_442,经营质量翻页缺少范围版本,GET,/admin/customer-quality/current?from=2026-01-01&to=2026-12-31&page=2&page_size=20,,400,success=false，code=INVALID_REQUEST，提示从第一页刷新后再翻页
+TC_443,经营质量使用无效页大小,GET,/admin/customer-quality/current?from=2026-01-01&to=2026-12-31&page=1&page_size=10,,400,success=false，code=INVALID_REQUEST，提示每页条数必须为 20、50 或 100
+TC_444,当前客户经营查询拒绝历史负责人筛选,GET,/admin/customer-quality/current?from=2026-01-01&to=2026-12-31&page=1&page_size=20&attribution_user_ids=${history_owner_user_id},,400,success=false，code=QUERY_INVALID
+TC_445,查询当前负责客户经营情况查询参数格式错误,GET,/admin/customer-quality/current?from=2026-01-01&to=2026-12-31&page=invalid&page_size=20,,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_446,查询历史负责订单贡献,GET,/admin/customer-quality/history?from=2026-01-01&to=2026-12-31&page=1&page_size=20,,200,success=true，data 返回按销售单冻结时责任归集的历史贡献，变更现任负责人后历史归属保持一致
+TC_447,经营质量翻页缺少范围版本,GET,/admin/customer-quality/history?from=2026-01-01&to=2026-12-31&page=2&page_size=20,,400,success=false，code=INVALID_REQUEST，提示从第一页刷新后再翻页
+TC_448,经营质量使用无效页大小,GET,/admin/customer-quality/history?from=2026-01-01&to=2026-12-31&page=1&page_size=10,,400,success=false，code=INVALID_REQUEST，提示每页条数必须为 20、50 或 100
+TC_449,查询历史负责订单贡献查询参数格式错误,GET,/admin/customer-quality/history?from=2026-01-01&to=2026-12-31&page=invalid&page_size=20,,400,success=false，code=QUERY_INVALID，提示 page 格式错误
+TC_450,导出当前负责客户经营情况,POST,/admin/customer-quality/current/exports,"{""from"": ""2026-01-01"", ""to"": ""2026-12-31"", ""scope_version"": ""${quality_scope_version}""}",200,success=true，使用当前负责查询返回的 scope_version。data.csvContent 为所选授权范围内完整明细及汇总，data.rowCount 与数据行数一致
+TC_451,导出当前负责客户经营情况缺少from,POST,/admin/customer-quality/current/exports,"{""to"": ""2026-12-31"", ""scope_version"": ""${quality_scope_version}""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 from
+TC_452,导出历史负责订单贡献,POST,/admin/customer-quality/history/exports,"{""from"": ""2026-01-01"", ""to"": ""2026-12-31"", ""scope_version"": ""${quality_scope_version}""}",200,success=true，使用历史贡献查询返回的 scope_version。data.csvContent 包含完整匹配行及冻结归属，data.rowCount 与结果行数一致
+TC_453,历史客户经营导出拒绝当前负责人筛选,POST,/admin/customer-quality/history/exports,"{""from"": ""2026-01-01"", ""to"": ""2026-12-31"", ""scope_version"": ""${quality_scope_version}"", ""owner_user_ids"": ""${owner_user_id}""}",422,success=false，code=REQUEST_FIELD_INVALID
+TC_454,导出历史负责订单贡献缺少from,POST,/admin/customer-quality/history/exports,"{""to"": ""2026-12-31"", ""scope_version"": ""${quality_scope_version}""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 from
+TC_2129,当前客户经营绑定范围版本翻页,GET,/admin/customer-quality/current?from=2026-01-01&to=2026-12-31&page=2&page_size=20&scope_version=${quality_scope_version},,200,success=true，先读取第一页得到 scopeVersion，原条件及授权不变时使用同一版本翻到第二页，返回稳定范围与当前页
+TC_2130,当前客户经营变更授权后继续翻页被拒绝,GET,/admin/customer-quality/current?from=2026-01-01&to=2026-12-31&page=2&page_size=20&scope_version=${old_quality_scope_version},,409,预置首次查询后调整调用人数据授权。success=false，code=DATA_SCOPE_CHANGED，必须刷新首页
+TC_2131,当前客户经营拒绝反向日期区间,GET,/admin/customer-quality/current?from=2026-12-31&to=2026-01-01&page=1&page_size=20,,400,success=false，code=INVALID_REQUEST，提示开始和结束日期范围错误
+TC_2132,当前客户经营拒绝不支持的排序列,GET,/admin/customer-quality/current?from=2026-01-01&to=2026-12-31&page=1&page_size=20&sort=unsupported:asc,,400,success=false，code=INVALID_REQUEST，提示排序方式不支持
+TC_2133,当前客户经营查询无结果区域,GET,/admin/customer-quality/current?from=2026-01-01&to=2026-12-31&page=1&page_size=20&q=${unmatched_customer_keyword},,200,success=true，使用无匹配的搜索词，data.rows.items=[]、data.rows.total=0，空原因和汇总字段完整
+TC_2134,历史贡献绑定范围版本翻页,GET,/admin/customer-quality/history?from=2026-01-01&to=2026-12-31&page=2&page_size=20&scope_version=${quality_scope_version},,200,success=true，先读取第一页得到 scopeVersion，原条件及授权不变时使用同一版本翻到第二页，返回稳定范围与当前页
+TC_2135,历史贡献变更授权后继续翻页被拒绝,GET,/admin/customer-quality/history?from=2026-01-01&to=2026-12-31&page=2&page_size=20&scope_version=${old_quality_scope_version},,409,预置首次查询后调整调用人数据授权。success=false，code=DATA_SCOPE_CHANGED，必须刷新首页
+TC_2136,历史贡献拒绝反向日期区间,GET,/admin/customer-quality/history?from=2026-12-31&to=2026-01-01&page=1&page_size=20,,400,success=false，code=INVALID_REQUEST，提示开始和结束日期范围错误
+TC_2137,历史贡献拒绝不支持的排序列,GET,/admin/customer-quality/history?from=2026-01-01&to=2026-12-31&page=1&page_size=20&sort=unsupported:asc,,400,success=false，code=INVALID_REQUEST，提示排序方式不支持
+TC_2138,历史贡献查询无结果区域,GET,/admin/customer-quality/history?from=2026-01-01&to=2026-12-31&page=1&page_size=20&q=${unmatched_customer_keyword},,200,success=true，使用无匹配的搜索词，data.rows.items=[]、data.rows.total=0，空原因和汇总字段完整
+TC_2139,在册客户暂无订单时保留零指标,GET,/admin/customer-quality/current?from=2026-01-01&to=2026-12-31&page=1&page_size=20&customer_id=${active_customer_without_sales_id},,200,success=true，查询当前范围内无订单的指定客户，data.rows.total=1，行与 totals 的 orderCount=0，grossTotal=0.00
+TC_2140,历史目录没有符合期段的归属,GET,/admin/customer-quality/history/directory?from=2026-01-01&to=2026-12-31&customer_id=${active_customer_without_sales_id},,200,success=true，data.attributionUserOptions 与 data.attributionOrgOptions 为空，data.emptyReason=no_data
+TC_2141,未登录访问接口《查询当前负责客户经营情况》,GET,/admin/customer-quality/current,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2142,未登录访问接口《查询历史负责订单贡献》,GET,/admin/customer-quality/history,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2143,未登录访问接口《查询历史归属候选》,GET,/admin/customer-quality/history/directory,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2144,未登录访问接口《导出当前负责客户经营情况》,POST,/admin/customer-quality/current/exports,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2145,未登录访问接口《导出历史负责订单贡献》,POST,/admin/customer-quality/history/exports,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。

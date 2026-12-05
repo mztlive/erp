@@ -1,0 +1,57 @@
+case_id,title,method,url,payload,expected_status,expected_result
+TC_467,按类型和单据编号筛选登记列表,GET,/admin/business-documents?document_type=sales_order&document_no=IT-SO-${run_id}&page=1&page_size=10&sort_by=created_at&sort_dir=asc,,200,success=true，data.items 包含已登记且匹配的销售单，返回分页信息
+TC_468,按未开放字段排序单据登记列表,GET,/admin/business-documents?sort_by=document_no,,400,success=false，code=INVALID_REQUEST，提示排序字段无效
+TC_469,登记业务单据,POST,/admin/business-documents,"{""id"": ""${document_id}"", ""document_type"": ""sales_order"", ""document_no"": ""IT-SO-${run_id}""}",200,success=true，data.id、document_type、document_no 与请求相符，返回 version 和 created_at
+TC_470,使用相同标识和编号重复登记同一单据,POST,/admin/business-documents,"{""id"": ""${document_id}"", ""document_type"": ""sales_order"", ""document_no"": ""IT-SO-${run_id}""}",200,success=true，前置已登记同 ID、类型和编号，返回原记录，列表中仅一条
+TC_471,登记单据时填写纯空格编号,POST,/admin/business-documents,"{""id"": ""${document_id}"", ""document_type"": ""sales_order"", ""document_no"": ""  ""}",400,success=false，code=INVALID_REQUEST，fieldErrors.document_no 提示单据编号不能为空
+TC_472,用不存在的外部身份映射登记单据,POST,/admin/business-documents,"{""id"": ""${document_id}"", ""document_type"": ""sales_order"", ""document_no"": ""IT-SO-${run_id}"", ""external_identity_map_id"": ""${missing_external_identity_map_id}""}",404,success=false，code=NOT_FOUND，外部身份映射不存在
+TC_473,查询已登记业务单据详情,GET,/admin/business-documents/${document_id},,200,success=true，data.id 匹配路径，单据类型和编号与登记值相符
+TC_474,查询不存在的业务单据详情,GET,/admin/business-documents/${missing_document_id},,404,success=false，code=NOT_FOUND，单据注册不存在
+TC_475,按单据与动作类型筛选流程动作,GET,/admin/workflow-actions?document_id=${document_id}&action_type=submit&page=1&page_size=10,,200,success=true，data.items 仅含该单据的提交动作，返回分页信息
+TC_476,流程动作列表传入未知动作类型,GET,/admin/workflow-actions?action_type=unknown,,400,success=false，code=QUERY_INVALID，查询条件格式不正确
+TC_477,为已登记单据追加流程动作,POST,/admin/workflow-actions,"{""document_id"": ""${document_id}"", ""action_type"": ""submit"", ""from_status"": ""DRAFT"", ""to_status"": ""SUBMITTED"", ""comment"": ""集成测试提交记录""}",200,success=true，data 返回单据、动作、前后状态和备注，actor_id 与认证操作者一致
+TC_478,为未登记单据追加流程动作,POST,/admin/workflow-actions,"{""document_id"": ""${missing_document_id}"", ""action_type"": ""submit"", ""from_status"": ""DRAFT"", ""to_status"": ""SUBMITTED"", ""comment"": ""集成测试提交记录""}",404,success=false，code=NOT_FOUND，目标单据未登记，流程动作未创建
+TC_479,查询单据出向与入向关系,GET,/admin/documents/${document_id}/relations,,200,success=true，data 数组包含该单据两种方向的关联且保留类型和方向
+TC_480,查询无关联记录的单据,GET,/admin/documents/${unrelated_document_id}/relations,,200,success=true，data=[]
+TC_481,登记两张已登记单据之间的变更关系,POST,/admin/document-relations,"{""from_document_id"": ""${change_document_id}"", ""to_document_id"": ""${document_id}"", ""relation_type"": ""CHANGES""}",200,success=true，data 返回关系 ID、from_document_id、to_document_id 和 relation_type=CHANGES
+TC_482,为同一单据建立自关联,POST,/admin/document-relations,"{""from_document_id"": ""${document_id}"", ""to_document_id"": ""${document_id}"", ""relation_type"": ""CHANGES""}",422,success=false，code=BUSINESS_RULE_BLOCKED，提示单据不能与自己建立关系
+TC_483,关联尚未登记的目标单据,POST,/admin/document-relations,"{""from_document_id"": ""${change_document_id}"", ""to_document_id"": ""${missing_document_id}"", ""relation_type"": ""CHANGES""}",404,success=false，code=NOT_FOUND，目标单据未登记，关系未创建
+TC_484,按用户查询其单据参与记录,GET,/admin/document-participants?user_id=${sales_account_id},,200,success=true，data 数组中 participant_user_id 与查询值一致，保留参与角色和姓名快照
+TC_485,查询单据参与记录缺少用户参数,GET,/admin/document-participants,,400,success=false，code=QUERY_INVALID，user_id 为必填查询参数
+TC_486,登记单据主负责销售参与人,POST,/admin/document-participants,"{""document_id"": ""${document_id}"", ""participant_role"": ""owner_sales"", ""participant_user_id"": ""${sales_account_id}"", ""participant_name"": ""测试销售""}",200,success=true，data 返回单据、owner_sales、参与人 ID 和姓名快照，recorded_by 等于认证操作者 ID
+TC_487,登记单据参与人名称为空,POST,/admin/document-participants,"{""document_id"": ""${document_id}"", ""participant_role"": ""owner_sales"", ""participant_user_id"": ""${sales_account_id}"", ""participant_name"": """"}",400,success=false，code=INVALID_REQUEST，fieldErrors.participant_name 提示不能为空
+TC_2157,单据编号模糊查询忽略大小写,GET,/admin/business-documents?document_no=it-so-${run_id}&sort_dir=desc,,200,success=true，前置已登记包含 IT-SO- 测试编号的单据，匹配条目可见
+TC_2158,单据登记列表拒绝过大分页,GET,/admin/business-documents?page_size=101,,400,success=false，code=INVALID_REQUEST，fieldErrors.page_size 返回允许范围
+TC_2159,单据列表不接受未知单据类型,GET,/admin/business-documents?document_type=unknown,,400,success=false，code=QUERY_INVALID，document_type 无法解析
+TC_2160,省略单据标识由服务生成,POST,/admin/business-documents,"{""document_type"": ""sales_order"", ""document_no"": ""IT-AUTO-${run_id}""}",200,success=true，data.id 非空，提供的类型与编号被登记
+TC_2161,登记单据引用已存在的外部身份映射,POST,/admin/business-documents,"{""id"": ""${document_id}"", ""document_type"": ""sales_order"", ""document_no"": ""IT-SO-${run_id}"", ""external_identity_map_id"": ""${external_identity_map_id}""}",200,success=true，映射存在，业务单据登记成功，返回单据 ID
+TC_2162,登记单据标识超过长度上限,POST,/admin/business-documents,"{""id"": ""DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD"", ""document_type"": ""sales_order"", ""document_no"": ""IT-SO-${run_id}""}",400,success=false，code=INVALID_REQUEST，fieldErrors.id 提示编号过长
+TC_2163,同类型与编号用另一个主键重复登记,POST,/admin/business-documents,"{""id"": ""${another_document_id}"", ""document_type"": ""sales_order"", ""document_no"": ""IT-SO-${run_id}""}",409,success=false，code=CONFLICT，前置已存在原类型和编号，唯一约束拒绝重复登记
+TC_2164,流程动作列表拒绝非法排序方向,GET,/admin/workflow-actions?sort_dir=up,,400,success=false，code=INVALID_REQUEST，排序方向只接受 asc 或 desc
+TC_2165,流程动作迁移前状态为空白,POST,/admin/workflow-actions,"{""document_id"": ""${document_id}"", ""action_type"": ""submit"", ""from_status"": ""  "", ""to_status"": ""SUBMITTED"", ""comment"": ""集成测试提交记录""}",400,success=false，code=INVALID_REQUEST，fieldErrors.from_status 提示状态必填，未追加动作
+TC_2166,流程动作状态代码含小写字符,POST,/admin/workflow-actions,"{""document_id"": ""${document_id}"", ""action_type"": ""submit"", ""from_status"": ""DRAFT"", ""to_status"": ""submitted"", ""comment"": ""集成测试提交记录""}",422,success=false，code=BUSINESS_RULE_BLOCKED，状态代码不符合大写字母、数字、下划线格式，未追加动作
+TC_2167,普通动作入口缺少审批运行上下文,POST,/admin/workflow-actions,"{""document_id"": ""${document_id}"", ""action_type"": ""approval_started"", ""from_status"": ""DRAFT"", ""to_status"": ""SUBMITTED"", ""comment"": ""集成测试提交记录""}",422,success=false，code=BUSINESS_RULE_BLOCKED，缺少结构化审批上下文，未追加动作
+TC_2168,普通动作入口缺少审批绑定上下文,POST,/admin/workflow-actions,"{""document_id"": ""${document_id}"", ""action_type"": ""approval_definition_bound"", ""from_status"": ""DRAFT"", ""to_status"": ""SUBMITTED"", ""comment"": ""集成测试提交记录""}",422,success=false，code=BUSINESS_RULE_BLOCKED，缺少结构化定义绑定上下文，未追加动作
+TC_2169,单据关系重复登记同一方向和类型,POST,/admin/document-relations,"{""from_document_id"": ""${change_document_id}"", ""to_document_id"": ""${document_id}"", ""relation_type"": ""CHANGES""}",409,success=false，code=CONFLICT，前置同方向同类型关系已存在，关系数不增加
+TC_2170,单据关系类型传入未登记小写值,POST,/admin/document-relations,"{""from_document_id"": ""${change_document_id}"", ""to_document_id"": ""${document_id}"", ""relation_type"": ""changes""}",422,success=false，code=REQUEST_FIELD_INVALID，relation_type 须使用已登记的大写下划线值
+TC_2171,参与记录查询使用纯空白用户参数,GET,/admin/document-participants?user_id=%20%20,,400,success=false，code=INVALID_REQUEST，提示选择人员
+TC_2172,登记协作销售参与人,POST,/admin/document-participants,"{""document_id"": ""${document_id}"", ""participant_role"": ""co_sales"", ""participant_user_id"": ""${sales_account_id}"", ""participant_name"": ""测试销售""}",200,success=true，data.participant_role=co_sales，记录人来自当前认证身份
+TC_2173,登记参与人引用不存在的业务单据,POST,/admin/document-participants,"{""document_id"": ""${missing_document_id}"", ""participant_role"": ""owner_sales"", ""participant_user_id"": ""${sales_account_id}"", ""participant_name"": ""测试销售""}",404,success=false，code=NOT_FOUND，未写入参与记录
+TC_2174,缺少单据登记列表功能权限,GET,/admin/business-documents,,403,success=false，code=PERMISSION_DENIED，使用正常登录、具备其它平台业务权限的后台账号，缺少 business_document:list，请求被拒绝
+TC_2175,查单据详情时仅有列表权限,GET,/admin/business-documents/${document_id},,403,success=false，code=PERMISSION_DENIED，使用正常登录、具备其它平台业务权限的后台账号，缺少 business_document:detail，请求被拒绝
+TC_2176,缺少单据登记写权限,POST,/admin/business-documents,"{""id"": ""${document_id}"", ""document_type"": ""sales_order"", ""document_no"": ""IT-SO-${run_id}""}",403,success=false，code=PERMISSION_DENIED，使用正常登录、具备其它平台业务权限的后台账号，缺少 business_document:create，未写入单据
+TC_2177,缺少流程动作读取权限,GET,/admin/workflow-actions,,403,success=false，code=PERMISSION_DENIED，使用正常登录、具备其它平台业务权限的后台账号，缺少 workflow_action:list，请求被拒绝
+TC_2178,缺少流程动作追加权限,POST,/admin/workflow-actions,"{""document_id"": ""${document_id}"", ""action_type"": ""submit"", ""from_status"": ""DRAFT"", ""to_status"": ""SUBMITTED"", ""comment"": ""集成测试提交记录""}",403,success=false，code=PERMISSION_DENIED，使用正常登录、具备其它平台业务权限的后台账号，缺少 workflow_action:create，未追加动作
+TC_2179,缺少单据关系读取权限,GET,/admin/documents/${document_id}/relations,,403,success=false，code=PERMISSION_DENIED，使用正常登录、具备其它平台业务权限的后台账号，缺少 document_relation:list，请求被拒绝
+TC_2180,缺少单据关系登记权限,POST,/admin/document-relations,"{""from_document_id"": ""${change_document_id}"", ""to_document_id"": ""${document_id}"", ""relation_type"": ""CHANGES""}",403,success=false，code=PERMISSION_DENIED，使用正常登录、具备其它平台业务权限的后台账号，缺少 document_relation:create，未新增关系
+TC_2181,缺少单据参与记录查询权限,GET,/admin/document-participants?user_id=${sales_account_id},,403,success=false，code=PERMISSION_DENIED，使用正常登录、具备其它平台业务权限的后台账号，缺少 document_participant:list，请求被拒绝
+TC_2182,缺少登记单据参与人的权限,POST,/admin/document-participants,"{""document_id"": ""${document_id}"", ""participant_role"": ""owner_sales"", ""participant_user_id"": ""${sales_account_id}"", ""participant_name"": ""测试销售""}",403,success=false，code=PERMISSION_DENIED，使用正常登录、具备其它平台业务权限的后台账号，缺少 document_participant:create，参与记录未写入
+TC_2183,未登录访问接口《按类型和单据编号筛选登记列表》,GET,/admin/business-documents,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2184,未登录访问接口《查询已登记业务单据详情》,GET,/admin/business-documents/${document_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2185,未登录访问接口《按用户查询其单据参与记录》,GET,/admin/document-participants,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2186,未登录访问接口《查询单据出向与入向关系》,GET,/admin/documents/${document_id}/relations,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2187,未登录访问接口《按单据与动作类型筛选流程动作》,GET,/admin/workflow-actions,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2188,未登录访问接口《登记业务单据》,POST,/admin/business-documents,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2189,未登录访问接口《登记单据主负责销售参与人》,POST,/admin/document-participants,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2190,未登录访问接口《登记两张已登记单据之间的变更关系》,POST,/admin/document-relations,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2191,未登录访问接口《为已登记单据追加流程动作》,POST,/admin/workflow-actions,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。

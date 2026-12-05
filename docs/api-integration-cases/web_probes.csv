@@ -1,0 +1,15 @@
+case_id,title,method,url,payload,expected_status,expected_result
+TC_1521,Web API 存活探针,GET,/health,,200,success=true，status=200，errorMessage=OK，data=null，响应包含 X-Trace-Id
+TC_1522,Web API 追踪号回传,GET,/health,,200,请求头 X-Trace-Id: integration-health-01，响应返回相同追踪号且 success=true
+TC_1523,外部连接器全部配置,GET,/ready,,200,三项外部端口配置就绪时，success=true，retryable=false，data.supplier_api、supplier_reference_registry、supplier_fulfillment 均为 CONFIGURED
+TC_1524,任一必需的外部连接器缺少配置,GET,/ready,,503,仅预置所选端口进入 FailClosed，success=false，code=EXTERNAL_CONNECTOR_NOT_READY，retryable=false，缺少配置的能力为 FAIL_CLOSED
+TC_1525,健康探针拒绝未注册的方法,POST,/health,,405,Allow 头列出允许的方法，包含 GET
+TC_1526,Web API 登录路径的 CORS 预检,OPTIONS,/login,,200,带 Origin: https://test.example、Access-Control-Request-Method: POST 和 Access-Control-Request-Headers: content-type，返回 Access-Control-Allow-Origin: * 并允许请求方法和头
+TC_3380,健康探针支持 HEAD 并省略响应正文,HEAD,/health,,200,使用 Web API 基础地址，响应正文为空，返回 X-Trace-Id
+TC_3381,未传追踪号时生成 UUID,GET,/health,,200,省略 X-Trace-Id，响应 X-Trace-Id 为可解析的 UUID
+TC_3382,超长追踪号由服务重新生成,GET,/health,,200,设置 X-Trace-Id 为 129 个普通 ASCII 字符，响应 X-Trace-Id 为新生成的 UUID
+TC_3383,供应商 API 连接能力单独未配置,GET,/ready,,503,success=false，code=EXTERNAL_CONNECTOR_NOT_READY，supplier_api=FAIL_CLOSED，其余两项为 CONFIGURED
+TC_3384,供应商参考信息注册能力单独未配置,GET,/ready,,503,success=false，code=EXTERNAL_CONNECTOR_NOT_READY，supplier_reference_registry=FAIL_CLOSED，其余两项为 CONFIGURED
+TC_3385,供应商履约连接能力单独未配置,GET,/ready,,503,success=false，code=EXTERNAL_CONNECTOR_NOT_READY，supplier_fulfillment=FAIL_CLOSED，其余两项为 CONFIGURED
+TC_3386,跨域读取可访问追踪响应头,GET,/health,,200,请求加 Origin=https://test.example 和测试 X-Trace-Id。Access-Control-Allow-Origin=*，Access-Control-Expose-Headers 包含 x-trace-id，响应回传追踪号
+TC_3387,未挂载的路由返回 404,GET,/${unregistered_test_route},,404,将路径替换为只含常规字符且未注册的固定测试路径，返回 404

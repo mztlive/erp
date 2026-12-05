@@ -1,0 +1,22 @@
+case_id,title,method,url,payload,expected_status,expected_result
+TC_056,查询已登录账号资料,GET,/account/profile,,200,success=true，data.userid、account、name 对应当前账号。role_ids、workbenches、permissions 与启用角色配置一致。返回 policy_version 和 organization_version
+TC_057,查询无角色的在职账号资料,GET,/account/profile,,200,使用已启用且无角色绑定的管理员 JWT，success=true，data.userid 对应该账号，role_ids、workbenches、permissions 为空数组
+TC_058,查询本人团队审批负责人,GET,/account/approval-leader?kind=team,,200,"预置本人主团队和同一启用角色同时具备审批读取与决定权限的负责人。data.name 和 organization_name 匹配，Cache-Control=private, no-store"
+TC_059,查询本人部门审批负责人,GET,/account/approval-leader?kind=department,,200,"预置本人主团队上级的合格部门负责人。data.name 和 organization_name 匹配部门配置，Cache-Control=private, no-store"
+TC_060,审批负责人查询缺少组织类型,GET,/account/approval-leader,,400,success=false，code=QUERY_INVALID
+TC_061,审批负责人查询组织类型非法,GET,/account/approval-leader?kind=invalid,,400,success=false，code=QUERY_INVALID
+TC_062,团队审批负责人所在角色缺少决定资格,GET,/account/approval-leader?kind=team,,400,预置有读取权限但缺决定权限的在职负责人，success=false，code=INVALID_REQUEST，提示审批负责人缺少审批读取或决定权限
+TC_063,查询完整行政区划,GET,/account/regions,,200,success=true，data 为省市区数组。440000 的 parent_code=null，440305 的 parent_code=440300，各 code 为六位字符串
+TC_1670,账号资料头像去除首尾空白,GET,/account/profile,,200,预置账号 avatar 为两端有空白的模拟地址，data.avatar 等于去空白后的值。另用全空白 avatar 的账号核对 data.avatar=null
+TC_1671,仅启用角色计入工作台配置,GET,/account/profile,,200,当前账号绑定两个职责不同的角色，其中一个已停用。data.workbenches 按启用角色的工作台配置计算，data.userid 对应当前账号
+TC_1672,读取资料时策略更新要求刷新,GET,/account/profile,,409,在记录第一次策略版本后、读取最终版本前提交测试策略变更。success=false，code=DATA_SCOPE_CHANGED，data=null
+TC_1673,本人没有当前主属组织,GET,/account/approval-leader?kind=team,,400,success=false，code=INVALID_REQUEST，data=null，提示尚未设置所属组织
+TC_1674,主属路径的上级组织已停用,GET,/account/approval-leader?kind=team,,400,配置仍有效的主属关系和已停用上级。success=false，code=INVALID_REQUEST，data=null，提示调整所属组织
+TC_1675,团队路径中没有部门节点,GET,/account/approval-leader?kind=department,,400,预置只有团队的有效路径。success=false，code=INVALID_REQUEST，data=null，提示所属路径没有部门
+TC_1676,最近团队负责人还未生效,GET,/account/approval-leader?kind=team,,400,设置团队负责人的 assigned_at 晚于当前测试时间。success=false，code=INVALID_REQUEST，data=null，提示负责人未设置或不满足当前时点
+TC_1677,团队负责人账号已停用,GET,/account/approval-leader?kind=team,,400,团队负责人仍配置但该负责人账号已停用。success=false，code=INVALID_REQUEST，data=null，提示调整负责人
+TC_1678,负责人资格分属两个不同角色,GET,/account/approval-leader?kind=team,,400,负责人账号启用，两个启用角色各自只含审批读取或决定资格。success=false，code=INVALID_REQUEST，data=null，提示配置具有完整资格的角色
+TC_1679,审批负责人请求包含未知查询字段,GET,/account/approval-leader?kind=team&extra=true,,400,success=false，code=QUERY_INVALID，data=null
+TC_1680,行政区划返回完整的父子关系,GET,/account/regions,,200,data 中省级 parent_code=null，其他项 parent_code 均可引用同一响应中的上一级 code，code 无重复
+TC_1681,未登录访问接口《查询本人团队审批负责人》,GET,/account/approval-leader,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1682,未登录访问接口《查询完整行政区划》,GET,/account/regions,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。

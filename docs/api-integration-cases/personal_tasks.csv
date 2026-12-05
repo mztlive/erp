@@ -1,0 +1,35 @@
+case_id,title,method,url,payload,expected_status,expected_result
+TC_766,按页查询本人任务中心,GET,/account/task-center?page=1&page_size=20,,200,"预置不同来源的本人任务及其他账号的任务。data.items 仅含本人任务，page=1，page_size=20，total 匹配。Cache-Control=private, no-store"
+TC_767,仅查询本人活跃任务数量,GET,/account/task-center?active_only=true&counts_only=true,,200,data.items=[]，total 为筛选后活跃任务数，active_count 和 attention_count 按本人全量任务计算
+TC_768,任务中心页码为零,GET,/account/task-center?page=0,,400,success=false，code=INVALID_REQUEST
+TC_769,按来源查询本人后台任务详情,GET,/account/task-center/background_job/${background_job_id},,200,"data.source=background_job，data.id 匹配，进度、状态与持久化任务一致。Cache-Control=private, no-store"
+TC_770,查询不存在的后台任务,GET,/account/task-center/background_job/${missing_background_job_id},,404,success=false，code=NOT_FOUND
+TC_771,任务详情来源枚举无效,GET,/account/task-center/unknown_source/${background_job_id},,400,返回路径参数解析错误，Content-Type 为 text/plain
+TC_772,取消本人待执行任务,POST,/account/background-jobs/${background_job_id}/cancel,"{""version"":1}",200,"预置本人版本 1 的 pending 可取消任务，data.status=cancelled，version 增加且写入取消审计。Cache-Control=private, no-store"
+TC_773,取消任务提交旧版本,POST,/account/background-jobs/${background_job_id}/cancel,"{""version"":1}",409,预置本人可取消任务当前版本 2，success=false，code=CONFLICT，持久化状态未改变
+TC_774,取消任务版本为零,POST,/account/background-jobs/${background_job_id}/cancel,"{""version"":0}",400,success=false，code=INVALID_REQUEST，校验 version
+TC_775,按状态读取本人任务逐项结果,GET,/account/background-jobs/${background_job_id}/items?status=failed&page=1&page_size=20,,200,"预置本人任务有成功与失败结果，data.items 仅含失败行，data.total 为失败行数。Cache-Control=private, no-store"
+TC_776,读取任务逐项结果的页大小越界,GET,/account/background-jobs/${background_job_id}/items?page=1&page_size=101,,400,success=false，code=INVALID_REQUEST
+TC_777,读取不存在的任务逐项结果,GET,/account/background-jobs/${missing_background_job_id}/items?page=1&page_size=20,,404,success=false，code=NOT_FOUND，data=null
+TC_2606,任务中心使用默认分页并按稳定顺序合并,GET,/account/task-center,,200,预置各来源创建时间相同及不同时点的本人任务，data.page=1，page_size=20。排序按 created_at 降序，同一时点按 id 降序
+TC_2607,任务中心页大小达到上限,GET,/account/task-center?page=1&page_size=100,,200,预置 101 条可见任务。data.items 长度为 100，page_size=100，total=101
+TC_2608,任务中心页大小超过上限,GET,/account/task-center?page_size=101,,400,success=false，code=INVALID_REQUEST，data=null
+TC_2609,任务中心任务族枚举错误,GET,/account/task-center?family=invalid,,400,success=false，code=QUERY_INVALID，data=null
+TC_2610,任务中心展示须关注的已结束导出任务,GET,/account/task-center?attention_only=true&family=export,,200,混合预置运行中、完成无需关注和完成需关注任务。列表只含需关注的结束导出任务，active_count 和 attention_count 按本人全量计算
+TC_2611,任务中心请求超过最后一页,GET,/account/task-center?page=99&page_size=20,,200,预置任务少于 20 条。data.items=[]，total 保留匹配总数，page=99
+TC_2612,查询本人合同导入任务详情,GET,/account/task-center/contract_import/${contract_import_id},,200,data.source=contract_import，data.id 对应本人任务，状态和处理结果与原导入记录一致
+TC_2613,查询本人商品采纳批次详情,GET,/account/task-center/catalog_adoption_batch/${catalog_adoption_batch_id},,200,data.source=catalog_adoption_batch，统计由该批次的行结果聚合，提供当前连接对应的任务上下文
+TC_2614,查询本人选品准备任务详情,GET,/account/task-center/sales_selection_prepare/${sales_selection_prepare_id},,200,data.source=sales_selection_prepare，data.id 对应原任务，进度及状态与准备任务一致
+TC_2615,本人任务中心四种来源都限制归属,GET,/account/task-center/${task_source}/${another_owner_task_id},,404,分别使用 background_job、contract_import、catalog_adoption_batch、sales_selection_prepare 及对应非本人记录。success=false，code=NOT_FOUND，data=null
+TC_2616,取消其他账号的待执行任务,POST,/account/background-jobs/${another_owner_task_id}/cancel,"{""version"":1}",404,success=false，code=NOT_FOUND，data=null，以任务原提交人查询，状态仍为 pending
+TC_2617,取消已开始处理的文件导入任务,POST,/account/background-jobs/${background_job_id}/cancel,"{""version"":""${actual_job_version}""}",422,预置当前账号的 DATA_TRANSFER 导入任务已被领取为 running，提交领取后的实际版本。success=false，code=BUSINESS_RULE_BLOCKED，data=null，提示等待处理结果
+TC_2618,取消已完成的普通后台任务,POST,/account/background-jobs/${background_job_id}/cancel,"{""version"":""${actual_job_version}""}",422,以当前版本请求本人的终态 succeeded 任务。success=false，code=BUSINESS_RULE_BLOCKED，data=null，状态仍为 succeeded
+TC_2619,本人后台任务取消缺少必要版本,POST,/account/background-jobs/${background_job_id}/cancel,{},422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors.version 存在
+TC_2620,按未处理状态读取本人后台任务明细,GET,/account/background-jobs/${background_job_id}/items?status=unprocessed&page=1&page_size=20,,200,预置任务有尚无结果和已完成的行。data.items 仅返回未处理行，total 为未处理行数
+TC_2621,本人任务明细的页码为零,GET,/account/background-jobs/${background_job_id}/items?page=0&page_size=20,,400,success=false，code=INVALID_REQUEST，data=null
+TC_2622,后台任务明细缺少必填分页参数,GET,/account/background-jobs/${background_job_id}/items?page=1,,400,success=false，code=QUERY_INVALID
+TC_2623,访问非本人的后台任务明细,GET,/account/background-jobs/${another_owner_task_id}/items?page=1&page_size=20,,404,success=false，code=NOT_FOUND，data=null
+TC_2624,未登录访问接口《按状态读取本人任务逐项结果》,GET,/account/background-jobs/${background_job_id}/items,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2625,未登录访问接口《按页查询本人任务中心》,GET,/account/task-center,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2626,未登录访问接口《按来源查询本人后台任务详情》,GET,/account/task-center/background_job/${background_job_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2627,未登录访问接口《取消本人待执行任务》,POST,/account/background-jobs/${background_job_id}/cancel,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。

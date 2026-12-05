@@ -1,0 +1,38 @@
+case_id,title,method,url,payload,expected_status,expected_result
+TC_064,查询管理员和直接角色绑定,GET,/admin/admins,,200,success=true，data 为数组，目标管理员的 id、account、name、status、role_ids、created_at 与夹具一致，响应无密码或密码哈希
+TC_065,无管理员查询权限拒绝,GET,/admin/admins,,403,success=false，code=PERMISSION_DENIED，使用已登录但缺少 admin:list 的账号，requiredPermission=admin:list
+TC_066,创建管理员并绑定初始角色,POST,/admin/admins,"{""account"": ""${new_admin_account}"", ""password"": ""CasePass-2026"", ""name"": ""集成测试管理员"", ""role_ids"": [""${assignable_role_id}""]}",200,success=true，data=null，按 account 回查存在唯一启用管理员，role_ids 等于所选角色
+TC_067,创建管理员时缺少登录账号,POST,/admin/admins,"{""password"": ""CasePass-2026"", ""name"": ""集成测试管理员"", ""role_ids"": [""${assignable_role_id}""]}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 account
+TC_068,创建管理员时密码少于六字符,POST,/admin/admins,"{""account"": ""${new_admin_account}"", ""password"": ""12345"", ""name"": ""集成测试管理员"", ""role_ids"": [""${assignable_role_id}""]}",400,success=false，code=INVALID_REQUEST，fieldErrors 包含 password，回查无新增账号
+TC_069,创建管理员时角色集合为空,POST,/admin/admins,"{""account"": ""${new_admin_account}"", ""password"": ""CasePass-2026"", ""name"": ""集成测试管理员"", ""role_ids"": []}",400,success=false，code=INVALID_REQUEST，fieldErrors 包含 role_ids，回查无新增账号
+TC_070,创建管理员时账号已被占用,POST,/admin/admins,"{""account"": ""${existing_admin_account}"", ""password"": ""CasePass-2026"", ""name"": ""集成测试管理员"", ""role_ids"": [""${assignable_role_id}""]}",409,success=false，code=CONFLICT，提示登录账号已占用，已有账号及角色绑定不变
+TC_071,修改其他管理员名称和停用状态,PUT,/admin/admins/${managed_admin_id},"{""name"": ""集成测试停用管理员"", ""status"": ""suspended""}",200,success=true，data=null，回查名称和状态已修改，原有角色绑定保留
+TC_072,更新管理员时状态枚举不合法,PUT,/admin/admins/${managed_admin_id},"{""status"": ""disabled""}",422,success=false，code=REQUEST_FIELD_INVALID，fieldErrors 包含 status
+TC_073,更新不存在的管理员,PUT,/admin/admins/${missing_admin_id},"{""name"": ""集成测试管理员""}",404,success=false，code=NOT_FOUND，提示管理员不存在
+TC_074,拒绝停用当前登录管理员,PUT,/admin/admins/${current_admin_id},"{""status"": ""suspended""}",403,success=false，code=PERMISSION_DENIED，登录身份与路径目标相同，提示不能停用当前登录账号，原状态仍为 active
+TC_075,替换管理员完整的角色集合,PUT,/admin/admins/${managed_admin_id}/role,"{""role_ids"": [""${replacement_role_id}""]}",200,success=true，data=null，目标为可管理的普通管理员，回查 role_ids 为新角色集合
+TC_076,替换管理员角色时禁止空集合,PUT,/admin/admins/${managed_admin_id}/role,"{""role_ids"": []}",400,success=false，code=INVALID_REQUEST，fieldErrors 包含 role_ids，原角色绑定保留
+TC_077,替换不存在的管理员角色,PUT,/admin/admins/${missing_admin_id}/role,"{""role_ids"": [""${assignable_role_id}""]}",404,success=false，code=NOT_FOUND，提示管理员不存在
+TC_078,软删除可管理的普通管理员,DELETE,/admin/admins/${managed_admin_id},,200,success=true，data=null，管理员列表不再返回该账号，直接角色绑定已清除
+TC_079,删除不存在的管理员,DELETE,/admin/admins/${missing_admin_id},,404,success=false，code=NOT_FOUND，提示管理员不存在
+TC_1683,管理员列表排除软删除及供应商账号,GET,/admin/admins,,200,success=true，预置启用、停用、归档、软删除的后台账号及供应商账号，列表可见未删除的三种后台状态，软删除后台账号和供应商账号不在列表中
+TC_1684,创建时裁剪账号和名称并合并重复角色,POST,/admin/admins,"{""account"": "" ${new_admin_account} "", ""password"": ""CasePass-2026"", ""name"": ""  集成测试管理员  "", ""role_ids"": [""${assignable_role_id}"", "" ${assignable_role_id} ""]}",200,success=true，预置裁剪前账号不超过32字符，回查账号和名称已裁剪，role_ids 只有单个规范 ID，审计日志有成功的 admin.create
+TC_1685,软删除账号仍占用登录名,POST,/admin/admins,"{""account"": ""${deleted_admin_account}"", ""password"": ""CasePass-2026"", ""name"": ""集成测试管理员"", ""role_ids"": [""${assignable_role_id}""]}",409,success=false，code=CONFLICT，预置已软删除的后台账号，拒绝创建同名账号，已有账号不被恢复
+TC_1686,创建管理员时指定不存在的初始角色,POST,/admin/admins,"{""account"": ""${new_admin_account}"", ""password"": ""CasePass-2026"", ""name"": ""集成测试管理员"", ""role_ids"": [""${missing_role_id}""]}",422,success=false，code=BUSINESS_RULE_BLOCKED，提示角色不存在或已停用，列表及成功审计无新账号记录
+TC_1687,创建管理员时混合使用可分配及停用角色,POST,/admin/admins,"{""account"": ""${new_admin_account}"", ""password"": ""CasePass-2026"", ""name"": ""集成测试管理员"", ""role_ids"": [""${assignable_role_id}"", ""${disabled_role_id}""]}",422,success=false，code=BUSINESS_RULE_BLOCKED，两角色均存在但后一角色停用，整个操作拒绝，无账号或部分角色绑定
+TC_1688,拒绝在普通账号创建中分配受保护角色,POST,/admin/admins,"{""account"": ""${new_admin_account}"", ""password"": ""CasePass-2026"", ""name"": ""集成测试管理员"", ""role_ids"": [""role-root""]}",403,success=false，code=PERMISSION_DENIED，由有创建资格且覆盖全部权限的管理员操作，提示系统内置角色不能普通分配，无新账号
+TC_1689,只有列表权限时不能创建管理员,POST,/admin/admins,"{""account"": ""${new_admin_account}"", ""password"": ""CasePass-2026"", ""name"": ""集成测试管理员"", ""role_ids"": [""${assignable_role_id}""]}",403,success=false，code=PERMISSION_DENIED，使用缺少 admin:create 的有效后台账号，requiredPermission=admin:create，无新账号
+TC_1690,综合更新同时修改管理员姓名密码和角色,PUT,/admin/admins/${managed_admin_id},"{""name"": ""  综合更新名称  "", ""password"": ""AdminReset-2026"", ""role_ids"": [""${replacement_role_id}""]}",200,success=true，目标为可管理的启用普通管理员，名称被裁剪、角色集合被完整替换，新密码可登录，旧密码及已签发 JWT 失效，仅新增一条成功的 admin.update
+TC_1691,恢复启用已停用的管理员,PUT,/admin/admins/${managed_admin_id},"{""status"": ""active""}",200,success=true，预置可管理的停用账号，回查 status=active，使用原密码可取得新 JWT，停用前的旧 JWT 保持失效
+TC_1692,更新管理员密码校验过短输入,PUT,/admin/admins/${managed_admin_id},"{""password"": ""12345""}",400,success=false，code=INVALID_REQUEST，fieldErrors 包含 password，已有密码仍可登录
+TC_1693,有更新入口资格但管理范围未覆盖目标,PUT,/admin/admins/${managed_admin_id},"{""name"": ""受管理范围约束的更新""}",403,success=false，code=PERMISSION_DENIED，操作者有 admin:update 但其有效角色不覆盖目标现有权限，提示不能管理权限范围高于自身的账号或角色，名称不变
+TC_1694,只换角色时拒绝不存在的替换角色并保留原绑定,PUT,/admin/admins/${managed_admin_id}/role,"{""role_ids"": [""${assignable_role_id}"", ""${missing_role_id}""]}",422,success=false，code=BUSINESS_RULE_BLOCKED，提示角色不存在或已停用，原角色集合保持完整
+TC_1695,综合编辑资格独立于单独换角色资格,PUT,/admin/admins/${managed_admin_id},"{""role_ids"": [""${replacement_role_id}""]}",200,success=true，操作者持有 admin:update 且授予范围覆盖目标和替换角色，但没有 admin:update_role，综合编辑成功，回查角色绑定已改变
+TC_1696,仅有综合编辑资格不能调用单独换角色入口,PUT,/admin/admins/${managed_admin_id}/role,"{""role_ids"": [""${replacement_role_id}""]}",403,success=false，code=PERMISSION_DENIED，使用缺少 admin:update_role 的有效后台账号，requiredPermission=admin:update_role，角色绑定不变
+TC_1697,拒绝删除绑定系统角色的管理员,DELETE,/admin/admins/${protected_admin_id},,403,success=false，code=PERMISSION_DENIED，操作者持有删除资格且其权限覆盖目标，目标绑定受保护角色，提示已绑定系统内置角色的账号不支持修改，回查账号与角色仍存在
+TC_1698,管理员删除后旧会话失效且保留成功审计,DELETE,/admin/admins/${managed_admin_id},,200,success=true，先由目标取得 JWT，再由另一可管理账号执行删除，目标 JWT 此后访问账号资料返回401，审计可查到目标 ID 的 admin.delete
+TC_1699,未登录访问接口《软删除可管理的普通管理员》,DELETE,/admin/admins/${managed_admin_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1700,未登录访问接口《查询管理员和直接角色绑定》,GET,/admin/admins,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1701,未登录访问接口《创建管理员并绑定初始角色》,POST,/admin/admins,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1702,未登录访问接口《修改其他管理员名称和停用状态》,PUT,/admin/admins/${managed_admin_id},,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_1703,未登录访问接口《替换管理员完整的角色集合》,PUT,/admin/admins/${managed_admin_id}/role,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。

@@ -1,0 +1,17 @@
+case_id,title,method,url,payload,expected_status,expected_result
+TC_1263,后台普通账号查询结算主体目录,GET,/admin/settlement-parties?q=${company_keyword}&page=1&page_size=10,,200,success=true，以仅通过后台身份认证的账号访问，data 含 items、total、page、page_size、scope_version、as_of，items 只包含公司 id、code、name、status
+TC_1264,携带首屏目录版本查询第二页,GET,/admin/settlement-parties?page=2&page_size=1&scope_version=${settlement_scope_version},,200,success=true，先以相同条件查询第一页并取得 scope_version，目录固定且至少两条，返回第二条，版本保持相同
+TC_1265,后续页缺少结算主体目录版本,GET,/admin/settlement-parties?page=2&page_size=10,,400,success=false，code=INVALID_REQUEST，提示返回第一页刷新列表
+TC_1266,结算主体目录版本过期,GET,/admin/settlement-parties?page=2&page_size=1&scope_version=${stale_settlement_scope_version},,409,success=false，code=DATA_SCOPE_CHANGED，先取得第一页版本后修改匹配公司资料，提示从第一页重新查询
+TC_1267,未认证查询结算主体目录,GET,/admin/settlement-parties,,401,success=false，code=UNAUTHENTICATED，请求不携带后台登录令牌
+TC_1268,回显已启用与已停用的结算主体,GET,"/admin/settlement-parties/selected?ids=${company_id},${disabled_company_id},${missing_company_id}",,200,success=true，data.page_size=100，items 返回两个可读公司（含停用项），忽略不存在的 ID
+TC_1269,回显结算主体缺少必填 ids,GET,/admin/settlement-parties/selected,,400,success=false，code=QUERY_INVALID
+TC_3075,结算目录对无匹配搜索返回空分页,GET,/admin/settlement-parties?q=${missing_company_keyword}&page=1&page_size=10,,200,success=true，data.items=[]、total=0，仍有 scope_version 和 as_of
+TC_3076,同一结算目录版本不能跨不同搜索条件沿用,GET,/admin/settlement-parties?q=${different_company_keyword}&page=1&page_size=10&scope_version=${settlement_scope_version},,409,success=false，code=DATA_SCOPE_CHANGED，先使用另一搜索条件取得版本，目录内容保持不变，提示从第一页重新查询
+TC_3077,结算目录拒绝同时搜索并回显指定身份,GET,/admin/settlement-parties?q=${company_keyword}&ids=${company_id},,400,success=false，code=INVALID_REQUEST，提示清除搜索条件并返回第一页后查看已选项目
+TC_3078,结算目录拒绝过大的分页条数,GET,/admin/settlement-parties?page=1&page_size=101,,400,success=false，code=INVALID_REQUEST，提示每页可显示1至100条
+TC_3079,结算主体回显合并重复身份并忽略非公司主体,GET,"/admin/settlement-parties/selected?ids=${company_id},%20${company_id}%20,${ordinary_party_id},${deleted_company_id}",,200,success=true，预置存续公司、普通主体及软删除公司，data.items 只包含一次存续公司的轻量信息，data.total=1
+TC_3080,结算主体回显拒绝空身份片段,GET,"/admin/settlement-parties/selected?ids=${company_id},",,400,success=false，code=QUERY_INVALID，查询提取拒绝空 ID 分段
+TC_3081,结算主体回显拒绝传入列表分页条件,GET,/admin/settlement-parties/selected?ids=${company_id}&page=1,,400,success=false，code=QUERY_INVALID，回显 DTO 只接受 ids，附加分页字段拒绝
+TC_3082,未登录访问接口《后台普通账号查询结算主体目录》,GET,/admin/settlement-parties,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_3083,未登录访问接口《回显已启用与已停用的结算主体》,GET,/admin/settlement-parties/selected,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。

@@ -1,0 +1,24 @@
+case_id,title,method,url,payload,expected_status,expected_result
+TC_455,查询已启用的演示主数据状态,GET,/admin/demo-master-data,,200,success=true，演示开关开启，data.enabled=true，返回 planned、active、removed 各类计数
+TC_456,查询已关闭的演示主数据状态,GET,/admin/demo-master-data,,200,success=true，演示开关关闭，data.enabled=false，仍返回计划和现有计数
+TC_457,从默认游标生成首批演示主数据,POST,/admin/demo-master-data,{},200,success=true，在启用演示功能的隔离库运行，data 返回 next_cursor、total_steps、done 和本批统计
+TC_458,从上次返回的游标继续生成演示数据,POST,/admin/demo-master-data,"{""cursor"": 8}",200,success=true，前置首批返回 next_cursor=8，data 返回后续批次统计，游标继续推进或 done=true
+TC_459,演示功能关闭时生成请求被拒绝,POST,/admin/demo-master-data,"{""cursor"": 0}",403,success=false，code=PERMISSION_DENIED，演示功能关闭，未产生演示数据
+TC_460,生成演示数据时游标为负数,POST,/admin/demo-master-data,"{""cursor"": -1}",422,success=false，code=REQUEST_FIELD_INVALID，cursor 必须为无符号整数
+TC_461,补齐演示数据基础配置,POST,/admin/demo-master-data/foundation,,200,success=true，演示开关开启且具备权限，返回岗位账号、审批流程及责任规则的准备报告
+TC_462,重复补齐已有演示基础配置,POST,/admin/demo-master-data/foundation,,200,success=true，前置已执行补齐，已有账号身份及密码保留，已有默认责任规则不重复创建
+TC_463,演示功能关闭时拒绝补齐基础配置,POST,/admin/demo-master-data/foundation,,403,success=false，code=PERMISSION_DENIED，演示开关关闭，账号和规则未写入
+TC_464,内建超管清空独立临时演示数据库,DELETE,/admin/demo-master-data,,200,success=true，仅在启用演示开关的独立一次性数据库中执行，data.deleted_documents 等于删除文档数，原 admin 仍可登录
+TC_465,关闭演示开关时拒绝清空演示库,DELETE,/admin/demo-master-data,,403,success=false，code=PERMISSION_DENIED，使用独立临时数据库，演示开关关闭，现有文档计数保持不变
+TC_466,普通管理员不能清空已启用的演示库,DELETE,/admin/demo-master-data,,403,success=false，code=PERMISSION_DENIED，使用独立临时数据库，令牌属于非内建超管，现有文档计数保持不变
+TC_2146,重复首批演示清单只跳过已经生成的记录,POST,/admin/demo-master-data,"{""cursor"": 0}",200,success=true，前置已完整应用首批且依赖仍正常，data.created=0、restored=0、skipped 等于首批计划数，业务记录不重复
+TC_2147,超出清单结尾的演示游标返回完成,POST,/admin/demo-master-data,"{""cursor"": 4294967295}",200,success=true，仅在启用演示功能和有效基础配置的隔离库验证，next_cursor=total_steps，done=true，created、restored 和 skipped 均为 0
+TC_2148,演示游标超过无符号32位上限,POST,/admin/demo-master-data,"{""cursor"": 4294967296}",422,success=false，code=REQUEST_FIELD_INVALID，cursor 超出类型上限，未开始生成
+TC_2149,演示基础配置保留已经发布但不匹配的审批流程,POST,/admin/demo-master-data/foundation,,200,success=true，在演示隔离库中预置已发布但偏离规格的流程，approvals_mismatched 增加，预置流程的发布版本未被改变
+TC_2150,无演示状态读取权限不能查看演示统计,GET,/admin/demo-master-data,,403,success=false，code=PERMISSION_DENIED，使用正常登录、具备其它平台业务权限的后台账号，缺少 demo_master_data:read，请求被拒绝
+TC_2151,有演示读取权限但不能生成演示数据,POST,/admin/demo-master-data,"{""cursor"": 0}",403,success=false，code=PERMISSION_DENIED，使用正常登录、具备其它平台业务权限的后台账号，缺少 demo_master_data:apply，在启用演示的隔离库中断言未生成数据
+TC_2152,有演示读取权限但不能补齐演示基础配置,POST,/admin/demo-master-data/foundation,,403,success=false，code=PERMISSION_DENIED，使用正常登录、具备其它平台业务权限的后台账号，缺少 demo_master_data:apply，在启用演示的隔离库中断言未写入岗位、审批或责任规则
+TC_2153,未登录访问接口《内建超管清空独立临时演示数据库》,DELETE,/admin/demo-master-data,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2154,未登录访问接口《查询已启用的演示主数据状态》,GET,/admin/demo-master-data,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2155,未登录访问接口《从默认游标生成首批演示主数据》,POST,/admin/demo-master-data,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2156,未登录访问接口《补齐演示数据基础配置》,POST,/admin/demo-master-data/foundation,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。

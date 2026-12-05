@@ -1,0 +1,26 @@
+case_id,title,method,url,payload,expected_status,expected_result
+TC_676,首屏仅返回本人消息,GET,/account/notifications,,200,预置本人和另一账号各有消息，data.items 仅含本人消息，按 created_at、id 降序，最多 20 条。unread_count 为本人全部未读数
+TC_677,游标翻页保留同秒消息,GET,/account/notifications?before_created_at=${last_created_at}&before_id=${last_notification_id},,200,预置 21 条以上本人消息且页边界有同秒记录，以首页末条构造游标，两页无重复且同秒后续记录仍可读取
+TC_678,收件箱游标只传创建时间,GET,/account/notifications?before_created_at=1,,400,success=false，code=INVALID_REQUEST，提示分页条件无效
+TC_679,没有个人消息时返回空收件箱,GET,/account/notifications,,200,预置无消息的账号，data.items=[]，unread_count=0，has_more=false
+TC_680,单条未读消息标记已读,POST,/account/notifications/${notification_id}/read,,200,success=true，data=null。查询收件箱验证该记录 read_at 非空且未读数减一
+TC_681,重复标记同一条消息,POST,/account/notifications/${notification_id}/read,,200,预置该条本人消息已读，success=true。read_at 与未读总数保持不变
+TC_682,标记不存在的消息,POST,/account/notifications/${missing_notification_id}/read,,404,success=false，code=NOT_FOUND，提示消息不存在
+TC_683,全部标记阅读只作用于当前收件人,POST,/account/notifications/read-all,,200,预置本人 2 条未读、其他账号有未读，data.updated_count=2。本人未读清零，另一账号未读数保持原值
+TC_684,收件箱已无未读消息时全部标记,POST,/account/notifications/read-all,,200,预置本人无未读消息，data.updated_count=0
+TC_685,建立 SSE 并接收首帧与更新,GET,/account/notifications/events,,200,配置可用通知事件源，Content-Type=text/event-stream，X-Accel-Buffering=no。首帧 event=snapshot，data 含 unread_count、todo_count、topics。本人未读发生变化后收到新快照
+TC_686,SSE 会话失效后结束交付,GET,/account/notifications/events,,200,先收到 snapshot，随后令原会话失效。在变更或心跳复验时收到 event=auth 且 data=unavailable，事件流关闭
+TC_2454,收件箱游标只传最后一条 ID,GET,/account/notifications?before_id=${last_notification_id},,400,success=false，code=INVALID_REQUEST，data=null
+TC_2455,收件箱游标时间为负数,GET,/account/notifications?before_created_at=-1&before_id=${last_notification_id},,400,success=false，code=INVALID_REQUEST，data=null
+TC_2456,收件箱游标时间格式错误,GET,/account/notifications?before_created_at=invalid&before_id=${last_notification_id},,400,success=false，code=QUERY_INVALID
+TC_2457,收件箱恰有 20 条记录,GET,/account/notifications,,200,预置当前账号恰好 20 条未删除消息。data.items 长度为 20，has_more=false，unread_count 为本人未读总数
+TC_2458,已读状态只归属于消息的收件人,POST,/account/notifications/${another_recipient_notification_id}/read,,404,使用另一有效账号发起。success=false，code=NOT_FOUND，data=null，原收件人随后查询的 read_at 仍为空
+TC_2459,消息查询存储故障,GET,/account/notifications,,500,通知仓储替身报告读取失败。success=false，code=INTERNAL_ERROR，retryable=true，data=null
+TC_2460,SSE 仅任务中心刷新时推送 refresh 帧,GET,/account/notifications/events,,200,首帧后仅发布当前测试账号可接收的 jobs 变化。后续 event=refresh，data.topics 包含 jobs，客户端继续保持连接
+TC_2461,SSE 推送按收件人隔离,GET,/account/notifications/events,,200,订阅两个不同账号，单独为其中一位发布收件箱变化。仅该账号收到对应 snapshot，其 unread_count 更新
+TC_2462,SSE 空闲时保活并按会话寿命关闭,GET,/account/notifications/events,,200,使用可控时钟和有效会话，首帧后不发布业务变化。15 秒会话复验通过后收到 heartbeat 注释，约 60 秒时流结束
+TC_2463,通知流依赖停用时返回错误事件,GET,/account/notifications/events,,200,有效 JWT 已通过中间件，通知事件源从可用变为不可用。下一次复验发送 event=error 和 data=unavailable 后关闭
+TC_2464,未登录访问接口《首屏仅返回本人消息》,GET,/account/notifications,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2465,未登录访问接口《建立 SSE 并接收首帧与更新》,GET,/account/notifications/events,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2466,未登录访问接口《全部标记阅读只作用于当前收件人》,POST,/account/notifications/read-all,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
+TC_2467,未登录访问接口《单条未读消息标记已读》,POST,/account/notifications/${notification_id}/read,,401,省略 Authorization 和正文。success=false，code=UNAUTHENTICATED，errorMessage=登录状态已失效，请重新登录，retryable=false，data=null。
