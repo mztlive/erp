@@ -1,12 +1,14 @@
 case_id,title,method,url,payload,expected_status,expected_result
-TC_1527,分页查询本人开放待办,GET,/admin/work-items?scope=mine&page=1&page_size=10,,200,success=true，status=200，仅包含本人开放任务，响应有 queue_context_id、scope_version，任务责任类型为 PERSONAL_APPROVAL 或 PERSONAL_BUSINESS_TASK
+TC_1527,来源销售单不可读时本人待办仍包含已分配任务,GET,/admin/work-items?scope=mine&page=1&page_size=10,,200,仅预置一条关联销售单、未删除且分配给本人的 OPEN 业务任务。账号具备 work_item:list，其工作项数据范围覆盖本人；没有来源销售单读取权限。data.total=1，data.items 仅有该任务，ID 与夹具相同，responsibility_kind=PERSONAL_BUSINESS_TASK；返回 queue_context_id 和 scope_version。
+TC_3490,来源可读但工作项范围不覆盖本人时列表为空,GET,/admin/work-items?scope=mine&page=1&page_size=10,,200,仅预置一条分配给本人的 OPEN 业务任务，未删除。账号具备 work_item:list，但该动作的范围只覆盖其他部门；任务及本人均在范围外。账号另外获准读取任务来源销售单，先以本人 GET /admin/sales-orders/${sales_order_id} 确认为 200。查询待办返回 data.items=[]、data.total=0。
 TC_1528,工作项列表按相同队列上下文续页,GET,/admin/work-items?scope=mine&page=2&page_size=10&queue_context_id=${queue_context_id}&scope_version=${scope_version},,200,success=true，status=200，前置为使用同查询第一页令牌，返回第 2 页且不重复上一页任务
 TC_1529,待办分页缺少范围版本时要求刷新,GET,/admin/work-items?scope=mine&page=2&page_size=10,,409,code=DATA_SCOPE_CHANGED，提示从第一页刷新
 TC_1530,未提供必填责任范围时拒绝待办查询,GET,/admin/work-items?page=1,,400,code=QUERY_INVALID
 TC_1531,本人开放队列拒绝关闭状态筛选,GET,/admin/work-items?scope=mine&status=CLOSED,,400,code=INVALID_REQUEST，提示状态与责任范围不匹配
 TC_1532,按仓库筛选个人履约队列,GET,/admin/work-items/fulfillment-queue?warehouse_id=${warehouse_id}&page=1&page_size=10,,200,success=true，status=200，返回本人当前开放、匹配仓库的履约作业，含 total、metrics、visible_types、scope_version
 TC_1533,履约队列拒绝超出范围的每页条数,GET,/admin/work-items/fulfillment-queue?page_size=101,,400,code=INVALID_REQUEST，fieldErrors.page_size 非空
-TC_1534,按待办列表授权口径统计个人任务,GET,/admin/work-items/stats?scope=mine&timezone=Asia%2FShanghai,,200,success=true，status=200，同一静态数据夹具下 data.total 对应本人待办总数，返回 assigned、due_today、overdue、family_counts 和 as_of
+TC_1534,来源销售单不可读时统计仍计入本人任务,GET,/admin/work-items/stats?scope=mine&timezone=Asia%2FShanghai,,200,仅预置一条关联销售单、未删除且分配给本人的 OPEN 业务任务。账号具备 work_item:list，其工作项数据范围覆盖本人；没有来源销售单读取权限。data.total=1，data.assigned=1，返回 due_today、overdue、family_counts 和 as_of。同一会话查询 GET /admin/work-items?scope=mine 时仅有该任务。
+TC_3491,来源可读但工作项范围不覆盖本人时统计为零,GET,/admin/work-items/stats?scope=mine&timezone=Asia%2FShanghai,,200,仅预置一条分配给本人的 OPEN 业务任务，未删除。账号具备 work_item:list，但该动作的范围只覆盖其他部门；任务及本人均在范围外。该账号读取来源销售单详情为 200。data.total=0，data.assigned=0，同一会话查询 GET /admin/work-items?scope=mine 得空页。
 TC_1535,工作项统计拒绝分页字段,GET,/admin/work-items/stats?scope=mine&page=2,,400,code=QUERY_INVALID
 TC_1536,查看本人工作项详情,GET,/admin/work-items/${work_item_id},,200,success=true，status=200，data.id 与任务匹配，返回字符串 task_version 和 responsibility_kind
 TC_1537,工作项详情中的审批责任类型为个人审批,GET,/admin/work-items/${approval_work_item_id},,200,success=true，status=200，前置为当前账号可查看单据审批任务，data.responsibility_kind=PERSONAL_APPROVAL
