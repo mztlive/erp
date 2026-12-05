@@ -957,6 +957,12 @@
         "crates/testing/test-support"
       ]
     },
+    "erp-it": {
+      "layer": "testing",
+      "paths": [
+        "tests/integration"
+      ]
+    },
     "erp-app": {
       "layer": "application",
       "paths": [

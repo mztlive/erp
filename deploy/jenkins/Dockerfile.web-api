@@ -47,6 +47,10 @@ COPY application ./application
 COPY config ./config
 COPY crates ./crates
 
+# Cargo resolves the integration dev-dependency in the locked workspace.
+COPY tests/integration/Cargo.toml ./tests/integration/Cargo.toml
+COPY tests/integration/src/lib.rs ./tests/integration/src/lib.rs
+
 # bin/http/build.rs writes frontend audit and permission catalogs beside /app.
 RUN mkdir -p /erp-client/lib
 

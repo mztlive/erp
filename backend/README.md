@@ -25,6 +25,7 @@ Build ERP HTTP, worker and CLI entrypoints from domain crates, named processes, 
 - `crates/platform/` – Shared technical libraries (`bpm`, `aliyun-ocr`, `id-generator`, `storage`, `entity-*`).
 - `crates/adapters/` – Concrete external protocol and contract recognition adapters.
 - `crates/testing/` – Shared test support, restricted to permitted dev-dependencies.
+- `tests/integration/` – Rust API integration cases, fixtures, launcher, and test driver. Cargo builds the launcher and driver for test runs.
 - `crates/orchestration/` – Business-specific cross-domain coordination; retired `erp-processes` must not be restored.
 - `config.toml.example` – Minimal local configuration template.
 
@@ -88,7 +89,7 @@ Build ERP HTTP, worker and CLI entrypoints from domain crates, named processes, 
 - Build with `cargo build --locked`. Use `cargo build --locked --profile debugging` for source-level debugging.
 - Build release artifacts with `cargo build --locked --release`. The release profile uses LLVM optimization level 1 by default and retains level 3 for the listed authentication, BSON, Serde, and Tokio packages.
 - Format and lint: `cargo fmt --all` and `cargo clippy --workspace --all-targets --all-features`.
-- Tests: `env -u ERP_TEST_MONGO_URI cargo test --workspace --lib --locked`. Preserve existing ignored tests; do not run historical `tests/`, `--test`, `--include-ignored`, MongoDB or external-service tests.
+- Library tests use `env -u ERP_TEST_MONGO_URI cargo test --workspace --lib --locked`. The [Rust API integration pilot](tests/integration/README.md) manages its own local MongoDB fixture. Historical integration targets and ignored acceptance routines remain outside the validation entry points.
 - Boundaries: run `./scripts/check-bpm-boundaries.sh`, `./scripts/check-domain-boundaries.sh` and `./scripts/check-permissions-drift.sh`. Legacy crate sources, manifests, and dependency edges must remain absent.
 - Containers: follow the [local Compose instructions](DEPLOY.md#本地-compose) to build and run the Web API locally.
   Deploy test and production through [Jenkins and Helm](../deploy/jenkins/README.md).
