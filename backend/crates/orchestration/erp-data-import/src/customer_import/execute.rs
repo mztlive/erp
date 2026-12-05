@@ -173,7 +173,7 @@ impl CustomerImportProcess {
                     };
                     profile.require_create(&actor, executor).await.map_err(|error| match error {
                         ProfileError::ValidationError(message) => Error::Forbidden(message),
-                        other => other.into(),
+                        other => other,
                     })?;
                     let committed = store_result(&db, current, item, Err(message), executor).await?;
                     Ok(Some(committed))
@@ -198,7 +198,7 @@ impl RowError {
                 issues.fields().values().cloned().collect::<Vec<_>>().join("；")
             },
             ProfileError::Logic(error) => error.to_string(),
-            other => return Self::Retry(other.into()),
+            other => return Self::Retry(other),
         };
         Self::Rejected(message)
     }
@@ -227,9 +227,7 @@ async fn check_optional_fields(
         (request.contacts.is_some(), party::CONTACT_CREATE, CONTACT_CREATE_DENIED),
         (request.addresses.is_some(), party::ADDRESS_CREATE, ADDRESS_CREATE_DENIED),
     ] {
-        if present
-            && !authorization.has_permission(actor, &permission, executor).await.map_err(Error::from)?
-        {
+        if present && !authorization.has_permission(actor, &permission, executor).await? {
             return Err(RowError::Rejected(message.into()));
         }
     }

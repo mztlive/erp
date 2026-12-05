@@ -22,7 +22,7 @@
 
 ### 装配合同
 
-[导入装配 `contract_import_process`](../../../application/import/src/lib.rs) 在构造流程时读取一次 `SafeConfig` 快照。`[aliyun_ocr]` 提供签名凭据和 `pdftoppm` 路径，`[contract_ai]` 提供供应商标识、API 前缀、密钥、模型、超时和输出 token 上限；应用分别以 `Arc<dyn ContractOcr>`、`Arc<dyn ContractExtractor>` 注入 [`RecognitionProviders`](../../orchestration/erp-data-import/src/contract_import/pipeline.rs)。构造不发请求，已启动的识别沿用该快照。缺少哪一节，就保留对应的未配置实现；执行到该阶段时返回 `OCR_NOT_CONFIGURED` 或 `AI_NOT_CONFIGURED`，不返回模拟结果，也不回退到其他供应商。
+[合同导入装配 `contract_import_process`](../../../bin/http/commerce/src/contract/mod.rs) 在构造流程时读取一次 `SafeConfig` 快照。`[aliyun_ocr]` 提供签名凭据和 `pdftoppm` 路径，`[contract_ai]` 提供供应商标识、API 前缀、密钥、模型、超时和输出 token 上限；应用分别以 `Arc<dyn ContractOcr>`、`Arc<dyn ContractExtractor>` 注入 [`RecognitionProviders`](../../orchestration/erp-data-import/src/contract_import/pipeline.rs)。构造不发请求，已启动的识别沿用该快照。缺少哪一节，就保留对应的未配置实现；执行到该阶段时返回 `OCR_NOT_CONFIGURED` 或 `AI_NOT_CONFIGURED`，不返回模拟结果，也不回退到其他供应商。
 
 配置来源见[配置入口](../../../config/README.md)，键名和默认值见[配置示例](../../../config.toml.example)。运行环境须提供 Poppler 的 `pdftoppm` 和中文字体；可使用默认的 `pdftoppm` 或配置可执行文件路径，不能由上传请求指定。AI 网关须兼容 OpenAI Responses 的严格工具调用，`base_url` 填 API 前缀，不含 `/responses` 或 `/chat/completions`。
 

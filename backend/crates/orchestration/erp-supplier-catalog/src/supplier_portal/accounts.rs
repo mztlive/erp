@@ -176,7 +176,7 @@ impl SupplierPortalProcess {
             &payload,
             move |this, actor, executor| {
                 Box::pin(async move {
-                    Ok(PortalIdentityService::new(this.db).account_create(prepared, &actor, executor).await?)
+                    PortalIdentityService::new(this.db).account_create(prepared, &actor, executor).await
                 })
             },
         )
@@ -214,9 +214,9 @@ impl SupplierPortalProcess {
             },
             move |this, actor, executor| {
                 Box::pin(async move {
-                    Ok(PortalIdentityService::new(this.db)
+                    PortalIdentityService::new(this.db)
                         .account_update(&account_id, params, &actor, executor)
-                        .await?)
+                        .await
                 })
             },
         )

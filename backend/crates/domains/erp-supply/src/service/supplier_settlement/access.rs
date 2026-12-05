@@ -49,11 +49,7 @@ impl SettlementAccess {
         permission: &Permission,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(self
-            .authorization()?
-            .service
-            .require(actor, permission, AccessTarget::Operation, executor)
-            .await?)
+        self.authorization()?.service.require(actor, permission, AccessTarget::Operation, executor).await
     }
 
     /// 在调用方事务内证明资源动作并映射结算责任条件。
@@ -67,7 +63,7 @@ impl SettlementAccess {
         permission: &Permission,
         executor: &mut dyn Executor,
     ) -> Result<CompiledScope> {
-        Ok(self.authorization()?.resolve(actor, permission, executor).await?)
+        self.authorization()?.resolve(actor, permission, executor).await
     }
 
     /// 在调用方事务内重验结算对象资格。
@@ -97,8 +93,7 @@ impl SettlementAccess {
         statement: &SupplierSettlementStatement,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(self
-            .authorization()?
+        self.authorization()?
             .service
             .require(
                 actor,
@@ -115,7 +110,7 @@ impl SettlementAccess {
                 },
                 executor,
             )
-            .await?)
+            .await
     }
 
     /// 在原执行器核验具体结算命令的功能权限及实际责任人。
@@ -128,11 +123,10 @@ impl SettlementAccess {
         id: &str,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(self
-            .authorization()?
+        self.authorization()?
             .service
             .require(actor, &action.permission(), AccessTarget::record(id)?, executor)
-            .await?)
+            .await
     }
 
     /// 为详情动作读取同一对象的完整 identity 资格。
@@ -207,8 +201,8 @@ impl SettlementAccess {
         include_descendants: bool,
         executor: &mut dyn Executor,
     ) -> Result<std::collections::BTreeSet<String>> {
-        Ok(OrganizationDirectoryService::new(self.db.clone())
+        OrganizationDirectoryService::new(self.db.clone())
             .expand_org_units(org_unit_ids, include_descendants, executor)
-            .await?)
+            .await
     }
 }

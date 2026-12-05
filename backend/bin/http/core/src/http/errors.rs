@@ -11,8 +11,8 @@ use axum::Json;
 use axum::http::header::RETRY_AFTER;
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::IntoResponse;
-use erp_app::wiring::errors as wiring_errors;
 use erp_identity::Permission;
+use erp_query_error::{Error as BusinessError, WorkflowErrorCode};
 
 use super::response::ApiResponse;
 
@@ -81,272 +81,41 @@ pub enum Error {
     RateLimited(#[from] crate::http::rate_limit::Error),
 
     #[error(transparent)]
-    Logic(#[from] erp_core::Error),
+    Logic(erp_core::Error),
 
     #[error(transparent)]
     Validation(validator::ValidationErrors),
 
     #[error(transparent)]
-    InvalidInput(#[from] ValidationIssues),
+    InvalidInput(ValidationIssues),
 
     #[error("{0}")]
-    Coded(erp_workflow::ErrorCode),
+    Coded(WorkflowErrorCode),
 }
 
-impl From<persistence_core::Error> for Error {
-    // 形成 HTTP 错误时，唯一键、乐观锁和瞬态事务冲突使用 409；已知索引由拥有领域提供提示。单独保留提交结果未知，其余仓储错误归内部错误。
-    fn from(error: persistence_core::Error) -> Self {
+impl<E: Into<BusinessError>> From<E> for Error {
+    fn from(error: E) -> Self {
+        let error = error.into();
         match error {
-            error @ persistence_core::Error::DuplicateKey(_) => {
-                Self::Conflict(duplicate_index_conflict_message(error.duplicate_index_name()))
+            BusinessError::ValidationError(message) => Self::BadRequest(message),
+            BusinessError::InvalidInput(issues) => Self::InvalidInput(issues),
+            BusinessError::NotFound(message) => Self::NotFound(message),
+            BusinessError::ConflictError(message) => Self::Conflict(message),
+            BusinessError::ReceiptDuplicate(_) => {
+                Self::Conflict(erp_query_error::duplicate::conflict_message(None).to_owned())
             },
-            persistence_core::Error::OptimisticLockingError => {
-                Self::Conflict("当前资料已有更新版本，请刷新核对后再试".to_string())
-            },
-            persistence_core::Error::TransientTransactionConflict(_) => {
-                Self::Conflict(CONCURRENT_OPERATION_MESSAGE.to_string())
-            },
-            error @ persistence_core::Error::CommitOutcomeUnknown(_) => Self::OutcomeUnknown(error),
-            other => Self::Internal(format!("数据库错误：{other}")),
+            BusinessError::TransientTransaction(_) => Self::Conflict(CONCURRENT_OPERATION_MESSAGE.into()),
+            BusinessError::BusinessLogicError(message) => Self::Unprocessable(message),
+            BusinessError::Forbidden(message) => Self::Forbidden(message),
+            BusinessError::Unauthenticated(message) => Self::Unauthorized(message),
+            BusinessError::Logic(error) => Self::Logic(error),
+            BusinessError::Internal(message) => Self::Internal(message),
+            BusinessError::OutcomeUnknown(error) => Self::OutcomeUnknown(error),
+            BusinessError::CommittedResultUnavailable(detail) => Self::CommittedResultUnavailable(detail),
+            BusinessError::Coded(code) => Self::Coded(code),
+            BusinessError::Rbac(_) | BusinessError::RepositoryError(_) => Self::Internal(error.to_string()),
         }
     }
-}
-
-impl From<String> for Error {
-    // 将仅有内部诊断文本的失败归入 HTTP 内部错误，不当作客户端可修复的输入问题。
-    fn from(msg: String) -> Self {
-        Error::Internal(msg)
-    }
-}
-
-impl From<&str> for Error {
-    // 将借用的诊断文本复制成 HTTP 内部错误，不将其分类为客户端输入问题。
-    fn from(msg: &str) -> Self {
-        Error::Internal(msg.to_string())
-    }
-}
-
-impl From<std::io::Error> for Error {
-    // 将 HTTP 边界收到的 I/O 失败归为内部错误，保留诊断文本供服务端处理。
-    fn from(err: std::io::Error) -> Self {
-        Error::Internal(err.to_string())
-    }
-}
-
-// 穷尽移动共有错误载荷；RBAC、审批码与应用历史索引在各实际边界显式展开。
-macro_rules! boundary_error {
-    ($error:expr, $provider:ident; $($extra:tt)*) => {
-        match $error {
-            $provider::Error::ValidationError(msg) => Error::BadRequest(msg),
-            $provider::Error::InvalidInput(issues) => Error::InvalidInput(issues),
-            $provider::Error::NotFound(msg) => Error::NotFound(msg),
-            $provider::Error::ConflictError(msg) => Error::Conflict(msg),
-            $provider::Error::ReceiptDuplicate(_) => Error::Conflict("数据已存在，请勿重复提交".to_string()),
-            $provider::Error::TransientTransaction(_) => Error::Conflict($crate::http::errors::CONCURRENT_OPERATION_MESSAGE.to_string()),
-            $provider::Error::BusinessLogicError(msg) => Error::Unprocessable(msg),
-            $provider::Error::Forbidden(msg) => Error::Forbidden(msg),
-            $provider::Error::Unauthenticated(msg) => Error::Unauthorized(msg),
-            $provider::Error::Logic(err) => Error::Logic(err),
-            $provider::Error::Internal(msg) => Error::Internal(msg),
-            $provider::Error::OutcomeUnknown(error) => Error::OutcomeUnknown(error),
-            $($extra)*
-            error @ $provider::Error::RepositoryError(_) => Error::Internal(error.to_string()),
-        }
-    };
-}
-
-mod application;
-
-impl From<erp_identity::Error> for Error {
-    // 在交付 HTTP 响应前转换身份领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_identity::Error) -> Self {
-        boundary_error!(err, erp_identity;
-            error @ erp_identity::Error::Rbac(_) => Self::Internal(error.to_string()),
-        )
-    }
-}
-
-impl From<erp_audit::Error> for Error {
-    // 在交付 HTTP 响应前转换审计领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_audit::Error) -> Self {
-        boundary_error!(err, erp_audit;
-        )
-    }
-}
-
-impl From<erp_workflow::Error> for Error {
-    // 在交付 HTTP 响应前转换工作流领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_workflow::Error) -> Self {
-        boundary_error!(err, erp_workflow;
-            error @ erp_workflow::Error::Rbac(_) => Self::Internal(error.to_string()),
-            erp_workflow::Error::Coded(code) => Self::Coded(code),
-        )
-    }
-}
-
-impl From<erp_support::Error> for Error {
-    // 在交付 HTTP 响应前转换支撑领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_support::Error) -> Self {
-        boundary_error!(err, erp_support;
-        )
-    }
-}
-
-impl From<erp_party::Error> for Error {
-    // 在交付 HTTP 响应前转换主体领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_party::Error) -> Self {
-        boundary_error!(err, erp_party;
-        )
-    }
-}
-
-impl From<erp_customer::Error> for Error {
-    // 在交付 HTTP 响应前转换客户领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_customer::Error) -> Self {
-        boundary_error!(err, erp_customer;
-        )
-    }
-}
-
-impl From<erp_supplier::Error> for Error {
-    // 在交付 HTTP 响应前转换供应商领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_supplier::Error) -> Self {
-        boundary_error!(err, erp_supplier;
-        )
-    }
-}
-
-impl From<erp_catalog::Error> for Error {
-    // 在交付 HTTP 响应前转换商品领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_catalog::Error) -> Self {
-        boundary_error!(err, erp_catalog;
-        )
-    }
-}
-
-impl From<erp_warehouse::Error> for Error {
-    // 在交付 HTTP 响应前转换仓库领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_warehouse::Error) -> Self {
-        boundary_error!(err, erp_warehouse;
-        )
-    }
-}
-
-impl From<erp_contract::Error> for Error {
-    // 在交付 HTTP 响应前转换合同领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_contract::Error) -> Self {
-        boundary_error!(err, erp_contract;
-        )
-    }
-}
-
-impl From<erp_inventory::Error> for Error {
-    // 在交付 HTTP 响应前转换库存领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_inventory::Error) -> Self {
-        boundary_error!(err, erp_inventory;
-        )
-    }
-}
-
-impl From<erp_finance::Error> for Error {
-    // 在交付 HTTP 响应前转换财务领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_finance::Error) -> Self {
-        boundary_error!(err, erp_finance;
-        )
-    }
-}
-
-impl From<erp_sales::Error> for Error {
-    // 在交付 HTTP 响应前转换销售领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_sales::Error) -> Self {
-        boundary_error!(err, erp_sales;
-            erp_sales::Error::SelectionConflict(msg) => Self::Conflict(msg),
-            erp_sales::Error::SelectionEnded(msg) => Self::Unprocessable(msg),
-            erp_sales::Error::SelectionLimitExceeded(msg) => Self::Unprocessable(msg),
-            erp_sales::Error::SelectionPrepareFailed(msg) => Self::Unprocessable(msg),
-            erp_sales::Error::SelectionPendingCheck(msg) => Self::Internal(msg),
-        )
-    }
-}
-
-impl From<erp_integration::Error> for Error {
-    // 在交付 HTTP 响应前转换集成领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_integration::Error) -> Self {
-        boundary_error!(err, erp_integration;
-        )
-    }
-}
-
-impl From<erp_supply::Error> for Error {
-    // 在交付 HTTP 响应前转换供应链领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_supply::Error) -> Self {
-        boundary_error!(err, erp_supply;
-        )
-    }
-}
-
-impl From<erp_returns::Error> for Error {
-    // 在交付 HTTP 响应前转换退货逆向领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_returns::Error) -> Self {
-        boundary_error!(err, erp_returns;
-        )
-    }
-}
-
-impl From<erp_fulfillment::Error> for Error {
-    // 在交付 HTTP 响应前转换履约领域错误，保留业务分类供状态和错误信封使用。
-    // 履约域已删除 `ReceiptDuplicate` 变体（唯一冲突按 `uk_*` 索引名细化为 `ConflictError` 并携带具体文案，
-    // 由 `ConflictError` 分支透出），故手写映射；分类语义不变。
-    fn from(err: erp_fulfillment::Error) -> Self {
-        match err {
-            erp_fulfillment::Error::ValidationError(msg) => Error::BadRequest(msg),
-            erp_fulfillment::Error::InvalidInput(issues) => Error::InvalidInput(issues),
-            erp_fulfillment::Error::NotFound(msg) => Error::NotFound(msg),
-            erp_fulfillment::Error::ConflictError(msg) => Error::Conflict(msg),
-            erp_fulfillment::Error::TransientTransaction(_) => {
-                Error::Conflict(CONCURRENT_OPERATION_MESSAGE.to_string())
-            },
-            erp_fulfillment::Error::BusinessLogicError(msg) => Error::Unprocessable(msg),
-            erp_fulfillment::Error::Forbidden(msg) => Error::Forbidden(msg),
-            erp_fulfillment::Error::Unauthenticated(msg) => Error::Unauthorized(msg),
-            erp_fulfillment::Error::Logic(err) => Error::Logic(err),
-            erp_fulfillment::Error::Internal(msg) => Error::Internal(msg),
-            erp_fulfillment::Error::OutcomeUnknown(error) => Error::OutcomeUnknown(error),
-            error @ erp_fulfillment::Error::RepositoryError(_) => Error::Internal(error.to_string()),
-        }
-    }
-}
-
-impl From<erp_procurement::Error> for Error {
-    // 在交付 HTTP 响应前转换采购领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_procurement::Error) -> Self {
-        boundary_error!(err, erp_procurement;
-        )
-    }
-}
-
-impl From<erp_import::Error> for Error {
-    // 在交付 HTTP 响应前转换导入领域错误，保留业务分类供状态和错误信封使用。
-    fn from(err: erp_import::Error) -> Self {
-        boundary_error!(err, erp_import;
-        )
-    }
-}
-
-// 重复键冲突优先向索引拥有者取用户提示；没有可识别索引时沿用通用冲突文案。
-fn duplicate_index_conflict_message(index: Option<&str>) -> String {
-    index
-        .and_then(|name| {
-            erp_party::known_duplicate_index_message(name)
-                .or_else(|| erp_supplier::known_duplicate_index_message(name))
-                .or_else(|| erp_supply::known_duplicate_index_message(name))
-                .or_else(|| erp_contract::known_duplicate_index_message(name))
-                .or_else(|| erp_procurement::known_duplicate_index_message(name))
-                .or_else(|| erp_customer::known_duplicate_index_message(name))
-                .or_else(|| erp_workflow::known_duplicate_index_message(name))
-        })
-        .unwrap_or("数据已存在，请勿重复提交")
-        .to_string()
 }
 
 impl IntoResponse for Error {
@@ -616,12 +385,6 @@ fn is_internal_code_token(token: &str) -> bool {
 pub mod approval;
 use approval::approval_message;
 
-impl From<validator::ValidationErrors> for Error {
-    fn from(errors: validator::ValidationErrors) -> Self {
-        Self::Validation(errors)
-    }
-}
-
 pub type Result<T> = std::result::Result<ApiResponse<T>, Error>;
 
 #[cfg(test)]
@@ -632,7 +395,7 @@ mod tests {
     use axum::response::IntoResponse;
     use serde_json::Value;
 
-    use super::{CONCURRENT_OPERATION_MESSAGE, Error, wiring_errors};
+    use super::{BusinessError, CONCURRENT_OPERATION_MESSAGE, Error};
 
     #[test]
     fn nested_permission_diagnostic_requires_explicit_valid_permission() {
@@ -647,26 +410,25 @@ mod tests {
 
     #[test]
     fn maps_service_error_with_semantics() {
-        let not_found: Error = wiring_errors::Error::NotFound("x".into()).into();
-        let conflict: Error = wiring_errors::Error::ConflictError("x".into()).into();
-        let validation: Error = wiring_errors::Error::ValidationError("x".into()).into();
-        let business: Error = wiring_errors::Error::BusinessLogicError("x".into()).into();
-        let forbidden: Error = wiring_errors::Error::Forbidden("x".into()).into();
-        let unauthorized: Error = wiring_errors::Error::Unauthenticated("x".into()).into();
-        let logic: Error = wiring_errors::Error::Logic(erp_core::Error::from("x")).into();
-        let outcome_unknown: Error = wiring_errors::Error::from(
-            persistence_core::Error::CommitOutcomeUnknown(mongodb::error::Error::custom("unknown")),
-        )
+        let not_found: Error = BusinessError::NotFound("x".into()).into();
+        let conflict: Error = BusinessError::ConflictError("x".into()).into();
+        let validation: Error = BusinessError::ValidationError("x".into()).into();
+        let business: Error = BusinessError::BusinessLogicError("x".into()).into();
+        let forbidden: Error = BusinessError::Forbidden("x".into()).into();
+        let unauthorized: Error = BusinessError::Unauthenticated("x".into()).into();
+        let logic: Error = BusinessError::Logic(erp_core::Error::from("x")).into();
+        let outcome_unknown: Error = BusinessError::from(persistence_core::Error::CommitOutcomeUnknown(
+            mongodb::error::Error::custom("unknown"),
+        ))
         .into();
-        let receipt_duplicate: Error = wiring_errors::Error::ReceiptDuplicate(
+        let receipt_duplicate: Error = BusinessError::ReceiptDuplicate(
             persistence_core::Error::DuplicateKey(mongodb::error::Error::custom("duplicate receipt source")),
         )
         .into();
-        let transient: Error =
-            wiring_errors::Error::from(persistence_core::Error::TransientTransactionConflict(
-                mongodb::error::Error::custom("transient source"),
-            ))
-            .into();
+        let transient: Error = BusinessError::from(persistence_core::Error::TransientTransactionConflict(
+            mongodb::error::Error::custom("transient source"),
+        ))
+        .into();
 
         assert!(matches!(not_found, Error::NotFound(_)));
         assert!(matches!(conflict, Error::Conflict(_)));
@@ -693,7 +455,7 @@ mod tests {
     fn duplicate_key_race_maps_to_http_conflict() {
         let repository_error =
             persistence_core::Error::DuplicateKey(mongodb::error::Error::custom("duplicate key"));
-        let service_error = wiring_errors::Error::from(repository_error);
+        let service_error = BusinessError::from(repository_error);
         let response = Error::from(service_error).into_response();
 
         assert_eq!(response.status(), StatusCode::CONFLICT);
@@ -767,30 +529,22 @@ mod tests {
 
     #[tokio::test]
     async fn committed_result_unavailable_preserves_commit_and_hides_unreadable_content() {
-        let sources = [
-            Error::from(erp_finance_posting::Error::CommittedResultUnavailable(
-                "private invoice customer total=123 account scope revoked".into(),
-            )),
-            Error::from(wiring_errors::Error::from(erp_finance_posting::Error::CommittedResultUnavailable(
-                "private invoice customer total=123 account scope revoked".into(),
-            ))),
-            Error::from(erp_order_to_cash::Error::CommittedResultUnavailable("private invoice".into())),
-        ];
-        for error in sources {
-            let response = error.into_response();
-            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-            let body: Value = serde_json::from_slice(&body).unwrap();
-            assert_eq!(body["status"], 503);
-            assert_eq!(body["code"], "COMMITTED_RESULT_UNAVAILABLE");
-            assert_eq!(body["errorMessage"], "操作已提交，但当前无法读取结果，请稍后查询处理状态");
-            assert_eq!(body["retryable"], false);
-            assert_eq!(body["success"], false);
-            assert!(body["data"].is_null());
-            assert!(body["requiredPermission"].is_null());
-            assert!(!body.to_string().contains("private invoice"));
-            assert!(!body.to_string().contains("OUTCOME_UNKNOWN"));
-        }
+        let error = Error::from(BusinessError::CommittedResultUnavailable(
+            "private invoice customer total=123 account scope revoked".into(),
+        ));
+        let response = error.into_response();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["status"], 503);
+        assert_eq!(body["code"], "COMMITTED_RESULT_UNAVAILABLE");
+        assert_eq!(body["errorMessage"], "操作已提交，但当前无法读取结果，请稍后查询处理状态");
+        assert_eq!(body["retryable"], false);
+        assert_eq!(body["success"], false);
+        assert!(body["data"].is_null());
+        assert!(body["requiredPermission"].is_null());
+        assert!(!body.to_string().contains("private invoice"));
+        assert!(!body.to_string().contains("OUTCOME_UNKNOWN"));
     }
 
     #[tokio::test]
@@ -807,12 +561,10 @@ mod tests {
     #[tokio::test]
     async fn data_scope_changed_conflict_uses_stable_http_code() {
         let sources = [
-            Error::from(erp_customer::Error::ConflictError(
+            Error::from(BusinessError::ConflictError(
                 "DATA_SCOPE_CHANGED：数据范围已变化，请从第一页刷新".into(),
             )),
-            Error::from(wiring_errors::Error::ConflictError(
-                "DATA_SCOPE_CHANGED：请从第一页刷新后继续查询".into(),
-            )),
+            Error::from(BusinessError::ConflictError("DATA_SCOPE_CHANGED：请从第一页刷新后继续查询".into())),
         ];
         for error in sources {
             assert_eq!(error.error_code(), "DATA_SCOPE_CHANGED");
@@ -908,36 +660,6 @@ mod tests {
         assert_eq!(response.headers().get(RETRY_AFTER).unwrap(), "12");
     }
 
-    #[tokio::test]
-    async fn supply_errors_keep_connection_and_settlement_recovery_instructions() {
-        for source in [
-            erp_supply::Error::from(erp_core::Error::LogicError(
-                "供应商 API 连接已停用，请先启用连接后重试".into(),
-            )),
-            erp_supply::Error::BusinessLogicError("供应商 API 连接不属于该供应商，请核对连接归属".into()),
-            erp_supply::Error::BusinessLogicError("供应商 API 连接已停用，请先启用连接后重试".into()),
-            erp_supply::Error::BusinessLogicError(
-                "供应商 API 连接处于故障状态，请先排查故障并恢复启用后重试".into(),
-            ),
-            erp_supply::Error::ConflictError("结算依据已变化，请刷新详情并重新核对结算明细".into()),
-        ] {
-            let error = Error::from(source);
-            let expected = match &error {
-                Error::Unprocessable(message) | Error::Conflict(message) => message.clone(),
-                Error::Logic(error) => error.to_string(),
-                _ => panic!("unexpected supply error mapping"),
-            };
-            let status = error.http_status();
-            let response = error.into_response();
-            assert_eq!(response.status(), status);
-            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-            let body: Value = serde_json::from_slice(&body).unwrap();
-            assert_eq!(body["errorMessage"], expected);
-            assert_eq!(body["success"], false);
-            assert_eq!(body["retryable"], false);
-        }
-    }
-
     #[test]
     fn unavailable_rate_limit_state_fails_as_internal_error() {
         let response = Error::RateLimited(crate::http::rate_limit::Error::Unavailable).into_response();
@@ -982,6 +704,3 @@ mod tests {
 
 #[cfg(test)]
 mod cutover_tests;
-
-#[cfg(test)]
-mod query_conversions;

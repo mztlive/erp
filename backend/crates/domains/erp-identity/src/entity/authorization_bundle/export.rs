@@ -128,7 +128,8 @@ impl PolicyFacts {
             .users
             .get(&scope.user_id)
             .ok_or_else(crate::error::messages::authorization_bundle::scope_staff_not_found)?;
-        let required = Permission::parse(format!("{}:{}", scope.resource, scope.action))?;
+        let required = Permission::parse(format!("{}:{}", scope.resource, scope.action))
+            .map_err(erp_core::Error::from)?;
         let permitted = user
             .role_ids
             .iter()

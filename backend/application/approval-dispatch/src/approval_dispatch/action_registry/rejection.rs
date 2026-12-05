@@ -4,8 +4,8 @@ use erp_order_to_cash::Error as SalesError;
 use erp_sales::service::{sales_order, sales_review};
 
 use super::{
-    ApprovalActionContext, ApprovalActionRegistry, ApprovalDomainAction, AuditActor, Executor, ServiceError,
-    ServiceResult, finance_posting, inventory_adjustment_process, procure_to_pay, rejected_action,
+    ApprovalActionContext, ApprovalActionRegistry, ApprovalDomainAction, AuditActor, Executor,
+    InventoryAdjustmentProcess, ServiceResult, error, finance_posting, procure_to_pay, rejected_action,
     require_transaction, reverse_flow,
 };
 
@@ -22,36 +22,36 @@ pub(super) async fn dispatch(
 ) -> ServiceResult<()> {
     require_transaction(executor)?;
     let id = context.business_object_id();
-    let version = context
-        .subject_version()
-        .parse::<u32>()
-        .map_err(|_| ServiceError::invalid_approval_submission_version())?;
+    let version =
+        context.subject_version().parse::<u32>().map_err(|_| error::invalid_approval_submission_version())?;
     match action {
         ApprovalDomainAction::SalesOrderReject
         | ApprovalDomainAction::VoucherSalesOrderReject
         | ApprovalDomainAction::SalesChangeOrderReject => {
             reject_sales(registry, action, context, actor, executor).await
         },
-        ApprovalDomainAction::PurchaseOrderReject => procure_to_pay::reject_order_approval(
-            &registry.db,
-            id,
-            version,
-            context.approval_process_instance_id(),
-            actor,
-            executor,
-        )
-        .await
-        .map_err(Into::into),
-        ApprovalDomainAction::PurchaseChangeOrderReject => procure_to_pay::reject_change_approval(
-            &registry.db,
-            id,
-            version,
-            context.approval_process_instance_id(),
-            actor,
-            executor,
-        )
-        .await
-        .map_err(Into::into),
+        ApprovalDomainAction::PurchaseOrderReject => {
+            procure_to_pay::reject_order_approval(
+                &registry.db,
+                id,
+                version,
+                context.approval_process_instance_id(),
+                actor,
+                executor,
+            )
+            .await
+        },
+        ApprovalDomainAction::PurchaseChangeOrderReject => {
+            procure_to_pay::reject_change_approval(
+                &registry.db,
+                id,
+                version,
+                context.approval_process_instance_id(),
+                actor,
+                executor,
+            )
+            .await
+        },
         _ => reject_finance_and_inventory(registry, action, context, version, actor, executor).await,
     }
 }
@@ -66,18 +66,18 @@ async fn reject_finance_and_inventory(
 ) -> ServiceResult<()> {
     let id = context.business_object_id();
     match action {
-        ApprovalDomainAction::StockAdjustmentReject => inventory_adjustment_process(
-            registry.db.clone(),
-            registry.rbac.clone(),
-            registry.authorization.clone(),
-        )
-        .reject(id, version, actor, executor)
-        .await
-        .map_err(Into::into),
+        ApprovalDomainAction::StockAdjustmentReject => {
+            InventoryAdjustmentProcess::scoped(
+                registry.db.clone(),
+                registry.rbac.clone(),
+                registry.authorization.clone(),
+            )
+            .reject(id, version, actor, executor)
+            .await
+        },
         ApprovalDomainAction::SalesInvoiceRequestReject => {
             finance_posting::receivable::invoice_request::reject(&registry.db, id, version, actor, executor)
                 .await
-                .map_err(Into::into)
         },
         ApprovalDomainAction::CustomerReceiptReject => {
             finance_posting::receivable::reject_customer_receipt_approval_apply(
@@ -88,24 +88,24 @@ async fn reject_finance_and_inventory(
                 executor,
             )
             .await
-            .map_err(Into::into)
         },
         ApprovalDomainAction::CustomerRefundReject
         | ApprovalDomainAction::SupplierRefundReject
         | ApprovalDomainAction::ReceiptReversalReject
         | ApprovalDomainAction::PaymentReversalReject
         | ApprovalDomainAction::SalesReturnCaseReject
-        | ApprovalDomainAction::PurchaseReturnOrderReject => reverse_flow::reject_approval(
-            &registry.db,
-            action.document_type(),
-            id,
-            version,
-            action,
-            actor,
-            executor,
-        )
-        .await
-        .map_err(Into::into),
+        | ApprovalDomainAction::PurchaseReturnOrderReject => {
+            reverse_flow::reject_approval(
+                &registry.db,
+                action.document_type(),
+                id,
+                version,
+                action,
+                actor,
+                executor,
+            )
+            .await
+        },
         _ => rejected_action(action),
     }
 }
@@ -121,7 +121,7 @@ async fn reject_sales(
     let version = context
         .subject_version()
         .parse::<u32>()
-        .map_err(|_| ServiceError::invalid_sales_approval_submission_version())?;
+        .map_err(|_| error::invalid_sales_approval_submission_version())?;
     let result = if action == ApprovalDomainAction::SalesChangeOrderReject {
         sales_review::reject_change(&registry.db, context.business_object_id(), version, actor.id(), executor)
             .await
@@ -129,5 +129,5 @@ async fn reject_sales(
         sales_order::reject_order(&registry.db, context.business_object_id(), version, actor.id(), executor)
             .await
     };
-    result.map_err(SalesError::from).map_err(Into::into)
+    result.map_err(SalesError::from)
 }

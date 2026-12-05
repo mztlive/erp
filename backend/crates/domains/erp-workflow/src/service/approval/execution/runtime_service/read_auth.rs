@@ -66,7 +66,7 @@ pub(super) async fn revalidate_decision_approver(
     authorization: &AuthorizationService,
     _db: &Database,
     _identity_service: &SharedRbacService,
-    _rbac: &impl WorkflowAuthorizationPort,
+    _rbac: &dyn WorkflowAuthorizationPort,
     input: RevalidateDecisionApproverInput<'_>,
     executor: &mut dyn Executor,
 ) -> Result<Eligibility> {

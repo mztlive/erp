@@ -22,9 +22,9 @@ pub(super) async fn account_access(
     action: &str,
     executor: &mut dyn Executor,
 ) -> Result<SupplierDepositAccount> {
-    Ok(erp_finance::service::supplier_deposit::SupplierDepositService::new(db.clone())
+    erp_finance::service::supplier_deposit::SupplierDepositService::new(db.clone())
         .authorized_account(authorization, &deposit_permission(action)?, id, actor, executor)
-        .await?)
+        .await
 }
 
 pub(super) async fn identity_access(

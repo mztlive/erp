@@ -163,8 +163,7 @@ async fn expand_requested_orgs(
     let expanded = port
         .organization()
         .expand_org_units(org_ids.as_slice(), query.include_descendants.unwrap_or(false), executor)
-        .await
-        .map_err(crate::Error::from)?;
+        .await?;
     Ok(Some(expanded))
 }
 

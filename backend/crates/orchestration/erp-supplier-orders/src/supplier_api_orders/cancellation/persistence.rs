@@ -87,7 +87,7 @@ impl SupplierApiOrderProcess {
             .find_by_id(&execution.base.id, executor)
             .await?
             .ok_or_else(crate::errors::messages::supplier_api_orders::supplier_not_found)?;
-        Ok(execution.ensure_cancellation_order(&order)?)
+        execution.ensure_cancellation_order(&order)
     }
 }
 

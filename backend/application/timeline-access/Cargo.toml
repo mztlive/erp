@@ -5,7 +5,7 @@ edition = "2024"
 autotests = false
 
 [dependencies]
-erp-app = { workspace = true }
+erp-approval-runtime = { workspace = true }
 erp-identity = { workspace = true }
 erp-read-timeline = { workspace = true }
 mongodb = { workspace = true }

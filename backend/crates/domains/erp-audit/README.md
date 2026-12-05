@@ -4,7 +4,7 @@
 
 本 crate 记录并查询「谁在什么时候对哪个业务对象执行了什么操作」。`audit_logs` 保存业务操作的安全快照（新业务事件写入 `structured_event`），也保存登录等内部日志；`audit_attempts` 独立保存失败、拒绝和提交结果未知的命令尝试。身份治理的 `audit_events` 由 `erp-identity` 单独维护和查询；排查程序问题的 `tracing` 日志也不属于审计记录。
 
-审计不是业务事实或回执。业务规则、写入授权、幂等键与回放、创建人、参与资格和终态由拥有领域或命名 Process 负责；不得从审计消息或结构化事件反推这些信息。按 [Cargo.toml](Cargo.toml)，读取依赖 `erp-identity` 的共享授权服务和 `erp-permissions` 的公共权限定义，身份域不反向依赖本 crate；跨域写入由业务 Process 编排，其他领域通过窄 Port 或应用适配器接入。统一分工见 [Crate 指南](../../README.md#代码中常见名称的含义)。
+审计不是业务事实或回执。业务规则、写入授权、幂等键与回放、创建人、参与资格和终态由拥有领域或命名 Process 负责；不得从审计消息或结构化事件反推这些信息。按 [Cargo.toml](Cargo.toml)，读取依赖 `erp-identity` 的共享授权服务和 `erp-permissions` 的公共权限定义，身份域不反向依赖本 crate；跨域写入由业务 Process 编排，核心领域可通过公开写入接口在原事务中追加成功审计。统一分工见 [Crate 指南](../../README.md#代码中常见名称的含义)。
 
 ## 目录结构
 
@@ -30,6 +30,7 @@
 | 已有事务，执行类型化命令 | [`execute_audited`](src/execution/command.rs) 以原 `Executor` 调用 `AuditedCommand`。`Fresh` 需通过成功标记和结果投影校验，再经 `AuditEventSink` 写入一条成功事件；`Replayed` 只返回领域恢复的原结果。此入口不开事务、不补记尝试。 |
 | 由用例开启事务，执行类型化命令 | [`run_audited_event`](src/execution/transaction.rs) 建立唯一事务，在其中调用 `execute_audited`。例如 [合同导入确认](../../orchestration/erp-data-import/src/contract_import/archive.rs) 将归档与审计一起提交，[命令实现](../../orchestration/erp-data-import/src/contract_import/audit.rs) 在同一确认已处理时返回 `Replayed`。 |
 | 普通业务写入，已有准备好的日志 | [`execute_prepared`](src/execution/command.rs) 先校验登记信息和成功标记，再以同一 `Executor` 执行业务闭包并保存审计。需要由用例开事务时用 [`run_audited`](src/execution/transaction.rs)，在开事务前准备并验证日志和尝试上下文。 |
+| 核心领域的普通成功事件 | [`PreparedBusinessAudit::resource`](src/prepared.rs) 准备已登记的事件并固定操作人及请求快照。[`persist_prepared`](src/execution/command.rs) 使用原业务执行器保存事件。 |
 | 自管事务中的单条或批量追加 | [`persist_log` / `persist_logs`](src/execution/command.rs) 复用原 `Executor`，验证登记配对并重建中文摘要，不复制自由说明。`persist_logs` 先校验整批，再以 `create_many_ordered` 按传入顺序写入；例如 [附件资产批次](../../orchestration/erp-file-assets/src/pending.rs)。 |
 | 登录等内部日志 | [`AuditLogService::new(db).create(data)`](src/service.rs) 用 `NoTransaction` 直接写入 `audit_logs`，不生成结构化业务事件。比如 [后台登录](../../../bin/http/platform/src/auth/login.rs) 尽力留痕，写日志失败不改变认证结果；不得以此替代正式业务的同事务审计。 |
 

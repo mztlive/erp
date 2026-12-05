@@ -1,5 +1,7 @@
 //! 批量取消后台任务的权限、状态和逐任务事务编排。
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::common::time::Instant;
 use persistence_core::Transactional;
 use tracing::warn;
@@ -66,7 +68,6 @@ impl BulkJobService {
     async fn cancel_candidate(&self, job: BackgroundJob, actor: &AuditActor) -> Result<bool> {
         let id = job.base.id;
         let db = self.db.clone();
-        let audit_port = self.audit.clone();
         let authorization = self.authorization.clone();
         let actor = actor.clone();
         db.client()
@@ -84,10 +85,14 @@ impl BulkJobService {
                         return Ok(false);
                     }
 
-                    let audit =
-                        audit_port.resource_log(actor, "background_job.cancel_all", "background_job", id)?;
+                    let audit = PreparedBusinessAudit::resource(
+                        actor,
+                        "background_job.cancel_all",
+                        "background_job",
+                        id,
+                    )?;
                     db.background_jobs().update(&mut job, executor).await?;
-                    audit_port.persist(&audit, executor).await?;
+                    persist_prepared(&db, &audit, executor).await?;
                     Ok(true)
                 })
             })

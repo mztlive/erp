@@ -1,4 +1,6 @@
 //! 个人抄送收件箱；有效内部账号凭本人精确收件记录读取。
+use std::sync::Arc;
+
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
@@ -11,6 +13,7 @@ use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
 use erp_read_workbench::workbench::document_materials::copy_detail;
+use erp_workflow::ApprovalRuntimeService;
 use erp_workflow::repository::approval_copy::CopyListQuery;
 use erp_workflow::service::approval::copies::CopyReadRequest;
 use serde::Deserialize;
@@ -25,11 +28,11 @@ pub struct HistoryQuery {
 /// 分页及未读统计。
 /// 内部账号失效或查询失败。
 pub async fn list(
-    State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     Query(query): Query<CopyListQuery>,
 ) -> Result<Response, Error> {
-    let page = state.application().approval_runtime_service().copies(&actor, query).await?;
+    let page = runtime.copies(&actor, query).await?;
     Ok(no_store(ApiResponse::ok_with_data(page).into_response()))
 }
 /// 返回冻结资料与审批历史。
@@ -37,29 +40,23 @@ pub async fn list(
 /// 越界或资料不匹配。
 pub async fn detail(
     State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
     Query(query): Query<HistoryQuery>,
 ) -> Result<Response, Error> {
-    let result = copy_detail(
-        &state.application().db(),
-        &state.application().approval_runtime_service(),
-        &actor,
-        &id,
-        query.after,
-    )
-    .await?;
+    let result = copy_detail(&state.application().db(), &runtime, &actor, &id, query.after).await?;
     Ok(no_store(ApiResponse::ok_with_data(result).into_response()))
 }
 /// 标记明确选中的本人记录已读。
 /// 实际更新条数。
 /// 越界或写入失败时整批拒绝。
 pub async fn mark_read(
-    State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     Json(request): Json<CopyReadRequest>,
 ) -> Result<Response, Error> {
-    let changed = state.application().approval_runtime_service().read_copies(&actor, request).await?;
+    let changed = runtime.read_copies(&actor, request).await?;
     Ok(no_store(ApiResponse::ok_with_data(changed).into_response()))
 }
 /// 预览本次抄送冻结附件。
@@ -67,11 +64,13 @@ pub async fn mark_read(
 /// 越界、隔离、版本变化或内容校验失败。
 pub async fn preview(
     State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     Path((id, file)): Path<(String, String)>,
 ) -> Result<Response, Error> {
     super::materials::content(
         &state,
+        &runtime,
         &actor,
         ApprovalMaterialTarget {
             instance_id: "",
@@ -88,11 +87,13 @@ pub async fn preview(
 /// 越界、隔离、版本变化或内容校验失败。
 pub async fn download(
     State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     Path((id, file)): Path<(String, String)>,
 ) -> Result<Response, Error> {
     super::materials::content(
         &state,
+        &runtime,
         &actor,
         ApprovalMaterialTarget {
             instance_id: "",
@@ -118,16 +119,12 @@ pub struct CopyCursorQuery {
 /// 抄送记录页。
 /// 非实例读者拒绝。
 pub async fn history(
-    State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
     Query(query): Query<CopyCursorQuery>,
 ) -> Result<Response, Error> {
-    let page = state
-        .application()
-        .approval_runtime_service()
-        .copy_history(&actor, &id, query.after.as_deref())
-        .await?;
+    let page = runtime.copy_history(&actor, &id, query.after.as_deref()).await?;
     Ok(no_store(ApiResponse::ok_with_data(page).into_response()))
 }
 

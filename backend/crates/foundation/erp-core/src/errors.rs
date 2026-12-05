@@ -153,6 +153,12 @@ pub(crate) fn json_integer_rejected<E: serde::de::Error>(value: impl std::fmt::D
     E::custom(format!("金额必须用字符串传输（如 \"{value}\"），见 P0-4.1，不接受 JSON 数字"))
 }
 
+impl Error {
+    pub(crate) fn invalid_frozen_file() -> Self {
+        Self::from("审批材料元数据无效")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Error;
@@ -163,11 +169,5 @@ mod tests {
         let owned = Error::from("业务错误".to_string());
         assert_eq!(borrowed.to_string(), "业务错误");
         assert_eq!(owned.to_string(), "业务错误");
-    }
-}
-
-impl Error {
-    pub(crate) fn invalid_frozen_file() -> Self {
-        Self::from("审批材料元数据无效")
     }
 }

@@ -28,7 +28,7 @@ pub fn execution_budget(
             crate::errors::messages::supplier_api_orders::EXECUTION_BUDGET_BLOCKED.into(),
         )
     })?;
-    Ok(read_budget(execution, &codec.decrypt(encrypted)?)?)
+    read_budget(execution, &codec.decrypt(encrypted)?)
 }
 
 impl SupplierApiOrderProcess {
@@ -47,7 +47,7 @@ impl SupplierApiOrderProcess {
             .map_err(|error| Error::BusinessLogicError(error.summary))?;
         match connector.funding_requirement() {
             OrderFundingRequirement::PostedPaymentGate => {
-                ensure_prepay_gate(&self.db, executor, purchase).await.map_err(Into::into)
+                ensure_prepay_gate(&self.db, executor, purchase).await
             },
             OrderFundingRequirement::VerifiedSupplierDeposit => Ok(()),
         }
@@ -68,7 +68,7 @@ impl SupplierApiOrderProcess {
             .map_err(|error| Error::BusinessLogicError(error.summary))?;
         match connector.funding_requirement() {
             OrderFundingRequirement::PostedPaymentGate => {
-                ensure_prepay_gate(&self.db, executor, purchase).await.map_err(Into::into)
+                ensure_prepay_gate(&self.db, executor, purchase).await
             },
             OrderFundingRequirement::VerifiedSupplierDeposit => {
                 if !matches!(

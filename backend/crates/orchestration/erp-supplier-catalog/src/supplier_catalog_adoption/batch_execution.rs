@@ -1,5 +1,6 @@
 //! 冻结确认、后台逐项执行及原操作结果查证。
 
+use crate::errors::CatalogRowErrorMessage;
 use application_core::AuditActor;
 use entity_core::BaseModel;
 use erp_core::common::time::Instant;
@@ -503,7 +504,6 @@ fn submission_fingerprint(
                     crate::errors::messages::supplier_catalog_adoption::submission_fingerprint_conflict,
                 )?
                 .fingerprint()
-                .map_err(Error::from)
         })
         .collect::<Result<Vec<_>>>()?;
     let payload = serde_json::to_vec(&(id, request.preview_version, &request.item_ids, fingerprints))

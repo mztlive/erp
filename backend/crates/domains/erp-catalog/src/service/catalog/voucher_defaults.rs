@@ -1,4 +1,6 @@
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use id_generator::next_id;
 use persistence_core::Executor;
 
@@ -27,14 +29,14 @@ impl CatalogService {
 
         let category = VoucherCatalogDefaults::root_category(ProductCategoryId::new(next_id()), actor.id())?;
         let category_id = ProductCategoryId::new(category.base.id.clone());
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "product_category.create",
             "product_category",
             category_id.to_string(),
         )?;
         self.db.product_categories().create(&category, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(category_id)
     }
 
@@ -56,14 +58,14 @@ impl CatalogService {
 
         let brand = VoucherCatalogDefaults::brand(ProductBrandId::new(next_id()), actor.id())?;
         let brand_id = ProductBrandId::new(brand.base.id.clone());
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "product_brand.create",
             "product_brand",
             brand_id.to_string(),
         )?;
         self.db.product_brands().create(&brand, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(brand_id)
     }
 
@@ -86,14 +88,14 @@ impl CatalogService {
 
         let unit = VoucherCatalogDefaults::unit(UnitOfMeasureId::new(next_id()), actor.id())?;
         let unit_id = UnitOfMeasureId::new(unit.base.id.clone());
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "unit_of_measure.create",
             "unit_of_measure",
             unit_id.to_string(),
         )?;
         self.db.unit_of_measures().create(&unit, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(unit_id)
     }
 }

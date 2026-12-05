@@ -32,7 +32,6 @@ use super::{ApprovalRuntimeService, hidden_not_found};
 use crate::entity::approval_integration::ApprovalSubjectSnapshot;
 use crate::entity::document_registry::DocumentType;
 use crate::error::{Error, Result};
-use crate::ports::WorkflowAuthorizationPort;
 use crate::repository::approval_integration::{ApprovalRuntimeReadRow, ApprovalRuntimeReadTypeScope};
 use crate::repository::bpm::{
     ApprovalInstanceListCursor, ApprovalInstanceListFilter, ApprovalInstanceListProjection,
@@ -140,7 +139,7 @@ struct ResumeVersionHints {
     closed_task_version: Option<String>,
 }
 
-impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
+impl ApprovalRuntimeService {
     /// 按固定视图读取当前账号有权访问的一页审批实例摘要。本人待办走精确任务责任链；管理和本人发起走各自固定范围。查询非法、账号失效或持久化读取失败时拒绝。
     pub async fn instance_list(
         &self,
@@ -437,7 +436,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
                 executor,
             )
             .await
-            .map_err(|error| match Error::from(error) {
+            .map_err(|error| match error {
                 Error::Forbidden(_) | Error::NotFound(_) => hidden_not_found(),
                 other => other,
             })
@@ -457,7 +456,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
                 executor,
             )
             .await
-            .map_err(|error| match Error::from(error) {
+            .map_err(|error| match error {
                 Error::Forbidden(_) | Error::NotFound(_) => hidden_not_found(),
                 other => other,
             })

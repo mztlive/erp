@@ -1,11 +1,10 @@
 //! 决定写入的身份、供应商启用与内部对象范围重验。
 use application_core::AuditActor;
 use erp_core::AccountKind;
-use erp_identity::{
-    AccessTarget, AccountDirectoryService, PermissionSet, PortalActor, PortalIdentityService,
-};
+use erp_identity::{AccessTarget, PermissionSet, PortalActor, PortalIdentityService};
 use erp_permissions::Permission;
 use erp_supplier::{Error as SupplierError, SupplierAccount, SupplierExt};
+use erp_supplier_portal_access::require_internal_actor;
 use persistence_core::Executor;
 
 use super::SupplierPortalProcess;
@@ -81,7 +80,7 @@ impl SupplierPortalProcess {
             if matches!(&error, SupplierError::Forbidden(_)) {
                 self.internal_actor(actor, executor).await?;
             }
-            return Err(error.into());
+            return Err(error);
         }
         self.active_supplier(supplier_id, executor).await
     }
@@ -94,20 +93,7 @@ impl SupplierPortalProcess {
     //
     // 不是内部账号时返回 `Forbidden`；账号不存在或已失效时返回 `Unauthenticated`。读取失败时返回对应错误。
     pub(super) async fn internal_actor(&self, actor: &AuditActor, executor: &mut dyn Executor) -> Result<()> {
-        if actor.kind() != AccountKind::Admin {
-            return Err(crate::errors::messages::supplier_portal::supplier_disallowed());
-        }
-
-        let current = AccountDirectoryService::new(self.db.clone())
-            .account(actor.id(), executor)
-            .await?
-            .ok_or_else(crate::errors::messages::supplier_portal::internal_actor_unauthenticated)?;
-        if !current.matches_actor(actor) {
-            return Err(
-                crate::errors::messages::supplier_portal::current_matches_actor_actor_unauthenticated(),
-            );
-        }
-        Ok(())
+        require_internal_actor(&self.db, actor, executor).await
     }
 
     // 重验原提交人仍绑定同一供应商且具备门户写权限。

@@ -50,7 +50,6 @@ impl CreationBasisSupplierPort for CreationBasisSupplierAdapter {
             executor,
         )
         .await
-        .map_err(map_supplier_error)
     }
     // 指定供应商复用原事务批量事实，缺键和缺商务指针保持原样；其他身份仍查库。
     //
@@ -78,26 +77,5 @@ impl CreationBasisSupplierPort for CreationBasisSupplierAdapter {
     }
     fn payment_snapshot(&self, code: &str) -> erp_core::Result<PaymentTermFact> {
         super::super::adapters::payment_term::parse_snapshot(code)
-    }
-}
-
-// 跨域错误保留业务拒绝、仓储错误与事务冲突类别。
-fn map_supplier_error(error: erp_supplier::Error) -> erp_procurement::Error {
-    use erp_procurement::Error as Target;
-    use erp_supplier::Error as Source;
-    match error {
-        Source::Internal(message) => Target::Internal(message),
-        Source::NotFound(message) => Target::NotFound(message),
-        Source::ValidationError(message) => Target::ValidationError(message),
-        Source::InvalidInput(message) => Target::InvalidInput(message),
-        Source::BusinessLogicError(message) => Target::BusinessLogicError(message),
-        Source::ConflictError(message) => Target::ConflictError(message),
-        Source::ReceiptDuplicate(error) => Target::ReceiptDuplicate(error),
-        Source::TransientTransaction(error) => Target::TransientTransaction(error),
-        Source::Forbidden(message) => Target::Forbidden(message),
-        Source::Unauthenticated(message) => Target::Unauthenticated(message),
-        Source::Logic(error) => Target::Logic(error),
-        Source::OutcomeUnknown(error) => Target::OutcomeUnknown(error),
-        Source::RepositoryError(error) => Target::RepositoryError(error),
     }
 }

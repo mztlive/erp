@@ -264,7 +264,8 @@ RETIRED_READERS = re.compile(
 
 ENTRY_CALL = re.compile(r"""(?x)
 (?P<context>\b(?:BusinessEventContext|AuditLog|PreparedWorkflowAudit|AuditEvent|AuditLogService)\s*::\s*(?:new|success_resource_data|resource(?:_with_(?:message|id))?))\s*\(
-|(?P<function>\b(?:prepare_business_log|run_audited|run_audited_event|execute_audited|execute_prepared|persist_log|persist_logs|record_login_audit|finish_attempt|attempt_context|record_command_attempt))\s*(?:::<[^;{}]+>)?\s*\(
+|(?P<prepared>\bPreparedBusinessAudit\s*::\s*(?:from_log|resource(?:_with_message)?))\s*\(
+|(?P<function>\b(?:prepare_business_log|run_audited|run_audited_event|execute_audited|execute_prepared|persist_prepared|persist_log|persist_logs|record_login_audit|finish_attempt|attempt_context|record_command_attempt))\s*(?:::<[^;{}]+>)?\s*\(
 |(?P<factory>\.\s*(?:resource_log(?:_with_(?:message|id))?|prepare_resource_log))\s*\(
 |(?P<port>\b(?:audit|audit_port|sink)\s*\.\s*(?:persist(?:_attempt)?|validate))\s*\(
 |(?P<owned>\.\s*(?:audit_logs|audit_events|audit_attempts)\s*\(\s*\)\s*\.\s*(?:create|create_many_ordered))\s*\(
@@ -380,11 +381,13 @@ def _has_entry_candidate(text: str, path: str) -> bool:
         "BusinessEventContext" in text
         or "AuditLog" in text
         or "PreparedWorkflowAudit" in text
+        or "PreparedBusinessAudit" in text
         or "AuditEvent" in text
         or "prepare_business_log" in text
         or "run_audited" in text
         or "execute_audited" in text
         or "execute_prepared" in text
+        or "persist_prepared" in text
         or "persist_log" in text
         or "record_login_audit" in text
         or "finish_attempt" in text
@@ -663,6 +666,19 @@ class GateTests(unittest.TestCase):
         self.assertEqual(observed[("sample.rs", "commit")]["call_counts"], {
             ".resource_log": 1, "execute_audited": 1,
         })
+
+    def test_prepared_business_audit_entrypoints_are_registered(self):
+        source = """
+        async fn write() {
+            let audit = PreparedBusinessAudit::resource(actor, action, kind, id)?;
+            erp_audit::execution::persist_prepared(db, &audit, executor).await?;
+        }
+        """
+        self.assertTrue(_has_entry_candidate(source, "sample.rs"))
+        self.assertEqual(execution_entries(source, "sample.rs"), {("sample.rs", "write"): {
+            "call_counts": {"PreparedBusinessAudit::resource": 1, "persist_prepared": 1},
+            "location_count": 1,
+        }})
 
     def test_optional_policy_runner_remains_an_explicit_audit_entry(self):
         observed = execution_entries(

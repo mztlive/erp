@@ -20,8 +20,8 @@ impl SupplierApiOrderProcess {
             .flat_map(|snapshot| snapshot.lines)
             .map(|line| (line.line_id, line.sku.spec_id))
             .collect();
-        Ok(SupplierExecutionProgressReadModel::new(self.db.clone())
+        SupplierExecutionProgressReadModel::new(self.db.clone())
             .for_execution(execution, &skus, executor)
-            .await?)
+            .await
     }
 }

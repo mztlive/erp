@@ -25,7 +25,7 @@ pub(crate) async fn load_cancel_runtime(
     subject_version: u32,
     executor: &mut dyn Executor,
 ) -> Result<DocumentCancelRuntime> {
-    Ok(document_cancel_runtime(
+    document_cancel_runtime(
         db,
         binding,
         subject,
@@ -33,5 +33,5 @@ pub(crate) async fn load_cancel_runtime(
         RECEIPT_APPROVAL_DEFINITION_MISSING,
         executor,
     )
-    .await?)
+    .await
 }

@@ -23,12 +23,13 @@ use erp_supply::service::supplier_settlement::review::{
 use erp_supply::service::supplier_settlement::shared::{load_statement_differences, load_statement_items};
 use erp_supply::service::supplier_settlement::{SupplierSettlementService, require_reviewer};
 use erp_workflow::entity::work_item::WorkItem;
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use erp_workflow::{WorkItemExt, WorkItemService};
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
     Authorize,
@@ -67,12 +68,12 @@ async fn execute(steps: &mut impl PostingSteps, executor: &mut dyn Executor) -> 
     }
     Ok(())
 }
-pub(super) struct Posting<'a, A: WorkflowAuthorizationPort> {
+pub(super) struct Posting<'a> {
     pub db: &'a Database,
     pub authorization: &'a Arc<AuthorizationService>,
     pub actor: &'a AuditActor,
     pub actor_id: &'a str,
-    pub work_items: &'a WorkItemService<A>,
+    pub work_items: &'a WorkItemService,
     pub statement: &'a mut SupplierSettlementStatement,
     pub work_item: &'a mut WorkItem,
     pub payable: Option<&'a PayableAccount>,
@@ -86,14 +87,14 @@ pub(super) struct Posting<'a, A: WorkflowAuthorizationPort> {
     pub idempotency_key: String,
     pub action: String,
 }
-struct MongoPosting<'a, A: WorkflowAuthorizationPort> {
-    input: Posting<'a, A>,
+struct MongoPosting<'a> {
+    input: Posting<'a>,
     items: Vec<SupplierSettlementItem>,
     differences: Vec<SupplierSettlementDifference>,
     receipt: Option<ReviewDecisionReceipt>,
 }
 #[async_trait]
-impl<A: WorkflowAuthorizationPort> PostingSteps for MongoPosting<'_, A> {
+impl PostingSteps for MongoPosting<'_> {
     async fn apply(&mut self, step: Step, ex: &mut dyn Executor) -> Result<()> {
         let input = &mut self.input;
         match step {
@@ -127,10 +128,7 @@ impl<A: WorkflowAuthorizationPort> PostingSteps for MongoPosting<'_, A> {
     }
 }
 // 分别核验正式复核权限、任务访问权和复核人资格，供过账流程在单独的制单复核分离检查前完成授权。
-async fn authorize_posting<A: WorkflowAuthorizationPort>(
-    input: &Posting<'_, A>,
-    ex: &mut dyn Executor,
-) -> Result<()> {
+async fn authorize_posting(input: &Posting<'_>, ex: &mut dyn Executor) -> Result<()> {
     require_reviewer(
         input.authorization,
         input.actor,
@@ -151,10 +149,7 @@ async fn authorize_posting<A: WorkflowAuthorizationPort>(
 }
 
 // 应付与成本写入后保存决定回执，记录精确结算版本和财务结果供重试恢复；展示审计由后续步骤保存。
-async fn persist_review_result<A: WorkflowAuthorizationPort>(
-    input: &Posting<'_, A>,
-    ex: &mut dyn Executor,
-) -> Result<ReviewDecisionReceipt> {
+async fn persist_review_result(input: &Posting<'_>, ex: &mut dyn Executor) -> Result<ReviewDecisionReceipt> {
     let receipt = ReviewDecisionReceipt {
         operation_id: input.operation_id.clone(),
         result_status: input.result_status,
@@ -173,14 +168,13 @@ async fn persist_review_result<A: WorkflowAuthorizationPort>(
         SupplyCommandResult::ReviewDecision(receipt.clone()),
         ex,
     )
-    .await
-    .map_err(Error::from)?;
+    .await?;
     Ok(receipt)
 }
 
 // 为本次财务复核构造单次可读审计事件；原决定及金额由领域回执负责恢复，不依赖审计文案。
-fn review_audit<A: WorkflowAuthorizationPort>(input: &Posting<'_, A>) -> Result<erp_audit::AuditLog> {
-    Ok(input
+fn review_audit(input: &Posting<'_>) -> Result<erp_audit::AuditLog> {
+    input
         .actor
         .clone()
         .resource_log_with_id(
@@ -191,14 +185,11 @@ fn review_audit<A: WorkflowAuthorizationPort>(input: &Posting<'_, A>) -> Result<
             Some("供应商结算财务复核决定已登记".to_string()),
         )?
         .with_command_id(Some(input.audit_id.clone()))?
-        .with_resource_number(Some(input.statement.statement_no.clone()))?)
+        .with_resource_number(Some(input.statement.statement_no.clone()))
 }
 // 沿原事务依次执行授权、岗位分离、明细和差异复验、主题复验，再写结算单、任务、应付、成本、回执和审计。
 // 任一步失败即停止；成功返回正式回执，未生成回执视为内部错误。
-pub(super) async fn post<A: WorkflowAuthorizationPort>(
-    input: Posting<'_, A>,
-    ex: &mut dyn Executor,
-) -> Result<ReviewDecisionReceipt> {
+pub(super) async fn post(input: Posting<'_>, ex: &mut dyn Executor) -> Result<ReviewDecisionReceipt> {
     let mut posting = MongoPosting { input, items: Vec::new(), differences: Vec::new(), receipt: None };
     execute(&mut posting, ex).await?;
     posting.receipt.ok_or_else(crate::errors::messages::supply_settlement::settlement_generate_failed)

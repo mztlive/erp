@@ -1,5 +1,7 @@
 //! 文件登记和附件关联在原写事务内检查固定管理资格。
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::ids::{BusinessDocumentId, DocumentAttachmentId, FileAssetId};
 use erp_permissions::file_asset;
 use id_generator::next_id;
@@ -12,7 +14,6 @@ use crate::dto::file_asset::{
     AttachToDocumentRequest, DocumentAttachmentView, FileAssetView, RegisterFileAssetRequest,
 };
 use crate::entity::file_asset::{AttachmentUsage, DocumentAttachment, FileAsset};
-use crate::ports::PreparedSupportAudit;
 use crate::repository::FileAssetExt;
 
 impl FileAssetService {
@@ -61,13 +62,13 @@ impl FileAssetService {
         actor: &AuditActor,
     ) -> Result<FileAssetView> {
         let asset = Self::registration_asset(req, actor.id(), origin)?;
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "file_asset.register",
             "file_asset",
             asset.base.id.clone(),
         )?;
-        let linked = self.prepare_attachment(&asset.base.id, target, actor)?;
+        let linked = Self::prepare_attachment(&asset.base.id, target, actor)?;
 
         let this = self.clone();
         let actor = actor.clone();
@@ -82,11 +83,11 @@ impl FileAssetService {
                     }
 
                     this.db.file_assets().create(&asset, executor).await?;
-                    this.audit.persist(&audit, executor).await?;
+                    persist_prepared(&this.db, &audit, executor).await?;
 
                     if let Some((attachment, audit)) = &linked {
                         this.db.document_attachments().create(attachment, executor).await?;
-                        this.audit.persist(audit, executor).await?;
+                        persist_prepared(&this.db, audit, executor).await?;
                     }
                     Ok(asset.into())
                 })
@@ -95,11 +96,10 @@ impl FileAssetService {
     }
     // 登记命令指定业务单据时，预先按资产 ID、单据 ID 和附件用途构造关联及其审计；实际单据存在性留到写事务核对。
     fn prepare_attachment(
-        &self,
         asset_id: &str,
         target: Option<(BusinessDocumentId, AttachmentUsage)>,
         actor: &AuditActor,
-    ) -> Result<Option<(DocumentAttachment, PreparedSupportAudit)>> {
+    ) -> Result<Option<(DocumentAttachment, PreparedBusinessAudit)>> {
         let Some((document_id, usage)) = target else {
             return Ok(None);
         };
@@ -108,7 +108,7 @@ impl FileAssetService {
         request.validate()?;
         let attachment =
             DocumentAttachment::new(DocumentAttachmentId::new(next_id()), request.into_data(actor.id()))?;
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "document_attachment.create",
             "document_attachment",
@@ -140,7 +140,7 @@ impl FileAssetService {
         req.validate()?;
         let attachment =
             DocumentAttachment::new(DocumentAttachmentId::new(next_id()), req.into_data(actor.id()))?;
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "document_attachment.create",
             "document_attachment",
@@ -159,7 +159,7 @@ impl FileAssetService {
                     this.require_asset(attachment.file_asset_id.as_ref(), executor).await?;
 
                     this.db.document_attachments().create(&attachment, executor).await?;
-                    this.audit.persist(&audit, executor).await?;
+                    persist_prepared(&this.db, &audit, executor).await?;
                     Ok(attachment.into())
                 })
             })

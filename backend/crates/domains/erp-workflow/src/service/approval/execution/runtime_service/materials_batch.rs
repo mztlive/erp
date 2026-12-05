@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 use super::{ApprovalMaterialsView, ApprovalRuntimeService};
 use crate::entity::approval_integration::display_snapshot::ApprovalBriefSource;
 use crate::error::{Error, Result};
-use crate::ports::WorkflowAuthorizationPort;
 
 const MAX_REFERENCES: usize = 50;
 const CONCURRENT_READS: usize = 8;
@@ -114,7 +113,7 @@ impl ApprovalMaterialsBatchResult {
     }
 }
 
-impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
+impl ApprovalRuntimeService {
     /// 并发读取一页审批资料，每个实例复用单条资料的授权与快照读取。
     /// 按输入顺序返回摘要、不可查看或读取失败；各条读取失败互不影响。
     ///

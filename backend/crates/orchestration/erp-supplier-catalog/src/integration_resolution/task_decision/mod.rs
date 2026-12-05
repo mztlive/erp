@@ -58,7 +58,7 @@ fn audit_context(actor: &AuditActor, identity: &IntegrationCommandIdentity) -> R
             ));
         },
     };
-    Ok(BusinessEventContext::new(
+    BusinessEventContext::new(
         actor.clone(),
         AuditAction {
             code: match identity.action() {
@@ -77,7 +77,7 @@ fn audit_context(actor: &AuditActor, identity: &IntegrationCommandIdentity) -> R
         },
     )?
     .with_command_id(Some(identity.receipt_id().to_string()))?
-    .with_target(Some(identity.resource_id().to_string()), None)?)
+    .with_target(Some(identity.resource_id().to_string()), None)
 }
 
 #[async_trait::async_trait]

@@ -26,8 +26,8 @@ use super::adapter::{
 };
 use super::mapping::build_adjustment_line_updates;
 use super::{InventoryAdjustmentProcess, approval_prepare as start_approval, persist as start_persist};
+use crate::Result;
 use crate::workflow::FulfillmentWorkflow;
-use crate::{Error, Result};
 
 /// 领域草稿与冻结提交事实；审批计划准备完成前不写入数据库。
 struct StockAdjustmentSubmission {
@@ -96,12 +96,7 @@ impl InventoryAdjustmentProcess {
             return Ok(view);
         }
 
-        let process = Self::new(
-            self.db.clone(),
-            self.identity.clone(),
-            self.workflow.clone(),
-            self.inventory_service.clone(),
-        );
+        let process = Self::new(self.db.clone(), self.identity.clone(), self.workflow.clone());
         let (id_owned, request, writer) = (id.to_owned(), req.clone(), actor.clone());
         let result = self
             .db
@@ -129,7 +124,6 @@ impl InventoryAdjustmentProcess {
                 Some((&result_instance_id, req.expected_subject_version)),
             )
             .await
-            .map_err(Error::from)
     }
 
     // 在原快照中完成提交授权、草稿读取、审批规划及持久化。
@@ -271,7 +265,6 @@ impl InventoryAdjustmentProcess {
                 Some((&result_ref, query.expected_subject_version)),
             )
             .await
-            .map_err(Error::from)
     }
 }
 
@@ -392,6 +385,7 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
+    use crate::Error;
 
     // 提交草稿必须使用快照，且资格失败先于表头、版本、绑定与明细读取。
     #[tokio::test]

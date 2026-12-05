@@ -161,7 +161,7 @@ pub fn reject_legacy_finance_review_node() -> Result<()> {
 ///
 /// `organization_id` 为单据责任组织。组织与审批人均非空时允许读取。组织或审批人为空时返回校验错误。
 pub fn purchase_order_object_readable(organization_id: &str, assignee_user_id: &str) -> Result<bool> {
-    document_object_readable(organization_id, assignee_user_id).map_err(Into::into)
+    document_object_readable(organization_id, assignee_user_id)
 }
 
 /// 采购审批责任组织使用采购单冻结的业务部门。返回非空责任组织。业务部门为空时返回校验错误。

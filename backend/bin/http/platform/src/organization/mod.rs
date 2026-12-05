@@ -3,13 +3,14 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::State;
-use erp_app::wiring::organization_service;
+mod wiring;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::Json;
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
 use erp_identity::OrganizationStateView;
 use erp_identity::entity::organization_change::{OrganizationChangeReceipt, OrganizationChangeRequest};
+pub(crate) use wiring::organization_service;
 
 /// 查询组织管理范围内的组织和关系。
 /// 配置边界内的组织事实，以及范围版本、空集原因和人员/角色标签。

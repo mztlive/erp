@@ -323,9 +323,9 @@ impl ReturnsProcess {
         req: &BatchCreateSalesReturnCasesRequest,
         executor: &mut dyn Executor,
     ) -> Result<BatchCreateSalesReturnCasesView> {
-        Ok(ReturnsReadService::new(self.db.clone(), self.rbac.identity.clone())
+        ReturnsReadService::new(self.db.clone(), self.rbac.identity.clone())
             .load_sales_return_batch_approval_view(result, &req.sales_order_id, executor)
-            .await?)
+            .await
     }
 }
 
@@ -344,11 +344,11 @@ fn batch_audit(
     case_id: String,
     sequence: u32,
 ) -> Result<AuditLog> {
-    Ok(actor
+    actor
         .clone()
         .resource_log(action, RESOURCE, case_id)?
         .with_command_id(Some(command.id().to_owned()))?
-        .with_event_sequence(sequence)?)
+        .with_event_sequence(sequence)
 }
 
 struct BatchDraft {

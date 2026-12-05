@@ -211,7 +211,7 @@ async fn persist_unbound_purchase_receipt_document(
     ensure_purchase_receipt_has_no_adapter()?;
     let binding = workflow.bind_document(bind_command, actor, executor).await?;
     apply_purchase_receipt_create_binding(&mut document, binding)?;
-    persist_registered_document(db, &document, executor).await.map_err(crate::Error::from)
+    persist_registered_document(db, &document, executor).await
 }
 
 // 为已构造采购收货登记 `BusinessDocument` 并调用统一绑定端口。绑定端口或注册写入失败时返回错误。
@@ -224,8 +224,7 @@ async fn register_created_purchase_receipt_document(
 ) -> Result<()> {
     let bind_command = purchase_receipt_bind_command(receipt, actor.id())?;
     let document =
-        new_registered_document(&receipt.base.id, DocumentType::PurchaseReceipt, receipt.receipt_no.clone())
-            .map_err(crate::Error::from)?;
+        new_registered_document(&receipt.base.id, DocumentType::PurchaseReceipt, receipt.receipt_no.clone())?;
     persist_unbound_purchase_receipt_document(db, workflow, document, &bind_command, actor, executor).await
 }
 

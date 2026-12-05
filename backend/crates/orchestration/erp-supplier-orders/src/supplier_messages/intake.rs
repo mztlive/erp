@@ -33,7 +33,7 @@ pub(super) fn receive(
         MessageInterpretation::Quarantine { reason_code } => (vec![], Some(reason_code)),
     };
 
-    Ok(SupplierPulledMessage::received(SupplierMessageData {
+    SupplierPulledMessage::received(SupplierMessageData {
         id,
         account_scope: account.into(),
         connection_id: connection.clone(),
@@ -44,7 +44,7 @@ pub(super) fn receive(
         refresh_hints,
         quarantine_reason,
         received_at: at,
-    })?)
+    })
 }
 
 pub(super) fn hash(parts: &[&[u8]]) -> String {

@@ -29,11 +29,16 @@ impl<S: Send + Sync> FromRequest<S> for TokenJson {
 /// 格式、权限、绑定、版本或并发不符时返回固定错误。
 pub async fn configure(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
     TokenJson(request): TokenJson,
 ) -> std::result::Result<ApiResponse<JdVopAuthorizationStatus>, AuthorizationHttpError> {
-    let status = state.jd_vop_authorization_process().configure_tokens(&id, request, &actor).await?;
+    let status = suppliers
+        .services(state.application())
+        .jd_vop_authorization_process()
+        .configure_tokens(&id, request, &actor)
+        .await?;
     Ok(ApiResponse::ok_with_data(status))
 }
 

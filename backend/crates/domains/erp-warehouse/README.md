@@ -41,7 +41,7 @@
 ### 仓库与策略写入
 
 - **创建和修订仓库。** `WarehouseService` 在同一事务内完成操作授权、经办资格检查、仓库与首修订写入及成功审计。更新资料时读取仓库并核对期望版本，再追加修订、更新当前指针，仓库代码不变。仅更新经办人时修改稳定记录并写审计，不追加资料修订；两个账号均须可登录且具备对应履约执行资格。经办选项在 `warehouse:update` 资格校验后读取，只返回至少具备一项对应资格的可登录管理端账号。
-- **修订有效期和敏感字段。** 修订区间包含开始日、不含结束日，未填结束日表示无限期。公开更新用例将新修订立即设为当前修订；现有写入校验单条区间并以索引拒绝同仓库相同开始日，不做不同开始日的完整跨修订重叠检查。地址与联系人通过 `AttachmentFingerprintPort` 生成带密钥的 HMAC-SHA256 指纹，不用裸摘要；修订列表不返回敏感值或指纹。当前服务仍以明文占位写入敏感值列，未接入生产级加密。
+- **修订有效期和敏感字段。** 修订区间包含开始日、不含结束日，未填结束日表示无限期。公开更新用例将新修订立即设为当前修订；现有写入校验单条区间并以索引拒绝同仓库相同开始日，不做不同开始日的完整跨修订重叠检查。地址与联系人调用 `erp-support::content_fingerprint` 生成带密钥的 HMAC-SHA256 指纹；修订列表不返回敏感值或指纹。当前服务仍以明文占位写入敏感值列，未接入生产级加密。
 - **创建预警策略。** 新策略需要跨域核对 SKU，因此走 [erp-master-data](../../orchestration/erp-master-data/README.md) 的 [`create_warehouse_sku_policy`](../../orchestration/erp-master-data/src/warehouse.rs)，而非 `WarehouseService`。该命令在同一事务内检查 `warehouse_sku_policy:create`、仓库和 [erp-catalog](../erp-catalog/README.md) 的 SKU 是否存在，再读取同仓同 SKU 的全部未删除策略，复用本域实体检查启用区间重叠，写入策略和成功审计。`erp-master-data` 只拥有编排，实体、集合和索引仍归本库。
 - **更新与删除策略。** 本域服务按期望版本更新阈值或启停状态，不改仓库、SKU 或生效日期；软删除使用读到的记录版本。策略生效区间同样左闭右开，相邻区间不冲突，只有同仓同 SKU、双方启用且区间重叠才被实体拒绝。[唯一索引](src/indexes/warehouse.rs)另行禁止同仓同 SKU 的相同开始日，不能替代事务内的完整启用区间检查。更新、软删除均与成功审计同事务提交。
 
@@ -49,11 +49,11 @@
 
 - **资格检查和对象范围分开。** [权限定义](../../foundation/erp-permissions/src/warehouse.rs)归 `erp-permissions`，[授权判定](../erp-identity/README.md#业务授权-api)归共享 `AuthorizationService`。仓库创建、更新、经办人配置与候选读取、修订列表、策略读写使用 `AccessTarget::Operation` 校验动作资格。修订列表使用 `warehouse_revision:list`，按仓库或名称筛选；策略列表使用 `warehouse_sku_policy:list`，按仓库、SKU 或状态筛选。两者的 `warehouse_id` 都是业务筛选，不是仓库对象范围授权。
 - **仓库列表和独立目录。** 两者使用 `warehouse:list`，由 `WarehouseAuthorization` 让 identity 编译完整对象条件，再在真实的未删除仓库上执行。仓储先执行完整授权，再执行分页或目录上限；业务列表分页和计数共用同一条件，关键词匹配代码或当前修订名称。目录只投影 ID、代码、名称和状态；已选 ID 只能收窄授权范围。仓库列表从第二页起须携带 `scope_version`，缺失或范围变化返回 `DATA_SCOPE_CHANGED`。
-- **库存使用仓库身份授权。** [应用接线](../../../application/core/src/wiring/inventory.rs)为库存动作绑定对应的仓库权限。库存查询可用 `has_any` 判断是否存在获准的真实仓库；`ids_in` 仅校验当页候选，供按钮等功能收窄；对象命令在原业务事务以 `require` 检查实际仓库。目录与库存调用均须沿用原读取或写入 `Executor`，按授权入口在取数前后核对读取边界、在交付查询结果前复验凭证。不要预载账号全部授权仓库 ID，不得跨请求缓存返回的 ID 或将其视为后续命令授权。
+- **库存使用仓库身份授权。** [应用接线](../../../crates/read-models/erp-read-inventory/src/inventory_center/sources.rs)为库存动作绑定对应的仓库权限。库存查询可用 `has_any` 判断是否存在获准的真实仓库；`ids_in` 仅校验当页候选，供按钮等功能收窄；对象命令在原业务事务以 `require` 检查实际仓库。目录与库存调用均须沿用原读取或写入 `Executor`，按授权入口在取数前后核对读取边界、在交付查询结果前复验凭证。不要预载账号全部授权仓库 ID，不得跨请求缓存返回的 ID 或将其视为后续命令授权。
 
 ### 依赖与协作边界
 
-术语与统一分工见[总索引](../../README.md#代码中常见名称的含义)。本库可直接使用 `erp-identity` 的公开接口；其余外域能力通过 Port 或调用方传入的事实接入，常规、构建和测试依赖均不得直接指向其他业务领域或组合层。应用[装配经办身份、指纹与审计端口](../../../application/core/src/wiring/warehouse.rs)，并[登记仓库授权事实与映射](../../../application/core/src/wiring/authorization/master.rs)。本域停用仓库的写入尚未接入库存与有效预占检查，不得把启停状态更新视为已经验证无库存。
+术语与统一分工见[总索引](../../README.md#代码中常见名称的含义)。本库直接使用 `erp-identity` 的公开授权、`erp-support` 的内容指纹及 `erp-audit` 的同事务审计。核心业务域间的事实通过 Port 或调用方参数接入，常规、构建和测试依赖均不得直接指向其他核心业务域或组合层。应用[装配经办身份端口](../../../crates/domains/erp-warehouse/src/service/handler_identity.rs)，并[登记仓库授权事实与映射](../../../application/auth-wiring/src/master.rs)。本域停用仓库的写入尚未接入库存与有效预占检查，不得把启停状态更新视为已经验证无库存。
 
 ## 修改执行要求
 

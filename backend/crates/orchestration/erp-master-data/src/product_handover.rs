@@ -274,7 +274,6 @@ fn handover_fingerprint(
 
 #[cfg(test)]
 mod tests {
-    use erp_catalog::ports::{EmptyFileAssetFacts, FailClosedAuditPort};
     use erp_core::AccountKind;
     use erp_identity::testing::unavailable_authorization;
     use mongodb::Client;
@@ -291,12 +290,7 @@ mod tests {
             .database("product_handover_authorization");
         let authorization = unavailable_authorization();
         let access = CatalogAccess::new(db.clone(), authorization.clone());
-        let service = CatalogService::new(
-            db.clone(),
-            Arc::new(FailClosedAuditPort),
-            Arc::new(EmptyFileAssetFacts),
-            access.clone(),
-        );
+        let service = CatalogService::new(db.clone(), access.clone());
         let actor = AuditActor::new("actor".into(), "actor".into(), AccountKind::Admin);
         let command = CommandReceipt::from_resource_parts(
             "product-handover-",

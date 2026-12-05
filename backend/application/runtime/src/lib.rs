@@ -1,12 +1,22 @@
 //! API 与 Worker 共用的资源初始化、配置监听与进程生命周期。
 mod indexes;
+pub mod notification_sources;
 mod shutdown;
 mod telemetry;
 
+use std::sync::Arc;
+
 use config::{Config, S3Config, SafeConfig};
-use erp_app::wiring::{Application, ExternalConnectorPorts};
+use erp_app::{Application, ApplicationAuthorization, ApplicationSupport};
 use erp_approval_dispatch::LiveApprovalActions;
+use erp_approval_runtime::startup::{ApprovalServices, build};
+use erp_audit::shared_rbac_service;
 use erp_flow_wiring::return_finance;
+use erp_resource_grants::ResourceGrantRuntime;
+use erp_supplier_wiring::SupplierWiring;
+use erp_workflow::service::document_registry::support_documents::MongoBusinessDocument;
+use erp_workflow::{ApprovalDomainActionPort, ApprovalNotificationOutboxPort, ApprovalRuntimeService};
+use mongodb::Database;
 pub use shutdown::{drain, shutdown_signal};
 use storage::{S3Storage, S3StorageConfig};
 use telemetry::{TracingConfig, TracingGuard, init_tracing};
@@ -15,6 +25,14 @@ use tracing::{info, warn};
 
 /// 进程启动和退出错误。
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+/// 由进程入口注入实际消费者的业务服务。
+pub struct ProcessServices {
+    pub suppliers: SupplierWiring,
+    pub resource_grants: ResourceGrantRuntime,
+    pub approval_runtime: Arc<ApprovalRuntimeService>,
+    pub approval_outbox: Arc<ApprovalNotificationOutboxPort>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct DbConfigKey {
@@ -75,23 +93,79 @@ fn should_enable_otel(sdk_disabled: bool, traces_endpoint: Option<&str>, endpoin
     !sdk_disabled && traces_endpoint.or(endpoint).is_some_and(|value| !value.trim().is_empty())
 }
 
+/// 以共享 RBAC 装配并校验全部授权绑定，随后连接记录授权业务事实。
+fn authorization(db: Database) -> erp_identity::Result<(ApplicationAuthorization, ResourceGrantRuntime)> {
+    let rbac = shared_rbac_service(db.clone());
+    let authorization = erp_auth_wiring::build(db.clone(), rbac.clone())?;
+    let resource_grants = erp_auth_wiring::build_resource_grants(db, authorization.clone());
+    Ok((ApplicationAuthorization { rbac, authorization }, resource_grants))
+}
+
+// 使用进程共享授权连接审批执行服务和通知发送。
+fn approval(
+    db: Database,
+    authorization: &ApplicationAuthorization,
+    actions: Arc<dyn ApprovalDomainActionPort>,
+) -> ApprovalServices {
+    build(db, authorization.rbac.clone(), authorization.authorization.clone(), actions)
+}
+
+/// 为路由单元测试组装完整授权和失败关闭的跨域写入端口。
+#[cfg(any(test, feature = "test-support"))]
+pub fn assemble_fail_closed(
+    db: Database,
+    config: SafeConfig,
+    storage: S3Storage,
+) -> Result<(Application, ProcessServices)> {
+    use erp_runtime_ports::FailClosedReturnFinance;
+    use erp_workflow::FailClosedApprovalActionPort;
+
+    let (authorization, resource_grants) = authorization(db.clone())?;
+    let suppliers = SupplierWiring::fail_closed();
+    let ApprovalServices { runtime: approval_runtime, outbox: approval_outbox, notifications } =
+        approval(db.clone(), &authorization, Arc::new(FailClosedApprovalActionPort));
+    let support =
+        ApplicationSupport { business_documents: MongoBusinessDocument::shared(db.clone()), notifications };
+    let application = Application::new_with_connectors(
+        db,
+        config,
+        storage,
+        suppliers.readiness(),
+        support,
+        Arc::new(FailClosedReturnFinance),
+        authorization,
+    );
+    Ok((application, ProcessServices { suppliers, resource_grants, approval_runtime, approval_outbox }))
+}
+
 /// 连接共享资源，验证事务支持并建立各领域索引。
-pub async fn connect(cfg: SafeConfig, config: &Config) -> Result<Application> {
+pub async fn connect(cfg: SafeConfig, config: &Config) -> Result<(Application, ProcessServices)> {
     let storage = build_storage(&config.s3)?;
     let (_, db) = persistence_core::connect(&config.database.uri, &config.database.db_name).await?;
-    let connectors = ExternalConnectorPorts::from_database(config, db.clone())?;
+    let suppliers = SupplierWiring::from_database(config, db.clone())?;
+    let (authorization, resource_grants) = authorization(db.clone())?;
+    let actions = LiveApprovalActions::build(
+        db.clone(),
+        authorization.rbac.clone(),
+        authorization.authorization.clone(),
+    );
+    let ApprovalServices { runtime: approval_runtime, outbox: approval_outbox, notifications } =
+        approval(db.clone(), &authorization, actions);
+    let support =
+        ApplicationSupport { business_documents: MongoBusinessDocument::shared(db.clone()), notifications };
     let state = Application::new_with_connectors(
         db.clone(),
         cfg,
         storage,
-        connectors,
-        &LiveApprovalActions,
+        suppliers.readiness(),
+        support,
         return_finance(db),
+        authorization,
     );
     persistence_core::ensure_transaction_support(&state.db()).await?;
     crate::indexes::ensure_indexes(&state.db()).await?;
     ensure_registered_approval_policies()?;
-    Ok(state)
+    Ok((state, ProcessServices { suppliers, resource_grants, approval_runtime, approval_outbox }))
 }
 
 /// 预热存储并监听配置，进程服务结束时停止监听。
@@ -297,5 +371,59 @@ mod tests {
             public_base_url: public_base_url.to_string(),
             force_path_style: false,
         }
+    }
+}
+
+#[cfg(test)]
+mod application_tests {
+    #[tokio::test]
+    async fn application_clones_share_complete_authorization_instance() {
+        use std::sync::Arc;
+
+        use config::SafeConfig;
+        use mongodb::Client;
+        use mongodb::options::ClientOptions;
+        use storage::{S3Storage, S3StorageConfig};
+
+        use super::{Config, assemble_fail_closed};
+
+        let options = ClientOptions::parse("mongodb://127.0.0.1:1").await.unwrap();
+        let db = Client::with_options(options).unwrap().database("application_authorization_unit");
+        let storage = S3Storage::new(S3StorageConfig::new(
+            "test",
+            "cn-south-1",
+            "test-key",
+            "test-secret",
+            "https://cdn.example.com",
+        ))
+        .unwrap();
+        let config = Config::from_toml_str(
+            r#"
+            [xxl_job]
+            admin_url = "http://admin.invalid/xxl-job-admin"
+            executor_url = "http://worker.invalid:10002"
+            app_name = "erp-test"
+            access_token = "test-token-123456"
+            [app]
+            port = 10001
+            secret = "test-secret-that-is-at-least-32-bytes"
+            [database]
+            uri = "mongodb://localhost:27017"
+            db_name = "test"
+            [s3]
+            bucket = "erp-assets"
+            region = "cn-south-1"
+            endpoint = "https://s3.example.com"
+            access_key_id = "test-access-key"
+            secret_access_key = "test-secret-key"
+            key_prefix = "erp/uploads"
+            public_base_url = "https://cdn.example.com"
+            "#,
+        )
+        .unwrap();
+        let (app, _) = assemble_fail_closed(db, SafeConfig::new(config), storage).unwrap();
+        let first = app.authorization();
+        let second = app.clone().authorization();
+        assert!(Arc::ptr_eq(&first, &second));
     }
 }

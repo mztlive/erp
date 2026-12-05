@@ -90,14 +90,6 @@ pub(crate) mod inventory {
     pub(crate) const INVENTORY_QUANTITY_OVERFLOW: &str = "库存调整数量合计溢出";
     pub(crate) const INVENTORY_QUERY_MISMATCH: &str = "库存授权模型与查询集合不匹配";
     pub(crate) const INVENTORY_QUERY_REQUIRED: &str = "库存查询必须使用列表动作";
-    pub(crate) fn inventory_read_forbidden() -> Error {
-        Error::Forbidden("当前账号无库存流水读取权限".into())
-    }
-
-    pub(crate) fn inventory_read_permission_forbidden() -> Error {
-        Error::Forbidden("当前账号无库存读取权限".into())
-    }
-
     pub(crate) fn inventory_record_mismatch() -> Error {
         Error::BusinessLogicError("库存余额预占与预占记录不一致，无法过账库存调整".into())
     }
@@ -155,10 +147,6 @@ pub(crate) mod inventory {
     pub(crate) const RECORD_TOO_LONG: &str = "记录人过长";
     pub(crate) const REJECT_APPROVAL_REQUIRES_PENDING_APPROVAL: &str = "只有审批中的库存调整单可以驳回";
     pub(crate) const REVIEWED_BY_UPDATE_NORMALIZE_REQUIRED_TEXT: &str = "仓储复核人不能为空";
-    pub(crate) fn search_stock_adjustments_inventory_read_forbidden() -> Error {
-        Error::Forbidden("当前账号无库存调整读取权限".into())
-    }
-
     pub(crate) const SELECTION_LINE_NORMALIZE_REQUIRED_TEXT: &str = "请选择调整明细行";
     pub(crate) fn shipment_missing() -> Error {
         Error::BusinessLogicError("仓发缺少发货仓".into())
@@ -172,10 +160,6 @@ pub(crate) mod inventory {
     pub(crate) const SOURCE_TOO_LONG: &str = "来源单据标识过长";
     pub(crate) const START_APPROVAL_REQUIRES_DRAFT: &str = "只有草稿状态的库存调整单可以提交审批";
     pub(crate) const STATUS_QUANTITY_MISMATCH: &str = "预占状态与数量不一致";
-    pub(crate) fn stock_reservation_list_inventory_read_forbidden() -> Error {
-        Error::Forbidden("当前账号无库存预占读取权限".into())
-    }
-
     pub(crate) fn submission_line_missing() -> Error {
         Error::ValidationError("提交缺少调整明细对应的库存余额版本".into())
     }
@@ -217,40 +201,12 @@ pub(crate) mod list {
 pub(crate) mod ports {
     use crate::Error;
 
-    pub(crate) fn fulfillment_failed() -> Error {
-        Error::Internal("履约入库事实端口未接线".into())
-    }
-
     pub(crate) fn inventory_read_action_required() -> Error {
         Error::ValidationError("库存授权查询只接受读取动作".into())
     }
 
     pub(crate) fn inventory_query_required() -> Error {
         Error::ValidationError("库存查询必须输出完整对象".into())
-    }
-
-    pub(crate) fn inventory_staff_failed() -> Error {
-        Error::Internal("库存调整人员事实端口未接线".into())
-    }
-
-    pub(crate) fn matching_sku_ids_product_failed() -> Error {
-        Error::Internal("商品搜索端口未接线".into())
-    }
-
-    pub(crate) fn object_required() -> Error {
-        Error::ValidationError("操作对象标识不能为空".into())
-    }
-
-    pub(crate) fn persist_failed() -> Error {
-        Error::Internal("审计端口未接线".into())
-    }
-
-    pub(crate) fn product_failed() -> Error {
-        Error::Internal("商品事实端口未接线".into())
-    }
-
-    pub(crate) fn warehouse_failed() -> Error {
-        Error::Internal("仓库事实端口未接线".into())
     }
 }
 
@@ -307,14 +263,5 @@ pub(crate) mod shared {
 
     pub(crate) fn inventory_not_found() -> Error {
         Error::BusinessLogicError("库存余额行不存在".into())
-    }
-}
-
-impl crate::Error {
-    pub fn adjustment_people_limit_exceeded() -> Self {
-        Self::ValidationError(format!(
-            "库存范围超过 {} 个对象，请缩小人员筛选",
-            crate::AdjustmentPeopleFact::MAX_CANDIDATES
-        ))
     }
 }

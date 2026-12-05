@@ -1,6 +1,8 @@
 //! 流水起点和只向前的版本校准。
 
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::common::time::BusinessDate;
 use erp_identity::AccessTarget;
 use erp_permissions::contract;
@@ -62,7 +64,7 @@ impl ContractTemplateService {
         let actor = actor.clone();
         let initial = ContractCounter::initial(request.group, request.year)?;
         let service = self.clone();
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "contract_number_counter.configure",
             "contract_number_counter",
@@ -92,7 +94,7 @@ impl ContractTemplateService {
                     } else {
                         service.db.contract_counters().update(&mut counter, executor).await?;
                     }
-                    service.audit.persist(&audit, executor).await?;
+                    persist_prepared(&service.db, &audit, executor).await?;
                     Ok(counter.into())
                 })
             })

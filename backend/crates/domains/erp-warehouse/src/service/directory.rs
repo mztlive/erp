@@ -15,6 +15,11 @@ pub struct WarehouseDirectoryService {
     access: WarehouseAuthorization,
 }
 impl WarehouseDirectoryService {
+    /// 复用同一进程授权策略构造仓库目录。
+    pub fn scoped(db: Database, authorization: std::sync::Arc<erp_identity::AuthorizationService>) -> Self {
+        let access = WarehouseAuthorization::new(db.clone(), authorization, erp_permissions::warehouse::LIST);
+        Self::new(db, access)
+    }
     /// 将仓库数据库与独立目录授权装配为查询服务，构造不执行 I/O。
     pub fn new(db: Database, access: WarehouseAuthorization) -> Self {
         Self { db, access }

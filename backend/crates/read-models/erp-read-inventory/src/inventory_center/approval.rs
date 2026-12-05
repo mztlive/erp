@@ -237,8 +237,7 @@ async fn submit_token(
             &adjustment.base.id,
             executor,
         )
-        .await
-        .map_err(Into::into),
+        .await,
     )? {
         return Ok(None);
     }
@@ -297,9 +296,7 @@ async fn cancel_token(
     };
 
     if !eligible(
-        require_cancel_snapshot(&service.authorization, &service.db, instance, actor, executor)
-            .await
-            .map_err(Into::into),
+        require_cancel_snapshot(&service.authorization, &service.db, instance, actor, executor).await,
     )? {
         return Ok(None);
     }

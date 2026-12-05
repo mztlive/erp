@@ -20,7 +20,6 @@ use erp_supply::entity::supplier_settlement::SupplierSettlementStatement;
 use erp_supply::repository::SupplierSettlementExt;
 use erp_supply::service::supplier_fulfillment::receipt::stable_digest;
 use erp_supply::service::supplier_settlement::SettlementAccess;
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 use sha2::{Digest, Sha256};
@@ -106,8 +105,7 @@ impl ResponsibilityCommand {
 
     // 用结算单和本次稳定命令号构造责任变更成功审计，供业务更新后在同一事务登记。
     fn audit(&self, number: Option<String>) -> Result<AuditLog> {
-        Ok(self
-            .actor
+        self.actor
             .clone()
             .resource_log_with_id(
                 self.audit_id.clone(),
@@ -117,7 +115,7 @@ impl ResponsibilityCommand {
                 Some("供应商结算责任已更新".to_string()),
             )?
             .with_command_id(Some(self.audit_id.clone()))?
-            .with_resource_number(number)?)
+            .with_resource_number(number)
     }
 }
 
@@ -129,7 +127,7 @@ struct SettlementDependencies {
 }
 
 impl SettlementDependencies {
-    fn from_process<A: WorkflowAuthorizationPort>(process: &SupplierSettlementProcess<A>) -> Self {
+    fn from_process(process: &SupplierSettlementProcess) -> Self {
         Self {
             db: process.db.clone(),
             access: process.data_scope.clone(),
@@ -154,14 +152,13 @@ impl SettlementDependencies {
             command.change.result(),
             executor,
         )
-        .await
-        .map_err(Error::from)?;
+        .await?;
         persist_log(&self.db, &audit, executor).await?;
         Ok(())
     }
 }
 
-impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
+impl SupplierSettlementProcess {
     /// 将指定结算单的对账责任移交给合格人员，可一并调整业务组织。返回新负责人、组织和版本；已打开的财务复核任务不改派。
     ///
     /// 目标不合格、范围不足、版本冲突或责任未变化时拒绝交接。

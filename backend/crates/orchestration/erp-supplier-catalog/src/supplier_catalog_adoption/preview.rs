@@ -178,9 +178,8 @@ impl SupplierCatalogAdoptionProcess {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(self
-            .authorization
+        self.authorization
             .require(actor, &internal::CATALOG_ADOPTION, AccessTarget::Operation, executor)
-            .await?)
+            .await
     }
 }

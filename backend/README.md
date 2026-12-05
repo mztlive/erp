@@ -7,14 +7,14 @@ Build ERP HTTP, worker and CLI entrypoints from domain crates, named processes, 
 - **Web API (`bin/http`)**: JWT authentication for ERP operators, Casbin RBAC backed by MongoDB, account management, and authenticated image upload to S3-compatible object storage.
 - **Ops CLI (`bin/cli`)**: Initialize the super admin or reset an existing admin password. Commands run in an independent CLI runtime.
 - **Persistence (`crates/foundation/persistence-core`)**: Generic repositories, executors, transaction support, and Mongo helpers. Domain crates own concrete repositories, collection accessors, and index definitions.
-- **Business domains (`crates/domains/erp-*`)**: 19 domains own entities, DTOs, rules, repositories and services. Cross-domain writes belong to their owning orchestration crate; mixed queries belong to the responsible crate under `crates/read-models/`. Ordinary domains must not depend on other business domains.
+- **Business domains (`crates/domains/erp-*`)** own entities, DTOs, rules, repositories and services. Core domains can use the identity, audit, support and notification domains. Core domains coordinate writes through orchestration crates and compose queries in read models.
 - **Shared crates (`crates/`)**: coordination-free UUID generation (`id-generator`), S3-compatible object storage (`storage`), and proc macros for entities and permissions.
 
 ## Project Layout
 
 - `bin/http/` – Web API entrypoint, top-level router, shared HTTP infrastructure in `core/`, and business-specific HTTP packages.
 - `bin/worker/` – Background task execution, job registration, probes and XXL-JOB protocol.
-- `application/` – Service and authorization wiring, import and approval composition, and shared process initialization.
+- `application/` – Shared state, process initialization and wiring for authorization, suppliers, imports, approvals and reverse flows.
 - `bin/cli/` – Operator CLI for `init-admin` and `reset-password`.
 - `crates/foundation/` – Shared values (`erp-core`), permission values and catalog (`erp-permissions`), application contracts (`application-core`) and persistence mechanisms (`persistence-core`).
 - `bin/http/README.md` – Required ownership, process startup and shutdown contracts.

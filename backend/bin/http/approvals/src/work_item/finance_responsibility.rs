@@ -2,7 +2,7 @@
 
 use application_core::AuditActor;
 use axum::extract::{Extension, Path, State};
-use erp_app::wiring::workflow::work_item_service;
+use erp_approval_runtime::workflow::work_item_service;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::ValidatedJson;
 use erp_http_core::http::response::ApiResponse;

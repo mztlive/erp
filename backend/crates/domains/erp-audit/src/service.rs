@@ -9,7 +9,7 @@ use crate::catalog::registered_action;
 use crate::entity::{
     AuditLog, AuditLogData, BusinessEventContent, BusinessEventContext, BusinessEventResult,
 };
-use crate::error::Result;
+use crate::error::{Result, audit_write_error};
 use crate::repository::AuditExt;
 
 /// 由审计领域消费 [`AuditActor`] 构造可持久化审计日志。
@@ -155,7 +155,7 @@ impl AuditLogService {
     pub async fn create(&self, data: AuditLogData) -> Result<AuditLog> {
         let id = next_id();
         let log = AuditLog::new(id, data)?;
-        self.db.audit_logs().create(&log, &mut NoTransaction).await?;
+        self.db.audit_logs().create(&log, &mut NoTransaction).await.map_err(audit_write_error)?;
         Ok(log)
     }
 }

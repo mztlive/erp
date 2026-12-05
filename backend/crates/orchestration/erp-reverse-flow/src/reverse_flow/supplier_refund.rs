@@ -257,7 +257,7 @@ impl ReturnsProcess {
         let id = submission.id.as_str();
         let actor = &submission.actor;
         let subject = supplier_refund_subject_ref(id)?;
-        let binding = find_approval_binding(&self.db, id, executor).await.map_err(crate::Error::from)?;
+        let binding = find_approval_binding(&self.db, id, executor).await?;
         let binding = require_supplier_refund_binding(binding.as_ref())?.clone();
 
         let now = Instant::now();
@@ -397,8 +397,7 @@ async fn persist_created_supplier_refund(
         context: BindingRevalidationContext::new(organization_id, actor.id().to_string()),
     };
     let document =
-        new_registered_document(&refund.base.id, DocumentType::SupplierRefund, refund.refund_no.clone())
-            .map_err(crate::Error::from)?;
+        new_registered_document(&refund.base.id, DocumentType::SupplierRefund, refund.refund_no.clone())?;
     let audit =
         actor.clone().resource_log("supplier_refund.create", "supplier_refund", refund.base.id.clone())?;
 
@@ -435,12 +434,12 @@ async fn validate_supplier_refund_source(
     let payment = db.supplier_payments().find_by_id(source_fact_id, executor).await?.ok_or_else(
         crate::errors::messages::reverse_flow::payment_reversal_commit_source_supplier_payment_not_found,
     )?;
-    Ok(ensure_posted_source(
+    ensure_posted_source(
         payment.base.version,
         expected_version,
         payment.status == SupplierPaymentStatus::Posted,
         SUPPLIER_REFUND_REQUIRES_POSTED_PAYMENT,
-    )?)
+    )
 }
 
 // 查询发布定义、写入绑定并持久化注册行。无发布定义或绑定失败时返回错误。

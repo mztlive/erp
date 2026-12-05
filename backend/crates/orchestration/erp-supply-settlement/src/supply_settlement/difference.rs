@@ -15,7 +15,6 @@ use erp_supply::service::supplier_settlement::difference::{
     difference_conclusion_kind, difference_decision_fingerprint, settlement_difference_view,
 };
 use erp_supply::service::supplier_settlement::{SettlementAction, SupplierSettlementService};
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 use validator::Validate;
@@ -25,7 +24,7 @@ use super::{SupplierSettlementProcess, command_audit_id, dto, ensure_same_id};
 use crate::errors::messages::supply_settlement::DIFFERENCE_DECISION_COMMAND_CONFLICT;
 use crate::{Error, Result};
 
-impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
+impl SupplierSettlementProcess {
     /// 登记财务经办人的正式差异结论，供结算继续推进。
     /// 服务端生成处理人和时间、规范化原因及证据，并用版本校验同时更新差异和结算主题、登记幂等审计。
     ///
@@ -301,8 +300,7 @@ async fn persist_difference_result(input: DifferenceWrite<'_>, executor: &mut dy
         SupplyCommandResult::DifferenceDecision(receipt),
         executor,
     )
-    .await
-    .map_err(Error::from)?;
+    .await?;
     persist_log(input.db, &audit, executor).await?;
     Ok(())
 }

@@ -6,11 +6,12 @@ use application_core::AuditActor;
 use erp_audit::execution::recover_command;
 use erp_core::ids::PartyId;
 use erp_party::PartyExt;
+use erp_supplier::service::supplier::ensure_qualification_attachment;
 use erp_supplier::{
-    QualificationAttachmentSensitivity, SaveSupplierProfileRequest, SupplierProfileQualificationInput,
-    SupplierQualificationSelection, validate_profile_selection,
+    SaveSupplierProfileRequest, SupplierProfileQualificationInput, SupplierQualificationSelection,
+    validate_profile_selection,
 };
-use erp_support::{FileAssetExt, PendingAttachmentBatch, SensitivityClass};
+use erp_support::PendingAttachmentBatch;
 use persistence_core::{Executor, Transactional};
 
 use super::commands::SupplierCommandTarget;
@@ -104,25 +105,14 @@ impl SupplierProfileProcess {
                 continue;
             };
 
-            let sensitivity = match pending_assets.sensitivity(attachment_id) {
-                Some(sensitivity) => sensitivity,
-                None => {
-                    self.db
-                        .file_assets()
-                        .find_by_id(attachment_id.as_ref(), executor)
-                        .await?
-                        .ok_or_else(crate::errors::messages::supplier_profile::attachment_not_found)?
-                        .sensitivity_class
-                },
-            };
-            let sensitivity = match sensitivity {
-                SensitivityClass::General => QualificationAttachmentSensitivity::General,
-                SensitivityClass::Sensitive => QualificationAttachmentSensitivity::Sensitive,
-                SensitivityClass::HighlySensitive => QualificationAttachmentSensitivity::HighlySensitive,
-            };
-            if !qualification.qualification_type.accepts_attachment_sensitivity(sensitivity) {
-                return Err(crate::errors::messages::supplier_profile::attachment_invalid());
-            }
+            ensure_qualification_attachment(
+                &self.db,
+                qualification.qualification_type,
+                attachment_id,
+                pending_assets.sensitivity(attachment_id),
+                executor,
+            )
+            .await?;
         }
         Ok(())
     }

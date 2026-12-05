@@ -5,11 +5,13 @@ edition = "2024"
 autotests = false
 
 [dependencies]
+erp-query-error = { workspace = true }
+erp-approval-runtime = { workspace = true }
 application-core = { workspace = true }
 async-trait = { workspace = true }
-erp-app = { workspace = true }
+erp-audit = { workspace = true }
 erp-core = { workspace = true }
-erp-finance-posting = { workspace = true }
+erp-runtime-ports = { workspace = true }
 erp-fulfillment-execution = { workspace = true }
 erp-identity = { workspace = true }
 erp-reverse-flow = { workspace = true }
@@ -17,4 +19,5 @@ mongodb = { workspace = true }
 persistence-core = { workspace = true }
 
 [dev-dependencies]
+erp-auth-wiring = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt"] }

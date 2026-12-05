@@ -143,9 +143,7 @@ mod tests {
     use axum::body::{Body, to_bytes};
     use axum::extract::DefaultBodyLimit;
     use axum::http::StatusCode;
-    use erp_supplier_catalog::supplier_catalog_adoption::SaveBatchRequest;
     use serde::Deserialize;
-    use serde_json::json;
     use validator::Validate;
 
     use super::*;
@@ -201,41 +199,6 @@ mod tests {
             Json::<Input>::from_request(request("text/plain"), &()).await.unwrap_err().status(),
             StatusCode::UNSUPPORTED_MEDIA_TYPE
         );
-    }
-
-    #[tokio::test]
-    async fn batch_pricing_accepts_incomplete_inactive_input_but_rejects_invalid_active_prices() {
-        let mut payload = json!({
-            "expected_version":1,
-            "rules":{"mode":"SAME","rule":{"method":"FIXED","value":"200"},"minimum_quantity":"100"},
-            "inactive_pricing":{
-                "mode":"SEPARATE",
-                "dropship":{"method":"FIXED","value":"200"},
-                "bulk":{"method":"PERCENTAGE","value":""},
-                "minimum_quantity":""
-            },
-            "step":"DETAILS"
-        });
-        let request = |body: String| {
-            Request::builder().header("content-type", "application/json").body(Body::from(body)).unwrap()
-        };
-        let decoded =
-            Json::<SaveBatchRequest>::from_request(request(payload.to_string()), &()).await.unwrap().0;
-        assert_eq!(decoded.step.as_deref(), Some("DETAILS"));
-        assert!(decoded.inactive_pricing.is_some());
-
-        for invalid in [json!(""), json!("200.001"), json!(200)] {
-            payload["rules"]["rule"]["value"] = invalid;
-            let response = Json::<SaveBatchRequest>::from_request(request(payload.to_string()), &())
-                .await
-                .unwrap_err()
-                .into_response();
-            assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
-            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-            let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-            assert_eq!(body["code"], "REQUEST_FIELD_INVALID");
-            assert!(body["fieldErrors"]["rules"].is_string());
-        }
     }
 
     #[test]

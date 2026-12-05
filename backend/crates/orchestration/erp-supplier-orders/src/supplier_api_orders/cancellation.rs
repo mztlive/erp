@@ -5,6 +5,7 @@ mod intent;
 mod persistence;
 mod read;
 
+use crate::errors::SupplierOrderErrorMessage;
 use std::sync::Arc;
 
 use application_core::AuditActor;

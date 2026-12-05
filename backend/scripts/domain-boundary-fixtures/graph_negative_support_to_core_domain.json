@@ -1,0 +1,24 @@
+{
+  "packages": [
+    {
+      "name": "erp-audit",
+      "deps": [
+        { "name": "erp-sales", "kind": "normal" },
+        { "name": "erp-sales", "kind": "build" },
+        { "name": "erp-sales", "kind": "dev" }
+      ]
+    },
+    {
+      "name": "erp-support",
+      "deps": [{ "name": "erp-contract", "kind": "dev", "rename": "contract_facts" }]
+    },
+    {
+      "name": "erp-sales",
+      "deps": []
+    },
+    {
+      "name": "erp-contract",
+      "deps": []
+    }
+  ]
+}

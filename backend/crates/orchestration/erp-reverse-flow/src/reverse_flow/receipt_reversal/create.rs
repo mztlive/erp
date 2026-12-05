@@ -107,8 +107,7 @@ async fn persist_created_receipt_reversal(
         &reversal.base.id,
         DocumentType::ReceiptReversal,
         reversal.reversal_no.clone(),
-    )
-    .map_err(crate::Error::from)?;
+    )?;
     let audit = actor.clone().resource_log(
         "receipt_reversal.create",
         "receipt_reversal",

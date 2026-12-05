@@ -74,8 +74,8 @@ impl AuditedCommand for PasswordCommand {
 }
 
 fn password_context(actor: &AuditActor, id: &str) -> Result<BusinessEventContext> {
-    Ok(BusinessEventContext::new(actor.clone(), registered_action(ACTION, RESOURCE)?)?
-        .with_target(Some(id.to_string()), None)?)
+    BusinessEventContext::new(actor.clone(), registered_action(ACTION, RESOURCE)?)?
+        .with_target(Some(id.to_string()), None)
 }
 
 fn password_content(id: String) -> BusinessEventContent {

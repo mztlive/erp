@@ -177,9 +177,9 @@ impl PreparedAcceptanceCommit {
     async fn execute(self, executor: &mut dyn Executor) -> Result<CommitCustomerAcceptanceView> {
         let reader = ReplayReader { db: self.db.clone(), authorization: self.authorization.clone() };
         if let Some(persisted) = committed(&reader, &self.req, &self.actor, &self.receipt, executor).await? {
-            return Ok(FulfillmentReadService::new(self.db.clone())
+            return FulfillmentReadService::new(self.db.clone())
                 .committed_customer_acceptance_view(&persisted.base.id, &self.req.sales_order_id, executor)
-                .await?);
+                .await;
         }
 
         SalesAccess::new(self.db.clone(), self.authorization.clone())
@@ -236,9 +236,9 @@ impl PreparedAcceptanceCommit {
         )
         .await?;
 
-        Ok(FulfillmentReadService::new(self.db.clone())
+        FulfillmentReadService::new(self.db.clone())
             .committed_customer_acceptance_view(&acceptance.base.id, &self.req.sales_order_id, executor)
-            .await?)
+            .await
     }
 
     // 新建时必须已通过任务资格，再完成创建及凭证授权后消费独立编号。

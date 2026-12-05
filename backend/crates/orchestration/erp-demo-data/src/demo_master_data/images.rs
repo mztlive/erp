@@ -9,7 +9,6 @@ use erp_master_data::product_update_with_assets;
 use erp_permissions::catalog as catalog_permissions;
 use erp_support::entity::file_asset::content_fingerprint;
 use erp_support::{PendingFileAssetRequest, RegisterFileAssetRequest, RetentionClass, SensitivityClass};
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use id_generator::next_id;
 use persistence_core::Transactional;
 use sha2::{Digest, Sha256};
@@ -20,7 +19,7 @@ use super::seed::SeedRequest;
 use super::{DemoMasterDataProcess, image_assets, prices};
 use crate::{Error, Result};
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     // 只为已登记演示商品补齐轮播图、启用 SKU 的主图及模板价格缺项，不替换已有值。
     // 归属、图片、对象存储或版本出错时不报告完成，重试可继续补齐。
     pub(super) async fn ensure_product_defaults(

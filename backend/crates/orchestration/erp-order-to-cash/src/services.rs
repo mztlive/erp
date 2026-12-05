@@ -5,7 +5,7 @@ use std::sync::Arc;
 use erp_approval_runtime::ApprovalRuntimePort;
 use erp_catalog::ports::supply::CatalogSupplyQueryPort;
 use erp_contract::ContractAccess;
-use erp_customer::{CustomerAccess, CustomerService};
+use erp_customer::CustomerAccess;
 use erp_identity::AuthorizationService;
 use erp_sales::service::sales_selection::SelectionAccess;
 use erp_supplier::SupplierAccess;
@@ -15,8 +15,6 @@ use erp_support::FileAssetService;
 pub struct SalesServices {
     /// 进程共享授权服务；交接双方资格使用本次执行器读取。
     pub authorization: Arc<AuthorizationService>,
-    /// 客户事实读取，不替代独立对象范围核验。
-    pub customers: Arc<CustomerService>,
     /// 客户对象范围及创建资格。
     pub customer_access: CustomerAccess,
     /// 关联合同对象范围。

@@ -5,6 +5,7 @@ edition = "2024"
 autotests = false
 
 [dependencies]
+erp-query-error = { workspace = true }
 application-core = { workspace = true }
 entity-core = { workspace = true }
 erp-audit = { workspace = true }

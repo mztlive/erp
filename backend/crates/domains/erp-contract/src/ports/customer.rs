@@ -1,8 +1,8 @@
-//! 客户存在性、编号与创建资格的消费方端口。
+//! 合同归档所需的客户状态与创建资格。
 
 use application_core::AuditActor;
 use async_trait::async_trait;
-use erp_core::ids::{CustomerAccountId, PartyId};
+use erp_core::ids::CustomerAccountId;
 use erp_identity::entity::authorization::ObjectFacts;
 use persistence_core::Executor;
 
@@ -23,73 +23,35 @@ pub trait ContractCreationPort: Send + Sync {
     ) -> Result<ObjectFacts>;
 }
 
-/// Minimum customer facts required to archive or list contracts.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CustomerAccountFact {
-    /// Customer role stable id.
-    pub id: String,
-    /// Customer number shown on contract lists.
-    pub customer_no: String,
-    /// Settlement-party default when upload omits `settlement_party_id`.
-    pub party_id: PartyId,
-    /// Whether the customer may receive new archives.
-    pub is_active: bool,
-}
-
-/// Port contract uses to read customer identity without depending on `erp-customer`.
+/// 合同归档写事务所需的客户资格读取。
 #[async_trait]
 pub trait CustomerFactsPort: Send + Sync {
-    /// 读取一条未删除的客户角色。
-    /// 客户不存在或已删除时返回 `None`。
-    /// `customer_id` 为客户角色 ID。
-    /// 传播适配器查询错误。
-    async fn find_by_id(&self, customer_id: &CustomerAccountId) -> Result<Option<CustomerAccountFact>>;
-
-    /// 按 ID 读取未删除的客户角色。缺失的 ID 省略。
-    /// 仍存在的客户事实。缺失的 ID 不出现。
-    /// `customer_ids` 为客户角色 ID；`executor` 为调用方执行器，用于核对来源是否存在。
-    /// 传播适配器查询错误。
-    async fn find_by_ids(
+    /// 使用原事务读取当前客户状态；缺失或已删除时为 `None`。
+    async fn active_customer(
         &self,
-        customer_ids: &[CustomerAccountId],
+        customer_id: &CustomerAccountId,
         executor: &mut dyn Executor,
-    ) -> Result<Vec<CustomerAccountFact>>;
+    ) -> Result<Option<bool>>;
 }
 
-/// Empty customer lookup used by isolated unit tests.
+/// 单元测试用的空客户来源。
 #[derive(Debug, Default, Clone, Copy)]
 pub struct EmptyCustomers;
 
 #[async_trait]
 impl CustomerFactsPort for EmptyCustomers {
-    async fn find_by_id(&self, _customer_id: &CustomerAccountId) -> Result<Option<CustomerAccountFact>> {
+    async fn active_customer(&self, _: &CustomerAccountId, _: &mut dyn Executor) -> Result<Option<bool>> {
         Ok(None)
-    }
-
-    async fn find_by_ids(
-        &self,
-        _customer_ids: &[CustomerAccountId],
-        _executor: &mut dyn Executor,
-    ) -> Result<Vec<CustomerAccountFact>> {
-        Ok(Vec::new())
     }
 }
 
-/// Fail-closed customer facts used when composition has not injected an adapter.
+/// 客户资格提供方缺失时返回设施错误。
 #[derive(Debug, Default, Clone, Copy)]
 pub struct FailClosedCustomerFactsPort;
 
 #[async_trait]
 impl CustomerFactsPort for FailClosedCustomerFactsPort {
-    async fn find_by_id(&self, _customer_id: &CustomerAccountId) -> Result<Option<CustomerAccountFact>> {
-        Err(crate::error::messages::ports::customer_failed())
-    }
-
-    async fn find_by_ids(
-        &self,
-        _customer_ids: &[CustomerAccountId],
-        _executor: &mut dyn Executor,
-    ) -> Result<Vec<CustomerAccountFact>> {
+    async fn active_customer(&self, _: &CustomerAccountId, _: &mut dyn Executor) -> Result<Option<bool>> {
         Err(crate::error::messages::ports::customer_failed())
     }
 }

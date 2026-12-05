@@ -7,11 +7,13 @@ autotests = false
 [dependencies]
 application-core = { workspace = true }
 axum = { workspace = true }
-erp-app = { workspace = true }
 erp-data-import = { workspace = true }
 erp-http-core = { workspace = true }
 erp-identity = { workspace = true }
+erp-import = { workspace = true }
 erp-import-wiring = { workspace = true }
+erp-read-import = { workspace = true }
+erp-supplier = { workspace = true }
 erp-support = { workspace = true }
 serde_json = { workspace = true }
 

@@ -101,7 +101,7 @@ impl ProductImportProcess {
         let id = match created {
             Ok(view) => ProductBrandId::new(view.id),
             Err(erp_catalog::Error::ConflictError(_)) => self.read_brand_after_conflict(name).await?,
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
         cache.brands.insert(name.to_string(), id.clone());
         Ok(id)
@@ -157,8 +157,7 @@ impl ProductImportProcess {
             },
             actor.clone(),
         )
-        .await
-        .map_err(Error::from);
+        .await;
         let id = match created {
             Ok(view) => ProductCategoryId::new(view.id),
             Err(Error::ConflictError(_)) => self.read_category_after_conflict(name).await?,

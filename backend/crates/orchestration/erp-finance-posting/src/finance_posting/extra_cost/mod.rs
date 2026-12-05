@@ -206,9 +206,7 @@ async fn require_cost_source(
         .into(),
         ..Default::default()
     };
-    Ok(authorization
-        .require(actor, &cost::ENTRY_CREATE, AccessTarget::Candidate(candidate), executor)
-        .await?)
+    authorization.require(actor, &cost::ENTRY_CREATE, AccessTarget::Candidate(candidate), executor).await
 }
 
 /// 事务内执行的附加费用命令。

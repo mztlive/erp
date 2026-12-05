@@ -119,7 +119,7 @@ fn conversion_basis(
             source.fee_id.clone(),
         ],
     )?;
-    Ok(InquiryFeeBasis::new(
+    InquiryFeeBasis::new(
         identity.current_id().to_string(),
         InquiryFeeBasisData {
             inquiry_id: inquiry.base.id.clone(),
@@ -132,5 +132,5 @@ fn conversion_basis(
             attachment_ids: vec![],
             recorded_by: actor_id.to_string(),
         },
-    )?)
+    )
 }

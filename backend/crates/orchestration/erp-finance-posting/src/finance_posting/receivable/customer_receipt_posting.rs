@@ -262,8 +262,7 @@ pub(super) async fn persist_created_customer_receipt(
         context: BindingRevalidationContext::new(organization_id, actor.id().to_string()),
     };
     let document =
-        new_registered_document(&receipt.base.id, DocumentType::CustomerReceipt, receipt.receipt_no.clone())
-            .map_err(crate::Error::from)?;
+        new_registered_document(&receipt.base.id, DocumentType::CustomerReceipt, receipt.receipt_no.clone())?;
     let audit =
         actor.clone().resource_log("customer_receipt.create", "customer_receipt", receipt.base.id.clone())?;
 
@@ -407,8 +406,7 @@ pub(super) async fn create_new_commit_records(
         &candidate.base.id,
         DocumentType::CustomerReceipt,
         candidate.receipt_no.clone(),
-    )
-    .map_err(crate::Error::from)?;
+    )?;
 
     let binding =
         persist_bound_customer_receipt_document(db, rbac, document, &bind_command, actor, executor).await?;
@@ -636,5 +634,5 @@ pub(super) async fn prepare_dispatch_start(
         receipt: existing_receipt,
         now,
     })?;
-    Ok(prepare_start(start_input)?)
+    prepare_start(start_input)
 }

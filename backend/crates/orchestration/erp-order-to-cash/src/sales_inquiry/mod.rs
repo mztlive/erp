@@ -31,6 +31,16 @@ pub struct SalesInquiryProcess {
 }
 
 impl SalesInquiryProcess {
+    /// 使用同一数据库、身份与统一授权装配询价命令。
+    pub fn scoped(
+        db: Database,
+        rbac: erp_identity::SharedRbacService,
+        authorization: Arc<AuthorizationService>,
+    ) -> Self {
+        let services = crate::wiring::sales_services(db.clone(), rbac, authorization.clone());
+        Self::new(db, authorization, services)
+    }
+
     /// 绑定业务库与授权源，命令每次在写事务中重验。
     ///
     /// `db` 为业务库，`authorization` 为当前授权源，`services` 为同一政策下装配的领域消费合同。未执行 I/O 的询价流程。

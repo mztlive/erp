@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use erp_core::AccountKind;
-use erp_core::ids::{CustomerAccountId, PartyId};
+use erp_core::ids::CustomerAccountId;
 use erp_identity::entity::authorization::ObjectFacts;
 use erp_identity::testing::unavailable_authorization;
 use mongodb::Client;
@@ -15,8 +15,8 @@ use crate::Error;
 use crate::authorization::ContractAccess;
 use crate::dto::contract::{ContractView, CreateContractRequest};
 use crate::ports::{
-    ContractCreationPort, CustomerAccountFact, CustomerFactsPort, FailClosedAuditPort,
-    FailClosedCustomerFactsPort, SigningCompanyFact, SigningCompanyPort,
+    ContractCreationPort, CustomerFactsPort, FailClosedCustomerFactsPort, SigningCompanyFact,
+    SigningCompanyPort,
 };
 use crate::service::contract::plan_first_archive;
 
@@ -45,7 +45,6 @@ async fn service() -> ContractService {
         .database("contract_command_authorization");
     ContractService::new(
         db.clone(),
-        Arc::new(FailClosedAuditPort),
         Arc::new(FailClosedCustomerFactsPort),
         Arc::new(NoCompanies),
         ContractAccess::new(db, unavailable_authorization(), Arc::new(NoCreation)),
@@ -108,27 +107,14 @@ struct Customers(Option<bool>);
 
 #[async_trait]
 impl CustomerFactsPort for Customers {
-    async fn find_by_id(&self, _: &CustomerAccountId) -> Result<Option<CustomerAccountFact>> {
-        panic!("创建资格不得使用事务外客户预读")
-    }
-
-    async fn find_by_ids(
+    async fn active_customer(
         &self,
-        ids: &[CustomerAccountId],
+        id: &CustomerAccountId,
         executor: &mut dyn Executor,
-    ) -> Result<Vec<CustomerAccountFact>> {
-        assert_eq!(ids, &[CustomerAccountId::new("customer")]);
+    ) -> Result<Option<bool>> {
+        assert_eq!(id.as_ref(), "customer");
         assert!(executor.boundary().is_some_and(|boundary| boundary.is_snapshot()));
-        Ok(self
-            .0
-            .map(|is_active| CustomerAccountFact {
-                id: "customer".into(),
-                customer_no: "C-1".into(),
-                party_id: PartyId::new("party"),
-                is_active,
-            })
-            .into_iter()
-            .collect())
+        Ok(self.0)
     }
 }
 
@@ -141,7 +127,7 @@ async fn creation_rechecks_current_customer_eligibility_in_original_snapshot() {
             .ensure_active_customer(&CustomerAccountId::new("customer"), &mut SnapshotExecutor::default())
             .await;
         match active {
-            Some(true) => assert!(result.unwrap().is_active),
+            Some(true) => assert!(result.is_ok()),
             Some(false) => assert!(matches!(result, Err(Error::BusinessLogicError(_)))),
             None => assert!(matches!(result, Err(Error::NotFound(_)))),
         }

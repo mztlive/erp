@@ -1,5 +1,7 @@
 //! 按业务能力管理的错误文案。
 
+use crate::Error;
+
 pub(crate) mod authorization {
     pub(crate) const FILE_SUBMISSION_FORBIDDEN: &str = "文件材料提交账号已失效";
     pub(crate) const TASK_INVALID: &str = "后台任务仅提供发起人事实";
@@ -97,7 +99,11 @@ pub(crate) mod bulk_job {
             | Error::InvalidInput(_)
             | Error::BusinessLogicError(_)
             | Error::Logic(_) => "当前任务无法取消，请核对任务状态；如仍无法取消，请联系管理员",
-            Error::Internal(_) | Error::RepositoryError(_) => {
+            Error::Internal(_)
+            | Error::RepositoryError(_)
+            | Error::Rbac(_)
+            | Error::Coded(_)
+            | Error::CommittedResultUnavailable(_) => {
                 "暂时无法取消该任务，请稍后查看任务状态；如仍无法取消，请联系管理员"
             },
         }
@@ -154,14 +160,6 @@ pub(crate) mod ports {
     pub(crate) fn ensure_registered_failed() -> Error {
         Error::Internal("业务单据端口未接线".into())
     }
-
-    pub(crate) fn object_number_required() -> Error {
-        Error::ValidationError("业务对象编号不能为空，请检查后重试".into())
-    }
-
-    pub(crate) fn persist_failed() -> Error {
-        Error::Internal("审计端口未接线".into())
-    }
 }
 
 pub(crate) mod shared {
@@ -201,41 +199,35 @@ pub(crate) mod source_registry {
     pub(crate) const CONFIRMATION_TIME_AND_ACTOR_MISMATCH: &str = "确认时间与确认人必须同时提供或同时省略";
 }
 
-impl crate::Error {
-    pub(crate) fn source_sales_material_changed() -> Self {
-        Self::ConflictError("来源销售材料已变化，请重新核对".into())
-    }
-
-    pub(crate) fn source_sales_material_link_changed() -> Self {
-        Self::ConflictError("来源销售材料关联已变化".into())
-    }
-
-    pub(crate) fn source_sales_material_missing() -> Self {
-        Self::ConflictError("来源销售材料不存在或已删除".into())
-    }
-
-    pub(crate) fn source_sales_material_unreadable() -> Self {
-        Self::Forbidden("来源销售材料当前不可读取".into())
-    }
+pub(crate) fn source_sales_material_changed() -> Error {
+    Error::ConflictError("来源销售材料已变化，请重新核对".into())
 }
 
-impl crate::Error {
-    pub(crate) fn locked_contract_not_pdf() -> Self {
-        Self::ConflictError("锁定合同正文不是 PDF，请核对归档文件".into())
-    }
+pub(crate) fn source_sales_material_link_changed() -> Error {
+    Error::ConflictError("来源销售材料关联已变化".into())
 }
 
-impl crate::Error {
-    pub(crate) fn sales_inherited_material_limit() -> Self {
-        Self::ConflictError("销售继承材料超过100个文件".into())
-    }
-    pub(crate) fn source_sales_contract_not_pdf() -> Self {
-        Self::ConflictError("来源销售锁定合同正文不是 PDF".into())
-    }
-    pub(crate) fn source_sales_contract_pdf_not_found() -> Self {
-        Self::NotFound("来源销售合同 PDF 不存在".into())
-    }
-    pub(crate) fn sales_contract_and_evidence_limit() -> Self {
-        Self::ConflictError("销售合同与凭证超过100个文件".into())
-    }
+pub(crate) fn source_sales_material_missing() -> Error {
+    Error::ConflictError("来源销售材料不存在或已删除".into())
+}
+
+pub(crate) fn source_sales_material_unreadable() -> Error {
+    Error::Forbidden("来源销售材料当前不可读取".into())
+}
+
+pub(crate) fn locked_contract_not_pdf() -> Error {
+    Error::ConflictError("锁定合同正文不是 PDF，请核对归档文件".into())
+}
+
+pub(crate) fn sales_inherited_material_limit() -> Error {
+    Error::ConflictError("销售继承材料超过100个文件".into())
+}
+pub(crate) fn source_sales_contract_not_pdf() -> Error {
+    Error::ConflictError("来源销售锁定合同正文不是 PDF".into())
+}
+pub(crate) fn source_sales_contract_pdf_not_found() -> Error {
+    Error::NotFound("来源销售合同 PDF 不存在".into())
+}
+pub(crate) fn sales_contract_and_evidence_limit() -> Error {
+    Error::ConflictError("销售合同与凭证超过100个文件".into())
 }

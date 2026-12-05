@@ -8,8 +8,8 @@
 //!
 //! 业务规则来自实体（`Warehouse::new`/`WarehouseRevision::new` 完成校验与
 //! 规范化，`WarehouseSkuPolicy` 封装生效区间与重叠规则，`SensitiveText` 封装
-//! 敏感列），Service 编排经办人资格、修订序号查询与事务写入。地址与联系人指纹经
-//! `AttachmentFingerprintPort` 计算；跨域只经本 crate 端口，禁止 Service 依赖 Service。
+//! 敏感列），Service 编排经办人资格、修订序号查询与事务写入。地址与联系人指纹复用
+//! 支撑域的 HMAC-SHA256 函数，经办人资格通过身份事实端口取得。
 
 mod commands;
 mod reads;
@@ -23,6 +23,7 @@ use erp_core::ids::{WarehouseId, WarehouseRevisionId};
 use erp_core::region::RegionCode;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::{Permission, warehouse};
+use erp_support::content_fingerprint;
 use mongodb::Database;
 use persistence_core::{Executor, PageResult, Transactional};
 use validator::Validate;
@@ -36,9 +37,7 @@ pub use crate::dto::warehouse::{
 use crate::dto::warehouse::{WarehouseListQuery, WarehouseRevisionListQuery, WarehouseSkuPolicyListQuery};
 use crate::entity::warehouse::warehouse_revision::{SensitiveText, WarehouseRevision, WarehouseRevisionData};
 use crate::error::{Error, Result};
-use crate::ports::{
-    AttachmentFingerprintPort, HandlerDuty, HandlerIdentityFact, IdentityFactPort, WarehouseAuditPort,
-};
+use crate::ports::{HandlerDuty, HandlerIdentityFact, IdentityFactPort};
 use crate::repository::prelude::*;
 use crate::repository::{
     WarehouseExt, WarehouseFilter, WarehouseRevisionFilter, WarehouseRevisionRow, WarehouseRow,
@@ -57,22 +56,27 @@ const FINGERPRINT_KEY: &[u8] = b"erp-warehouse-sensitive-fingerprint-key-v1";
 pub struct WarehouseService {
     db: Database,
     identity: Arc<dyn IdentityFactPort>,
-    audit: Arc<dyn WarehouseAuditPort>,
-    fingerprint: Arc<dyn AttachmentFingerprintPort>,
-    fingerprint_key: &'static [u8],
     authorization: Arc<AuthorizationService>,
 }
 
 impl WarehouseService {
-    /// 注入仓库数据库、共享授权和经办人、审计、指纹端口，供服务在同一事务校验并写入；敏感值指纹由组合层接入统一实现。
+    /// 验证经办人时复用进程身份与统一授权。
+    pub fn scoped(
+        db: Database,
+        rbac: erp_identity::SharedRbacService,
+        authorization: Arc<AuthorizationService>,
+    ) -> Self {
+        let identity =
+            super::handler_identity::MongoWarehouseIdentity::shared(db.clone(), rbac, authorization.clone());
+        Self::new(db, identity, authorization)
+    }
+    /// 注入仓库数据库、共享授权和经办人事实端口，供服务在同一事务校验并写入。
     pub fn new(
         db: Database,
         identity: Arc<dyn IdentityFactPort>,
-        audit: Arc<dyn WarehouseAuditPort>,
-        fingerprint: Arc<dyn AttachmentFingerprintPort>,
         authorization: Arc<AuthorizationService>,
     ) -> Self {
-        Self { db, identity, audit, fingerprint, fingerprint_key: FINGERPRINT_KEY, authorization }
+        Self { db, identity, authorization }
     }
 
     /// 在一个事务创建仓库稳定身份、首修订和审计，返回新仓库视图。地址和联系人封装为 `SensitiveText`，查询指纹须为带密钥 HMAC，不可用裸摘要。请求非法返回 `ValidationError`，代码唯一性冲突返回 `ConflictError`。
@@ -472,19 +476,17 @@ struct WarehouseRevisionInput {
     change_reason: String,
 }
 
-// 先用注入密钥为地址和联系人计算 HMAC 查询指纹，再验证敏感值、叶级地区、名称、变更原因与生效区间并构造修订。字段不合法直接返回。
-// 当前敏感列以明文占位，未接入生产级加密；列表投影和 `Debug` 不输出该列。服务使用 `FINGERPRINT_KEY`，这里由调用方传入密钥。
+// 先用本域密钥为地址和联系人计算 HMAC 查询指纹，再验证敏感值、叶级地区、名称、变更原因与生效区间并构造修订。字段不合法直接返回。
+// 当前敏感列以明文占位，未接入生产级加密；列表投影和 `Debug` 不输出该列。
 fn build_warehouse_revision(
     warehouse_id: WarehouseId,
     revision_id: WarehouseRevisionId,
     revision_no: u32,
     input: WarehouseRevisionInput,
-    fingerprint: &dyn AttachmentFingerprintPort,
-    fingerprint_key: &[u8],
 ) -> Result<WarehouseRevision> {
-    let address_fingerprint = fingerprint.content_fingerprint(&input.address, fingerprint_key);
+    let address_fingerprint = content_fingerprint(&input.address, FINGERPRINT_KEY);
     let address = SensitiveText::new(input.address, address_fingerprint)?;
-    let contact_fingerprint = fingerprint.content_fingerprint(&input.contact, fingerprint_key);
+    let contact_fingerprint = content_fingerprint(&input.contact, FINGERPRINT_KEY);
     let contact = SensitiveText::new(input.contact, contact_fingerprint)?;
 
     let region_code = RegionCode::parse_leaf(&input.region_code)
@@ -704,15 +706,11 @@ mod tests {
         use sha2::Sha256;
 
         use super::{FINGERPRINT_KEY, WarehouseRevisionInput, build_warehouse_revision};
-        use crate::ports::AttachmentFingerprintPort;
 
-        struct SupportFingerprint;
-        impl AttachmentFingerprintPort for SupportFingerprint {
-            fn content_fingerprint(&self, plain: &str, key: &[u8]) -> String {
-                let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC 接受任意长度密钥");
-                mac.update(plain.as_bytes());
-                mac.finalize().into_bytes().iter().map(|byte| format!("{byte:02x}")).collect()
-            }
+        fn expected_fingerprint(plain: &str) -> String {
+            let mut mac = Hmac::<Sha256>::new_from_slice(FINGERPRINT_KEY).unwrap();
+            mac.update(plain.as_bytes());
+            mac.finalize().into_bytes().iter().map(|byte| format!("{byte:02x}")).collect()
         }
 
         let address = "  北京市朝阳区望京街道 1 号  ".to_string();
@@ -730,22 +728,14 @@ mod tests {
                 effective_to: None,
                 change_reason: "期初建仓".to_string(),
             },
-            &SupportFingerprint,
-            FINGERPRINT_KEY,
         )
         .unwrap();
 
-        assert_eq!(
-            revision.address.fingerprint_value(),
-            SupportFingerprint.content_fingerprint(&address, FINGERPRINT_KEY)
-        );
-        assert_eq!(
-            revision.contact.fingerprint_value(),
-            SupportFingerprint.content_fingerprint(&contact, FINGERPRINT_KEY)
-        );
+        assert_eq!(revision.address.fingerprint_value(), expected_fingerprint(&address));
+        assert_eq!(revision.contact.fingerprint_value(), expected_fingerprint(&contact));
         assert_ne!(
             revision.address.fingerprint_value(),
-            SupportFingerprint.content_fingerprint(address.trim(), FINGERPRINT_KEY),
+            expected_fingerprint(address.trim()),
             "生产指纹不 trim，与实体测试内 trim 指纹区分"
         );
     }

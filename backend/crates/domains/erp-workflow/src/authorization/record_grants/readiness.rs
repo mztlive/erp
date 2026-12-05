@@ -6,7 +6,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::compute_source;
-use crate::ports::invoice_grants::InvoiceGrantFinance;
+use erp_runtime_ports::invoice_grants::InvoiceGrantFinance;
 
 /// 检查账号的首次开票审批与后续转派来源，任一已核实来源待生成才返回 `true`。
 /// 复用调用方的执行器，事实错配和读取失败保持原错误。
@@ -22,7 +22,7 @@ pub async fn invoice_pending(
         return Ok(true);
     }
 
-    let Some(request) = finance.request(db, request_id, executor).await? else {
+    let Some(request) = finance.request(request_id, executor).await? else {
         return Ok(false);
     };
     let Some(task_id) = request.task_id else {

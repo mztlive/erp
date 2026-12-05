@@ -32,13 +32,11 @@ impl ConnectionAccess {
         self.authorization
             .require(actor, &connection_permission(action)?, AccessTarget::record(id)?, executor)
             .await
-            .map_err(ProcessError::from)
             .map_err(conceal_missing)?;
 
         let connection = SupplierApiService::new(self.db.clone())
             .load_connection(id, executor)
             .await
-            .map_err(ProcessError::from)
             .map_err(conceal_missing)?;
         if connection.connector_type != Some(SupplierConnectorType::JdVop) {
             return Err(ProcessError::Forbidden(
@@ -60,22 +58,6 @@ pub(super) fn conceal_missing(error: ProcessError) -> ProcessError {
             crate::errors::messages::supplier_credentials::SUPPLIER_CONNECTION_DISALLOWED.into(),
         ),
         other => other,
-    }
-}
-
-impl From<ProcessError> for AuthorizationError {
-    // 将内部授权失败转为固定脱敏分类，不把设施失败伪装成无权。
-    fn from(error: ProcessError) -> Self {
-        match error {
-            ProcessError::Forbidden(_) | ProcessError::NotFound(_) | ProcessError::Unauthenticated(_) => {
-                Self::Forbidden
-            },
-            ProcessError::ConflictError(_)
-            | ProcessError::ReceiptDuplicate(_)
-            | ProcessError::TransientTransaction(_) => Self::Conflict,
-            ProcessError::OutcomeUnknown(_) => Self::Unknown,
-            _ => Self::Unavailable,
-        }
     }
 }
 

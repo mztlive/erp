@@ -40,7 +40,7 @@ impl ContextInput {
     pub(super) fn record(&self) -> Result<BackgroundJobInput> {
         let bytes = serde_json::to_vec(self)
             .map_err(|_| crate::errors::messages::data_transfer::task_context_unavailable())?;
-        Ok(BackgroundJobInput::new(CONTEXT_FORMAT, bytes)?)
+        BackgroundJobInput::new(CONTEXT_FORMAT, bytes)
     }
 }
 

@@ -111,8 +111,7 @@ impl ReceivableProcess {
                 let unknown = matches!(error, Error::OutcomeUnknown(_));
                 let lookup = FinanceCommandReceiptService::new(self.db.clone())
                     .committed_resource_id(receipt, &mut NoTransaction)
-                    .await
-                    .map_err(Error::from);
+                    .await;
                 let recovered = recovered_resource(error, lookup)?;
                 (recovered.id, has_pending && unknown, recovered.original_unknown)
             },
@@ -149,7 +148,7 @@ async fn red_invoice_result(
     executor: &mut dyn Executor,
 ) -> Result<InvoiceView> {
     authorization.require(actor, &receivable::INVOICE_RED_ISSUE, AccessTarget::Operation, executor).await?;
-    Ok(ReceivableService::new(db.clone()).invoice_detail_with_executor(id, executor).await?)
+    ReceivableService::new(db.clone()).invoice_detail_with_executor(id, executor).await
 }
 
 /// 红票命令的事务外快照：落事务前的全部确定性输入。

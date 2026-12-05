@@ -23,7 +23,7 @@ use super::{
 };
 use crate::entity::work_item::{FulfillmentResponsibilityKey, WorkItem, WorkItemAssignmentSeparationPolicy};
 use crate::error::{Error, Result};
-use crate::ports::{PreparedWorkflowAudit, WorkflowAuthorizationPort};
+use crate::ports::PreparedWorkflowAudit;
 
 /// 服务端规范化的转交输入，不保存事务外任务或授权结果。
 struct ReassignCommand {
@@ -69,7 +69,7 @@ pub(super) struct AssignmentPolicyAuditInput<'a> {
     pub(super) assignee_kind: AccountKind,
 }
 
-impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
+impl WorkItemService {
     /// 管理端选择新的责任人时，列出当前开放非审批任务可转交的有效账号。采购单候选人还须能处理该单全部开放履约任务。
     ///
     /// 列表只供选择，不能作为写入资格；转交时必须在写事务重验任务、账号和目标业务资格。任务缺失、不属于开放的非审批任务、超出管理范围或取证失败时拒绝。
@@ -399,8 +399,8 @@ const SYSTEM_OBJECT_OWNER: &str = "__system__";
 // 任一任务的对象访问校验失败时返回对应错误。
 //
 // `tasks`：待校验的开放履约任务。
-pub(super) async fn ensure_fulfillment_tasks_candidate<A: WorkflowAuthorizationPort>(
-    service: &WorkItemService<A>,
+pub(super) async fn ensure_fulfillment_tasks_candidate(
+    service: &WorkItemService,
     tasks: &[WorkItem],
     target_user_id: &str,
     executor: &mut dyn Executor,

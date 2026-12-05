@@ -84,10 +84,7 @@ impl SalesChangeProcess {
             })
             .await?;
 
-        self.read_model()
-            .command_detail(&change_id, actor, &sales_review::SALES_CHANGE_ORDER_CREATE)
-            .await
-            .map_err(crate::Error::from)
+        self.read_model().command_detail(&change_id, actor, &sales_review::SALES_CHANGE_ORDER_CREATE).await
     }
 
     // 在授权、准备和写入共用的快照中创建销售变更。
@@ -163,10 +160,7 @@ impl SalesChangeProcess {
             self.recover_sales_change_start(&command, actor, error).await?;
         }
 
-        self.read_model()
-            .command_detail(id, actor, &sales_review::SALES_CHANGE_DRAFT)
-            .await
-            .map_err(Error::from)
+        self.read_model().command_detail(id, actor, &sales_review::SALES_CHANGE_DRAFT).await
     }
 
     async fn submit_change_stage(
@@ -213,10 +207,7 @@ impl SalesChangeProcess {
             })
             .await?;
 
-        self.read_model()
-            .command_detail(id, actor, &sales_review::SALES_CHANGE_ORDER_VOID)
-            .await
-            .map_err(crate::Error::from)
+        self.read_model().command_detail(id, actor, &sales_review::SALES_CHANGE_ORDER_VOID).await
     }
 
     /// 撤回审批中的销售变更单，回到可修正草稿且 `subject_version` 不回退。
@@ -239,10 +230,7 @@ impl SalesChangeProcess {
             })
             .await?;
 
-        self.read_model()
-            .command_detail(id, actor, &sales_review::SALES_CHANGE_DRAFT)
-            .await
-            .map_err(Error::from)
+        self.read_model().command_detail(id, actor, &sales_review::SALES_CHANGE_DRAFT).await
     }
 
     async fn cancel_change_stage(
@@ -287,7 +275,7 @@ impl SalesChangeProcess {
         executor: &mut dyn Executor,
     ) -> Result<SalesChangeCancelPersistInput> {
         let adapter = sales_change_order_adapter()?;
-        let binding = find_approval_binding(&self.db, id, executor).await.map_err(crate::Error::from)?;
+        let binding = find_approval_binding(&self.db, id, executor).await?;
         let binding = require_frozen_binding(binding.as_ref())?.clone();
         let subject = sales_change_order_subject_ref(id)?;
         let subject_version = latest_change_submission_no(&self.db, id, executor).await?;
@@ -354,7 +342,7 @@ impl SalesChangeProcess {
             .await?
             .ok_or_else(crate::errors::messages::shared::sales_order_not_found)?;
         let subject = sales_change_order_subject_ref(id)?;
-        let binding = find_approval_binding(&self.db, id, executor).await.map_err(crate::Error::from)?;
+        let binding = find_approval_binding(&self.db, id, executor).await?;
         let binding = require_frozen_binding(binding.as_ref())?.clone();
 
         let sales_write = SalesReviewService::new(self.db.clone())
@@ -501,7 +489,7 @@ impl SalesChangeProcess {
             receipt: existing_receipt,
             now: context.now,
         })?;
-        prepare_start(start_input).map_err(Error::from)
+        prepare_start(start_input)
     }
 
     // receipt 唯一竞争、瞬态事务或提交结果未知后，以 fresh session 有界回读。

@@ -86,7 +86,7 @@ impl SupplierApiReadService {
         self.authorization
             .require(actor, &operation.permission(), AccessTarget::record(id)?, executor)
             .await?;
-        Ok(self.domain().load_connection(id, executor).await?)
+        self.domain().load_connection(id, executor).await
     }
 }
 

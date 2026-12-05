@@ -20,7 +20,7 @@ use crate::entity::work_item::{
     FinanceResponsibilityRuleSet, FinanceResponsibilityScope, WorkItemType,
 };
 use crate::error::{Error, Result};
-use crate::ports::{PreparedWorkflowAudit, WorkflowAuthorizationPort};
+use crate::ports::PreparedWorkflowAudit;
 use crate::repository::WorkItemExt;
 use crate::repository::prelude::*;
 use crate::repository::work_item::finance_rotation;
@@ -170,7 +170,7 @@ pub struct ResolvedFinanceResponsibility {
     pub responsibility_key: String,
 }
 
-impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
+impl WorkItemService {
     /// 查询全部财务责任规则。
     /// 返回除卡资金复核以外的规则视图。
     ///
@@ -648,7 +648,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         {
             Ok(()) => Ok(true),
             Err(IdentityError::Forbidden(_)) => Ok(false),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(error),
         }
     }
 

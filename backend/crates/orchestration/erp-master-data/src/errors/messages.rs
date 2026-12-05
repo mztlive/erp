@@ -86,14 +86,6 @@ pub(crate) mod supplier_profile {
     use crate::Error;
 
     pub(crate) const APPLY_CAPABILITY_HANDOVER_NOT_FOUND: &str = "供给能力不存在";
-    pub(crate) fn attachment_invalid() -> Error {
-        Error::ValidationError("资质附件敏感级别不足，请按敏感资料重新上传".into())
-    }
-
-    pub(crate) fn attachment_not_found() -> Error {
-        Error::NotFound("资质附件不存在，请先上传文件".into())
-    }
-
     pub(crate) fn create_supplier_disallowed() -> Error {
         Error::ValidationError("创建供应商时不能提交清空既有资料的意图".into())
     }

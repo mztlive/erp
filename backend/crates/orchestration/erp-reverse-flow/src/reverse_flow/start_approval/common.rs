@@ -93,7 +93,7 @@ pub fn build_reverse_start_input(
     let bindings =
         reverse_start_bindings(&graph, organization_id, contracts.readable, contracts.empty_definition)?;
 
-    Ok(assemble_start_input(
+    assemble_start_input(
         graph,
         bindings,
         StartInputContext {
@@ -107,7 +107,7 @@ pub fn build_reverse_start_input(
             receipt,
             now: timestamp,
         },
-    )?)
+    )
 }
 
 /// 为定义全部节点冻结启动绑定，并按单据组织重验对象读取权。
@@ -121,14 +121,14 @@ pub fn reverse_start_bindings(
     readable: fn(&str, &str) -> Result<bool>,
     empty_definition: &str,
 ) -> Result<Vec<StartAssigneeBinding>> {
-    Ok(start_bindings(
+    start_bindings(
         graph,
         |assignee| match readable(organization_id, assignee) {
             Ok(_) => None,
             Err(_) => Some(AuthorizationFailure::CannotReadSubject),
         },
         empty_definition,
-    )?)
+    )
 }
 
 #[cfg(test)]

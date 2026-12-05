@@ -51,7 +51,7 @@ pub(super) fn event(
 ) -> Result<AuditLog> {
     let context = BusinessEventContext::new(actor.clone(), action)?
         .with_command_id(command.map(|value| value.id().to_string()))?;
-    Ok(context.log(BusinessEventContent {
+    context.log(BusinessEventContent {
         target_id: request.base.id.clone(),
         target_number: Some(request.request_no.clone()),
         result: BusinessEventResult::Succeeded,
@@ -60,7 +60,7 @@ pub(super) fn event(
             field: "amount".to_string(),
             value: AuditValue::Amount { value: request.data.amount },
         }],
-    })?)
+    })
 }
 
 impl ReceivableProcess {

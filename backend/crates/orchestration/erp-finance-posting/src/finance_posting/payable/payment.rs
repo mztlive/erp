@@ -218,7 +218,7 @@ impl PayableProcess {
                 let recovered = FinanceCommandReceiptService::new(self.db.clone())
                     .committed_resource_id(command_receipt, &mut NoTransaction)
                     .await;
-                let recovered = recovered_resource(error, recovered.map_err(Error::from))?;
+                let recovered = recovered_resource(error, recovered)?;
 
                 return Ok(read_payment_result(
                     self.authorized_payment_detail(&recovered.id, authority),
@@ -269,7 +269,7 @@ impl PayableProcess {
                     )
                     .await?;
 
-                    read.supplier_payment_detail_with_executor(&id, executor).await.map_err(Error::from)
+                    read.supplier_payment_detail_with_executor(&id, executor).await
                 })
             })
             .await
@@ -519,8 +519,7 @@ impl SupplierPaymentTransaction {
             &payment.base.id,
             DocumentType::SupplierPayment,
             payment.payment_no.clone(),
-        )
-        .map_err(crate::Error::from)?;
+        )?;
         persist_unbound_supplier_payment_document(
             &self.db,
             &self.rbac,
@@ -559,7 +558,7 @@ async fn persist_unbound_supplier_payment_document(
             crate::errors::messages::finance_posting::SUPPLIER_PAYMENT_DISALLOWED.to_string(),
         ));
     }
-    persist_registered_document(db, &document, executor).await.map_err(crate::Error::from)
+    persist_registered_document(db, &document, executor).await
 }
 
 #[cfg(test)]

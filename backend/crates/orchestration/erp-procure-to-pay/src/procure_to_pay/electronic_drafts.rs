@@ -89,5 +89,5 @@ fn draft(
         occurred_at: Instant::now().unix_secs(),
         evidence_attachment_id: None,
     };
-    Ok(electronic_delivery_draft_from_request(request, actor_id, DRAFT_FINGERPRINT_KEY)?)
+    electronic_delivery_draft_from_request(request, actor_id, DRAFT_FINGERPRINT_KEY)
 }

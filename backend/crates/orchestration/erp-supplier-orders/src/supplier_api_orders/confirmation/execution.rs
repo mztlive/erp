@@ -1,5 +1,6 @@
 //! 原订单确认只读取原单事实；创建预检不能作为已预占订单的再次购买门槛。
 
+use crate::errors::SupplierOrderErrorMessage;
 use async_trait::async_trait;
 use erp_supply::api_order::{ApiOrderExecution, ApiOrderStage};
 use erp_supply::ports::connector::SupplierConnector;

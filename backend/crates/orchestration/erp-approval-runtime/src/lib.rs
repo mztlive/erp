@@ -3,6 +3,7 @@ pub mod approval_materials;
 pub mod approval_recovery;
 pub mod approval_start;
 pub mod approver_directory;
+pub mod commerce_authorization;
 mod errors;
 pub mod notifications;
 pub use errors::{Error, Result};
@@ -13,3 +14,9 @@ pub use runtime_port::{ApprovalRuntime, ApprovalRuntimePort};
 pub mod resource_grants;
 
 pub mod upgrade;
+
+pub mod repository;
+pub mod startup;
+
+pub mod order_source;
+pub mod workflow;

@@ -109,7 +109,7 @@ impl SupplierFulfillmentProcess {
                         &identity.evidence_idempotency_key,
                     )?;
                     if evidence.response_summary.is_some() {
-                        return Ok(parse_prepared_investigation(&evidence, &context.subject())?);
+                        return parse_prepared_investigation(&evidence, &context.subject());
                     }
                     prepare_durable_evidence(&mut evidence, &context.subject(), &prepared)?;
                     persist_action(&db, &mut evidence, executor).await?;
@@ -232,11 +232,11 @@ impl InvestigationIntent {
                 &self.context.subject(),
                 &self.identity.evidence_idempotency_key,
             )?;
-            return Ok(existing
+            return existing
                 .response_summary
                 .as_deref()
                 .map(|_| parse_prepared_investigation(&existing, &self.context.subject()))
-                .transpose()?);
+                .transpose();
         }
 
         let intent = prepare_intent(

@@ -5,18 +5,25 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_app::wiring::sales::sales_services;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
 use erp_order_to_cash::sales_change::SalesChangeProcess;
-use erp_read_sales_order::sales_center::review::{SalesChangeListView, SalesChangeOrderDetailView};
+use erp_order_to_cash::wiring::sales_services;
+use erp_read_sales_order::sales_center::review::{
+    SalesChangeListView, SalesChangeOrderDetailView, SalesChangeReadService,
+};
 use erp_sales::dto::sales_review::{
     CancelSalesChangeApprovalRequest, CreateSalesChangeOrderRequest, SalesChangeDraftView,
     SalesChangeOrderListParams, SaveSalesChangeDraftRequest, SubmitSalesChangeRequest,
     VoidSalesChangeOrderRequest,
 };
+
+fn read_service(state: &HttpState) -> SalesChangeReadService {
+    let app = state.application();
+    SalesChangeReadService::new(app.db(), app.authorization())
+}
 
 /// 读取原变更可修改内容。
 /// 返回完整目标草稿与版本。
@@ -76,7 +83,7 @@ pub async fn sales_change_order_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<SalesChangeOrderListParams>,
 ) -> Result<SalesChangeListView> {
-    let page = state.application().sales_change_read().sales_change_order_list(&params, &actor).await?;
+    let page = read_service(&state).sales_change_order_list(&params, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -90,7 +97,7 @@ pub async fn sales_change_order_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<SalesChangeOrderDetailView> {
-    let view = state.application().sales_change_read().sales_change_order_detail(&id, &actor).await?;
+    let view = read_service(&state).sales_change_order_detail(&id, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }

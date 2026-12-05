@@ -324,7 +324,7 @@ async fn ensure_org_enabled(
     if let Some(org) = target_org.map(str::trim).filter(|value| !value.is_empty()) {
         reject_company_org(org)?;
     }
-    Ok(ensure_identity_org_enabled(db, target_org, executor).await?)
+    ensure_identity_org_enabled(db, target_org, executor).await
 }
 
 async fn account_can_follow(
@@ -336,7 +336,7 @@ async fn account_can_follow(
     let permission = supplier_fulfillment::ORDER_HANDOVER;
     let actor =
         application_core::AuditActor::new(user_id.into(), user_id.into(), erp_core::AccountKind::Admin);
-    Ok(rbac.has_permission(&actor, &permission, executor).await?)
+    rbac.has_permission(&actor, &permission, executor).await
 }
 
 fn handover_fingerprint(

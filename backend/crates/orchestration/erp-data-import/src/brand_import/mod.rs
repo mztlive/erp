@@ -85,7 +85,7 @@ async fn authorize(
         .await
         .map_err(|error| match error {
             IdentityError::Forbidden(_) => crate::errors::messages::brand_import::import_forbidden(),
-            error => error.into(),
+            error => error,
         })
 }
 

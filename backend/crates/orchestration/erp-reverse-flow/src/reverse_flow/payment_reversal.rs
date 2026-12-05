@@ -277,7 +277,7 @@ impl ReturnsProcess {
         let id = submission.id.as_str();
         let actor = &submission.actor;
         let subject = payment_reversal_subject_ref(id)?;
-        let binding = find_approval_binding(&self.db, id, executor).await.map_err(crate::Error::from)?;
+        let binding = find_approval_binding(&self.db, id, executor).await?;
         let binding = require_payment_reversal_binding(binding.as_ref())?.clone();
 
         let now = Instant::now();
@@ -429,8 +429,7 @@ async fn persist_created_payment_reversal(
         &reversal.base.id,
         DocumentType::PaymentReversal,
         reversal.reversal_no.clone(),
-    )
-    .map_err(crate::Error::from)?;
+    )?;
     let audit = actor.clone().resource_log(
         "payment_reversal.create",
         "payment_reversal",
@@ -474,12 +473,12 @@ async fn validate_payment_reversal_source(
     let payment = db.supplier_payments().find_by_id(source_fact_id, executor).await?.ok_or_else(
         crate::errors::messages::reverse_flow::payment_reversal_commit_source_supplier_payment_not_found,
     )?;
-    Ok(ensure_posted_source(
+    ensure_posted_source(
         payment.base.version,
         expected_version,
         payment.status == SupplierPaymentStatus::Posted,
         PAYMENT_REVERSAL_REQUIRES_POSTED_PAYMENT,
-    )?)
+    )
 }
 
 // 查询发布定义、写入绑定并持久化注册行。无发布定义或绑定失败时返回错误。

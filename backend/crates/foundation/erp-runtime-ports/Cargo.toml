@@ -1,0 +1,12 @@
+[package]
+name = "erp-runtime-ports"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+application-core = { workspace = true }
+async-trait = { workspace = true }
+erp-core = { workspace = true }
+erp-query-error = { workspace = true }
+persistence-core = { workspace = true }

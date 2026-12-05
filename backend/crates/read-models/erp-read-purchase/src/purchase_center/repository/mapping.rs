@@ -85,7 +85,6 @@ mod tests {
         AvailabilityStatus as SupplyAvailabilityStatus, SupplierOfferingAvailability,
     };
 
-    use super::*;
     use crate::purchase_center::repository::availability_fact;
 
     #[test]

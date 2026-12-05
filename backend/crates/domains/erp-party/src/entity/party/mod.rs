@@ -24,7 +24,6 @@ pub mod party_bank_account;
 pub mod party_contact;
 pub mod party_revision;
 pub mod party_tax_profile;
-mod sensitive;
 pub mod status;
 
 pub use content_match::{

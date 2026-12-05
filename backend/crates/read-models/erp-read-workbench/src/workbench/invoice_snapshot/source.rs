@@ -10,7 +10,6 @@ use erp_sales::entity::sales_order::{
 };
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
-use erp_workflow::WorkflowAuthorizationPort;
 use erp_workflow::entity::approval_integration::display_snapshot::ApprovalRelatedSalesSnapshot;
 use erp_workflow::service::approval::execution::ApprovalRuntimeService;
 use erp_workflow::service::approval::execution::runtime_service::ApprovalMaterialsView;
@@ -33,9 +32,9 @@ pub struct ReviewFacts {
 }
 
 /// 在原执行器上校验实例阅读资格、冻结版本与应收来源后，交付核对所需的事实。
-pub async fn review_facts<A: WorkflowAuthorizationPort>(
+pub async fn review_facts(
     db: &Database,
-    runtime: &ApprovalRuntimeService<A>,
+    runtime: &ApprovalRuntimeService,
     actor: &AuditActor,
     instance_id: &str,
     executor: &mut dyn Executor,

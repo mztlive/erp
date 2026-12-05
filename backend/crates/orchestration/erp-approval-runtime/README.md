@@ -18,7 +18,12 @@
 | [`approver_directory.rs`](src/approver_directory.rs) | `resolve_approvers`、`resolve_start_approvers`、`revalidate_approvers`：解析申请人的团队或部门负责人、加载已有实例的运行图、复验动态指派。 |
 | [`approval_materials.rs`](src/approval_materials.rs) | `ApprovalMaterialTarget`、`readable`、`revalidate`、`authorize_attachment`：限定材料读取目标、交付前复验、关联附件前核验转授资格。 |
 | [审批绑定升级](src/upgrade/mod.rs) | 在原命令事务中向拥有领域核对单据身份、版本、来源及首次提交资格。 |
-| [`runtime_port.rs`](src/runtime_port.rs) | `ApprovalRuntimePort` 与实现 `ApprovalRuntime<A>`：向业务 Process 提供应用装配的审批能力。 |
+| [`runtime_port.rs`](src/runtime_port.rs) | `ApprovalRuntimePort` 与实现 `ApprovalRuntime`：向业务 Process 提供应用装配的审批能力。 |
+| [`workflow/`](src/workflow/mod.rs) | `WorkflowAuth`、`WorkflowObjectFacts`、`work_item_facts` 和 `approval_subject_facts`：沿真实单据和父对象读取工作项与审批授权事实，并在调用方事务中维护采购履约责任。 |
+| [`workflow/approval_source/subjects.rs`](src/workflow/approval_source/subjects.rs) | `workflow::approval_subject_facts`：复用审批材料的财务来源查询，沿真实外键加载审批实例的授权根事实。 |
+| [`order_source.rs`](src/order_source.rs) | `load`：为审批管理和工作项按实际关联解析订单身份。 |
+| [`repository/task_detail.rs`](src/repository/task_detail.rs) | 生成工作项详情使用的真实来源和关联查询片段，由身份授权服务执行。 |
+| [`startup.rs`](src/startup.rs) | 使用进程共享授权及审批动作端口装配审批运行时和通知 outbox。 |
 | [`resource_grants.rs`](src/resource_grants.rs) | `append_assignments`：为销售单、采购单的正式人工任务追加订单读取授权事件。 |
 | [`errors.rs`](src/errors.rs) | 内部错误模块；对外导出 `Error`、`Result`，保留字段校验、工作流稳定错误码及命令恢复分类。 |
 
@@ -48,7 +53,7 @@
 
 ### 授权装配与附件读取
 
-[应用组合层](../../../application/core/src/wiring/approval_runtime.rs) 注入共享 `AuthorizationService`、RBAC、具体 `WorkflowAuthorizationPort` 和 `WorkflowAuditPort`；构造不执行 I/O。除启动快照和撤回抄送外，`ApprovalRuntimePort` 还提供以下入口：
+[`workflow::approval_runtime`](src/workflow/mod.rs) 注入共享 `AuthorizationService`、RBAC、具体 `WorkflowAuthorizationPort` 和 `WorkflowAuditPort`；构造不执行 I/O。除启动快照和撤回抄送外，`ApprovalRuntimePort` 还提供以下入口：
 
 - `bind_document`：在创建事务中按工作流政策处理定义绑定。必须审批时校验当前发布定义及人员资格，写审计并返回绑定；免审时只登记政策事实，返回 `None`。
 - `revalidate_binding`：在调用方传入的定义图上复验指定审批人的岗位分离、当前资格及所需订单事实。`source_readable` 通过注入的授权端口检查来源可读性，来源取证或授权设施报错时不当作普通不可读。

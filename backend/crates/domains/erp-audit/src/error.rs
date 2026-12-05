@@ -1,88 +1,16 @@
-//! 审计领域应用错误，保留原有的审计错误映射。
+//! 审计失败使用标准业务错误，审计写入保留重复键来源。
 
 pub(crate) mod formatting;
-
 pub(crate) mod messages;
 
-use application_core::{ValidationIssues, impl_application_error_conversions, impl_domain_error_class};
-use erp_identity::Error as IdentityError;
-use persistence_core::impl_repository_error;
+pub use erp_query_error::{Error, Result};
 
-/// 审计领域结果别名。
-pub type Result<T> = std::result::Result<T, Error>;
-
-impl_application_error_conversions!(Error);
-
-/// 审计日志与命令回执错误。
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error("系统内部错误: {0}")]
-    Internal(String),
-
-    #[error("数据不存在: {0}")]
-    NotFound(String),
-
-    #[error("参数验证失败: {0}")]
-    ValidationError(String),
-
-    /// 字段校验明细，跨边界不得压成字符串。
-    #[error(transparent)]
-    InvalidInput(#[from] ValidationIssues),
-
-    #[error("业务逻辑错误: {0}")]
-    BusinessLogicError(String),
-
-    #[error("数据冲突: {0}")]
-    ConflictError(String),
-
-    #[error("数据冲突: 数据已存在，请勿重复提交")]
-    ReceiptDuplicate(#[source] persistence_core::Error),
-
-    #[error("数据冲突: 并发事务冲突，请重试")]
-    TransientTransaction(#[source] persistence_core::Error),
-
-    #[error("权限不足: {0}")]
-    Forbidden(String),
-
-    #[error("认证失败: {0}")]
-    Unauthenticated(String),
-
-    #[error(transparent)]
-    Logic(#[from] erp_core::Error),
-
-    #[error("操作结果暂无法确认，请查询当前状态后再决定是否重试")]
-    OutcomeUnknown(#[source] persistence_core::Error),
-
-    #[error("数据库错误：{0}")]
-    RepositoryError(persistence_core::Error),
-}
-
-impl_domain_error_class!(Error);
-
-impl_repository_error!(Error, duplicate = Error::ReceiptDuplicate);
-
-impl From<IdentityError> for Error {
-    // 将统一授权错误映射到审计领域，保留原有分类和持久化错误来源，便于读取入口正确交付错误。
-    fn from(error: IdentityError) -> Self {
-        match error {
-            IdentityError::Internal(v) | IdentityError::Rbac(v) => Self::Internal(v),
-            IdentityError::NotFound(v) => Self::NotFound(v),
-            IdentityError::ValidationError(v) => Self::ValidationError(v),
-            IdentityError::InvalidInput(v) => Self::InvalidInput(v),
-            IdentityError::BusinessLogicError(v) => Self::BusinessLogicError(v),
-            IdentityError::ConflictError(v) => Self::ConflictError(v),
-            IdentityError::Forbidden(v) => Self::Forbidden(v),
-            IdentityError::Unauthenticated(v) => Self::Unauthenticated(v),
-            IdentityError::Logic(v) => Self::Logic(v),
-            IdentityError::ReceiptDuplicate(v) => Self::ReceiptDuplicate(v),
-            IdentityError::TransientTransaction(v) => Self::TransientTransaction(v),
-            IdentityError::OutcomeUnknown(v) => Self::OutcomeUnknown(v),
-            IdentityError::RepositoryError(v) => Self::from(v),
-        }
+pub(crate) fn audit_write_error(error: persistence_core::Error) -> Error {
+    match error {
+        error @ persistence_core::Error::DuplicateKey(_) => Error::ReceiptDuplicate(error),
+        other => other.into(),
     }
 }
-
-erp_query_error::impl_query_error_conversion!(Error);
 
 #[cfg(test)]
 mod tests {
@@ -91,25 +19,27 @@ mod tests {
     use application_core::ErrorClass;
     use mongodb::error::Error as MongoError;
 
-    use super::{Error, IdentityError};
+    use erp_identity::Error as IdentityError;
+
+    use super::{Error, audit_write_error};
 
     #[test]
     fn authorization_errors_preserve_access_and_storage_classification() {
         assert!(matches!(
-            Error::from(IdentityError::Forbidden("denied".into())),
+            IdentityError::Forbidden("denied".into()),
             Error::Forbidden(reason) if reason == "denied"
         ));
         assert!(matches!(
-            Error::from(IdentityError::Unauthenticated("disabled".into())),
+            IdentityError::Unauthenticated("disabled".into()),
             Error::Unauthenticated(reason) if reason == "disabled"
         ));
         assert!(matches!(
-            Error::from(IdentityError::Rbac("unavailable".into())),
-            Error::Internal(reason) if reason == "unavailable"
+            IdentityError::Rbac("unavailable".into()),
+            Error::Rbac(reason) if reason == "unavailable"
         ));
 
         let source = persistence_core::Error::DuplicateKey(MongoError::custom("identity-source"));
-        let error = Error::from(IdentityError::ReceiptDuplicate(source));
+        let error = IdentityError::ReceiptDuplicate(source);
         assert_eq!(error.class(), ErrorClass::Conflict);
         let source = error.source().unwrap().downcast_ref::<persistence_core::Error>().unwrap();
         let persistence_core::Error::DuplicateKey(mongo) = source else {
@@ -121,7 +51,7 @@ mod tests {
     #[test]
     fn audit_duplicate_conversion_keeps_the_receipt_source() {
         let source = persistence_core::Error::DuplicateKey(MongoError::custom("receipt-source"));
-        let error = Error::from(source);
+        let error = audit_write_error(source);
         assert!(matches!(error, Error::ReceiptDuplicate(_)));
         assert_eq!(error.class(), ErrorClass::Conflict);
         assert_eq!(error.to_string(), "数据冲突: 数据已存在，请勿重复提交");

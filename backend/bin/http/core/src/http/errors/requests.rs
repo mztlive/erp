@@ -10,8 +10,8 @@ pub fn page_limit_out_of_range(max_limit: u32) -> String {
     format!("limit 必须在 1 到 {max_limit} 之间")
 }
 
-pub fn sales_order_id_missing() -> erp_fulfillment_execution::Error {
-    erp_fulfillment_execution::Error::ValidationError("sales_order_id 不能为空".into())
+pub fn sales_order_id_missing() -> erp_query_error::Error {
+    erp_query_error::Error::ValidationError("sales_order_id 不能为空".into())
 }
 
 impl Error {

@@ -45,7 +45,7 @@ pub(super) async fn status(
         connection(access, id, actor, &supplier_api::CONNECTION_DETAIL, executor).await?;
 
     let result = status_projection(access, engine, &connection, actor, operation_id, executor).await?;
-    access.authorization.validate(&compiled, executor).await.map_err(ProcessError::from)?;
+    access.authorization.validate(&compiled, executor).await?;
     Ok(result)
 }
 
@@ -74,11 +74,8 @@ async fn status_projection(
     let record = load_record(access, engine, executor).await;
     let mut status = engine.project_status(record, operation_id);
 
-    let permitted = access
-        .authorization
-        .has_permission(actor, &supplier_api::JD_VOP_AUTHORIZE, executor)
-        .await
-        .map_err(ProcessError::from)?;
+    let permitted =
+        access.authorization.has_permission(actor, &supplier_api::JD_VOP_AUTHORIZE, executor).await?;
     status.can_authorize &= permitted;
     status.can_configure_tokens = permitted
         && status.state != "unconfigured"
@@ -104,7 +101,7 @@ pub(super) async fn authorization_command(
     let record = load_record(access, engine, executor).await?;
     let prepared = engine.prepare_authorization(request, actor, record.as_ref())?;
 
-    access.authorization.validate(&compiled, executor).await.map_err(ProcessError::from)?;
+    access.authorization.validate(&compiled, executor).await?;
     Ok(prepared)
 }
 
@@ -115,12 +112,9 @@ async fn connection(
     permission: &Permission,
     executor: &mut dyn Executor,
 ) -> Result<(CompiledAccess, SupplierApiConnection)> {
-    let compiled =
-        access.authorization.query(actor, permission, executor).await.map_err(ProcessError::from)?;
-    let connection = authorized_connection(&access.db, id, &compiled, executor)
-        .await
-        .map_err(ProcessError::from)
-        .map_err(conceal_missing)?;
+    let compiled = access.authorization.query(actor, permission, executor).await?;
+    let connection =
+        authorized_connection(&access.db, id, &compiled, executor).await.map_err(conceal_missing)?;
     if connection.connector_type != Some(SupplierConnectorType::JdVop) {
         return Err(AuthorizationError::Forbidden);
     }

@@ -22,7 +22,7 @@ use storage::S3Storage;
 
 /// 客户适配器。
 pub(super) struct CustomerAdapter {
-    pub service: Arc<erp_customer::CustomerService>,
+    pub service: erp_read_customer::CustomerReadService,
 }
 
 #[async_trait]

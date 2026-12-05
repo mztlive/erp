@@ -21,9 +21,8 @@ impl SalesInquiryImportProcess {
         id: &str,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(self
-            .authorization
+        self.authorization
             .require(actor, &internal::SALES_INQUIRY_IMPORT_PREVIEW, AccessTarget::record(id)?, executor)
-            .await?)
+            .await
     }
 }

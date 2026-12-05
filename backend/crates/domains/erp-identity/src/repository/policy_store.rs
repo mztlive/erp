@@ -144,7 +144,8 @@ fn parse_permission_pairs<'a>(
 ) -> crate::Result<PermissionSet> {
     let mut permissions = Vec::new();
     for (resource, action) in pairs {
-        permissions.push(Permission::parse(format!("{resource}:{action}"))?);
+        let permission = Permission::parse(format!("{resource}:{action}")).map_err(erp_core::Error::from)?;
+        permissions.push(permission);
     }
     Ok(PermissionSet::new(permissions))
 }

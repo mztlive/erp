@@ -196,7 +196,7 @@ pub(super) async fn prepare_receivable_delta(
         },
     };
 
-    Ok(prepare_sales_change_receivable(
+    prepare_sales_change_receivable(
         db,
         SalesChangeReceivableInput {
             sales_order_id: fact.sales_order_id,
@@ -209,7 +209,7 @@ pub(super) async fn prepare_receivable_delta(
         },
         executor,
     )
-    .await?)
+    .await
 }
 
 #[cfg(test)]

@@ -39,7 +39,7 @@ use super::super::start_approval::{
 use super::context::{load_receipt_reversal_context, persist_bound_receipt_reversal_document};
 use crate::errors::messages::reverse_flow::RECEIPT_REVERSAL_REQUIRES_POSTED_RECEIPT;
 use crate::reverse_flow::command_recovery::{CommitApproval, commit_audits, save_commit};
-use crate::{Error, Result, ReverseFlowPorts};
+use crate::{Result, ReverseFlowPorts};
 
 impl ReturnsProcess {
     /// 发现原客户回款需冲正时，一次创建回款冲正单并启动审批，不在此入口执行资金冲正。
@@ -155,8 +155,7 @@ impl ReturnsProcess {
             context: BindingRevalidationContext::new(organization_id.clone(), actor.id().to_string()),
         };
         let document =
-            new_registered_document(&id, DocumentType::ReceiptReversal, reversal.reversal_no.clone())
-                .map_err(Error::from)?;
+            new_registered_document(&id, DocumentType::ReceiptReversal, reversal.reversal_no.clone())?;
 
         let audits = commit_audits(actor, receipt, &id)?;
         let approval = CommitApproval {
@@ -299,7 +298,7 @@ async fn prepare_commit_start(
         receipt: None,
         now: approval.now,
     })?;
-    Ok(prepare_start(start_input)?)
+    prepare_start(start_input)
 }
 // 在创建冲正单的同一事务中重读并校验原客户回款事实。
 //
@@ -315,12 +314,12 @@ async fn validate_receipt_reversal_source(
         .find_by_id(source_fact_id, executor)
         .await?
         .ok_or_else(crate::errors::messages::reverse_flow::customer_not_found)?;
-    Ok(ensure_posted_source(
+    ensure_posted_source(
         receipt.base.version,
         expected_version,
         receipt.status == CustomerReceiptStatus::Posted,
         RECEIPT_REVERSAL_REQUIRES_POSTED_RECEIPT,
-    )?)
+    )
 }
 
 #[cfg(test)]

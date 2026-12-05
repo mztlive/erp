@@ -1,5 +1,7 @@
 //! 品牌导入单行步骤；事务由后台任务流程持有，品牌、审计、行结果和进度共同提交。
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::common::time::BusinessDate;
 use erp_identity::AccessTarget;
 use erp_permissions::catalog;
@@ -79,14 +81,14 @@ impl CatalogService {
                 .map_err(|error| Error::Internal(error.to_string()))?;
         }
 
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "product_brand.create",
             "product_brand",
             prepared.brand.base.id.clone(),
         )?;
         self.db.product_brands().create(&prepared.brand, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(prepared.brand)
     }
 }

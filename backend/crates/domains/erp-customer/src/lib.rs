@@ -14,7 +14,7 @@ pub use authorization::CustomerResolvedScope;
 pub use dto::{
     AddressType, AssignmentAction, CreateCustomerRequest, CustomerActionBlockerView,
     CustomerAssignmentListParams, CustomerAssignmentRequest, CustomerAssignmentView, CustomerDetailView,
-    CustomerListParams, CustomerProfileAddressInput, CustomerProfileBankAccountInput,
+    CustomerListParams, CustomerListView, CustomerProfileAddressInput, CustomerProfileBankAccountInput,
     CustomerProfileContactInput, CustomerProfileDetailView, CustomerProfileMutationView, CustomerScope,
     CustomerSensitiveFieldView, CustomerSensitiveRevealView, CustomerView, EffectiveRecordStatus,
     PartyAddressView, PartyBankAccountView, PartyContactView, PartyRevisionView, PartyStatus,
@@ -30,12 +30,9 @@ pub use entity::{
     CustomerProfileRequestFingerprint, CustomerProfileRequestShape, EndCustomerAssignment,
 };
 pub use error::{Error, Result, known_duplicate_index_message};
-pub use ports::{
-    CustomerAuditPort, FailClosedAuditPort, FailClosedPartyFactPort, PartyFactPort, PartyIdentityFact,
-    PreparedCustomerAudit, ValidatedAuditSnapshot,
-};
+pub use ports::{FailClosedPartyExistencePort, PartyExistencePort};
 pub use repository::{
     CustomerAccountFilter, CustomerAccountRepository, CustomerAccountRow, CustomerAssignmentFilter,
     CustomerAssignmentRepository, CustomerAssignmentRow, CustomerExt, CustomerProfileCommandRepository,
 };
-pub use service::{CustomerAccess, CustomerAssignmentService, CustomerListView, CustomerService};
+pub use service::{CustomerAccess, CustomerAssignmentService, CustomerService};

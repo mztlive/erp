@@ -241,7 +241,7 @@ impl SupplierPortalProcess {
                     )
                     .await?;
 
-                    Ok(service
+                    service
                         .withdraw(
                             &id,
                             &actor.supplier_id,
@@ -249,7 +249,7 @@ impl SupplierPortalProcess {
                             &actor.account_id,
                             executor,
                         )
-                        .await?)
+                        .await
                 })
             },
         )
@@ -310,9 +310,9 @@ impl SupplierPortalProcess {
 
         if matches!(input.decision, PortalDecision::Return) {
             self.complete_task(id, &subject, input, actor, executor).await?;
-            return Ok(service
+            return service
                 .return_to_supplier(id, input.expected_version, review_comment(input)?, actor.id(), executor)
-                .await?);
+                .await;
         }
 
         validate_reported_times(draft.submitted()?, input.availability_reported_at_confirmed)?;
@@ -375,8 +375,7 @@ impl SupplierPortalProcess {
         self.complete_task(id, &new_product_subject(context.draft)?, context.review, context.actor, executor)
             .await?;
 
-        Ok(self
-            .catalog_portal()
+        self.catalog_portal()
             .mark_effective(
                 CatalogDraftEffectiveCommand {
                     draft_id: id.to_string(),
@@ -388,7 +387,7 @@ impl SupplierPortalProcess {
                 },
                 executor,
             )
-            .await?)
+            .await
     }
 
     async fn prepare_new_product_review(

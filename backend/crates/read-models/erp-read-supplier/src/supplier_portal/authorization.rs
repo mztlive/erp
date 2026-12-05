@@ -49,7 +49,7 @@ impl PortalReadAuthorizationPort for PortalReadAuthorization {
         match self.offerings.require_offering(actor, &supplier_offering::LIST, offering_id, executor).await {
             Ok(_) => Ok(true),
             Err(SupplyError::NotFound(_) | SupplyError::Forbidden(_)) => Ok(false),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(error),
         }
     }
     async fn request_readable(
@@ -75,7 +75,7 @@ impl PortalReadAuthorizationPort for PortalReadAuthorization {
         match self.authorization.require(actor, &permission, AccessTarget::record(&id)?, executor).await {
             Ok(()) => Ok(true),
             Err(erp_identity::Error::NotFound(_) | erp_identity::Error::Forbidden(_)) => Ok(false),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(error),
         }
     }
     async fn supplier_readable(
@@ -87,7 +87,7 @@ impl PortalReadAuthorizationPort for PortalReadAuthorization {
         match self.suppliers.require_with(actor, &supplier::DETAIL, supplier_id, executor).await {
             Ok(_) => Ok(true),
             Err(SupplierError::NotFound(_) | SupplierError::Forbidden(_)) => Ok(false),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(error),
         }
     }
 }

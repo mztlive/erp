@@ -5,7 +5,6 @@ use erp_warehouse::{
     CreateWarehouseRequest, HandlerDuty, IdentityFactPort, Warehouse, WarehouseExt,
     WarehouseFulfillmentOperation,
 };
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use persistence_core::{Executor, ReadExecutor};
 
 use super::ensure_dictionary::EnsureOutcome;
@@ -13,7 +12,7 @@ use super::plan::DemoStep;
 use super::{DemoMasterDataProcess, lifecycle, record};
 use crate::{Error, Result};
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     // 使用真实仓储岗位创建或恢复已登记仓库，读回并核验收、发责任，供后续仓储演示使用。
     // 缺少岗位时返回提示；撞号、仓库停用、责任失效或写入失败时拒绝。
     pub(super) async fn ensure_warehouse(
@@ -58,7 +57,7 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
             Err(erp_warehouse::Error::BusinessLogicError(message)) => {
                 return Ok(EnsureOutcome::Notice(format!("未生成仓库：{message}")));
             },
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
 
         record::save(&self.db, step, view.id.clone(), Vec::new()).await?;

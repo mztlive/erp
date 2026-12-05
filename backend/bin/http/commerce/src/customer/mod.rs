@@ -8,20 +8,28 @@ pub mod import;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_app::wiring::{contract_access, customer_access, funds_access};
 use erp_customer::{
     CreateCustomerRequest, CustomerAssignmentListParams, CustomerAssignmentRequest, CustomerAssignmentView,
     CustomerDetailView, CustomerListParams, CustomerListView, CustomerProfileDetailView,
     CustomerProfileMutationView, CustomerScope, CustomerSensitiveRevealView, CustomerView, PageView,
     RevealCustomerSensitiveRequest, SaveCustomerProfileRequest, UpdateCustomerRequest,
 };
+use erp_finance_posting::wiring::funds_access;
 use erp_http_core::http::errors::{Error, Result};
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
-use erp_master_data::delete_customer;
-use erp_read_customer::{CustomerCenterReadService, CustomerCenterRelatedView};
+use erp_master_data::contract_wiring::contract_access;
+use erp_master_data::customer_wiring::{customer_access, scoped_customer_assignment_service};
+use erp_master_data::{CustomerProfileProcess, delete_customer};
+use erp_read_customer::customer_center::profile::CustomerProfileReadService;
+use erp_read_customer::{CustomerCenterReadService, CustomerCenterRelatedView, CustomerReadService};
 use erp_read_finance::finance::funds_scope::CustomerCenterReceivableView;
+
+fn profile_process(state: &HttpState) -> CustomerProfileProcess {
+    let app = state.application();
+    CustomerProfileProcess::scoped(app.db(), app.sensitive_data(), app.authorization())
+}
 
 /// 接收完整客户建档请求并交由主数据 Process 原子写入，而不是从 HTTP 分别保存各部分资料。
 pub async fn customer_profile_create(
@@ -29,7 +37,7 @@ pub async fn customer_profile_create(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<SaveCustomerProfileRequest>,
 ) -> Result<CustomerProfileMutationView> {
-    let view = state.application().customer_profile_process().create(req, &actor).await?;
+    let view = profile_process(&state).create(req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -40,7 +48,7 @@ pub async fn customer_profile_update(
     Path(id): Path<String>,
     Json(req): Json<SaveCustomerProfileRequest>,
 ) -> Result<CustomerProfileMutationView> {
-    let view = state.application().customer_profile_process().update(&id, req, &actor).await?;
+    let view = profile_process(&state).update(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -50,7 +58,16 @@ pub async fn customer_profile_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<CustomerProfileDetailView> {
-    let view = state.application().customer_profile_read_service().detail(&id, &actor).await?;
+    let app = state.application();
+    let authorization = app.authorization();
+    let view = CustomerProfileReadService::new(
+        app.db(),
+        app.sensitive_data(),
+        customer_access(app.db(), authorization.clone()),
+        authorization,
+    )
+    .detail(&id, &actor)
+    .await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -90,8 +107,7 @@ pub async fn customer_profile_command_detail(
     Extension(actor): Extension<AuditActor>,
     Path(idempotency_key): Path<String>,
 ) -> Result<Option<CustomerProfileMutationView>> {
-    let view =
-        state.application().customer_profile_process().command_result(&idempotency_key, &actor).await?;
+    let view = profile_process(&state).command_result(&idempotency_key, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -101,7 +117,7 @@ pub async fn customer_sensitive_reveal(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<RevealCustomerSensitiveRequest>,
 ) -> Result<CustomerSensitiveRevealView> {
-    let view = state.application().customer_profile_process().reveal_sensitive(req, &actor).await?;
+    let view = profile_process(&state).reveal_sensitive(req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -116,7 +132,9 @@ pub async fn customer_list(
     Query(params): Query<CustomerListParams>,
 ) -> Result<CustomerListView> {
     reject_all_authorized_on_regular_list(params.scope)?;
-    let page = state.application().customer_service().customer_list(&params, &actor).await?;
+    let page = CustomerReadService::new(state.application().db(), state.application().authorization())
+        .customer_list(&params, &actor)
+        .await?;
     Ok(ApiResponse::ok_with_data(page))
 }
 
@@ -127,7 +145,9 @@ pub async fn customer_all_authorized_list(
     Query(mut params): Query<CustomerListParams>,
 ) -> Result<CustomerListView> {
     params.scope = CustomerScope::AllAuthorized;
-    let page = state.application().customer_service().customer_list(&params, &actor).await?;
+    let page = CustomerReadService::new(state.application().db(), state.application().authorization())
+        .customer_list(&params, &actor)
+        .await?;
     Ok(ApiResponse::ok_with_data(page))
 }
 
@@ -137,7 +157,9 @@ pub async fn customer_options(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<CustomerListParams>,
 ) -> Result<CustomerListView> {
-    let page = state.application().customer_service().customer_options(params, &actor).await?;
+    let page = CustomerReadService::new(state.application().db(), state.application().authorization())
+        .customer_options(params, &actor)
+        .await?;
     Ok(ApiResponse::ok_with_data(page))
 }
 
@@ -148,7 +170,7 @@ pub async fn customer_create(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<CreateCustomerRequest>,
 ) -> Result<CustomerView> {
-    let view = state.application().customer_service().create_customer(req, &actor).await?;
+    let view = customer_service(&state).create_customer(req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -159,7 +181,9 @@ pub async fn customer_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<CustomerDetailView> {
-    let view = state.application().customer_service().customer_detail(&id, &actor).await?;
+    let view = CustomerReadService::new(state.application().db(), state.application().authorization())
+        .customer_detail(&id, &actor)
+        .await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -172,7 +196,7 @@ pub async fn customer_update(
     Path(id): Path<String>,
     Json(req): Json<UpdateCustomerRequest>,
 ) -> Result<CustomerView> {
-    let view = state.application().customer_service().update_customer(&id, req, &actor).await?;
+    let view = customer_service(&state).update_customer(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -199,11 +223,7 @@ pub async fn customer_assignment_list(
     Path(id): Path<String>,
     Query(params): Query<CustomerAssignmentListParams>,
 ) -> Result<PageView<CustomerAssignmentView>> {
-    let page = state
-        .application()
-        .customer_assignment_service()
-        .customer_assignment_list(&actor, &id, &params)
-        .await?;
+    let page = assignment_service(&state).customer_assignment_list(&actor, &id, &params).await?;
     Ok(ApiResponse::ok_with_data(page))
 }
 
@@ -215,7 +235,7 @@ pub async fn customer_assignment_apply(
     Path(id): Path<String>,
     Json(req): Json<CustomerAssignmentRequest>,
 ) -> Result<Vec<CustomerAssignmentView>> {
-    let views = state.application().customer_assignment_service().apply_assignment(&id, req, &actor).await?;
+    let views = assignment_service(&state).apply_assignment(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(views))
 }
 
@@ -229,6 +249,16 @@ fn reject_all_authorized_on_regular_list(scope: CustomerScope) -> std::result::R
         return Err(Error::use_authorized_customer_search());
     }
     Ok(())
+}
+
+fn customer_service(state: &HttpState) -> erp_customer::CustomerService {
+    let app = state.application();
+    erp_master_data::customer_wiring::scoped_customer_service(app.db(), app.authorization())
+}
+
+fn assignment_service(state: &HttpState) -> erp_customer::CustomerAssignmentService {
+    let app = state.application();
+    scoped_customer_assignment_service(app.db(), app.authorization())
 }
 
 #[cfg(test)]

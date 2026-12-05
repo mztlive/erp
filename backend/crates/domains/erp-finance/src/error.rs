@@ -1,120 +1,35 @@
-//! 财务领域应用错误，并保留唯一索引冲突的既有映射。
+//! 财务用例使用标准错误，场景文案由本域维护。
 
 pub(crate) mod formatting;
-
 pub(crate) mod messages;
 
-use application_core::{ValidationIssues, impl_application_error_conversions, impl_domain_error_class};
-use erp_identity::Error as IdentityError;
-use persistence_core::impl_repository_error;
-
-/// 财务领域结果别名。
-pub type Result<T> = std::result::Result<T, Error>;
-
-impl_application_error_conversions!(Error);
-
-/// 财务账户、发票、付款与成本错误。
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error("系统内部错误: {0}")]
-    Internal(String),
-
-    #[error("数据不存在: {0}")]
-    NotFound(String),
-
-    #[error("参数验证失败: {0}")]
-    ValidationError(String),
-
-    /// 字段校验明细，跨边界不得压成字符串。
-    #[error(transparent)]
-    InvalidInput(#[from] ValidationIssues),
-
-    #[error("业务逻辑错误: {0}")]
-    BusinessLogicError(String),
-
-    #[error("数据冲突: {0}")]
-    ConflictError(String),
-
-    #[error("数据冲突: 数据已存在，请勿重复提交")]
-    ReceiptDuplicate(#[source] persistence_core::Error),
-
-    #[error("数据冲突: 并发事务冲突，请重试")]
-    TransientTransaction(#[source] persistence_core::Error),
-
-    #[error("权限不足: {0}")]
-    Forbidden(String),
-
-    #[error("认证失败: {0}")]
-    Unauthenticated(String),
-
-    #[error(transparent)]
-    Logic(#[from] erp_core::Error),
-
-    #[error("操作结果暂无法确认，请查询当前状态后再决定是否重试")]
-    OutcomeUnknown(#[source] persistence_core::Error),
-
-    #[error("数据库错误：{0}")]
-    RepositoryError(persistence_core::Error),
-}
-
-impl_domain_error_class!(Error);
-
-impl_repository_error!(
-    Error,
-    duplicate = |_error| { Error::ConflictError("数据已存在，请勿重复提交".to_string()) }
-);
-
-impl From<IdentityError> for Error {
-    // 保留统一授权的拒绝、接入错误、冲突及设施错误类别。
-    // 结果：对应财务领域错误，持久化错误保留原始来源。
-    // 转换不返回错误。
-    //
-    // 输入约定：error 为统一授权服务返回的原始错误。
-    fn from(error: IdentityError) -> Self {
-        match error {
-            IdentityError::Internal(value) | IdentityError::Rbac(value) => Self::Internal(value),
-            IdentityError::NotFound(value) => Self::NotFound(value),
-            IdentityError::ValidationError(value) => Self::ValidationError(value),
-            IdentityError::InvalidInput(value) => Self::InvalidInput(value),
-            IdentityError::BusinessLogicError(value) => Self::BusinessLogicError(value),
-            IdentityError::ConflictError(value) => Self::ConflictError(value),
-            IdentityError::Forbidden(value) => Self::Forbidden(value),
-            IdentityError::Unauthenticated(value) => Self::Unauthenticated(value),
-            IdentityError::Logic(value) => Self::Logic(value),
-            IdentityError::ReceiptDuplicate(value) => Self::ReceiptDuplicate(value),
-            IdentityError::TransientTransaction(value) => Self::TransientTransaction(value),
-            IdentityError::OutcomeUnknown(value) => Self::OutcomeUnknown(value),
-            IdentityError::RepositoryError(value) => Self::RepositoryError(value),
-        }
-    }
-}
-
-erp_query_error::impl_query_error_conversion!(Error);
+pub use erp_query_error::{Error, Result};
 
 #[cfg(test)]
 mod tests {
     use std::error::Error as StdError;
 
     use application_core::{ErrorClass, ValidationIssues};
+    use erp_identity::Error as IdentityError;
     use mongodb::bson::{deserialize_from_document, doc};
     use mongodb::error::{Error as MongoError, ErrorKind, WriteError, WriteFailure};
 
-    use super::{Error, IdentityError};
+    use super::Error;
 
     #[test]
     fn authorization_errors_preserve_their_original_classification() {
         assert!(
-            matches!(Error::from(IdentityError::Forbidden("denied".into())), Error::Forbidden(value) if value == "denied")
+            matches!(IdentityError::Forbidden("denied".into()), Error::Forbidden(value) if value == "denied")
         );
         assert!(
-            matches!(Error::from(IdentityError::ConflictError("expired".into())), Error::ConflictError(value) if value == "expired")
+            matches!(IdentityError::ConflictError("expired".into()), Error::ConflictError(value) if value == "expired")
         );
         assert!(
-            matches!(Error::from(IdentityError::ValidationError("wrong model".into())), Error::ValidationError(value) if value == "wrong model")
+            matches!(IdentityError::ValidationError("wrong model".into()), Error::ValidationError(value) if value == "wrong model")
         );
-        assert!(
-            matches!(Error::from(IdentityError::Rbac("unavailable".into())), Error::Internal(value) if value == "unavailable")
-        );
+        let rbac_error = IdentityError::Rbac("unavailable".into());
+        assert_eq!(rbac_error.class(), ErrorClass::Internal);
+        assert!(matches!(rbac_error, Error::Rbac(value) if value == "unavailable"));
     }
 
     #[test]

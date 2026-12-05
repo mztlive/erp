@@ -2,7 +2,7 @@
 use std::time::Duration;
 
 use background_runtime::periodic;
-use erp_app::wiring::Application;
+use erp_app::Application;
 use erp_import_wiring::data_transfer_process;
 use tokio::sync::watch;
 // 执行持久化导入导出，停止后等待当前轮次结束。

@@ -6,7 +6,7 @@
 
 - [erp-import](../../domains/erp-import/README.md) 保存历史导入的批次、来源行、确认、应用结果和命令回执，定义这些记录的状态规则；`import_apply` 协调它们与工作项、后台任务及审计的写入。商品、品牌、供应商等模板导入不是 `erp-import` 的历史批次。
 - [erp-support](../../domains/erp-support/README.md) 管理共享后台任务、逐项状态和文件资产元数据；对象字节由 [storage](../../platform/storage/README.md) 读写。合同识别任务归 `erp-contract`，询价预览和确认回执归 `erp-sales`，并非都由共享后台任务承载。
-- [erp-import-wiring](../../../application/import/README.md) 注入配置好领域 Port 的服务、共享授权、存储与识别提供者，并为历史确认注入工作项授权能力。HTTP 负责协议适配，应用 worker 负责调度；本 crate 不反向依赖应用入口。
+- [erp-import-wiring](../../../application/import/README.md) 注入配置好领域 Port 的服务、共享授权和存储，并为历史确认注入工作项授权能力。合同导入的识别提供者由 [erp-http-commerce](../../../bin/http/commerce/src/contract/mod.rs) 装配。HTTP 负责协议适配，应用 worker 负责调度；本 crate 不反向依赖应用入口。
 
 ## 目录结构
 
@@ -49,7 +49,7 @@
 
 ### 历史数据应用：批次、工作项与回执
 
-[历史导入 HTTP 入口](../../../bin/http/platform/src/legacy_import/mod.rs) 复用 `erp-import` 的领域 DTO；批次和行的读取走 ReadModel 或领域服务，涉及跨域状态变更则调用 `ImportApplyProcess`。`create_batch` 用一个事务登记批次、来源行、关联后台任务和审计。`create_confirmation` 建立确认事实与工作项；`complete_import_business_confirmation` 重验当前责任资格，将确认、批次、工作项、流程动作、结构化回执和成功事件一同提交。同命令恢复查 `import_command_receipts` 并复验原决定、任务身份和当前资格，不从审计消息还原结果。
+[历史导入 HTTP 入口](../../../bin/http/import/src/http/legacy_import.rs) 复用 `erp-import` 的领域 DTO；批次和行的读取走 ReadModel 或领域服务，涉及跨域状态变更则调用 `ImportApplyProcess`。`create_batch` 用一个事务登记批次、来源行、关联后台任务和审计。`create_confirmation` 建立确认事实与工作项；`complete_import_business_confirmation` 重验当前责任资格，将确认、批次、工作项、流程动作、结构化回执和成功事件一同提交。同命令恢复查 `import_command_receipts` 并复验原决定、任务身份和当前资格，不从审计消息还原结果。
 
 `execute_import_command` 是 W18 执行命令入口。当前历史期初导入执行器尚未接通，`START_APPLY` 和 `RETRY_FAILED` 会明确拒绝；`CANCEL_PENDING` 仍按批次与任务状态校验，并原子保存状态、回执和成功事件。`apply_batch` 接收已在应用阶段的批次逐行结果，只持久化合法迁移的行，并同步更新批次计数、后台进度和审计；它不是文件解析或启动正式业务写入的 worker。
 

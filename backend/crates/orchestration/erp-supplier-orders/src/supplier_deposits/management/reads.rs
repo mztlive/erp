@@ -69,7 +69,7 @@ impl SupplierDepositManagementProcess {
                 Box::pin(async move {
                     let account =
                         account_access(&db, &authorization, &id, &actor, "detail", executor).await?;
-                    Ok(account_detail(&db, account, executor).await?)
+                    account_detail(&db, account, executor).await
                 })
             })
             .await

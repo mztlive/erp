@@ -32,8 +32,8 @@ use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::PurchaseOrderProcess;
+use crate::Result;
 use crate::procure_to_pay::PurchaseOrderPorts;
-use crate::{Error, Result};
 
 /// 事务内确认命令。
 struct ConfirmCommand {
@@ -64,7 +64,6 @@ impl PurchaseOrderProcess {
                             executor,
                         )
                         .await
-                        .map_err(Error::from)
                 })
             })
             .await

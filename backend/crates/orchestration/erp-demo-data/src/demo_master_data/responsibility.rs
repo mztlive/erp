@@ -14,7 +14,6 @@ use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::{
     EnableStatus as FinanceStatus, FinanceResponsibilityOperation, FinanceResponsibilityScope,
 };
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use erp_workflow::repository::prelude::FinanceResponsibilityRuleRepositoryExt;
 use erp_workflow::service::work_item::{
     CreateFinanceResponsibilityRuleRequest, FinanceResponsibilityOwnerOptionView,
@@ -27,7 +26,7 @@ use crate::{Error, Result};
 
 const RULE_PAGE_SIZE: u32 = 100;
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     // 补齐演示业务所需的默认采购调度、付款和开票责任规则。存在同层启用规则时保留并复验原负责人；岗位无法解析、查询或创建失败时停止。
     pub(super) async fn ensure_responsibilities(
         &self,

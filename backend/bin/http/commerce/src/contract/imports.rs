@@ -1,4 +1,5 @@
 //! 识别导入 HTTP 协议；识别与用户确认分别接收控制命令和业务字段。
+use super::contract_import_process;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::body::Body;
@@ -17,7 +18,6 @@ use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
 use erp_http_core::http::upload;
 use erp_http_import::http_error;
-use erp_import_wiring::contract_import_process;
 use erp_support::{RetentionClass, SensitivityClass};
 use serde::Deserialize;
 

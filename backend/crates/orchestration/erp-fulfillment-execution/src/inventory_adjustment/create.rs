@@ -5,14 +5,15 @@ use erp_audit::execution::persist_log;
 use erp_audit::{AuditActorLogs, AuditLog};
 use erp_core::common::time::Instant;
 use erp_core::ids::{StockAdjustmentId, StockAdjustmentLineId};
+use erp_identity::AuthorizationService;
 use erp_inventory::{
     AdjustmentReasonType, CreateStockAdjustmentRequest, DocumentApprovalHistoryPageView, InventoryAction,
-    InventoryExt, InventoryService, StockAdjustment, StockAdjustmentData, StockAdjustmentDetailView,
-    StockAdjustmentLine, StockAdjustmentLineData, StockAdjustmentLineInput,
-    SubmitStockAdjustmentApprovalTokenView,
+    InventoryExt, StockAdjustment, StockAdjustmentData, StockAdjustmentDetailView, StockAdjustmentLine,
+    StockAdjustmentLineData, StockAdjustmentLineInput, SubmitStockAdjustmentApprovalTokenView,
 };
 use erp_read_inventory::inventory_center::document_approval_view_with_history;
 use erp_warehouse::WarehouseExt;
+use erp_warehouse::authorization::WarehouseAuthorization;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
 use erp_workflow::entity::document_registry::{BusinessDocument, DocumentType};
 use erp_workflow::service::approval::binding::{BindPublishedDefinitionCommand, attach_published_binding};
@@ -67,8 +68,7 @@ impl InventoryAdjustmentProcess {
         let audit =
             actor.clone().resource_log("stock_adjustment.create", "stock_adjustment", id.to_string())?;
         let document =
-            new_registered_document(&id, DocumentType::StockAdjustment, adjustment.adjustment_no.clone())
-                .map_err(crate::Error::from)?;
+            new_registered_document(&id, DocumentType::StockAdjustment, adjustment.adjustment_no.clone())?;
         let bind_command = BindPublishedDefinitionCommand {
             document_type: DocumentType::StockAdjustment,
             business_object_id: id.to_string(),
@@ -82,7 +82,7 @@ impl InventoryAdjustmentProcess {
         persist_created_adjustment(
             &self.db,
             CreatedAdjustmentPersist {
-                inventory: self.inventory_service.clone(),
+                authorization: self.identity.clone(),
                 workflow: self.workflow.clone(),
                 adjustment: adjustment.clone(),
                 lines,
@@ -115,7 +115,7 @@ impl InventoryAdjustmentProcess {
 /// # 关键业务约束
 /// 绑定失败必须回滚业务实体，不得留下以后补流程的单据。
 struct CreatedAdjustmentPersist {
-    inventory: Arc<InventoryService>,
+    authorization: Arc<AuthorizationService>,
     workflow: Arc<dyn FulfillmentWorkflow>,
     /// 已构造的调整单。
     adjustment: StockAdjustment,
@@ -163,15 +163,13 @@ async fn validate_creation_source(
     persist: &CreatedAdjustmentPersist,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    persist
-        .inventory
-        .require_warehouse(
-            &persist.actor,
-            InventoryAction::Create,
-            persist.adjustment.warehouse_id.as_ref(),
-            executor,
-        )
-        .await?;
+    WarehouseAuthorization::new(
+        db.clone(),
+        persist.authorization.clone(),
+        InventoryAction::Create.warehouse_permission(),
+    )
+    .require(&persist.actor, persist.adjustment.warehouse_id.as_ref(), executor)
+    .await?;
     db.warehouse().warehouse(persist.adjustment.warehouse_id.as_ref(), executor).await?.ok_or_else(|| {
         Error::NotFound(crate::errors::messages::inventory_adjustment::WAREHOUSE_NOT_FOUND.to_string())
     })?;
@@ -284,7 +282,7 @@ async fn persist_bound_document(
         Error::Internal(crate::errors::messages::inventory_adjustment::INVENTORY_BINDING_REQUIRED.to_string())
     })?;
     attach_published_binding(document, binding.clone())?;
-    persist_registered_document(db, document, executor).await.map_err(crate::Error::from)?;
+    persist_registered_document(db, document, executor).await?;
     Ok(binding)
 }
 

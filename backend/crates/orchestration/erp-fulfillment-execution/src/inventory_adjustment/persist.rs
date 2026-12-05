@@ -411,7 +411,7 @@ async fn validate_balance_versions(
     let balances = db.inventory().stock_balances_by_ids(&ids, executor).await?;
     let expected =
         expected.iter().map(|item| (item.balance_id.as_str(), item.expected_version)).collect::<Vec<_>>();
-    StockAdjustmentBalanceVersions::new(&balances).validate(adjustment, lines, &expected).map_err(Error::from)
+    StockAdjustmentBalanceVersions::new(&balances).validate(adjustment, lines, &expected)
 }
 
 /// 启动运行事实写入时已冻结的单据、责任与时间。

@@ -50,6 +50,16 @@ impl SupplierCatalogCallbackProcess {
         Self { db, registry, authorization, catalog }
     }
 
+    /// 按入口的数据库和共享授权构造正式商品服务。
+    pub fn scoped(
+        db: Database,
+        registry: Arc<SupplierConnectorRegistry>,
+        authorization: Arc<AuthorizationService>,
+    ) -> Self {
+        let catalog = CatalogService::scoped(db.clone(), authorization.clone());
+        Self::new(db, registry, authorization, catalog)
+    }
+
     /// 每轮至多五条通知，每条至多十个步骤；失败保留检查点并延期。
     ///
     /// 无，所有目标读取自已持久化且验签通过的回调。

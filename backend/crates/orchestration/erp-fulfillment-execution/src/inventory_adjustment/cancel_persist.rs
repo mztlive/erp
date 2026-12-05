@@ -154,7 +154,7 @@ async fn prepare_cancellation_fact(
             executor,
         )
         .await?;
-    Ok(StockAdjustmentCancellation::new(StockAdjustmentCancellationData {
+    StockAdjustmentCancellation::new(StockAdjustmentCancellationData {
         schema_version: 1,
         audit_event_id: audit_event_id.to_string(),
         stock_adjustment_id: input.adjustment.base.id.clone(),
@@ -172,7 +172,7 @@ async fn prepare_cancellation_fact(
         cancelled_at: input.now,
         historical_tasks: historical_task_facts(&historical_tasks)?,
         blocker_code: input.authorization_execution.blocker_code.map(|code| code.as_str().to_string()),
-    })?)
+    })
 }
 
 // 保持审批回执为首笔物理写；业务、事实、通知和审计缺一即整体失败。
@@ -226,16 +226,12 @@ fn cancel_audit(
     input: &StockAdjustmentCancelPersistInput,
     authorization: &CancelAuthorization,
 ) -> Result<AuditLog> {
-    input
-        .actor
-        .clone()
-        .resource_log_with_message(
-            STOCK_ADJUSTMENT_CANCEL_AUDIT_ACTION,
-            STOCK_ADJUSTMENT_AUDIT_RESOURCE,
-            input.adjustment.base.id.clone(),
-            Some(format!("撤回审批：{}；撤回身份：{}", input.reason, authorization.authority.label())),
-        )
-        .map_err(Into::into)
+    input.actor.clone().resource_log_with_message(
+        STOCK_ADJUSTMENT_CANCEL_AUDIT_ACTION,
+        STOCK_ADJUSTMENT_AUDIT_RESOURCE,
+        input.adjustment.base.id.clone(),
+        Some(format!("撤回审批：{}；撤回身份：{}", input.reason, authorization.authority.label())),
+    )
 }
 
 // 在同一事务快照内重读并校验普通撤回需要关闭的开放任务。

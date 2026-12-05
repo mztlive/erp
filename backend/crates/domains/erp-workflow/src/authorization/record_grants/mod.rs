@@ -15,8 +15,8 @@ use super::grant_facts::{
     find_approval_snapshot, find_assignment_snapshots, find_latest_invoice_approval_snapshot,
 };
 use crate::entity::work_item::WorkItemType;
-use crate::ports::invoice_grants::InvoiceGrantFinance;
 use crate::repository::{WorkItemCommandExt, WorkItemExt};
+use erp_runtime_ports::invoice_grants::InvoiceGrantFinance;
 
 /// 按当前执行器重验正式分派、关联与版本，生成该来源的完整授权目标。
 pub async fn compute_source(
@@ -114,10 +114,8 @@ async fn reassignment(
         return Err(errors::grant_relationship_mismatch());
     }
 
-    let request_id = finance
-        .request_id_for_task(db, task_id, ex)
-        .await?
-        .ok_or_else(errors::grant_relationship_mismatch)?;
+    let request_id =
+        finance.request_id_for_task(task_id, ex).await?.ok_or_else(errors::grant_relationship_mismatch)?;
     let approval = find_latest_invoice_approval_snapshot(db, &request_id, ex)
         .await?
         .ok_or_else(errors::grant_relationship_mismatch)?;
@@ -135,14 +133,13 @@ async fn invoice(
     finance: &dyn InvoiceGrantFinance,
     ex: &mut dyn Executor,
 ) -> Result<(GrantTarget, u64)> {
-    let request =
-        finance.request(db, request_id, ex).await?.ok_or_else(errors::grant_relationship_mismatch)?;
+    let request = finance.request(request_id, ex).await?.ok_or_else(errors::grant_relationship_mismatch)?;
     let approval =
         find_approval_snapshot(db, approval_id, ex).await?.ok_or_else(errors::grant_relationship_mismatch)?;
     let task =
         db.work_items().find_by_id(task_id, ex).await?.ok_or_else(errors::grant_relationship_mismatch)?;
     let (account_id, account_order) = finance
-        .account_sales_order(db, &request.account_id, ex)
+        .account_sales_order(&request.account_id, ex)
         .await?
         .ok_or_else(errors::grant_relationship_mismatch)?;
 

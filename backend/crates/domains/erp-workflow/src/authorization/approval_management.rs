@@ -382,7 +382,7 @@ pub async fn order_readable(
     match authorization.require(actor, permission, AccessTarget::record(id)?, executor).await {
         Ok(()) => Ok(true),
         Err(IdentityError::Forbidden(_) | IdentityError::NotFound(_)) => Ok(false),
-        Err(error) => Err(error.into()),
+        Err(error) => Err(error),
     }
 }
 

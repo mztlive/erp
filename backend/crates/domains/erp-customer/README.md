@@ -24,7 +24,7 @@
 | [src/dto/](src/dto/mod.rs) | 账户、归属、资料请求和响应；`party_snapshot` 是对外展示合同，不是主体实体。 |
 | [src/service/customer/](src/service/customer/mod.rs) | `CustomerService` 和 `CustomerAssignmentService` 编排单域用例；`access.rs` 接入统一授权，`query.rs` 和 `scope.rs` 处理账户读取，`profile/` 适配资料校验和指纹。 |
 | [src/authorization/](src/authorization/mod.rs) | `CustomerFacts` 提供客户对象事实，`CustomerMapping` 将授权事实映射到客户查询模型，`CustomerResolvedScope` 携带本次查询凭证。 |
-| [src/ports/](src/ports/mod.rs) | 客户侧使用的主体事实 `PartyFactPort` 和审计写入 `CustomerAuditPort`。账号资格和姓名通过 identity 的 `AccountDirectoryService` 获取，不另设账号 Port。 |
+| [src/ports.rs](src/ports.rs) | `PartyExistencePort` 在建档事务中校验主体是否存在。账号资格通过 identity 的 `AccountDirectoryService` 获取。 |
 | [src/repository/](src/repository/mod.rs) | `CustomerExt` 提供类型化 MongoDB 集合访问器；仓储负责查找、投影、有效期过滤、排序和分页，`scope.rs` 执行带授权条件的账户查询。 |
 | [src/indexes/](src/indexes/mod.rs) | 定义本域索引，通过公开的 `indexes::ensure` 依次注册账户、分配、资料命令三个集合。 |
 
@@ -32,7 +32,7 @@
 
 ### 依赖与协作边界
 
-术语与统一分工见[总索引](../../README.md#代码中常见名称的含义)。本域维护客户事实和仓储；常规、构建和测试依赖都不指向其他业务域（`erp-identity` 的公开接口除外）、编排层或读模型层。权限常量来自 `erp-permissions`，策略判断和凭证编译由 [erp-identity](../erp-identity/README.md#业务授权-api) 的共享 `AuthorizationService` 执行。应用组合根装配客户 Facts、Mapping 和 `CustomerAccess`，并将 `PartyFactPort`、`CustomerAuditPort` 分别接到 `erp-party` 的仓储读取和 `erp-audit` 的写入。
+术语与统一分工见[总索引](../../README.md#代码中常见名称的含义)。本域维护客户事实、单域写入和仓储。权限常量来自 `erp-permissions`，策略判断和凭证编译由 [erp-identity](../erp-identity/README.md#业务授权-api) 的共享 `AuthorizationService` 执行。应用组合根装配客户 Facts、Mapping 和 `CustomerAccess`，把 `PartyExistencePort` 接到 `erp-party`。成功审计由客户写入用例通过 `erp-audit` 在原事务中保存。客户目录、选项和简要详情由 [erp-read-customer](../../read-models/erp-read-customer/README.md) 提供。
 
 管理端 `/admin` 统一做 JWT 认证。客户路由的 `permission_route` 只登记权限目录，不做运行时授权；Handler 复用 DTO，把请求和操作人交给 Service、Process 或 ReadModel，不直接查询集合。`CustomerAccess` 用 `require` 检查候选、现有客户或归属变更，用 `query` 获取可下推到仓储的查询凭证。常规客户范围事实基于上海自然日有效的 `OWNER` 及其主属组织；历史 `OWNER` 参与事实只在允许的读取规则中补充覆盖，不授权写入，`COLLABORATOR` 也不扩展客户授权范围。
 
@@ -51,7 +51,7 @@
 | `GET /customers/{id}/assignments` | `CustomerAssignmentService::customer_assignment_list` 在快照中执行 `customer_assignment:list` 操作资格检查；当前入口不额外检查 `customer:detail` 客户对象范围。仓储按路径客户 ID、可选人员与角色过滤未软删除的归属记录，按白名单排序并分页计数，不限当前有效期。该列表的 `user_name` 目前回填账号 ID。 |
 | `POST /customers/{id}/assignments` | `CustomerAssignmentService::apply_assignment` 将 DTO 转成 `Assign` 或 `End` 命令。在写事务内检查 `customer_assignment:create` 操作资格及 `customer:update` 目标范围。`Assign` 检查目标账号可登录；新增 `OWNER` 时还检查候选负责人归属范围，拒绝重叠，不自动结束旧关系。`End` 核对归属所属客户及请求版本，提前结束 `OWNER` 时要求其他负责人连续覆盖被缩短的区间，并按区间重验剩余负责人集合的目标范围。两种动作均更新客户根记录以串行化同一客户的并发变更，归属写入与审计同事务提交。 |
 
-账户列表在同一快照叠加归属、负责人、组织、状态、主体和关键词筛选；关键词匹配客户编号或 `PartyFactPort` 返回的主体名称命中。`mine`、`collaborating`、`assigned` 当前都按本人有效 `OWNER` 关系收窄。授权条件和业务条件共同用于分页、计数及客户版本查询；当前页批量补齐主体身份、归属和人员姓名，不返回负责销售候选。列表把授权版本与匹配客户的 ID、版本合成 `scope_version`，交付前复验凭证并在同一快照重算版本；第二页起缺少版本或版本不一致返回 `DATA_SCOPE_CHANGED`，不以公司范围兜底。
+账户列表在同一快照叠加归属、负责人、组织、状态、主体和关键词筛选；关键词匹配客户编号或 主体域返回的当前名称命中。`mine`、`collaborating`、`assigned` 当前都按本人有效 `OWNER` 关系收窄。授权条件和业务条件共同用于分页、计数及客户版本查询；当前页批量补齐主体身份、归属和人员姓名，不返回负责销售候选。列表把授权版本与匹配客户的 ID、版本合成 `scope_version`，交付前复验凭证并在同一快照重算版本；第二页起缺少版本或版本不一致返回 `DATA_SCOPE_CHANGED`，不以公司范围兜底。
 
 ### 仓储、索引与事务
 
@@ -72,8 +72,8 @@ Repository、Port 和事务内业务步骤复用调用方传入的 `persistence_
 | 定位 | 源码 |
 | --- | --- |
 | HTTP 路由和分流 | [routes/customer.rs](../../../bin/http/commerce/src/routes/customer.rs)、[handler/customer/mod.rs](../../../bin/http/commerce/src/customer/mod.rs) |
-| 应用装配、主体事实和审计接入 | [wiring/application.rs](../../../application/core/src/wiring/application.rs)、[wiring/customer.rs](../../../application/core/src/wiring/customer.rs)、[wiring/authorization/master.rs](../../../application/core/src/wiring/authorization/master.rs) |
-| 账户查询、范围复核、分配与仓储 | [query.rs](src/service/customer/query.rs)、[service/customer/scope.rs](src/service/customer/scope.rs)、[assignment.rs](src/service/customer/assignment.rs)、[repository/scope.rs](src/repository/scope.rs)、[repository/customer.rs](src/repository/customer.rs) |
+| 应用装配、主体事实和审计接入 | [应用状态](../../../application/core/src/state.rs)、[客户资料装配](../../../crates/orchestration/erp-master-data/src/customer_profile/mod.rs)、[统一授权注册](../../../application/auth-wiring/src/master.rs) |
+| 账户查询、范围复核、分配与仓储 | [客户目录](../../read-models/erp-read-customer/src/directory/query.rs)、[范围复核](../../read-models/erp-read-customer/src/directory/scope.rs)、[assignment.rs](src/service/customer/assignment.rs)、[repository/scope.rs](src/repository/scope.rs)、[repository/customer.rs](src/repository/customer.rs) |
 | 账户软删除与完整资料命令 | [erp-master-data/src/customer.rs](../../orchestration/erp-master-data/src/customer.rs)、[customer_profile/mod.rs](../../orchestration/erp-master-data/src/customer_profile/mod.rs)、[idempotency.rs](../../orchestration/erp-master-data/src/customer_profile/idempotency.rs) |
 | 完整资料详情与客户中心汇总 | [customer_center/profile/mod.rs](../../read-models/erp-read-customer/src/customer_center/profile/mod.rs)、[customer_center/service.rs](../../read-models/erp-read-customer/src/customer_center/service.rs) |
 

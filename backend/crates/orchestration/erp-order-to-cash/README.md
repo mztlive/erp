@@ -27,13 +27,13 @@
 
 ### Process、领域与读模型
 
-- [erp-sales](../../domains/erp-sales/README.md#依赖与协作边界)维护销售单工作副本、冻结提交、正式版本、销售变更以及询价和选品的业务规则与数据。Process 调用所属领域的 Service、Repository 和窄 Port，不复制状态规则，不接管外域集合。由[应用组合根](../../../application/core/src/wiring/sales.rs)装配共享授权、客户与合同访问、商品池、文件、审批和财务责任能力，并注入 `SalesServices`；本 crate 不反向依赖应用入口或供应商协议实现。编排间依赖遵循[后端 crate 接入要求](../../README.md#依赖与接入要求)。
+- [erp-sales](../../domains/erp-sales/README.md#依赖与协作边界)维护销售单工作副本、冻结提交、正式版本、销售变更以及询价和选品的业务规则与数据。Process 调用所属领域的 Service、Repository 和窄 Port，不复制状态规则，不接管外域集合。由[应用组合根](../../../crates/orchestration/erp-order-to-cash/src/wiring.rs)装配共享授权、客户与合同访问、商品池、文件、审批和财务责任能力，并注入 `SalesServices`；本 crate 不反向依赖应用入口或供应商协议实现。编排间依赖遵循[后端 crate 接入要求](../../README.md#依赖与接入要求)。
 - 通用询价读取走 [InquiryReadService](../../read-models/erp-read-sales/src/inquiry/mod.rs)，分别提供销售安全视图和采购责任任务视图；选品册和方案的列表、详情走 [SalesSelectionReadService](../../read-models/erp-read-sales/src/selection/mod.rs)。销售单、销售变更的跨域展示分别走 [SalesOrderReadService](../../read-models/erp-read-sales-order/src/sales_center/order/mod.rs) 和 [SalesChangeReadService](../../read-models/erp-read-sales-order/src/sales_center/review/mod.rs)。开单依据、费用转换候选、访客个人页、图片访问和命令结果回读是特定用例的受控入口，不替代通用列表或详情；例如[销售命令结果](src/order_to_cash/command/result.rs)在新的授权快照中按固定结果读取权限调用读模型，不额外要求详情菜单权限。
 
 ### 身份与授权
 
 - `AuditActor` 表示已认证的实际操作人，不等同于业务负责人或组织。创建销售单、询价和选品册时从服务端取得业务组织；交接时显式校验接收人及目标业务组织，只转交开放验收任务，不改写历史归属或开放审批任务。审批绑定、提交及来源快照保留当时的身份和版本，不能在重试时换成当前版本。
-- 权限常量由 `erp-permissions` 定义，判断由共享的 [AuthorizationService](../../domains/erp-identity/README.md#业务授权-api)执行。询价的 [Facts 与 Mapping](../../domains/erp-sales/src/repository/sales_inquiry/authorization.rs)由[应用授权装配](../../../application/core/src/wiring/authorization/inquiries.rs)注册。写入按本次动作在原事务重验范围和版本：销售单分别校验单据、客户、合同等对象，变更沿来源销售单授权；询价销售侧按询价范围，采购侧按当前责任任务、任务版本及责任行办理，历史任务不会授予写权限。路由认证或事前检查不能替代事务内授权；查询在同一读取阶段完成 `query`、取数并在交付前复验凭证。选品访客走链接、密码及个人授权，不沿用管理端权限。
+- 权限常量由 `erp-permissions` 定义，判断由共享的 [AuthorizationService](../../domains/erp-identity/README.md#业务授权-api)执行。询价的 [Facts 与 Mapping](../../domains/erp-sales/src/repository/sales_inquiry/authorization.rs)由[应用授权装配](../../../application/auth-wiring/src/inquiries.rs)注册。写入按本次动作在原事务重验范围和版本：销售单分别校验单据、客户、合同等对象，变更沿来源销售单授权；询价销售侧按询价范围，采购侧按当前责任任务、任务版本及责任行办理，历史任务不会授予写权限。路由认证或事前检查不能替代事务内授权；查询在同一读取阶段完成 `query`、取数并在交付前复验凭证。选品访客走链接、密码及个人授权，不沿用管理端权限。
 
 ### 事务、审批与外部动作
 

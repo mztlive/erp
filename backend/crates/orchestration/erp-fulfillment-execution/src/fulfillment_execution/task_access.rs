@@ -44,12 +44,12 @@ pub(super) async fn require_assignee(
         _ => return Err(crate::errors::messages::fulfillment_execution::fulfillment_task_missing()),
     };
 
-    Ok(identity
+    identity
         .require(
             actor,
             &permission,
             AccessTarget::Task { id: task.base.id.clone(), version: task.base.version.to_string() },
             executor,
         )
-        .await?)
+        .await
 }

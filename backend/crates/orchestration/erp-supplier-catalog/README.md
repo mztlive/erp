@@ -25,8 +25,8 @@
 
 ### Port 与应用装配
 
-- [应用组合根](../../../application/core/src/wiring/supplier_catalog.rs)注入 `wiring::CatalogServices`：商品服务及商品对象授权、供给服务及供给对象授权、供应商对象授权和 `CatalogWorkItems`。本库不自行创建共享身份范围适配器。正式任务操作由 `CatalogWorkItems` 发起，应用注入已装配授权、对象事实和审计 Port 的 `WorkItemService`；任务步骤沿用调用方的 `Executor`。参见[业务授权 API](../../domains/erp-identity/README.md#业务授权-api)。
-- 连接执行依赖 `erp-supply` 的 [`SupplierApiGateway`](../../domains/erp-supply/src/ports/supplier_api_gateway.rs)，选品以 [`SupplierReferenceRegistry`](../../domains/erp-supply/src/ports/supplier_reference_registry.rs) 检查来源部署和商品能力，商品回调经 [`SupplierConnectorRegistry`](../../domains/erp-supply/src/connector_registry.rs) 绑定当前连接。实际[协议运行时](../../domains/erp-supply/src/ports/connector/runtime.rs)由[应用注册](../../../application/core/src/wiring/application/supplier_connectors.rs)。协议适配器负责协议、签名、传输与标准事实转换，本库不依赖具体供应商协议 crate，也不通过自动下单资格判断能否采集或选品。
+- [应用组合根](../../../crates/orchestration/erp-approval-runtime/src/supplier_catalog.rs)注入 `wiring::CatalogServices`：商品服务及商品对象授权、供给服务及供给对象授权、供应商对象授权和 `CatalogWorkItems`。本库不自行创建共享身份范围适配器。正式任务操作由 `CatalogWorkItems` 发起，应用注入已装配授权、对象事实和审计 Port 的 `WorkItemService`；任务步骤沿用调用方的 `Executor`。参见[业务授权 API](../../domains/erp-identity/README.md#业务授权-api)。
+- 连接执行依赖 `erp-supply` 的 [`SupplierApiGateway`](../../domains/erp-supply/src/ports/supplier_api_gateway.rs)，选品以 [`SupplierReferenceRegistry`](../../domains/erp-supply/src/ports/supplier_reference_registry.rs) 检查来源部署和商品能力，商品回调经 [`SupplierConnectorRegistry`](../../domains/erp-supply/src/connector_registry.rs) 绑定当前连接。实际[协议运行时](../../domains/erp-supply/src/ports/connector/runtime.rs)由[应用注册](../../../application/supplier-wiring/src/supplier_connectors.rs)。协议适配器负责协议、签名、传输与标准事实转换，本库不依赖具体供应商协议 crate，也不通过自动下单资格判断能否采集或选品。
 - 外部商品 HTTP、图片下载以及对象存储读写不进入数据库事务。事务内用同一 `Executor` 完成决定写入的授权、版本检查、领域写入和相应审计；提交未知时按原操作身份查证，不把未读到回执当成未提交。参见[后端授权和事务规则](../../../AGENTS.md#授权和事务)。
 
 ### 连接同步、回调与消息补查
@@ -35,7 +35,7 @@
 
 1. [连接治理](src/supply_governance/supplier_api/jobs.rs)同事务登记后台任务、运行记录和命令回执，HTTP 不等待网关。[目录同步](src/supplier_connection_execution/catalog.rs)启动时重验采集权限，将任务由 `Pending` 置为 `Running`。启动事务提交后调用网关，再以独立事务登记 `Succeeded` 或 `Failed` 及审计。普通采集失败按分类登记错误任务，停机中断单独记录续跑标记。
 2. [分页采集](src/supplier_connection_execution/catalog_scan.rs)按运行记录的扫描窗口和游标，在事务外调用 `catalog_page`、整理来源观察与撤回项。每页事务重新校验采集权限、技术配置、任务状态和检查点版本，一起写入目录观察、已关联的正式供给和公司资料、适用的目录池证据、下一游标及心跳。当前页失败不会撤销已提交页面；[恢复](src/supply_governance/supplier_api/catalog_recovery.rs)只沿用兼容的未完成检查点。[目录池缺项核对](src/supplier_connection_execution/catalog_membership.rs)要求完整且经事务外重验的范围证据，范围不确定时保留观察，不按缺项撤回。
-3. 商品回调在事务外[补查当前事实](src/supplier_catalog_callbacks/query.rs)，[结果事务](src/supplier_catalog_callbacks/store.rs)重验采集授权、配置和租约，把来源更新和逐规格检查点一并提交。另一条消息补查链路由订单编排声明 [`SupplierMessageCatalog`](../erp-supplier-orders/src/supplier_messages/catalog.rs)，[应用](../../../application/core/src/wiring/application/supplier_operations.rs)将它接到 [`CatalogMessageWriter`](src/supplier_connection_execution/message_writer.rs)：先找回原采集授权的有效操作人，补查后用原连接快照在结果事务重验配置及授权，再复用目录观察写入。该写入器不领取或确认原消息，也不写订单状态。
+3. 商品回调在事务外[补查当前事实](src/supplier_catalog_callbacks/query.rs)，[结果事务](src/supplier_catalog_callbacks/store.rs)重验采集授权、配置和租约，把来源更新和逐规格检查点一并提交。另一条消息补查链路由订单编排声明 [`SupplierMessageCatalog`](../erp-supplier-orders/src/supplier_messages/catalog.rs)，[应用](../../../application/supplier-wiring/src/supplier_operations.rs)将它接到 [`CatalogMessageWriter`](src/supplier_connection_execution/message_writer.rs)：先找回原采集授权的有效操作人，补查后用原连接快照在结果事务重验配置及授权，再复用目录观察写入。该写入器不领取或确认原消息，也不写订单状态。
 
 ### 选品入库与资料更新
 
@@ -47,7 +47,7 @@
 
 [门户命令](src/supplier_portal/command.rs)使用真实供应商账号，事务内重验可写会话；内部命令先过固定入口资格，再解析真实目标、核对供应商范围。命令按账号、供应商、动作、幂等键和载荷绑定回执，匹配的回放只返回原结果。以[新品提报](src/supplier_portal/new_products.rs)为例：草稿提交为 `Pending` 时冻结本次提交并创建正式审核任务；审核通过后生成或复用商品和 SKU、写入供给、完成任务并标记 `Effective`，退回则完成本次任务并标记 `Returned`，撤回则联动撤回原任务。申请、业务事实、任务、回执和审计沿用同一事务。审核前复验申请、主题、任务版本及当前处理人；[审核回放](src/supplier_portal/tasks.rs)仍要求当前完整办理资格和任务与原申请的关联，并不要求已完成任务重新开放。
 
-[`supplier_portal_material:read/review`](src/supplier_portal/request_access.rs)（含按申请种类区分的动作）只验证内部材料的完整来源资格，不登记为 HTTP 路由或角色权限。调用方必须先证明任务、申请或素材入口资格，材料政策不能代替入口授权。应用注册[门户材料事实端口](../../../application/core/src/wiring/authorization/suppliers/material.rs)，从拥有域读取真实申请、供应商及供给。identity 校验动作对应的申请种类、审核所需供应商状态和各来源的访问资格。[门户附件上传](../../../bin/http/supply/src/supplier_portal/assets.rs)由 HTTP 层检查文件并事务外写对象存储，[登记命令](src/supplier_portal/assets.rs)在事务内保存资产元数据、草稿引用、回执和审计。
+[`supplier_portal_material:read/review`](src/supplier_portal/request_access.rs)（含按申请种类区分的动作）只验证内部材料的完整来源资格，不登记为 HTTP 路由或角色权限。调用方必须先证明任务、申请或素材入口资格，材料政策不能代替入口授权。应用注册本库的[门户材料事实端口](src/supplier_portal/request_access/material.rs)，由适配器从拥有域读取真实申请、供应商及供给。identity 校验动作对应的申请种类、审核所需供应商状态和各来源的访问资格。[门户附件上传](../../../bin/http/supply/src/supplier_portal/assets.rs)由 HTTP 层检查文件并事务外写对象存储，[登记命令](src/supplier_portal/assets.rs)在事务内保存资产元数据、草稿引用、回执和审计。
 
 ### 来源媒体与后台运行
 

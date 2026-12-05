@@ -1,5 +1,6 @@
 //! 整批预检、逐单元事务及原命令恢复；新品先准备原草稿，独立补图后批量提交原申请。
 
+use crate::errors::CatalogRowErrorMessage;
 use std::collections::{HashMap, HashSet};
 
 use erp_core::common::time::{BusinessDate, Instant};

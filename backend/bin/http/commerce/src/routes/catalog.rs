@@ -15,6 +15,10 @@ use erp_permissions as permissions;
 
 use crate::catalog;
 
+// 为表格内容、multipart 边界和表单字段保留请求空间。
+const MAX_PRODUCT_IMPORT_MULTIPART_REQUEST_BYTES: usize =
+    erp_catalog::MAX_PRODUCT_IMPORT_FILE_BYTES as usize + 1024 * 1024;
+
 /// 返回商品目录管理路由，按资源合并各操作入口。
 /// 返回逐路由绑定权限的完整管理端路由集合。
 pub fn routes() -> Router<HttpState> {
@@ -278,7 +282,7 @@ fn product_import_upload_routes() -> Router<HttpState> {
             permission_route(
                 upload::multipart_route(
                     post(catalog::import::product_import_submit),
-                    upload::MAX_PRODUCT_IMPORT_MULTIPART_REQUEST_BYTES,
+                    MAX_PRODUCT_IMPORT_MULTIPART_REQUEST_BYTES,
                 ),
                 &permissions::catalog::PRODUCT_PRODUCT_CREATE,
             ),

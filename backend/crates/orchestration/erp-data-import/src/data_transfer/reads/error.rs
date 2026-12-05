@@ -1,26 +1,5 @@
 use erp_query_error::Error;
 
-pub(super) fn payment_lookup(error: erp_finance_posting::Error) -> Error {
-    match error {
-        erp_finance_posting::Error::Internal(payload) => Error::Internal(payload),
-        erp_finance_posting::Error::NotFound(payload) => Error::NotFound(payload),
-        erp_finance_posting::Error::ValidationError(payload) => Error::ValidationError(payload),
-        erp_finance_posting::Error::InvalidInput(payload) => Error::InvalidInput(payload),
-        erp_finance_posting::Error::BusinessLogicError(payload) => Error::BusinessLogicError(payload),
-        erp_finance_posting::Error::ConflictError(payload) => Error::ConflictError(payload),
-        erp_finance_posting::Error::ReceiptDuplicate(payload) => Error::ReceiptDuplicate(payload),
-        erp_finance_posting::Error::TransientTransaction(payload) => Error::TransientTransaction(payload),
-        erp_finance_posting::Error::Forbidden(payload) => Error::Forbidden(payload),
-        erp_finance_posting::Error::Unauthenticated(payload) => Error::Unauthenticated(payload),
-        erp_finance_posting::Error::Logic(payload) => Error::Logic(payload),
-        erp_finance_posting::Error::Rbac(payload) => Error::Rbac(payload),
-        erp_finance_posting::Error::OutcomeUnknown(payload) => Error::OutcomeUnknown(payload),
-        erp_finance_posting::Error::CommittedResultUnavailable(payload) => Error::ConflictError(payload),
-        erp_finance_posting::Error::RepositoryError(payload) => Error::RepositoryError(payload),
-        erp_finance_posting::Error::Coded(payload) => Error::Coded(payload),
-    }
-}
-
 pub(super) fn invalid_workbench_filters() -> Error {
     Error::ValidationError("工作台筛选条件格式不正确".into())
 }
@@ -95,17 +74,4 @@ pub(super) fn payment_task_submission_version_missing() -> Error {
 
 pub(super) fn payment_task_version_missing() -> Error {
     Error::Internal("付款任务版本缺失".into())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn committed_payment_without_a_view_remains_an_export_conflict() {
-        let source = erp_finance_posting::Error::CommittedResultUnavailable("当前资料不可读取".into());
-        assert!(
-            matches!(payment_lookup(source), Error::ConflictError(detail) if detail == "当前资料不可读取")
-        );
-    }
 }

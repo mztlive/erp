@@ -10,7 +10,7 @@ use mongodb::options::{ClientOptions, ServerAddress};
 use persistence_core::NoTransaction;
 
 use super::*;
-use crate::ports::{FailClosedAuditPort, FailClosedFingerprintPort, HandlerIdentityFact, IdentityFactPort};
+use crate::ports::{HandlerIdentityFact, IdentityFactPort};
 
 #[derive(Default)]
 struct Identities(Mutex<Vec<(String, usize)>>);
@@ -45,8 +45,6 @@ fn service(identity: Arc<dyn IdentityFactPort>) -> WarehouseService {
     WarehouseService::new(
         Client::with_options(options).unwrap().database("warehouse_command_unit"),
         identity,
-        Arc::new(FailClosedAuditPort),
-        Arc::new(FailClosedFingerprintPort),
         unavailable_authorization(),
     )
 }

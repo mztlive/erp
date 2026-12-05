@@ -2,4 +2,4 @@
 
 pub mod customer;
 
-pub use customer::{CustomerAccess, CustomerAssignmentService, CustomerListView, CustomerService};
+pub use customer::{CustomerAccess, CustomerAssignmentService, CustomerService};

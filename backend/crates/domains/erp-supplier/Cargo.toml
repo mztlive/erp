@@ -8,6 +8,7 @@ autotests = false
 erp-query-error = { workspace = true }
 erp-identity = { workspace = true }
 erp-permissions = { workspace = true }
+erp-support = { workspace = true }
 application-core = { workspace = true }
 async-trait = { workspace = true }
 chrono = { workspace = true }

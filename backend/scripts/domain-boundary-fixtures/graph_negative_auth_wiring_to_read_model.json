@@ -1,0 +1,12 @@
+{
+  "packages": [
+    {
+      "name": "erp-auth-wiring",
+      "deps": [{ "name": "erp-read-sales", "kind": "dev", "rename": "sales_facts" }]
+    },
+    {
+      "name": "erp-read-sales",
+      "deps": []
+    }
+  ]
+}

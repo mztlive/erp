@@ -59,7 +59,7 @@ impl BackgroundAuthorization {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(self.service.require(actor, permission, AccessTarget::record(id)?, executor).await?)
+        self.service.require(actor, permission, AccessTarget::record(id)?, executor).await
     }
 
     // 批量取消前在每个写事务重验启用管理员角色和入口权限。
@@ -71,10 +71,9 @@ impl BackgroundAuthorization {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(self
-            .service
+        self.service
             .require(actor, &bulk_job::BACKGROUND_JOB_CANCEL_ALL.clone(), AccessTarget::Operation, executor)
-            .await?)
+            .await
     }
 }
 

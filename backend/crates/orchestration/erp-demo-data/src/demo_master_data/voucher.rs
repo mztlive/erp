@@ -1,13 +1,12 @@
 //! 卡券通过正式原子创建入口生成商品、唯一 SKU 和卡券扩展修订。
 use application_core::AuditActor;
 use erp_catalog::{CreateProductRequest, CreateVoucherCategoryRequest, ProductKind, VoucherSkuInput};
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use validator::Validate;
 
 use super::{DemoMasterDataProcess, spec};
 use crate::Result;
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     // 按普通商品或卡券类型选择正式创建入口，读取实际商品 ID 供演示清单登记，保留对应领域的校验与岗位限制。
     pub(super) async fn create_demo_product(
         &self,

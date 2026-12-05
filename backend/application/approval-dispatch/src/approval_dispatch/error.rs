@@ -1,124 +1,98 @@
-//! 审批动作分派的本地错误；保留各业务库的原结构直到工作流边界。
-use erp_workflow::Error as WorkflowError;
+//! 审批分派使用标准业务错误，保留供工作流查证的提交状态与持久化来源。
+
+pub(super) use erp_query_error::{Error, Result};
 use erp_workflow::service::approval::policy::ApprovalDomainAction;
 
-#[derive(Debug, thiserror::Error)]
-pub enum DispatchError {
-    #[error("系统内部错误: {0}")]
-    Internal(String),
-    #[error("业务逻辑错误: {0}")]
-    BusinessLogicError(String),
-    #[error("数据冲突: {0}")]
-    ConflictError(String),
-    #[error("权限不足: {0}")]
-    Forbidden(String),
-    #[error(transparent)]
-    Sales(#[from] erp_order_to_cash::Error),
-    #[error(transparent)]
-    Procurement(#[from] erp_procure_to_pay::Error),
-    #[error(transparent)]
-    Fulfillment(#[from] erp_fulfillment_execution::Error),
-    #[error(transparent)]
-    Finance(#[from] erp_finance_posting::Error),
-    #[error(transparent)]
-    Reverse(#[from] erp_reverse_flow::Error),
-}
-pub type Result<T> = std::result::Result<T, DispatchError>;
-
-impl From<erp_reverse_flow::reverse_flow::SalesChangeError> for DispatchError {
-    fn from(error: erp_reverse_flow::reverse_flow::SalesChangeError) -> Self {
-        use erp_reverse_flow::reverse_flow::SalesChangeError;
-        match error {
-            SalesChangeError::Sales(error) => Self::Sales(error),
-            SalesChangeError::Returns(error) => Self::Reverse(error),
-        }
-    }
-}
-
-// Preserve the established final workflow classification, while the inter-crate bridge
-// above retains the exact typed source instead of formatting it into an intermediate error.
-macro_rules! workflow_error {
-    ($error:expr, $provider:ident) => {
-        match $error {
-            $provider::Error::ValidationError(value) => WorkflowError::ValidationError(value),
-            $provider::Error::InvalidInput(value) => WorkflowError::InvalidInput(value),
-            $provider::Error::NotFound(value) => WorkflowError::NotFound(value),
-            $provider::Error::BusinessLogicError(value) => WorkflowError::BusinessLogicError(value),
-            $provider::Error::ConflictError(value) => WorkflowError::ConflictError(value),
-            $provider::Error::Forbidden(value) => WorkflowError::Forbidden(value),
-            $provider::Error::Unauthenticated(value) => WorkflowError::Unauthenticated(value),
-            $provider::Error::Internal(value) => WorkflowError::Internal(value),
-            $provider::Error::Logic(value) => WorkflowError::Logic(value),
-            $provider::Error::OutcomeUnknown(value) => WorkflowError::OutcomeUnknown(value),
-            $provider::Error::RepositoryError(value) => WorkflowError::RepositoryError(value),
-            other => WorkflowError::Internal(other.to_string()),
-        }
-    };
-}
-
-pub(super) fn map_service_error(error: DispatchError) -> WorkflowError {
+pub(super) fn dispatch_failure(error: Error) -> Error {
     match error {
-        DispatchError::Internal(value) => WorkflowError::Internal(value),
-        DispatchError::BusinessLogicError(value) => WorkflowError::BusinessLogicError(value),
-        DispatchError::ConflictError(value) => WorkflowError::ConflictError(value),
-        DispatchError::Forbidden(value) => WorkflowError::Forbidden(value),
-        DispatchError::Sales(error) => workflow_error!(error, erp_order_to_cash),
-        DispatchError::Procurement(error) => workflow_error!(error, erp_procure_to_pay),
-        DispatchError::Fulfillment(error) => workflow_error!(error, erp_fulfillment_execution),
-        DispatchError::Finance(error) => workflow_error!(error, erp_finance_posting),
-        DispatchError::Reverse(error) => workflow_error!(error, erp_reverse_flow),
+        Error::Rbac(_) | Error::Coded(_) => Error::Internal(error.to_string()),
+        other => other,
     }
 }
 
-impl DispatchError {
-    pub(super) fn invalid_approval_submission_version() -> Self {
-        Self::ConflictError("审批提交版本无效".into())
-    }
+pub(super) fn invalid_approval_submission_version() -> Error {
+    Error::ConflictError("审批提交版本无效".into())
+}
 
-    pub(super) fn invalid_sales_approval_submission_version() -> Self {
-        Self::ConflictError("销售审批提交版本无效".into())
-    }
+pub(super) fn invalid_sales_approval_submission_version() -> Error {
+    Error::ConflictError("销售审批提交版本无效".into())
+}
 
-    pub(super) fn action_requires_business_submission(action: ApprovalDomainAction) -> Self {
-        Self::BusinessLogicError(format!(
-            "动作 {} 必须由业务域提交入口执行，审批运行时不得反向调用",
-            action.as_str()
-        ))
-    }
+pub(super) fn action_requires_business_submission(action: ApprovalDomainAction) -> Error {
+    Error::BusinessLogicError(format!(
+        "动作 {} 必须由业务域提交入口执行，审批运行时不得反向调用",
+        action.as_str()
+    ))
+}
 
-    pub(super) fn dispatch_transaction_missing() -> Self {
-        Self::Internal("审批领域动作缺少事务执行器".into())
-    }
+pub(super) fn dispatch_transaction_missing() -> Error {
+    Error::Internal("审批领域动作缺少事务执行器".into())
+}
 
-    pub(super) fn dispatch_document_type_mismatch() -> Self {
-        Self::ConflictError("审批领域动作与冻结单据类型不一致".into())
-    }
+pub(super) fn dispatch_document_type_mismatch() -> Error {
+    Error::ConflictError("审批领域动作与冻结单据类型不一致".into())
+}
 
-    pub(super) fn dispatch_actor_mismatch() -> Self {
-        Self::Forbidden("审批领域动作操作人与认证身份不一致".into())
-    }
+pub(super) fn dispatch_actor_mismatch() -> Error {
+    Error::Forbidden("审批领域动作操作人与认证身份不一致".into())
 }
 
 #[cfg(test)]
 mod tests {
-    use erp_finance_posting::Error as PostingError;
     use erp_workflow::ErrorCode;
+    use mongodb::error::Error as MongoError;
     use persistence_core::Error as PersistenceError;
 
     use super::*;
+
     #[test]
     fn dispatch_preserves_workflow_error_class_and_legacy_fallback_message() {
-        let converted = map_service_error(PostingError::Forbidden("actor".into()).into());
-        assert!(matches!(converted, WorkflowError::Forbidden(value) if value == "actor"));
-        let source = PersistenceError::EntityMetadataOutOfRange("receipt");
-        let converted = map_service_error(PostingError::ReceiptDuplicate(source).into());
-        assert!(
-            matches!(converted, WorkflowError::Internal(value) if value == "数据冲突: 数据已存在，请勿重复提交")
-        );
+        let converted = dispatch_failure(Error::Forbidden("actor".into()));
+        assert!(matches!(converted, Error::Forbidden(value) if value == "actor"));
         let code = ErrorCode::ApprovalTaskVersionConflict;
-        let expected = PostingError::Coded(code).to_string();
+        let expected = Error::Coded(code).to_string();
+        assert!(matches!(dispatch_failure(Error::Coded(code)), Error::Internal(value) if value == expected));
+        let error = Error::Rbac("permission provider".into());
+        let expected = error.to_string();
+        assert!(matches!(dispatch_failure(error), Error::Internal(value) if value == expected));
+    }
+
+    #[test]
+    fn dispatch_preserves_typed_recovery_failures_and_sources() {
+        let duplicate = dispatch_failure(Error::ReceiptDuplicate(PersistenceError::DuplicateKey(
+            MongoError::custom("receipt source"),
+        )));
+        assert!(duplicate.command_may_have_committed());
+        assert!(matches!(
+            duplicate,
+            Error::ReceiptDuplicate(PersistenceError::DuplicateKey(source))
+                if source.get_custom::<&str>().copied() == Some("receipt source")
+        ));
+
+        let transient = dispatch_failure(Error::TransientTransaction(
+            PersistenceError::TransientTransactionConflict(MongoError::custom("transaction source")),
+        ));
+        assert!(transient.command_may_have_committed());
+        assert!(matches!(
+            transient,
+            Error::TransientTransaction(PersistenceError::TransientTransactionConflict(source))
+                if source.get_custom::<&str>().copied() == Some("transaction source")
+        ));
+
+        let unknown = dispatch_failure(Error::OutcomeUnknown(PersistenceError::CommitOutcomeUnknown(
+            MongoError::custom("commit source"),
+        )));
+        assert!(unknown.command_may_have_committed());
+        assert!(matches!(
+            unknown,
+            Error::OutcomeUnknown(PersistenceError::CommitOutcomeUnknown(source))
+                if source.get_custom::<&str>().copied() == Some("commit source")
+        ));
+
+        let committed = dispatch_failure(Error::CommittedResultUnavailable("result read source".into()));
+        assert!(committed.command_may_have_committed());
         assert!(
-            matches!(map_service_error(PostingError::Coded(code).into()), WorkflowError::Internal(value) if value == expected)
+            matches!(committed, Error::CommittedResultUnavailable(detail) if detail == "result read source")
         );
     }
 }

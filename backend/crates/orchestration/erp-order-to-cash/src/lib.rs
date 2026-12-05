@@ -7,5 +7,6 @@ pub mod sales_inquiry;
 pub mod sales_selection;
 
 pub mod services;
+pub mod wiring;
 
 pub mod background;

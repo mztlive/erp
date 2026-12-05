@@ -1,3 +1,5 @@
+mod error;
+
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
@@ -10,6 +12,7 @@ use erp_supplier_orders::supplier_api_orders::{
     ExecutionAddressCandidates, ExecutionAddressQuery, ExecutionQueryRequest, ExecutionSetupRequest,
     ExecutionSetupView,
 };
+use erp_supplier_wiring::SupplierWiring;
 use persistence_core::NoTransaction;
 
 /// 读取真实接口执行阶段和可补充资料。
@@ -17,13 +20,14 @@ use persistence_core::NoTransaction;
 /// 越权、非自动订单或未配置协议时拒绝。
 pub async fn supplier_order_execution_setup(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<ExecutionSetupView> {
-    let process = state
-        .application()
+    let process = suppliers
+        .services(state.application())
         .supplier_api_order_process()
-        .ok_or_else(erp_app::wiring::errors::Error::supplier_order_execution_setup_missing)?;
+        .ok_or_else(error::supplier_order_execution_setup_missing)?;
     let view = mask_execution_costs(&state, &actor, process.execution_setup(&id, &actor).await?).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -33,14 +37,15 @@ pub async fn supplier_order_execution_setup(
 /// 版本冲突、无效坐标或不允许编辑时拒绝。
 pub async fn save_supplier_order_execution_setup(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
     Json(request): Json<ExecutionSetupRequest>,
 ) -> Result<ExecutionSetupView> {
-    let process = state
-        .application()
+    let process = suppliers
+        .services(state.application())
         .supplier_api_order_process()
-        .ok_or_else(erp_app::wiring::errors::Error::supplier_agreement_required)?;
+        .ok_or_else(error::supplier_agreement_required)?;
     let view = process.save_execution_setup(&id, request, &actor).await?;
     Ok(ApiResponse::ok_with_data(mask_execution_costs(&state, &actor, view).await?))
 }
@@ -50,14 +55,15 @@ pub async fn save_supplier_order_execution_setup(
 /// 越权、父级不符、版本变化或来源读取失败时拒绝。
 pub async fn supplier_order_execution_address_candidates(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
     Query(query): Query<ExecutionAddressQuery>,
 ) -> Result<ExecutionAddressCandidates> {
-    let process = state
-        .application()
+    let process = suppliers
+        .services(state.application())
         .supplier_api_order_process()
-        .ok_or_else(erp_app::wiring::errors::Error::supplier_agreement_missing)?;
+        .ok_or_else(error::supplier_agreement_missing)?;
     Ok(ApiResponse::ok_with_data(process.execution_address_candidates(&id, query, &actor).await?))
 }
 
@@ -67,14 +73,15 @@ pub async fn supplier_order_execution_address_candidates(
 /// 越权、版本变化或没有原请求证据时拒绝。
 pub async fn query_supplier_order_execution_result(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
     Json(request): Json<ExecutionQueryRequest>,
 ) -> Result<ExecutionSetupView> {
-    let process = state
-        .application()
+    let process = suppliers
+        .services(state.application())
         .supplier_api_order_process()
-        .ok_or_else(erp_app::wiring::errors::Error::supplier_agreement_missing)?;
+        .ok_or_else(error::supplier_agreement_missing)?;
     let view = process.query_execution_result(&id, request, &actor).await?;
     Ok(ApiResponse::ok_with_data(mask_execution_costs(&state, &actor, view).await?))
 }

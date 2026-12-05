@@ -3,7 +3,8 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use erp_app::wiring::{Application, JdVopCredentialMaintenance};
+use erp_app::Application;
+use erp_supplier_wiring::{JdVopCredentialMaintenance, SupplierServices, SupplierWiring};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
@@ -42,21 +43,28 @@ impl SupplierOrderWorker {
 /// `state` 为已装配真实协议客户端和加密器的应用状态。
 /// 可用于优雅退出的任务句柄。
 /// 不返回错误；单轮失败记录日志并继续后续调度。
-pub fn spawn(state: Application) -> SupplierOrderWorker {
+pub fn spawn(state: Application, suppliers: SupplierWiring) -> SupplierOrderWorker {
     let (stop, receiver) = watch::channel(false);
     let join = tokio::spawn(async move {
+        let services = suppliers.services(&state);
+        let payment_tasks = erp_finance_posting::supplier_payment_tasks(
+            state.db(),
+            state.rbac(),
+            state.authorization(),
+            state.return_finance(),
+        );
         tokio::join!(
-            execution_workers(state.clone(), receiver.clone()),
-            after_sales_workers(state.clone(), receiver.clone()),
-            integration_workers(state, receiver),
+            execution_workers(&services, receiver.clone()),
+            after_sales_workers(&services, receiver.clone()),
+            integration_workers(&services, receiver, payment_tasks),
         );
     });
     SupplierOrderWorker { stop, join }
 }
 
-async fn execution_workers(state: Application, receiver: watch::Receiver<bool>) {
-    let order_process = state.supplier_api_order_process();
-    let tracking_process = state.supplier_order_tracking_process();
+async fn execution_workers(services: &SupplierServices<'_>, receiver: watch::Receiver<bool>) {
+    let order_process = services.supplier_api_order_process();
+    let tracking_process = services.supplier_order_tracking_process();
     tokio::join!(
         periodic(receiver.clone(), || async {
             if let Some(process) = &order_process
@@ -76,8 +84,8 @@ async fn execution_workers(state: Application, receiver: watch::Receiver<bool>) 
     );
 }
 
-async fn after_sales_workers(state: Application, receiver: watch::Receiver<bool>) {
-    let Some(process) = state.supplier_after_sales_process() else {
+async fn after_sales_workers(services: &SupplierServices<'_>, receiver: watch::Receiver<bool>) {
+    let Some(process) = services.supplier_after_sales_process() else {
         return;
     };
     tokio::join!(
@@ -94,11 +102,15 @@ async fn after_sales_workers(state: Application, receiver: watch::Receiver<bool>
     );
 }
 
-async fn integration_workers(state: Application, receiver: watch::Receiver<bool>) {
-    let catalog_callbacks = state.supplier_catalog_callback_process();
-    let funds_worker = state.supplier_funds_worker();
-    let credentials = state.jd_vop_credential_maintenance();
-    let message_worker = state.supplier_message_worker().map(|worker| {
+async fn integration_workers(
+    services: &SupplierServices<'_>,
+    receiver: watch::Receiver<bool>,
+    payment_tasks: Arc<dyn erp_supplier_orders::supplier_deposits::OrdersPaymentTasks>,
+) {
+    let catalog_callbacks = services.supplier_catalog_callback_process();
+    let funds_worker = services.supplier_funds_worker(payment_tasks);
+    let credentials = services.jd_vop_credential_maintenance();
+    let message_worker = services.supplier_message_worker().map(|worker| {
         if let Some(funds) = &funds_worker { worker.with_funds_investigation(funds.clone()) } else { worker }
     });
     // 各自轮询；订单、消息和凭据维护不会互相占用请求等待时间。

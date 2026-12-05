@@ -17,8 +17,8 @@ use erp_core::validation::normalize_optional_text;
 use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
-use super::sensitive::{hmac_sha256_hex, normalize_address};
 use super::status::EffectiveRecordStatus;
+use erp_sensitive_data::{address_fingerprint, normalize_address};
 
 /// 联系人（地址联系人）最大长度。
 const CONTACT_NAME_MAX_LEN: usize = 100;
@@ -186,7 +186,7 @@ impl PartyAddress {
     ///
     /// 返回指纹字符串。
     pub fn address_fingerprint(plain: &str, key: &[u8]) -> String {
-        hmac_sha256_hex(key, normalize_address(plain).as_bytes())
+        address_fingerprint(plain, key)
     }
 
     /// 校验地址内容和有效期，构造带查询指纹的主体地址，供服务在持久化前补入密文。

@@ -103,7 +103,7 @@ impl ReceiptWritePort for MongoReceiptWrite<'_> {
     type Receipt = SupplierConnectionCommandReceipt;
     type Audit = erp_audit::AuditLog;
     async fn receipt(&self, receipt: &Self::Receipt, executor: &mut dyn Executor) -> Result<()> {
-        Ok(SupplierApiService::new(self.0.clone()).persist_command_receipt(receipt, executor).await?)
+        SupplierApiService::new(self.0.clone()).persist_command_receipt(receipt, executor).await
     }
     async fn audit(&self, audit: &Self::Audit, executor: &mut dyn Executor) -> Result<()> {
         persist_log(self.0, audit, executor).await?;

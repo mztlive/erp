@@ -2,12 +2,12 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_app::wiring::sales::sales_services;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::Query;
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
 use erp_order_to_cash::order_to_cash::SalesOrderCommandProcess;
+use erp_order_to_cash::wiring::sales_services;
 use erp_sales::dto::sales_order::BindSalesOrderContractRequest;
 use erp_sales::entity::sales_order::contract_terms::ContractBindingCheck;
 

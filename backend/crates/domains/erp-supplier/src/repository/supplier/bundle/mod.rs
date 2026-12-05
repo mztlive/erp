@@ -58,7 +58,7 @@ pub struct SupplierListSearchInput {
     pub keyword: Option<String>,
     /// 共用企业主体精确匹配。
     pub party_id: Option<PartyId>,
-    /// 关键词命中的主体 ID，由消费方 PartyFactsPort 预先解析。
+    /// 关键词命中的主体 ID，由消费方读模型预先解析。
     pub keyword_party_ids: Option<Vec<PartyId>>,
     /// 启停状态。
     pub status: Option<SupplierAccountStatus>,

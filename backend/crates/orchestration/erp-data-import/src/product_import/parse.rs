@@ -151,7 +151,7 @@ fn template_width(headers: &[String]) -> Result<usize> {
     {
         return Ok(legacy::SUPPLY_COLUMNS);
     }
-    ensure_product_import_headers(headers).map_err(Error::from)?;
+    ensure_product_import_headers(headers)?;
     Ok(PRODUCT_IMPORT_HEADERS.len())
 }
 

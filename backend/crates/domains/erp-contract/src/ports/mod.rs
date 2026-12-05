@@ -1,6 +1,5 @@
 //! 客户、身份、附件与审计事实的消费方端口。
 
-mod audit;
 /// 我方签约主体的最小事实；绑定由组合层读取 party 领域。
 mod company {
     use async_trait::async_trait;
@@ -199,17 +198,25 @@ mod participant {
     }
 }
 
-pub use audit::{ContractAuditPort, FailClosedAuditPort, PreparedContractAudit};
 pub use company::{SigningCompanyFact, SigningCompanyPort};
-pub use customer::{
-    ContractCreationPort, CustomerAccountFact, CustomerFactsPort, EmptyCustomers, FailClosedCustomerFactsPort,
-};
+pub use customer::{ContractCreationPort, CustomerFactsPort, EmptyCustomers, FailClosedCustomerFactsPort};
 pub use file_asset::{EmptyFileAssetFacts, FailClosedFileAssetFacts, FileAssetFact, FileAssetFactsPort};
 pub use participant::{
     ContractParticipantPort, EmptyContractParticipants, FailClosedContractParticipantPort,
 };
 
 pub use crate::authorization::CompiledScope as ContractResolvedScope;
+
+/// 为已授权并保存的合同装配命令回包，沿用写入执行器。
+#[async_trait::async_trait]
+pub trait ContractDetailProjection: Send + Sync + 'static {
+    /// 使用命令已经授权的合同及原事务生成完整详情。
+    async fn project(
+        &self,
+        contract: crate::entity::contract::Contract,
+        executor: &mut dyn persistence_core::Executor,
+    ) -> crate::Result<crate::dto::contract::ContractDetailView>;
+}
 
 /// 供应商接入点。默认不接任何供应商，不返回模拟成功结果。
 pub mod recognition {

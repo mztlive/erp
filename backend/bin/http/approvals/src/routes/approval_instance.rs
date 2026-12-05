@@ -3,13 +3,15 @@
 //! 已删除 `POST /approval-instances/{id}/recover`。定义管理路由经 `#[path]` 合并，
 //! P0-B 接线 `routes/mod.rs` 后应改为独立 merge。
 
-use axum::Router;
+use std::sync::Arc;
+
 use axum::routing::{get, post};
+use axum::{Extension, Router};
 use erp_http_core::http::permission_route;
 use erp_http_core::http::state::HttpState;
 use erp_permissions as permissions;
 
-use crate::approval_instance;
+use crate::{ApprovalRuntimeService, approval_instance};
 
 /// P0-B 声明 `mod approval_process` 后应删除此 `#[path]`。
 #[path = "approval_process.rs"]
@@ -17,7 +19,7 @@ mod approval_process;
 
 /// 返回审批实例与定义管理路由。
 /// 返回合同 §3 运行 API 与定义管理 API。
-pub fn routes() -> Router<HttpState> {
+pub fn routes(approval_runtime: Arc<ApprovalRuntimeService>) -> Router<HttpState> {
     Router::new()
         .merge(approval_process::routes())
         .merge(material_routes())
@@ -25,6 +27,7 @@ pub fn routes() -> Router<HttpState> {
         .merge(query_routes())
         .merge(progress_routes())
         .merge(command_routes())
+        .layer(Extension(approval_runtime))
 }
 
 // 为父路由挂载提交资料和冻结附件读取路由。

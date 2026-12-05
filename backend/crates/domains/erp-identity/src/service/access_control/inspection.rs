@@ -59,7 +59,8 @@ impl AccessInspectionService {
         };
 
         let actor = AuditActor::new(account.base.id.clone(), account.secret.account().into(), account.kind);
-        let permission = Permission::parse(format!("{}:{}", request.resource, request.action))?;
+        let permission = Permission::parse(format!("{}:{}", request.resource, request.action))
+            .map_err(erp_core::Error::from)?;
         match self.authorization.inspection_scope(&actor, &permission, executor).await {
             Ok(access) => {
                 let mut result = inspected(actor.clone(), request, access.as_ref())?;

@@ -19,7 +19,7 @@ pub async fn company_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<CompanyListParams>,
 ) -> Result<PageView<CompanyView>> {
-    Ok(ApiResponse::ok_with_data(state.application().party_service().company_list(&actor, &params).await?))
+    Ok(ApiResponse::ok_with_data(super::party_service(&state).company_list(&actor, &params).await?))
 }
 
 /// 回显指定公司。
@@ -32,7 +32,7 @@ pub async fn company_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<CompanyView> {
-    Ok(ApiResponse::ok_with_data(state.application().party_service().company_detail(&actor, &id).await?))
+    Ok(ApiResponse::ok_with_data(super::party_service(&state).company_detail(&actor, &id).await?))
 }
 
 /// 创建公司身份及名称修订。
@@ -45,7 +45,7 @@ pub async fn company_create(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<SaveCompanyRequest>,
 ) -> Result<CompanyView> {
-    Ok(ApiResponse::ok_with_data(state.application().party_service().create_company(req, &actor).await?))
+    Ok(ApiResponse::ok_with_data(super::party_service(&state).create_company(req, &actor).await?))
 }
 
 /// 更新公司身份与启停状态。
@@ -59,5 +59,5 @@ pub async fn company_update(
     Path(id): Path<String>,
     Json(req): Json<SaveCompanyRequest>,
 ) -> Result<CompanyView> {
-    Ok(ApiResponse::ok_with_data(state.application().party_service().update_company(&id, req, &actor).await?))
+    Ok(ApiResponse::ok_with_data(super::party_service(&state).update_company(&id, req, &actor).await?))
 }

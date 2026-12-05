@@ -58,7 +58,7 @@ impl CustomerProfileProcess {
 
     /// 按当前账号和真实创建候选校验客户建档资格。
     pub async fn require_create(&self, actor: &AuditActor, executor: &mut dyn Executor) -> Result<()> {
-        Ok(self.access.require_create(actor, executor).await?)
+        self.access.require_create(actor, executor).await
     }
 
     /// 在调用方事务内建档，供导入流程原子保存客户与导入行结果。
@@ -133,7 +133,7 @@ fn create_context(
 ) -> Result<CustomerProfileReplayContext> {
     req.validate_protocol()?;
     req.validate_structure(CustomerProfileOperation::Create)?;
-    Ok(req.replay_context(CustomerProfileOperation::Create, None, actor.id())?)
+    req.replay_context(CustomerProfileOperation::Create, None, actor.id())
 }
 
 /// 创建事务载荷。

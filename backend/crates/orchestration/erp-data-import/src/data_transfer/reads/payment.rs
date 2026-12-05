@@ -112,10 +112,7 @@ pub(super) async fn task_detail(
             };
             if reveal {
                 let codec = &state.profile.sensitive_data;
-                let revealed = process
-                    .reveal_account(request_id, reveal_req, actor, codec.as_ref())
-                    .await
-                    .map_err(error::payment_lookup)?;
+                let revealed = process.reveal_account(request_id, reveal_req, actor, codec.as_ref()).await?;
                 let fp = json!({
                     "account_id": revealed.bank_account_id,
                     "account_version": frozen.version,
@@ -158,7 +155,7 @@ pub(super) async fn task_detail(
         },
     };
 
-    let credits = process.supplier_credits(request_id, actor).await.map_err(error::payment_lookup)?;
+    let credits = process.supplier_credits(request_id, actor).await?;
     let available_credit_amount = sum_amounts(credits.iter().map(|credit| credit.available()))?;
     let mut credit_fp: Vec<Value> = credits
         .iter()

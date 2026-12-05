@@ -7,11 +7,11 @@ use application_core::AuditActor;
 use application_core::directory::ScopedPage;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_app::wiring::warehouse_directory;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
+use erp_warehouse::service::directory::WarehouseDirectoryService;
 use erp_warehouse::{
     CreateWarehouseRequest, CreateWarehouseSkuPolicyRequest, PageView,
     UpdateWarehouseFulfillmentHandlersRequest, UpdateWarehouseRequest, UpdateWarehouseSkuPolicyRequest,
@@ -26,9 +26,10 @@ pub async fn warehouse_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<WarehouseListParams>,
 ) -> Result<ScopedPage<WarehouseView>> {
-    let page = warehouse_directory(state.application().db(), state.application().authorization())
-        .warehouses(actor, params)
-        .await?;
+    let page =
+        WarehouseDirectoryService::scoped(state.application().db(), state.application().authorization())
+            .warehouses(actor, params)
+            .await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -41,7 +42,7 @@ pub async fn warehouse_create(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<CreateWarehouseRequest>,
 ) -> Result<WarehouseView> {
-    let view = state.application().warehouse_service().warehouse_create(req, &actor).await?;
+    let view = warehouse_service(&state).warehouse_create(req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -55,7 +56,7 @@ pub async fn warehouse_update(
     Path(id): Path<String>,
     Json(req): Json<UpdateWarehouseRequest>,
 ) -> Result<WarehouseView> {
-    let view = state.application().warehouse_service().warehouse_update(&id, req, &actor).await?;
+    let view = warehouse_service(&state).warehouse_update(&id, req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -69,11 +70,7 @@ pub async fn warehouse_fulfillment_handlers_update(
     Path(id): Path<String>,
     Json(req): Json<UpdateWarehouseFulfillmentHandlersRequest>,
 ) -> Result<WarehouseView> {
-    let view = state
-        .application()
-        .warehouse_service()
-        .warehouse_fulfillment_handlers_update(&id, req, &actor)
-        .await?;
+    let view = warehouse_service(&state).warehouse_fulfillment_handlers_update(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -82,7 +79,7 @@ pub async fn warehouse_create_handler_options(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
 ) -> Result<Vec<WarehouseFulfillmentHandlerOptionView>> {
-    let options = state.application().warehouse_service().warehouse_create_handler_options(&actor).await?;
+    let options = warehouse_service(&state).warehouse_create_handler_options(&actor).await?;
     Ok(ApiResponse::ok_with_data(options))
 }
 
@@ -91,8 +88,7 @@ pub async fn warehouse_fulfillment_handler_options(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
 ) -> Result<Vec<WarehouseFulfillmentHandlerOptionView>> {
-    let options =
-        state.application().warehouse_service().warehouse_fulfillment_handler_options(&actor).await?;
+    let options = warehouse_service(&state).warehouse_fulfillment_handler_options(&actor).await?;
     Ok(ApiResponse::ok_with_data(options))
 }
 
@@ -103,7 +99,7 @@ pub async fn warehouse_revision_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<WarehouseRevisionListParams>,
 ) -> Result<PageView<WarehouseRevisionView>> {
-    let page = state.application().warehouse_service().warehouse_revision_list(&actor, &params).await?;
+    let page = warehouse_service(&state).warehouse_revision_list(&actor, &params).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -115,7 +111,7 @@ pub async fn warehouse_sku_policy_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<WarehouseSkuPolicyListParams>,
 ) -> Result<PageView<WarehouseSkuPolicyView>> {
-    let page = state.application().warehouse_service().warehouse_sku_policy_list(&actor, &params).await?;
+    let page = warehouse_service(&state).warehouse_sku_policy_list(&actor, &params).await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
@@ -148,7 +144,7 @@ pub async fn warehouse_sku_policy_update(
     Path(id): Path<String>,
     Json(req): Json<UpdateWarehouseSkuPolicyRequest>,
 ) -> Result<WarehouseSkuPolicyView> {
-    let view = state.application().warehouse_service().warehouse_sku_policy_update(&id, req, &actor).await?;
+    let view = warehouse_service(&state).warehouse_sku_policy_update(&id, req, &actor).await?;
 
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -160,9 +156,14 @@ pub async fn warehouse_sku_policy_delete(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<()> {
-    state.application().warehouse_service().warehouse_sku_policy_delete(&id, &actor).await?;
+    warehouse_service(&state).warehouse_sku_policy_delete(&id, &actor).await?;
 
     Ok(ApiResponse::ok())
 }
 
 pub mod directory;
+
+fn warehouse_service(state: &HttpState) -> erp_warehouse::WarehouseService {
+    let app = state.application();
+    erp_warehouse::WarehouseService::scoped(app.db(), app.rbac(), app.authorization())
+}

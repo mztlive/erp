@@ -7,9 +7,10 @@ use async_trait::async_trait;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::error::audit_write_error;
 use crate::{
     AuditExt, AuditLog, AuditLogRepositoryExt, BusinessEventContent, BusinessEventContext,
-    BusinessEventResult, Error, Result, prepare_business_log,
+    BusinessEventResult, Error, PreparedBusinessAudit, Result, prepare_business_log,
 };
 
 /// 一次业务命令的执行结果；回放结果不会再次生成成功事件。
@@ -94,14 +95,23 @@ where
 /// 验证登记动作和身份后，用正式业务的原执行器写入普通审计，不另开事务或重试。登记、身份或仓储错误原样返回，调用方不得提交。
 pub async fn persist_log(db: &Database, log: &AuditLog, executor: &mut dyn Executor) -> Result<()> {
     let prepared = prepare_business_log(log)?;
-    db.audit_logs().create(&prepared, executor).await?;
+    db.audit_logs().create(&prepared, executor).await.map_err(audit_write_error)?;
     Ok(())
+}
+
+/// 使用业务写入的原执行器追加已准备的普通审计。
+pub async fn persist_prepared(
+    db: &Database,
+    audit: &PreparedBusinessAudit,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    persist_log(db, audit.to_log(), executor).await
 }
 
 /// 先逐条验证整批日志，再以原业务执行器按原顺序写入；任一动作没有登记、身份无效或批量入库失败时返回原错误。
 pub async fn persist_logs(db: &Database, logs: &[AuditLog], executor: &mut dyn Executor) -> Result<()> {
     let prepared = logs.iter().map(prepare_business_log).collect::<Result<Vec<_>>>()?;
-    db.audit_logs().create_many_ordered(&prepared, executor).await?;
+    db.audit_logs().create_many_ordered(&prepared, executor).await.map_err(audit_write_error)?;
     Ok(())
 }
 

@@ -1,7 +1,6 @@
 //! 一次事务清空演示数据库，仅保留 admin 账号及必要授权。
 
 use application_core::AuditActor;
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use persistence_core::DatabaseReset;
 use serde::Serialize;
 
@@ -15,7 +14,7 @@ pub struct DemoResetReport {
     pub deleted_documents: u64,
 }
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     /// 重置已开启演示功能的数据库，仅允许具有内建超管授权的 `admin` 本人执行。
     /// 在同一事务原样保留该账号及必要授权，返回物理删除条数；集合和索引不删除。
     ///

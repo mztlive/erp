@@ -30,7 +30,7 @@ impl SalesOrderCommandProcess {
         self.db
             .client()
             .with_transaction(move |executor| {
-                Box::pin(async move { Ok(reads.command_detail(&id, &actor, &permission, executor).await?) })
+                Box::pin(async move { reads.command_detail(&id, &actor, &permission, executor).await })
             })
             .await
     }

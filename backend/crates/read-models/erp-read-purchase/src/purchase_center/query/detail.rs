@@ -98,12 +98,11 @@ impl PurchaseOrderReadService {
         };
         let relations = center_relations(facts);
 
-        let binding =
-            match find_approval_binding(&self.db, &order.base.id, executor).await.map_err(Error::from) {
-                Ok(binding) => binding,
-                Err(Error::NotFound(_)) => None,
-                Err(error) => return Err(error),
-            };
+        let binding = match find_approval_binding(&self.db, &order.base.id, executor).await {
+            Ok(binding) => binding,
+            Err(Error::NotFound(_)) => None,
+            Err(error) => return Err(error),
+        };
         let approval =
             load_document_approval(&self.db, &order.base.id, binding.as_ref(), order.stable.status, executor)
                 .await?;
@@ -139,7 +138,7 @@ async fn load_line_return_quantities(
         .filter_map(|line| line.quantity.map(|ordered| (line.base.id.as_str(), ordered)))
         .map(|(id, ordered)| {
             let returned = returned.total.get(&PurchaseOrderRevisionLineId::new(id)).copied();
-            OrderLineReturnQuantityView::new(id, ordered, returned).map_err(Error::from)
+            OrderLineReturnQuantityView::new(id, ordered, returned)
         })
         .collect()
 }

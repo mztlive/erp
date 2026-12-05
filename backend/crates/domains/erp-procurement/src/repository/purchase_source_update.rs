@@ -80,6 +80,31 @@ pub async fn latest_for_purchase(
         .next())
 }
 
+/// 处理采购来源影响时，判断采购是否因销售变更减量或移除而暂停付款。
+///
+/// # 参数
+/// * `purchase_order_id` - 采购单 ID
+/// * `executor` - 调用方执行器；付款事务内复验必须复用
+///
+/// # 返回
+/// 存在未处理且原因为数量归零或减少的依据更新记录时返回 `true`。
+///
+/// # 错误
+/// 仓储读取失败时返回错误。
+///
+/// # 关键业务约束
+/// 第一期 §6.3“销售变更对采购的影响”第 8 条：其他原因及未受影响的采购不因销售
+/// 版本变化阻断付款。
+pub async fn payment_paused_by_source_update(
+    db: &Database,
+    purchase_order_id: &str,
+    executor: &mut dyn Executor,
+) -> Result<bool> {
+    Ok(find_open_for_purchase(db, purchase_order_id, executor)
+        .await?
+        .is_some_and(|update| update.blocks_payment))
+}
+
 #[cfg(test)]
 mod tests {
     use std::str::FromStr;
@@ -165,29 +190,4 @@ mod tests {
         let back: PurchaseSourceUpdate = deserialize_from_document(document).unwrap();
         assert!(!back.awaiting_submission);
     }
-}
-
-/// 处理采购来源影响时，判断采购是否因销售变更减量或移除而暂停付款。
-///
-/// # 参数
-/// * `purchase_order_id` - 采购单 ID
-/// * `executor` - 调用方执行器；付款事务内复验必须复用
-///
-/// # 返回
-/// 存在未处理且原因为数量归零或减少的依据更新记录时返回 `true`。
-///
-/// # 错误
-/// 仓储读取失败时返回错误。
-///
-/// # 关键业务约束
-/// 第一期 §6.3“销售变更对采购的影响”第 8 条：其他原因及未受影响的采购不因销售
-/// 版本变化阻断付款。
-pub async fn payment_paused_by_source_update(
-    db: &Database,
-    purchase_order_id: &str,
-    executor: &mut dyn Executor,
-) -> Result<bool> {
-    Ok(find_open_for_purchase(db, purchase_order_id, executor)
-        .await?
-        .is_some_and(|update| update.blocks_payment))
 }

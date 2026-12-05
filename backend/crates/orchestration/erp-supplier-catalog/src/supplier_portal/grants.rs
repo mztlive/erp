@@ -89,7 +89,7 @@ impl SupplierPortalProcess {
                         return Err(crate::errors::messages::supplier_portal::sku_product_disallowed());
                     }
 
-                    Ok(PortalOfferingService::new(this.db.clone())
+                    PortalOfferingService::new(this.db.clone())
                         .quote_access_update(
                             &input.supplier_id,
                             &input.sku_id,
@@ -98,7 +98,7 @@ impl SupplierPortalProcess {
                             &actor,
                             executor,
                         )
-                        .await?)
+                        .await
                 })
             },
         )

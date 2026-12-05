@@ -10,11 +10,10 @@ use crate::entity::work_item::{
     SupplierPortalReviewIdentity, SupplierPortalReviewTaskData, WorkItem, WorkItemStatus,
 };
 use crate::error::Result;
-use crate::ports::WorkflowAuthorizationPort;
 use crate::repository::WorkItemExt;
 use crate::repository::prelude::*;
 
-impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
+impl WorkItemService {
     /// 在申请提交事务内创建指定采购负责人的单人确认任务。
     /// 返回已验证读取范围及商品/供给业务确认资格并持久化的开放任务。
     ///

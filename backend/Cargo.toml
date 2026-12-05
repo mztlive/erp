@@ -16,6 +16,8 @@ members = [
   "application/core",
   "application/runtime",
   "application/approval-dispatch",
+  "application/auth-wiring",
+  "application/supplier-wiring",
   "application/flow",
   "application/import",
   "application/timeline-access",
@@ -55,6 +57,7 @@ members = [
   "crates/orchestration/erp-reverse-flow",
   "crates/orchestration/erp-supplier-catalog",
   "crates/orchestration/erp-supplier-orders",
+  "crates/orchestration/erp-supplier-portal-access",
   "crates/orchestration/erp-supply-settlement",
   # 读模型
   "crates/read-models/erp-read-catalog",
@@ -80,6 +83,7 @@ members = [
   # 基础合同
   "crates/foundation/application-core",
   "crates/foundation/erp-query-error",
+  "crates/foundation/erp-runtime-ports",
   "crates/foundation/erp-core",
   "crates/foundation/erp-permissions",
   "crates/foundation/persistence-core",
@@ -90,6 +94,7 @@ members = [
   "crates/platform/entity-core",
   "crates/platform/entity-macros",
   "crates/platform/id-generator",
+  "crates/platform/erp-sensitive-data",
   "crates/platform/storage",
   # 测试支持
   "crates/testing/test-support",
@@ -145,6 +150,7 @@ erp-resource-grants = { path = "crates/orchestration/erp-resource-grants" }
 erp-reverse-flow = { path = "crates/orchestration/erp-reverse-flow" }
 erp-supplier-catalog = { path = "crates/orchestration/erp-supplier-catalog" }
 erp-supplier-orders = { path = "crates/orchestration/erp-supplier-orders" }
+erp-supplier-portal-access = { path = "crates/orchestration/erp-supplier-portal-access" }
 erp-supply-settlement = { path = "crates/orchestration/erp-supply-settlement" }
 # 读模型
 erp-read-catalog = { path = "crates/read-models/erp-read-catalog" }
@@ -170,6 +176,7 @@ erp-contract-recognition = { path = "crates/adapters/erp-contract-recognition" }
 # 基础合同
 application-core = { path = "crates/foundation/application-core" }
 erp-query-error = { path = "crates/foundation/erp-query-error" }
+erp-runtime-ports = { path = "crates/foundation/erp-runtime-ports" }
 erp-core = { path = "crates/foundation/erp-core" }
 erp-permissions = { path = "crates/foundation/erp-permissions" }
 persistence-core = { path = "crates/foundation/persistence-core" }
@@ -180,6 +187,7 @@ bpm = { path = "crates/platform/bpm" }
 entity-core = { path = "crates/platform/entity-core" }
 entity-macros = { path = "crates/platform/entity-macros" }
 id-generator = { path = "crates/platform/id-generator" }
+erp-sensitive-data = { path = "crates/platform/erp-sensitive-data" }
 storage = { path = "crates/platform/storage" }
 # 测试支持
 test-support = { path = "crates/testing/test-support" }
@@ -187,6 +195,8 @@ test-support = { path = "crates/testing/test-support" }
 config = { path = "config" }
 # 应用装配
 erp-app = { path = "application/core" }
+erp-auth-wiring = { path = "application/auth-wiring" }
+erp-supplier-wiring = { path = "application/supplier-wiring" }
 erp-runtime = { path = "application/runtime" }
 erp-approval-dispatch = { path = "application/approval-dispatch" }
 erp-flow-wiring = { path = "application/flow" }

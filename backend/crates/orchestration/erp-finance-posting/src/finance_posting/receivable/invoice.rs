@@ -139,8 +139,7 @@ impl ReceivableProcess {
                 let unknown = matches!(error, Error::OutcomeUnknown(_));
                 let lookup = FinanceCommandReceiptService::new(self.db.clone())
                     .committed_resource_id(receipt, &mut NoTransaction)
-                    .await
-                    .map_err(Error::from);
+                    .await;
                 let recovered = recovered_resource(error, lookup)?;
                 (recovered.id, has_pending && unknown, recovered.original_unknown)
             },
@@ -366,7 +365,7 @@ async fn persist_unbound_invoice_document(
 
     let binding = rbac.runtime.bind_document(db, bind_command, actor, executor).await?;
     apply_invoice_create_binding(&mut document, binding)?;
-    persist_registered_document(db, &document, executor).await.map_err(crate::Error::from)
+    persist_registered_document(db, &document, executor).await
 }
 
 // 为已构造发票登记 `BusinessDocument` 并调用统一绑定端口。
@@ -386,8 +385,7 @@ pub(super) async fn register_created_invoice_document(
         &invoice.base.id,
         DocumentType::Invoice,
         invoice.invoice_no.clone().unwrap_or_else(|| format!("开票登记-{}", invoice.base.id)),
-    )
-    .map_err(crate::Error::from)?;
+    )?;
     persist_unbound_invoice_document(db, rbac, document, &bind_command, actor, executor).await
 }
 
@@ -445,7 +443,7 @@ async fn created_invoice_result(
     executor: &mut dyn Executor,
 ) -> Result<InvoiceView> {
     authorization.require(actor, &receivable::INVOICE_CREATE, AccessTarget::Operation, executor).await?;
-    Ok(ReceivableService::new(db.clone()).invoice_detail_with_executor(id, executor).await?)
+    ReceivableService::new(db.clone()).invoice_detail_with_executor(id, executor).await
 }
 
 #[cfg(test)]

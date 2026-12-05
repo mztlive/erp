@@ -113,10 +113,8 @@ pub fn execute_customer_refund_domain_action(
     action: ApprovalDomainAction,
 ) -> Result<()> {
     match action {
-        ApprovalDomainAction::CustomerRefundPost => ensure_final_approve_posting(refund).map_err(Error::from),
-        ApprovalDomainAction::CustomerRefundCancelApproval => {
-            cancel_customer_refund_to_draft(refund).map_err(Error::from)
-        },
+        ApprovalDomainAction::CustomerRefundPost => ensure_final_approve_posting(refund),
+        ApprovalDomainAction::CustomerRefundCancelApproval => cancel_customer_refund_to_draft(refund),
         _ => Err(crate::errors::messages::reverse_flow::customer_refund_unsupported()),
     }
 }
@@ -127,7 +125,7 @@ pub fn execute_customer_refund_domain_action(
 ///
 /// `organization_id` 为单据责任组织（客户往来主体）。组织与审批人均非空时允许读取。组织或审批人为空时返回校验错误。
 pub fn customer_refund_object_readable(organization_id: &str, assignee_user_id: &str) -> Result<bool> {
-    document_object_readable(organization_id, assignee_user_id).map_err(Into::into)
+    document_object_readable(organization_id, assignee_user_id)
 }
 
 /// 责任组织取往来主体，不得用空串或当前登录人组织补位。

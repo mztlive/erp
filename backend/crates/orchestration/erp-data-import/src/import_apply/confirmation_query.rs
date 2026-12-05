@@ -103,12 +103,7 @@ impl ImportApplyProcess {
         let mut items = Vec::with_capacity(rows.len());
         for row in rows {
             let work_item_id = row.work_item_id.to_string();
-            let work_item = match self
-                .work_items
-                .authorize_work_item(&work_item_id, actor, executor)
-                .await
-                .map_err(Error::from)
-            {
+            let work_item = match self.work_items.authorize_work_item(&work_item_id, actor, executor).await {
                 Ok(view) => Some(authorized_work_item_view(view, row.status)?),
                 Err(Error::Forbidden(_) | Error::NotFound(_)) => {
                     work_items.get(&work_item_id).map(read_only_work_item_view)

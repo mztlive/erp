@@ -20,9 +20,23 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
-from audit_boundaries import block_end, find_test_ranges, is_excluded_path, mask_ranges, skip_balanced, submodule_paths
+from audit_boundaries import (
+    block_end,
+    find_test_ranges,
+    is_excluded_path,
+    literal_value,
+    mask_ranges,
+    skip_balanced,
+    submodule_paths,
+)
+from crate_layers import (
+    SHARED_CRATE_ALLOWLISTS,
+    dependency_errors as layer_dependency_errors,
+    load_registry,
+    member_directories,
+)
 from cutover_workspace import _code_and_literals, active_source_paths, workspace_errors
-from crate_layers import dependency_errors as layer_dependency_errors, load_registry, member_directories
+from index_conflict_messages import check_duplicate_index_messages, message_declarations, unique_index_names
 
 
 FOUNDATION = {name for name, entry in load_registry().items() if entry["layer"] == "foundation"}
@@ -30,29 +44,15 @@ ORCHESTRATION = {name for name, entry in load_registry().items() if entry["layer
 READ_MODELS = {name for name, entry in load_registry().items() if entry["layer"] == "read-models"}
 COMPOSITION = ORCHESTRATION | READ_MODELS
 CONTRACT_RECOGNITION = "erp-contract-recognition"
-BUSINESS_DOMAINS = {
-    "erp-identity",
-    "erp-audit",
-    "erp-notification",
-    "erp-workflow",
-    "erp-support",
-    "erp-party",
-    "erp-customer",
-    "erp-supplier",
-    "erp-catalog",
-    "erp-warehouse",
-    "erp-contract",
-    "erp-sales",
-    "erp-procurement",
-    "erp-fulfillment",
-    "erp-inventory",
-    "erp-finance",
-    "erp-returns",
-    "erp-import",
-    "erp-integration",
-    "erp-supply",
-    "erp-commerce",
+BUSINESS_DOMAINS = {name for name, entry in load_registry().items() if entry["layer"] == "domains"}
+SUPPORT_DOMAIN_DEPENDENCIES = {
+    "erp-identity": set(),
+    "erp-audit": {"erp-identity"},
+    "erp-notification": {"erp-identity"},
+    "erp-support": {"erp-identity", "erp-audit"},
 }
+SUPPORT_DOMAINS = set(SUPPORT_DOMAIN_DEPENDENCIES)
+CORE_DOMAINS = BUSINESS_DOMAINS - SUPPORT_DOMAINS
 BPM_FORBIDDEN_PACKAGES = {
     "rig-core",
     "rig-agent",
@@ -71,7 +71,7 @@ BPM_FORBIDDEN_PACKAGES = {
 PLANNED_DOMAIN_PACKAGES = FOUNDATION | COMPOSITION | BUSINESS_DOMAINS
 KINDS = ("normal", "build", "dev")
 REQUIRED_PACKAGES = (
-    FOUNDATION | READ_MODELS | (BUSINESS_DOMAINS - {"erp-commerce"})
+    FOUNDATION | READ_MODELS | BUSINESS_DOMAINS
     | {"bpm", "cli", "erp-server", "erp-worker", "config", "entity-core", "entity-macros",
        "storage", "aliyun-ocr", CONTRACT_RECOGNITION, "id-generator", "test-support",
        "background-runtime", "erp-connector-jd-vop", "erp-connector-dangaoshushu",
@@ -85,29 +85,35 @@ REQUIRED_PACKAGES = (
 SERVICE_MONGO_RULES = {
     "mongodb_bson": re.compile(r"mongodb\s*::\s*bson|\bbson\s*::\s*(?:doc|Document|Bson|\{)"),
     "mongodb_options": re.compile(r"mongodb\s*::\s*options|\boptions\s*::\s*(?:Find|Update|Replace|Delete|Aggregate)"),
-    "doc_macro": re.compile(r"\bdoc!\s*[({]"),
+    "doc_macro": re.compile(r"\bdoc\s*!\s*[({\[]"),
     "raw_document": re.compile(r"\bDocument\b"),
     "raw_bson": re.compile(r"\bBson\b"),
-    "find_one": re.compile(r"\.find_one\s*\("),
-    "find_many": re.compile(r"\.find_many\s*\("),
-    "find_many_sorted": re.compile(r"\.find_many_sorted\s*\("),
-    "find_one_by_field": re.compile(r"\.find_one_by_field\s*\("),
-    "exists": re.compile(r"\.exists\s*\("),
-    "raw_collection": re.compile(r"\.collection(?:_with_type)?\s*(?:::<[^>]+>)?\s*\("),
-    "aggregate": re.compile(r"\.aggregate\s*\("),
-    "count_documents": re.compile(r"\.count_documents\s*\("),
-    "distinct": re.compile(r"\.distinct\s*\("),
+    "find_one": re.compile(r"\.\s*find_one\s*\("),
+    "find_many": re.compile(r"\.\s*find_many\s*\("),
+    "find_many_sorted": re.compile(r"\.\s*find_many_sorted\s*\("),
+    "find_one_by_field": re.compile(r"\.\s*find_one_by_field\s*\("),
+    "exists": re.compile(r"\.\s*exists\s*\("),
+    "raw_collection": re.compile(r"\.\s*collection(?:_with_(?:type|options))?\s*(?:\(|::\s*<)"),
+    "aggregate": re.compile(r"\.\s*aggregate\s*\("),
+    "count_documents": re.compile(r"\.\s*count_documents\s*\("),
+    "distinct": re.compile(r"\.\s*distinct\s*\("),
     "raw_write": re.compile(
-        r"\.(?:insert_one|insert_many|update_one|update_many|replace_one|delete_one|delete_many|bulk_write)\s*\("
+        r"\.\s*(?:insert_one|insert_many|update_one|update_many|replace_one|delete_one|delete_many|bulk_write)\s*\("
     ),
-    "run_command": re.compile(r"\.run_command\s*\("),
+    "run_command": re.compile(r"\.\s*run_command\s*\("),
     "mongo_ops": re.compile(r"\b(?:database::)?mongo_ops\b"),
+}
+
+APPLICATION_MONGO_RULES = {
+    **SERVICE_MONGO_RULES,
+    # Repository::exists takes a filter and executor. Path::exists has no arguments.
+    "exists": re.compile(r"\.\s*exists\s*\((?!\s*\))"),
 }
 
 SERVICE_MONGO_RULE_HINTS: dict[str, tuple[str, ...]] = {
     "mongodb_bson": ("mongodb", "bson"),
     "mongodb_options": ("mongodb", "options"),
-    "doc_macro": ("doc!",),
+    "doc_macro": ("doc",),
     "raw_document": ("Document",),
     "raw_bson": ("Bson",),
     "find_one": ("find_one",),
@@ -339,9 +345,13 @@ def graph_from_metadata(metadata: Mapping[str, Any]) -> Graph:
     return graph
 
 
-# 统一依赖图和源码导入的跨域规则：普通领域间不得直接依赖，其他领域可依赖身份域。
 def forbidden_domain_dependency(source: str, target: str | None) -> bool:
-    return source in BUSINESS_DOMAINS and target in BUSINESS_DOMAINS and source != target and target != "erp-identity"
+    """统一 Cargo 依赖和源码导入的领域依赖方向。"""
+    if source not in BUSINESS_DOMAINS or target not in BUSINESS_DOMAINS or source == target:
+        return False
+    if source in CORE_DOMAINS:
+        return target in CORE_DOMAINS
+    return target not in SUPPORT_DOMAIN_DEPENDENCIES[source]
 
 
 def forbidden_graph_errors(graph: Graph) -> list[str]:
@@ -366,7 +376,9 @@ def forbidden_graph_errors(graph: Graph) -> list[str]:
         if src == "aliyun-ocr" and dst in FOUNDATION | BUSINESS_DOMAINS | COMPOSITION | {CONTRACT_RECOGNITION, "config", "erp-server", "erp-worker", "cli"}:
             errors.append(f"OCR 技术客户端不得依赖业务或应用组合层: {label}")
         if forbidden_domain_dependency(src, dst):
-            errors.append(f"普通领域 crate 之间禁止直接依赖: {label}")
+            errors.append(f"领域依赖方向不允许: {label}")
+        if src in SHARED_CRATE_ALLOWLISTS and dst in CORE_DOMAINS:
+            errors.append(f"共享 crate 不得依赖核心业务域: {label}")
         if src in FOUNDATION and dst in BUSINESS_DOMAINS | COMPOSITION:
             errors.append(f"基础 crate 不得依赖业务/组合层: {label}")
         if src == "bpm" and dst in BPM_FORBIDDEN_PACKAGES | BUSINESS_DOMAINS | COMPOSITION:
@@ -431,7 +443,10 @@ def scan_entity_source(
     return errors
 
 
-def scan_service_mongo(path: str, source: str) -> list[str]:
+def scan_service_mongo(
+    path: str, source: str, *, scope: str = "Service/Process",
+    rules: Mapping[str, re.Pattern[str]] = SERVICE_MONGO_RULES,
+) -> list[str]:
     """检查 Service 或 Process 中的原始 MongoDB/BSON 操作，避免应用用例和编排绕过领域仓储。"""
     errors: list[str] = []
     # An inner cfg(test) applies to the entire module; its BSON is unit-test data.
@@ -455,11 +470,11 @@ def scan_service_mongo(path: str, source: str) -> list[str]:
         )
     else:
         document_source = source
-    for name, pattern in SERVICE_MONGO_RULES.items():
+    for name, pattern in rules.items():
         target = document_source if name == "raw_document" else source
         hints = SERVICE_MONGO_RULE_HINTS[name]
         if any(h in target for h in hints) and pattern.search(target):
-            errors.append(f"Service/Process 原始 Mongo 操作 {name}: {path}")
+            errors.append(f"{scope} 原始 Mongo 操作 {name}: {path}")
     return errors
 
 
@@ -493,7 +508,39 @@ def resolved_rust_path(path: str, bindings: Mapping[str, str]) -> str:
     return path
 
 
-GLOBAL_AUTH = "application/core/src/wiring/authorization"
+QUALIFIED_RUST_PATH = re.compile(rf"\b{IDENT}(?:\s*::\s*{IDENT})+")
+EXTERN_CRATE_ALIAS = re.compile(rf"\bextern\s+crate\s+({IDENT})\s+as\s+({IDENT})\s*;")
+SIMPLE_TYPE_ALIAS = re.compile(rf"\btype\s+({IDENT})\s*=\s*(?:::)?\s*({IDENT}(?:\s*::\s*{IDENT})*)\s*;")
+APPLICATION_MONGO_ACCESS = re.compile(
+    r"^mongodb::(?:sync::)?(?:Collection(?:$|::)|Database::(?:collection(?:_with_options)?|aggregate|run_command)$)"
+)
+APPLICATION_MONGO_QUERY = re.compile(r"\.\s*(find_one_and_(?:delete|replace|update)|estimated_document_count)\s*\(")
+
+
+def application_mongo_errors(path: str, source: str, crate_aliases: Mapping[str, str] | None = None) -> list[str]:
+    """应用组合层只构造依赖与转接端口，原始 Mongo 操作归拥有相关数据的业务层。"""
+    code, _ = _code_and_literals(source)
+    ranges, _ = find_test_ranges(code)
+    code = mask_ranges(code, ranges)
+    errors = scan_service_mongo(path, code, scope="应用组合层", rules=APPLICATION_MONGO_RULES)
+
+    # Database is a legal wiring handle. Check its associated operations and collection types
+    # by their resolved driver paths, leaving iterator methods and ordinary constructors alone.
+    if any(token in code for token in ("Collection", "collection", "aggregate", "run_command")):
+        imports: dict[str, str] = {}
+        paths = extract_use_paths(code, imports)
+        extern_aliases = {alias: name for name, alias in EXTERN_CRATE_ALIAS.findall(code)}
+        type_aliases = {alias: re.sub(r"\s+", "", target) for alias, target in SIMPLE_TYPE_ALIAS.findall(code)}
+        bindings = {**(crate_aliases or {}), **extern_aliases, **imports, **type_aliases}
+        paths.extend(re.sub(r"\s+", "", match[0]) for match in QUALIFIED_RUST_PATH.finditer(code))
+        if any(APPLICATION_MONGO_ACCESS.match(resolved_rust_path(target, bindings)) for target in paths):
+            errors.append(f"应用组合层直接使用 Mongo 集合或数据库查询: {path}")
+    if query := APPLICATION_MONGO_QUERY.search(code):
+        errors.append(f"应用组合层 原始 Mongo 操作 {query[1]}: {path}")
+    return errors
+
+
+GLOBAL_AUTH = "application/auth-wiring/src"
 
 
 def wiring_transaction_errors(path: str, source: str) -> list[str]:
@@ -517,25 +564,60 @@ REGISTERED_PAIR = re.compile(
 )
 
 
-def global_auth_test_modules(backend: Path) -> set[Path]:
-    """排除由 cfg(test) 外置声明引入的整个测试模块，包括不带 tests 后缀的辅助文件。"""
-    directory = backend / GLOBAL_AUTH
-    modules = set()
-    for source in [directory.with_suffix(".rs"), *directory.rglob("*.rs")]:
-        if not source.is_file():
+EXTERNAL_MODULE = re.compile(
+    rf"(?P<attrs>(?:#\s*\[[^\[\]]*\]\s*)*)(?:\bpub(?:\s*\([^)]*\))?\s+)?\bmod\s+(?P<name>{IDENT})\s*;"
+)
+MODULE_PATH_ATTR = re.compile(r"(?P<unconditional>#\s*\[\s*)?\bpath\s*=")
+
+
+def external_test_modules(sources: Iterable[tuple[Path, str]], entrypoints: Iterable[Path] = ()) -> set[Path]:
+    """排除只由 cfg(test) 声明引入的外置模块，保留同时被生产代码引用的文件。"""
+    test_roots: set[Path] = set()
+    module_links: dict[Path, set[Path]] = defaultdict(set)
+    source_paths: set[Path] = set()
+    for path, source in sources:
+        path = path.resolve()
+        source_paths.add(path)
+        if "mod" not in source:
             continue
-        code, _ = _code_and_literals(source.read_text(encoding="utf-8"))
-        _, test_modules = find_test_ranges(code)
-        for name in test_modules:
-            flat, nested = map(Path, submodule_paths(str(source), name))
-            modules.add(flat)
-            modules.add(nested.parent)
-    return modules
+        code, literals = _code_and_literals(source)
+        test_ranges, _ = find_test_ranges(code)
+        for module in EXTERNAL_MODULE.finditer(code):
+            attrs_start, attrs_end = module.span("attrs")
+            path_attrs = list(MODULE_PATH_ATTR.finditer(code, attrs_start, attrs_end))
+            targets = set()
+            if not any(attr["unconditional"] for attr in path_attrs):
+                targets.update(Path(target).resolve() for target in submodule_paths(str(path), module["name"]))
+            for attr in path_attrs:
+                value = next((
+                    literal for offset, literal in literals
+                    if attr.end() <= offset < attrs_end and not code[attr.end():offset].strip()
+                ), None)
+                if value and (filename := literal_value(value)):
+                    targets.add((path.parent / filename).resolve())
+            if any(start <= module.start("name") < end for start, end in test_ranges):
+                test_roots.update(targets)
+            else:
+                module_links[path].update(targets)
+
+    def reachable(roots: Iterable[Path]) -> set[Path]:
+        remaining = list(roots)
+        visited: set[Path] = set()
+        while remaining:
+            path = remaining.pop()
+            if path not in visited:
+                visited.add(path)
+                remaining.extend(module_links.get(path, ()))
+        return visited
+
+    test_candidates = reachable(test_roots) & source_paths
+    production_sources = reachable((source_paths - test_candidates).union(entrypoints))
+    return test_candidates - production_sources
 
 
 def global_auth_provider_errors(path: str, code: str, bindings: Mapping[str, str]) -> list[str]:
     """核对全局授权映射及事实注册表中显式注册的实现；命令专用编排可正常提供自己的实现。"""
-    if path != GLOBAL_AUTH + ".rs" and not path.startswith(GLOBAL_AUTH + "/"):
+    if not path.startswith(GLOBAL_AUTH + "/"):
         return []
     errors = []
     for pair in REGISTERED_PAIR.finditer(code):
@@ -581,8 +663,8 @@ def global_auth_provider_errors(path: str, code: str, bindings: Mapping[str, str
         if not binding_type:
             continue
         parts = resolved_rust_path(binding_type, bindings).split("::")
-        module = list(Path(path).with_suffix("").parts[3:])
-        if module[-1] == "mod":
+        module = list(Path(path).relative_to(GLOBAL_AUTH).with_suffix("").parts)
+        if module[-1] in {"lib", "mod"}:
             module.pop()
         for part in parts:
             if part == "crate":
@@ -591,7 +673,7 @@ def global_auth_provider_errors(path: str, code: str, bindings: Mapping[str, str
                 module.pop()
             elif part != "self":
                 module.append(part)
-        if module[:-1] == ["wiring", "authorization"] and module[-1] in {"FactsBindings", "MappingBindings"}:
+        if module in (["FactsBindings"], ["MappingBindings"]):
             line = 1 + code.count("\n", 0, pair.start())
             errors.append(f"全局授权表注册了读模型提供方: {owner} ({pair[1]}): {path}:{line}")
     return errors
@@ -751,12 +833,67 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
     require_hit("wiring_opens_transaction", wiring_transaction_errors(
         "wiring.rs", "async fn save() { db.with_transaction(|ex| service.save(command, ex)).await }",
     ))
+    mongo_positive = "application_mongo_positive.rs"
+    require_empty(mongo_positive, application_mongo_errors(mongo_positive, read_text(fixture_dir / mongo_positive)))
+    collection_options = "application_mongo_collection_options_negative.rs"
+    require_hit(collection_options, application_mongo_errors(collection_options, read_text(fixture_dir / collection_options)))
+    mongo_negative = read_text(fixture_dir / "application_mongo_negative.rs")
+    for path in (
+        "application/core/src/module.rs",
+        "application/core/src/module_tests.rs",
+        "application/core/src/tests/module.rs",
+    ):
+        require_hit(path, application_mongo_errors(path, mongo_negative))
+    require_empty("application_cfg_test", application_mongo_errors(
+        "application/core/src/test_fixture.rs", "#![cfg(test)]\n" + mongo_negative,
+    ))
+    for label, source, aliases in (
+        ("collection_find", "async fn load(rows: mongodb::Collection<Row>) { rows.find(Default::default()).await; }", {}),
+        ("qualified_find_one", "fn load() { mongodb :: Collection :: find_one(rows, filter); }", {}),
+        ("aliased_collection_find", "use driver::{Collection as Rows}; fn load() { Rows::<Row>::find(rows, filter); }", {"driver": "mongodb"}),
+        ("aliased_qualified_find", "use mongodb as driver; fn load() { driver::Collection::find(rows, filter); }", {}),
+        ("extern_aliased_find", "extern crate mongodb as driver; fn load() { driver::Collection::find(rows, filter); }", {}),
+        ("database_collection", "fn load(db: &mongodb::Database) { mongodb::Database::collection::<Row>(db, name).find(filter); }", {}),
+        ("imported_database", "use mongodb::Database; fn load() { Database::collection_with_options::<Row>(db, name, options); }", {}),
+        ("aliased_sync_database", "use driver::sync::{Database as Db}; fn load() { Db::collection::<Row>(db, name); }", {"driver": "mongodb"}),
+        ("database_type_alias", "use mongodb::Database; type Db = Database; fn load() { Db::aggregate(db, stages); }", {}),
+        ("inferred_find_one_and_delete", "fn load() { rows.find_one_and_delete(filter); }", {}),
+        ("repository_exists", "async fn load() { rows.exists(filter, executor).await; }", {}),
+        ("spaced_find_one", "fn load() { rows.\nfind_one(filter); }", {}),
+        ("spaced_write", "fn store() { rows. /* comment */ insert_one(row); }", {}),
+    ):
+        require_hit(label, application_mongo_errors(f"application/core/src/{label}.rs", source, aliases))
+    registered = message_declarations(read_text(fixture_dir / "index_conflict_messages.rs"))["catalog"]
+    declared = unique_index_names(read_text(fixture_dir / "index_conflict_declarations.rs"))
+    require_empty("index_conflict_declarations", sorted(declared - registered))
+    if registered - declared != {"uk_renamed"}:
+        result.errors.append("冲突提示检查必须识别实际唯一索引，并拒绝已改名、非唯一和仅测试使用的索引")
+    root_path = Path("application/auth-wiring/src/lib.rs").resolve()
+    fixture_path = root_path.with_name("fixture.rs")
+    child_path = root_path.parent / "fixture" / "child.rs"
+    fixture_sources = [(fixture_path, "mod child;\n" + mongo_negative), (child_path, mongo_negative)]
+    test_module = "#[cfg(test)] mod fixture;\n"
+    if external_test_modules([(root_path, test_module), *fixture_sources]) != {fixture_path, child_path}:
+        result.errors.append("应用组合层应排除仅由 cfg(test) 声明引入的外置模块及子模块")
+    shared_module = '#[cfg(not(test))]\n#[path = "fixture.rs"]\nmod production;\n'
+    shared_sources = [(root_path, test_module + shared_module), *fixture_sources]
+    require_empty("application_shared_external_module", external_test_modules(shared_sources))
+    conditional_module = '#[cfg_attr(not(test), path = "fixture.rs")] mod production;\n'
+    require_empty("application_shared_conditional_path", external_test_modules(
+        [(root_path, test_module + conditional_module), *fixture_sources],
+    ))
+    require_empty("application_shared_target", external_test_modules(
+        [(root_path, test_module), *fixture_sources], [fixture_path],
+    ))
     for name in (
         "graph_negative_application_to_bin.json",
+        "graph_negative_auth_wiring_to_read_model.json",
         "graph_negative_ocr_to_domain.json",
         "graph_negative_domain_to_ocr.json",
         "graph_negative_domain_to_ai.json",
         "graph_negative_domain_to_domain.json",
+        "graph_negative_runtime_to_demo_data.json",
+        "graph_negative_support_to_core_domain.json",
         "graph_negative_read_model_to_read_model.json",
         "graph_negative_identity_to_domain.json",
         "graph_negative_foundation_to_identity.json",
@@ -771,6 +908,16 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
     ):
         graph = graph_from_packages(json.loads(read_text(fixture_dir / name)))
         require_hit(name, forbidden_graph_errors(graph))
+
+    shared_deps = graph_from_packages(
+        json.loads(read_text(fixture_dir / "graph_negative_shared_crate_dependencies.json"))
+    )
+    for edge in shared_deps.edges:
+        label = f"{edge.from_package} -[{edge.kind}]-> {edge.to_package}"
+        errors = forbidden_graph_errors(Graph(shared_deps.packages, [edge]))
+        require_hit(label, errors)
+        if edge.to_package in CORE_DOMAINS and not any("共享 crate 不得依赖核心业务域:" in error for error in errors):
+            result.errors.append(f"核心业务域不得加入共享 crate 白名单 [{label}]")
 
     aliases = {
         "customer_query": "erp-read-customer", "erp_read_sales": "erp-read-sales",
@@ -791,7 +938,7 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
 
     auth_aliases = {**aliases, "reporting": "erp-read-reporting"}
     registration = read_text(fixture_dir / "global_auth_read_provider_negative.rs")
-    for path in (GLOBAL_AUTH + "/sales.rs", GLOBAL_AUTH + ".rs"):
+    for path in (GLOBAL_AUTH + "/sales.rs", GLOBAL_AUTH + "/lib.rs"):
         require_hit(path, read_model_source_errors(path, registration, auth_aliases, read_model=False))
     literal = """use reporting::Quality as Q;
     use super::FactsBindings;
@@ -825,12 +972,24 @@ def run_fixture_suite(fixture_dir: Path) -> CheckResult:
         "repository.rs", "use driver as db; fn load(c: db::Collection<Row>) {}",
         {"driver":"mongodb"}, read_model=True,
     ))
-    if forbidden_domain_dependency("erp-workflow", "erp-identity"):
-        result.errors.append("领域到 identity 的源码依赖应允许")
-    if not forbidden_domain_dependency("erp-identity", "erp-workflow"):
-        result.errors.append("identity 反向源码依赖必须拒绝")
-    if not forbidden_domain_dependency("erp-sales", "erp-procurement"):
-        result.errors.append("其他领域之间源码依赖必须拒绝")
+    for source, target, forbidden in (
+        ("erp-workflow", "erp-identity", False),
+        ("erp-catalog", "erp-audit", False),
+        ("erp-catalog", "erp-support", False),
+        ("erp-supplier", "erp-notification", False),
+        ("erp-support", "erp-audit", False),
+        ("erp-identity", "erp-workflow", True),
+        ("erp-identity", "erp-audit", True),
+        ("erp-audit", "erp-sales", True),
+        ("erp-audit", "erp-support", True),
+        ("erp-notification", "erp-audit", True),
+        ("erp-support", "erp-contract", True),
+        ("erp-support", "erp-notification", True),
+        ("erp-sales", "erp-procurement", True),
+    ):
+        if forbidden_domain_dependency(source, target) != forbidden:
+            expected = "拒绝" if forbidden else "允许"
+            result.errors.append(f"领域源码依赖应{expected}: {source} -> {target}")
 
     entity_pos = read_text(fixture_dir / "entity_positive.rs")
     require_empty("entity_positive", scan_entity_source("entity_positive.rs", entity_pos, money_exception=False))
@@ -957,6 +1116,7 @@ def check_workspace(backend: Path, metadata: Mapping[str, Any]) -> CheckResult:
     backend = backend.resolve()
     result = CheckResult()
     result.errors.extend(workspace_errors(backend, metadata, REQUIRED_PACKAGES))
+    result.errors.extend(check_duplicate_index_messages(backend))
     directories, directory_errors = member_directories(backend, metadata)
     result.errors.extend(directory_errors)
     if result.errors:
@@ -972,10 +1132,39 @@ def check_workspace(backend: Path, metadata: Mapping[str, Any]) -> CheckResult:
 
     active_paths = active_source_paths(metadata)
     application = backend / "application"
-    for path in active_paths:
-        if path.is_relative_to(application) and not path.is_relative_to(application / "runtime"):
+    application_paths = [path for path in active_paths if path.is_relative_to(application)]
+    members = set(metadata.get("workspace_members") or [])
+    packages = [package for package in metadata.get("packages") or [] if package["id"] in members]
+    mongo_aliases = {
+        directories[package["name"]]: {
+            crate_ident(dep.get("rename") or dep["name"]): dep["name"]
+            for dep in package.get("dependencies") or []
+            if dep["name"] == "mongodb"
+        }
+        for package in packages
+        if directories[package["name"]].is_relative_to(application)
+    }
+    application_entrypoints = {
+        Path(target["src_path"]).resolve()
+        for package in packages
+        if directories[package["name"]] in mongo_aliases
+        for target in package.get("targets") or []
+        if "test" not in (target.get("kind") or [])
+    }
+    application_tests = external_test_modules(
+        ((path, read_cached(path)) for path in application_paths),
+        application_entrypoints,
+    )
+    for path in application_paths:
+        if path in application_tests:
+            continue
+        relative = path.relative_to(backend).as_posix()
+        source = read_cached(path)
+        crate_aliases = next((mongo_aliases[parent] for parent in path.parents if parent in mongo_aliases), {})
+        result.errors.extend(application_mongo_errors(relative, source, crate_aliases))
+        if not path.is_relative_to(application / "runtime"):
             result.errors.extend(wiring_transaction_errors(
-                path.relative_to(backend).as_posix(), read_cached(path),
+                relative, source,
             ))
     graph = graph_from_metadata(metadata)
     result.errors.extend(forbidden_graph_errors(graph))
@@ -989,22 +1178,18 @@ def check_workspace(backend: Path, metadata: Mapping[str, Any]) -> CheckResult:
     else:
         result.notes.append("instantiated planned crates: " + ", ".join(present_planned))
 
-    members = set(metadata.get("workspace_members") or [])
     test_targets: list[str] = []
     ident_map = {crate_ident(pkg["name"]): pkg["name"] for pkg in metadata.get("packages") or []}
-    for package in metadata.get("packages") or []:
-        if package["id"] not in members:
-            continue
+    for package in packages:
         name = package["name"]
         aliases = {
             crate_ident(dep.get("rename") or dep["name"]): dep["name"]
             for dep in package.get("dependencies") or []
             if dep["name"] in COMPOSITION or (name in READ_MODELS and dep["name"] in {"persistence-core", "mongodb"})
         }
-        if name in READ_MODELS or ((name == "erp-app" or len(aliases) >= 2) and READ_MODELS.intersection(aliases.values())):
-            test_modules = global_auth_test_modules(backend) if name == "erp-app" else set()
+        if name in READ_MODELS or ((name in {"erp-app", "erp-auth-wiring"} or len(aliases) >= 2) and READ_MODELS.intersection(aliases.values())):
             for path in (directories[name] / "src").rglob("*.rs"):
-                if test_modules and (path in test_modules or any(parent in test_modules for parent in path.parents)):
+                if path in application_tests:
                     continue
                 source = read_cached(path)
                 if name in READ_MODELS or any(alias in source for alias in aliases):
@@ -1052,7 +1237,7 @@ def check_workspace(backend: Path, metadata: Mapping[str, Any]) -> CheckResult:
                     continue
                 package = ident_map.get(root)
                 if forbidden_domain_dependency(name, package):
-                    result.errors.append(f"领域源码直接 use 其他领域 {used}: {rel}")
+                    result.errors.append(f"领域源码依赖方向不允许 {used}: {rel}")
             if is_entity:
                 money_exception = name == "erp-core" and path.name == "money.rs"
                 result.errors.extend(

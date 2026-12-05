@@ -1,6 +1,6 @@
 //! 消费方错误对审计结果和原命令恢复的最小分类合同。
 
-use crate::{AuditAttemptResult, Error};
+use crate::AuditAttemptResult;
 
 /// 只提供安全分类，不传递业务错误正文或解释业务回执。
 pub trait AuditFailure {
@@ -11,7 +11,7 @@ pub trait AuditFailure {
     fn outcome_unknown(&self) -> bool;
 }
 
-impl AuditFailure for Error {
+impl AuditFailure for erp_query_error::Error {
     fn audit_attempt_result(&self) -> AuditAttemptResult {
         match self {
             Self::OutcomeUnknown(_) => AuditAttemptResult::Unknown,
@@ -20,6 +20,9 @@ impl AuditFailure for Error {
             | Self::NotFound(_)
             | Self::Forbidden(_)
             | Self::Unauthenticated(_) => AuditAttemptResult::Rejected,
+            Self::Coded(code) if code.class() != application_core::ErrorClass::Internal => {
+                AuditAttemptResult::Rejected
+            },
             _ => AuditAttemptResult::Failed,
         }
     }

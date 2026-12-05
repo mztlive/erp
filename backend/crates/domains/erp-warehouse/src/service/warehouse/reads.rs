@@ -57,7 +57,6 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
-    use crate::ports::{FailClosedAuditPort, FailClosedFingerprintPort};
 
     #[derive(Default)]
     struct Identities(AtomicUsize);
@@ -101,13 +100,7 @@ mod tests {
             vec![],
         )
         .unwrap();
-        WarehouseService::new(
-            db,
-            identities,
-            Arc::new(FailClosedAuditPort),
-            Arc::new(FailClosedFingerprintPort),
-            authorization,
-        )
+        WarehouseService::new(db, identities, authorization)
     }
 
     fn actor() -> AuditActor {

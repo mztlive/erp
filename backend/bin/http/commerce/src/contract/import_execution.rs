@@ -3,6 +3,7 @@ use std::future::Future;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use super::contract_import_process;
 use application_core::AuditActor;
 use erp_contract::entity::recognition::{ImportStatus, ImportView};
 use erp_data_import::contract_import::{ContractImportProcess, ImportAttempt};
@@ -12,7 +13,6 @@ use erp_http_core::http::rate_limit::Error as RateLimitError;
 use erp_http_core::http::state::HttpState;
 use erp_http_core::http::tasks::RequestTasks;
 use erp_http_import::http_error;
-use erp_import_wiring::contract_import_process;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 use tokio::time::timeout;
 

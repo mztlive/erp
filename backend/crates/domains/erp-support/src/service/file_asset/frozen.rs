@@ -4,9 +4,10 @@ use erp_core::ids::FileAssetId;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::error::messages as errors;
 use crate::repository::FileAssetExt;
 use crate::repository::prelude::*;
-use crate::{Error, FileAsset, Result, SecurityScanStatus};
+use crate::{FileAsset, Result, SecurityScanStatus};
 
 /// 校验采购来源销售材料时，重新核对冻结文件版本、内容标识及当前治理状态。
 ///
@@ -27,14 +28,14 @@ pub async fn validate_materials(
     let ids = files.iter().map(|file| file.file_asset_id.clone()).collect::<Vec<_>>();
     let current = db.file_assets().find_by_ids(&ids, executor).await?;
     if current.len() != files.len() {
-        return Err(Error::source_sales_material_missing());
+        return Err(errors::source_sales_material_missing());
     }
 
     for file in files {
         let asset = current
             .iter()
             .find(|asset| asset.base.id == file.file_asset_id.as_ref())
-            .ok_or_else(Error::source_sales_material_link_changed)?;
+            .ok_or_else(errors::source_sales_material_link_changed)?;
         validate_asset(file, asset)?;
     }
     Ok(())
@@ -52,7 +53,7 @@ pub async fn validate_materials(
 /// 类型与合同正文约定不符时拒绝。
 pub fn require_contract_pdf(asset: &FileAsset) -> Result<()> {
     if asset.content_type != "application/pdf" {
-        return Err(Error::locked_contract_not_pdf());
+        return Err(errors::locked_contract_not_pdf());
     }
     Ok(())
 }
@@ -75,7 +76,7 @@ impl From<&FileAsset> for FrozenFileReference {
 fn validate_asset(file: &FrozenFileReference, asset: &FileAsset) -> Result<()> {
     file.validate()?;
     if !file.matches_current(&FrozenFileReference::from(asset)) {
-        return Err(Error::source_sales_material_changed());
+        return Err(errors::source_sales_material_changed());
     }
 
     if asset.destroyed_at.is_some()
@@ -84,7 +85,7 @@ fn validate_asset(file: &FrozenFileReference, asset: &FileAsset) -> Result<()> {
             SecurityScanStatus::Rejected | SecurityScanStatus::Quarantined
         )
     {
-        return Err(Error::source_sales_material_unreadable());
+        return Err(errors::source_sales_material_unreadable());
     }
     Ok(())
 }
@@ -94,7 +95,7 @@ pub fn finish_inherited_files(files: &mut Vec<FrozenFileReference>) -> Result<()
     files.sort_by(|left, right| left.file_asset_id.as_ref().cmp(right.file_asset_id.as_ref()));
     files.dedup();
     if files.len() > 100 {
-        return Err(Error::sales_inherited_material_limit());
+        return Err(errors::sales_inherited_material_limit());
     }
     Ok(())
 }
@@ -108,20 +109,20 @@ pub async fn include_contract(
 ) -> Result<()> {
     if let Some(id) = pdf {
         if files.iter().any(|file| file.file_asset_id == *id && file.content_type != "application/pdf") {
-            return Err(Error::source_sales_contract_not_pdf());
+            return Err(errors::source_sales_contract_not_pdf());
         }
         if !files.iter().any(|file| file.file_asset_id == *id) {
             let asset = db
                 .file_assets()
                 .find_by_id(id.as_ref(), executor)
                 .await?
-                .ok_or_else(Error::source_sales_contract_pdf_not_found)?;
+                .ok_or_else(errors::source_sales_contract_pdf_not_found)?;
             require_contract_pdf(&asset)?;
             files.push(FrozenFileReference::from(&asset));
         }
     }
     if files.len() > 100 {
-        return Err(Error::sales_contract_and_evidence_limit());
+        return Err(errors::sales_contract_and_evidence_limit());
     }
     validate_materials(db, files, executor).await
 }
@@ -131,7 +132,7 @@ mod tests {
     use entity_core::BaseModel;
 
     use super::*;
-    use crate::{ContentHmac, FileAssetData, RetentionClass, SensitivityClass};
+    use crate::{ContentHmac, Error, FileAssetData, RetentionClass, SensitivityClass};
     fn asset() -> FileAsset {
         let mut asset = FileAsset::new(
             FileAssetId::new("pdf-1"),
@@ -173,7 +174,7 @@ mod tests {
         let file = FrozenFileReference::from(&asset());
         let mut repeated = vec![file.clone(); 101];
         finish_inherited_files(&mut repeated).unwrap();
-        assert_eq!(repeated, [file.clone()]);
+        assert_eq!(repeated.as_slice(), std::slice::from_ref(&file));
 
         let mut distinct = (0..100)
             .map(|index| FrozenFileReference {

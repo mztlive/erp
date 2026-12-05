@@ -301,7 +301,7 @@ pub(super) fn sourcing_audit(
     sales_order_no: &str,
     event_sequence: u32,
 ) -> Result<AuditLog> {
-    Ok(actor
+    actor
         .clone()
         .resource_log_with_id(
             next_id(),
@@ -312,7 +312,7 @@ pub(super) fn sourcing_audit(
         )?
         .with_command_id(Some(command_id.to_string()))?
         .with_resource_number(Some(sales_order_no.to_string()))?
-        .with_event_sequence(event_sequence)?)
+        .with_event_sequence(event_sequence)
 }
 
 // 查询并校验选源创建幂等收据。

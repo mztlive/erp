@@ -1,118 +1,57 @@
-use std::collections::HashMap;
-
 use application_core::AuditActor;
 use erp_core::ids::StockAdjustmentId;
-use persistence_core::{Executor, Transactional};
-use validator::Validate;
+use erp_identity::{AccessTarget, AuthorizationService};
+use erp_permissions::inventory;
+use mongodb::Database;
+use persistence_core::Executor;
 
 use super::InventoryService;
-use crate::dto::scope::{ADJUSTMENT_OWNERSHIP_BASIS, ADJUSTMENT_SCOPE_SUMMARY};
-use crate::dto::{
-    InventoryListPage, PageView, StockAdjustmentLineView, StockAdjustmentListParams,
-    StockAdjustmentListQuery, StockAdjustmentView, ensure_scope_version,
-};
+use crate::dto::{StockAdjustmentLineView, StockAdjustmentView};
 use crate::entity::inventory::{StockAdjustment, StockAdjustmentLine, StockMovement};
 use crate::error::{Error, Result};
-use crate::ports::{AdjustmentPeopleFact, InventoryAction, intersect_object_ids};
-use crate::repository::prelude::*;
-use crate::repository::{InventoryExt, StockAdjustmentFilter, StockAdjustmentRow};
+use crate::repository::InventoryExt;
+
+/// 在审批材料读取的原快照中验证库存调整单详情权限，并按主键加载真实单据。
+pub async fn readable_stock_adjustment(
+    db: &Database,
+    authorization: &AuthorizationService,
+    actor: &AuditActor,
+    id: &str,
+    executor: &mut dyn Executor,
+) -> Result<StockAdjustment> {
+    ensure_adjustment_snapshot(executor)?;
+    let target = AccessTarget::record(id).map_err(hide_unreadable_adjustment)?;
+    authorization
+        .require(actor, &inventory::STOCK_ADJUSTMENT_DETAIL, target, executor)
+        .await
+        .map_err(hide_unreadable_adjustment)?;
+    load_adjustment(db, id, executor).await
+}
+
+fn ensure_adjustment_snapshot(executor: &dyn Executor) -> Result<()> {
+    if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
+        return Err(crate::error::messages::inventory::read_inventory_unreadable());
+    }
+    Ok(())
+}
+
+fn hide_unreadable_adjustment(error: Error) -> Error {
+    match error {
+        Error::Forbidden(_) | Error::NotFound(_) => {
+            crate::error::messages::inventory::readable_stock_adjustment_inventory_not_found()
+        },
+        other => other,
+    }
+}
+
+async fn load_adjustment(db: &Database, id: &str, executor: &mut dyn Executor) -> Result<StockAdjustment> {
+    db.stock_adjustments()
+        .find_by_id(id, executor)
+        .await?
+        .ok_or_else(crate::error::messages::inventory::readable_stock_adjustment_inventory_not_found)
+}
 
 impl InventoryService {
-    /// 查询库存调整台账时，以当前账号的完整对象范围裁剪分页和计数，再按页补齐经办人、申请人和当前审批人，交付前复验。
-    /// 仓库、状态及人员筛选只收窄结果。参数非法返回 `ValidationError`，跨页范围变化返回 `ConflictError`，账号未激活返回 `Forbidden`；传播取证和仓储错误。
-    #[tracing::instrument(
-        name = "inventory.stock_adjustment_list",
-        skip_all,
-        fields(layer = "service", domain = "inventory", operation = "stock_adjustment_list")
-    )]
-    pub async fn stock_adjustment_list(
-        &self,
-        params: &StockAdjustmentListParams,
-        actor: &AuditActor,
-    ) -> Result<InventoryListPage<StockAdjustmentView>> {
-        params.validate()?;
-        let query = params.normalized()?;
-
-        let service = self.clone();
-        let actor = actor.clone();
-        self.db
-            .client()
-            .clone()
-            .with_transaction(move |executor| {
-                Box::pin(async move { service.search_stock_adjustments(query, &actor, executor).await })
-            })
-            .await
-    }
-
-    // 在原快照完成过滤、分页、投影及姓名补齐，最后复验读取凭证。
-    async fn search_stock_adjustments(
-        &self,
-        mut query: StockAdjustmentListQuery,
-        actor: &AuditActor,
-        executor: &mut dyn Executor,
-    ) -> Result<InventoryListPage<StockAdjustmentView>> {
-        let authorization =
-            self.authorization.authorize(actor, InventoryAction::AdjustmentList, executor).await?;
-        if !authorization.actor_is_active() {
-            return Err(
-                crate::error::messages::inventory::search_stock_adjustments_inventory_read_forbidden(),
-            );
-        }
-
-        let id_in = people_object_ids(self.people_facts.as_ref(), &query, executor).await?;
-        let search = super::search::sku_filter(
-            self.catalog_facts.as_ref(),
-            query.q.as_deref(),
-            query.sku_id.as_ref(),
-            executor,
-        )
-        .await?;
-        let search =
-            self.db.inventory().adjustment_search(search, query.adjustment_id.as_deref(), executor).await?;
-        let scope_version = query.scope_version.take();
-        let filter = adjustment_filter(query, search, id_in);
-
-        let page = self
-            .db
-            .stock_adjustments()
-            .search_authorized_stock_adjustments(
-                &filter,
-                authorization.query(InventoryAction::AdjustmentList),
-                executor,
-            )
-            .await?;
-
-        let ids = page.items.iter().map(|row| row.id.clone()).collect::<Vec<_>>();
-        let people = self.people_facts.people_by_adjustment_ids(&ids, executor).await?;
-        let meta = authorization.meta(InventoryAction::AdjustmentList);
-        ensure_scope_version(filter.page, scope_version.as_deref(), meta.scope_version())?;
-        let mut items =
-            page.items.into_iter().map(|row| adjustment_row_view(row, &people)).collect::<Vec<_>>();
-        self.enrich_adjustment_people_names(&mut items, executor).await?;
-
-        let result = InventoryListPage::from_page(
-            PageView { items, total: page.total, page: filter.page, page_size: filter.page_size },
-            meta,
-            authorization.no_scope(InventoryAction::AdjustmentList),
-            ADJUSTMENT_SCOPE_SUMMARY,
-            ADJUSTMENT_OWNERSHIP_BASIS,
-        );
-        authorization.validate(executor).await?;
-        Ok(result)
-    }
-
-    /// 按主键批量读取调整单申请人与当前审批人，详情与列表同一口径。
-    /// 返回人员事实映射。
-    /// `ids` 为调整单主键；`executor` 为调用方读取快照。
-    /// 端口未接线或读取失败。
-    pub async fn adjustment_people_by_ids(
-        &self,
-        ids: &[String],
-        executor: &mut dyn Executor,
-    ) -> Result<HashMap<String, AdjustmentPeopleFact>> {
-        self.people_facts.people_by_adjustment_ids(ids, executor).await
-    }
-
     /// 在同一快照先验证完整对象授权再加载表头；拒绝结果隐藏资源存在性。
     /// 返回未删除且落在读取范围内的调整单。
     /// `id` 为调整单主键；`executor` 为调用方读取快照，不开启嵌套事务。
@@ -123,17 +62,12 @@ impl InventoryService {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<StockAdjustment> {
-        if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(crate::error::messages::inventory::read_inventory_unreadable());
-        }
-        self.authorization.require_adjustment(actor, id, executor).await.map_err(|error| match error {
-            Error::Forbidden(_) | Error::NotFound(_) => {
-                crate::error::messages::inventory::readable_stock_adjustment_inventory_not_found()
-            },
-            other => other,
-        })?;
-
-        self.load_stock_adjustment(id, executor).await
+        ensure_adjustment_snapshot(executor)?;
+        self.authorization
+            .require_adjustment(actor, id, executor)
+            .await
+            .map_err(hide_unreadable_adjustment)?;
+        load_adjustment(&self.db, id, executor).await
     }
 
     /// 按主键读取库存调整单，不做仓库范围校验。
@@ -145,11 +79,7 @@ impl InventoryService {
         id: &str,
         executor: &mut dyn Executor,
     ) -> Result<StockAdjustment> {
-        self.db
-            .stock_adjustments()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(crate::error::messages::inventory::readable_stock_adjustment_inventory_not_found)
+        load_adjustment(&self.db, id, executor).await
     }
 
     /// 按调整单主键读取全部明细。
@@ -182,69 +112,6 @@ impl InventoryService {
     }
 }
 
-// 申请人与当前审批人按 AND 求交；任一侧未筛选则不收窄该侧。
-async fn people_object_ids(
-    people: &dyn crate::ports::AdjustmentPeopleFactsPort,
-    query: &StockAdjustmentListQuery,
-    executor: &mut dyn persistence_core::Executor,
-) -> Result<Option<Vec<String>>> {
-    let applicants = match &query.applicant_user_ids {
-        Some(ids) => Some(people.adjustment_ids_submitted_by(ids, executor).await?),
-        None => None,
-    };
-    let handlers = match &query.handler_user_ids {
-        Some(ids) => Some(people.adjustment_ids_assigned_to(ids, executor).await?),
-        None => None,
-    };
-    Ok(intersect_object_ids(applicants, handlers))
-}
-
-// 将已规范化的查询字段移动到库存调整筛选条件。
-fn adjustment_filter(
-    query: StockAdjustmentListQuery,
-    search: crate::repository::InventorySearch,
-    id_in: Option<Vec<String>>,
-) -> StockAdjustmentFilter {
-    let (sort_by, sort_ascending) = query.paging.sort_selection();
-    StockAdjustmentFilter {
-        search,
-        warehouse_ids: query.warehouse_id.map(|id| vec![id]),
-        status: query.status,
-        prepared_by_ids: query.operator_user_ids,
-        id_in,
-        page: query.paging.page,
-        page_size: query.paging.page_size,
-        sort_by,
-        sort_ascending,
-    }
-}
-
-fn adjustment_row_view(
-    row: StockAdjustmentRow,
-    people: &HashMap<String, AdjustmentPeopleFact>,
-) -> StockAdjustmentView {
-    let fact = people.get(&row.id);
-    StockAdjustmentView {
-        id: row.id,
-        adjustment_no: row.adjustment_no,
-        warehouse_id: row.warehouse_id.to_string(),
-        reason_type: row.reason_type,
-        status: row.status,
-        prepared_by: row.prepared_by,
-        prepared_by_name: None,
-        submitted_by: fact.and_then(|fact| fact.submitted_by.clone()),
-        submitted_by_name: None,
-        current_assignee: fact.and_then(|fact| fact.current_assignee.clone()),
-        current_assignee_name: None,
-        reviewed_by: row.reviewed_by,
-        finance_reviewed_by: row.finance_reviewed_by,
-        note: row.note,
-        occurred_at: row.occurred_at.map(|instant| instant.unix_secs()),
-        version: row.version.to_string(),
-        created_at: row.created_at,
-    }
-}
-
 impl From<StockAdjustment> for StockAdjustmentView {
     // 从调整单实体构造视图；申请人与当前审批人须另按快照/开放任务投影。
     fn from(adjustment: StockAdjustment) -> Self {
@@ -270,16 +137,6 @@ impl From<StockAdjustment> for StockAdjustmentView {
     }
 }
 
-impl StockAdjustmentView {
-    /// 用审批快照申请人与当前开放审批人覆盖列表/详情投影。
-    /// 无返回值。用事实覆盖 `submitted_by` 与 `current_assignee`。
-    /// `fact` 为人员事实；缺字段保持为空，不得填入 `created_by`。
-    pub fn apply_people(&mut self, fact: &AdjustmentPeopleFact) {
-        self.submitted_by = fact.submitted_by.clone();
-        self.current_assignee = fact.current_assignee.clone();
-    }
-}
-
 impl From<StockAdjustmentLine> for StockAdjustmentLineView {
     // 从调整明细实体构造视图。
     fn from(line: StockAdjustmentLine) -> Self {
@@ -296,7 +153,6 @@ impl From<StockAdjustmentLine> for StockAdjustmentLineView {
 
 #[cfg(test)]
 mod people_projection_tests {
-    use std::collections::BTreeSet;
     use std::sync::Arc;
 
     use async_trait::async_trait;
@@ -305,10 +161,7 @@ mod people_projection_tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
-    use crate::ports::{
-        AuthorizationPort, FailClosedAdjustmentPeopleFactsPort, FailClosedAuditPort, FailClosedCatalogFacts,
-        FailClosedFulfillmentFacts, FailClosedWarehouseFacts, InventoryAuthorization,
-    };
+    use crate::ports::AuthorizationPort;
 
     struct DeniedAuthorization(bool);
 
@@ -337,35 +190,6 @@ mod people_projection_tests {
                 Err(Error::Forbidden("denied".into()))
             }
         }
-
-        async fn authorize(
-            &self,
-            _: &AuditActor,
-            _: InventoryAction,
-            _: &mut dyn Executor,
-        ) -> Result<InventoryAuthorization> {
-            panic!("对象读取不得另起列表资格解析")
-        }
-
-        async fn require_warehouse(
-            &self,
-            _: &AuditActor,
-            _: InventoryAction,
-            _: &str,
-            _: &mut dyn Executor,
-        ) -> Result<()> {
-            panic!("对象授权不得重复解析仓库资格")
-        }
-
-        async fn allowed_warehouses(
-            &self,
-            _: &AuditActor,
-            _: InventoryAction,
-            _: &[String],
-            _: &mut dyn Executor,
-        ) -> Result<BTreeSet<String>> {
-            panic!("详情读取不得枚举授权仓库")
-        }
     }
 
     #[tokio::test]
@@ -376,15 +200,7 @@ mod people_projection_tests {
             .database("adjustment_access_unit");
         let actor = AuditActor::new("reader".into(), "reader".into(), AccountKind::Admin);
         for unavailable in [false, true] {
-            let service = InventoryService::new(
-                db.clone(),
-                Arc::new(DeniedAuthorization(unavailable)),
-                Arc::new(FailClosedWarehouseFacts),
-                Arc::new(FailClosedCatalogFacts),
-                Arc::new(FailClosedFulfillmentFacts),
-                Arc::new(FailClosedAuditPort),
-                Arc::new(FailClosedAdjustmentPeopleFactsPort),
-            );
+            let service = InventoryService::new(db.clone(), Arc::new(DeniedAuthorization(unavailable)));
 
             let result = service
                 .readable_stock_adjustment("adjustment", &actor, &mut SnapshotExecutor::default())
@@ -397,36 +213,5 @@ mod people_projection_tests {
                 assert!(matches!(result, Err(Error::NotFound(_))));
             }
         }
-    }
-
-    #[test]
-    fn list_projection_uses_snapshot_applicant_not_created_by() {
-        let mut view = StockAdjustmentView {
-            id: "adj-1".into(),
-            adjustment_no: "ADJ-1".into(),
-            warehouse_id: "wh-1".into(),
-            reason_type: crate::entity::inventory::AdjustmentReasonType::StockGain,
-            status: crate::entity::inventory::StockAdjustmentState::Draft,
-            prepared_by: "operator-1".into(),
-            prepared_by_name: None,
-            submitted_by: None,
-            submitted_by_name: None,
-            current_assignee: None,
-            current_assignee_name: None,
-            reviewed_by: None,
-            finance_reviewed_by: None,
-            note: None,
-            occurred_at: None,
-            version: "1".into(),
-            created_at: 1,
-        };
-        view.apply_people(&AdjustmentPeopleFact {
-            submitted_by: Some("applicant-1".into()),
-            current_assignee: Some("handler-1".into()),
-        });
-        assert_eq!(view.submitted_by.as_deref(), Some("applicant-1"));
-        assert_ne!(view.submitted_by.as_deref(), Some("creator-1"));
-        assert_eq!(view.current_assignee.as_deref(), Some("handler-1"));
-        assert_eq!(view.prepared_by, "operator-1");
     }
 }

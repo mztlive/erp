@@ -7,24 +7,15 @@ use persistence_core::Executor;
 
 use super::{sync_purchase_return_completion, sync_sales_return_finance};
 
-#[derive(Debug, thiserror::Error)]
-pub enum SalesChangeError {
-    #[error(transparent)]
-    Sales(#[from] erp_order_to_cash::Error),
-    #[error(transparent)]
-    Returns(#[from] crate::Error),
-}
-
 pub async fn apply_sales_change(
     db: &Database,
     change: &SalesChangeProcess,
     id: &str,
     actor: &AuditActor,
     executor: &mut dyn Executor,
-) -> Result<(), SalesChangeError> {
+) -> crate::Result<()> {
     let order = change.apply_effective_change_apply(id, actor, executor).await?;
-    sync_sales_return_finance(db, &order, actor, executor).await?;
-    Ok(())
+    sync_sales_return_finance(db, &order, actor, executor).await
 }
 
 pub async fn apply_purchase_change(

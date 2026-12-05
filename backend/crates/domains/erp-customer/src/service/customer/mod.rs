@@ -12,10 +12,11 @@
 //!
 //! 组合层持有根事务时必须调用显式 `executor` 的事务内接口，不得再开事务。
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::field_update::FieldUpdate;
 use erp_identity::AccountDirectoryService;
 use erp_permissions::customer as customer_permissions;
@@ -24,27 +25,22 @@ use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
-use crate::dto::customer::{
-    CreateCustomerRequest, CustomerOwnerView, CustomerScope, CustomerView, UpdateCustomerRequest,
-};
+use crate::dto::customer::{CreateCustomerRequest, CustomerView, UpdateCustomerRequest};
 use crate::entity::customer::{
     AssignmentRole, CustomerAccount, CustomerAccountData, CustomerAccountId, CustomerAccountStatus,
     CustomerAccountUpdate, CustomerAssignment, CustomerAssignmentData, CustomerAssignmentId,
 };
 use crate::error::{Error, Result};
-use crate::ports::{CustomerAuditPort, PartyFactPort, PartyIdentityFact};
+use crate::ports::PartyExistencePort;
+use crate::repository::CustomerExt;
 use crate::repository::prelude::*;
-use crate::repository::{CustomerAccountRow, CustomerExt};
 
 pub mod access;
 pub mod assignment;
 pub mod profile;
-mod query;
-mod scope;
 
 pub use access::CustomerAccess;
 pub use assignment::CustomerAssignmentService;
-pub use scope::CustomerListView;
 
 /// 客户服务。
 ///
@@ -53,8 +49,8 @@ pub use scope::CustomerListView;
 #[derive(Clone)]
 pub struct CustomerService {
     db: Database,
-    audit: Arc<dyn CustomerAuditPort>,
-    party: Arc<dyn PartyFactPort>,
+
+    party: Arc<dyn PartyExistencePort>,
     accounts: AccountDirectoryService,
     access: CustomerAccess,
 }
@@ -63,18 +59,12 @@ impl CustomerService {
     /// 装配客户账户服务的仓储、授权以及审计，并接入主体事实端口，供客户建档和资料查询使用。
     ///
     /// # 参数
-    /// * `audit` - 审计写入端口
     /// * `party` - 主体事实端口
     /// * `access` - 客户统一授权访问器
     ///
     /// 范围解析必须由 identity 完整授权，不得补公司范围。
-    pub fn new(
-        db: Database,
-        audit: Arc<dyn CustomerAuditPort>,
-        party: Arc<dyn PartyFactPort>,
-        access: CustomerAccess,
-    ) -> Self {
-        Self { accounts: AccountDirectoryService::new(db.clone()), db, audit, party, access }
+    pub fn new(db: Database, party: Arc<dyn PartyExistencePort>, access: CustomerAccess) -> Self {
+        Self { accounts: AccountDirectoryService::new(db.clone()), db, party, access }
     }
 
     /// 为往来主体建立客户账户，并以当前操作人作为首位负责人。客户账户、首条归属和审计一起提交，避免留下没有负责人的客户。
@@ -130,22 +120,18 @@ impl CustomerService {
             .ok_or_else(|| Error::NotFound(crate::error::messages::customer::CREATE_STAGE_NOT_FOUND.into()))?
             .ensure_can_login()
             .map_err(|error| Error::BusinessLogicError(error.to_string()))?;
-        if !self
-            .party
-            .identities_by_ids(std::slice::from_ref(&account.party_id), executor)
-            .await?
-            .iter()
-            .any(|identity| identity.party_id == account.party_id.as_ref())
-        {
-            return Err(Error::NotFound(
-                crate::error::messages::customer::PARTY_IDENTITIES_BY_IDS_STD_NOT_FOUND.into(),
-            ));
+        if !self.party.party_exists(&account.party_id, executor).await? {
+            return Err(Error::NotFound(crate::error::messages::customer::PARTY_NOT_FOUND.into()));
         }
 
-        let audit =
-            self.audit.resource_log(actor.clone(), "customer.create", "customer", account.base.id.clone())?;
+        let audit = PreparedBusinessAudit::resource(
+            actor.clone(),
+            "customer.create",
+            "customer",
+            account.base.id.clone(),
+        )?;
         self.persist_new_account(&account, &assignment, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(account.into())
     }
 
@@ -226,9 +212,10 @@ impl CustomerService {
             actor.id(),
         )?;
 
-        let audit = self.audit.resource_log(actor.clone(), "customer.update", "customer", id.to_owned())?;
+        let audit =
+            PreparedBusinessAudit::resource(actor.clone(), "customer.update", "customer", id.to_owned())?;
         self.db.customer_accounts().update(&mut account, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(account.into())
     }
 }
@@ -262,93 +249,23 @@ fn prepare_new_customer(
     Ok((account, assignment))
 }
 
-// 按客户和主体的稳定 ID 对齐批量查询结果，为目录行补全主体身份及负责人。
-//
-// 主体身份、负责人与目录标签按 ID 对齐；缺失的主体或归属不补造记录。
-//
-// # 参数
-// * `rows` - 客户角色投影行，决定结果顺序
-// * `identities` - 主体身份事实；同一 `party_id` 后者覆盖前者
-// * `assignments` - 归属行，按客户分组
-// * `actor_user_id` - 当前账号，用于目录标签
-// * `requested_scope` - 页面请求的目录范围
-// * `account_names` - 账号显示名
-//
-// 按 `rows` 顺序返回已填充主体、负责人和范围标签的客户视图。
-pub(super) fn assemble_customer_views(
-    rows: Vec<CustomerAccountRow>,
-    identities: Vec<PartyIdentityFact>,
-    assignments: Vec<CustomerAssignment>,
-    actor_user_id: &str,
-    requested_scope: CustomerScope,
-    account_names: HashMap<String, String>,
-) -> Vec<CustomerView> {
-    let identities: HashMap<String, PartyIdentityFact> =
-        identities.into_iter().map(|fact| (fact.party_id.clone(), fact)).collect();
-    let mut assignments_by_customer: HashMap<String, Vec<CustomerAssignment>> = HashMap::new();
-    for assignment in assignments {
-        assignments_by_customer.entry(assignment.customer_id.to_string()).or_default().push(assignment);
-    }
-
-    rows.into_iter()
-        .map(|row| {
-            let identity = identities.get(&row.party_id);
-            let assignments = assignments_by_customer.get(&row.id).map(Vec::as_slice).unwrap_or_default();
-            let (owner_user_id, owner_user_name, collaborator_count) =
-                CustomerAssignment::owner_summary(assignments, &account_names);
-            let scope_tags = CustomerScope::tags_for(
-                assignments,
-                owner_user_id.as_deref(),
-                actor_user_id,
-                requested_scope,
-            );
-
-            let mut view = CustomerView::from_account_parts(
-                row.id,
-                row.party_id,
-                row.customer_no,
-                row.default_payment_term_id,
-                row.status,
-                row.version,
-                row.created_at,
-                row.updated_at,
-            );
-            view.party_no = identity.map(|fact| fact.party_no.clone());
-            view.legal_name = identity.and_then(|fact| fact.legal_name.clone());
-            view.short_name = identity.and_then(|fact| fact.short_name.clone());
-
-            view.owners = CustomerAssignment::owner_ids(assignments)
-                .into_iter()
-                .map(|user_id| CustomerOwnerView { user_name: account_names.get(&user_id).cloned(), user_id })
-                .collect();
-            view.owner_user_id = owner_user_id;
-            view.owner_user_name = owner_user_name;
-            view.collaborator_count = collaborator_count;
-            view.scope_tags = scope_tags;
-            view
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
     use application_core::AuditActor;
     use erp_core::AccountKind;
-    use erp_core::common::time::BusinessDate;
     use erp_core::ids::PartyId;
     use erp_identity::testing::unavailable_authorization;
     use persistence_core::testing::SnapshotExecutor;
     use serde_json::json;
 
-    use super::{CustomerService, assemble_customer_views, prepare_new_customer};
+    use super::{CustomerService, prepare_new_customer};
     use crate::CustomerAccess;
-    use crate::dto::customer::{CreateCustomerRequest, CustomerScope, customer_status_blockers};
-    use crate::entity::customer::{AssignmentRole, CustomerAccountStatus, CustomerAssignment};
+    use crate::dto::customer::{CreateCustomerRequest, customer_status_blockers};
+    use crate::entity::customer::{AssignmentRole, CustomerAccountStatus};
     use crate::error::Error;
-    use crate::ports::{FailClosedAuditPort, FailClosedPartyFactPort, PartyIdentityFact};
-    use crate::repository::CustomerAccountRow;
+    use crate::ports::FailClosedPartyExistencePort;
 
     #[tokio::test]
     async fn update_authorizes_before_customer_existence_and_version_reads() {
@@ -357,8 +274,7 @@ mod tests {
         let db = client.database("customer_update_authorization");
         let service = CustomerService::new(
             db.clone(),
-            Arc::new(FailClosedAuditPort),
-            Arc::new(FailClosedPartyFactPort),
+            Arc::new(FailClosedPartyExistencePort),
             CustomerAccess::new(db, unavailable_authorization()),
         );
         let actor = AuditActor::new("actor".into(), "actor".into(), AccountKind::Admin);
@@ -395,45 +311,5 @@ mod tests {
         let blockers = customer_status_blockers(CustomerAccountStatus::Disabled);
         assert_eq!(blockers.len(), 2);
         assert!(blockers.iter().all(|item| item.code == "CUSTOMER_DISABLED"));
-    }
-
-    #[test]
-    fn assemble_views_hydrates_party_and_scope_tags() {
-        let mut row = CustomerAccountRow::new("customer-1", "party-1", "C-1");
-        row.version = 1;
-        row.created_at = 1;
-        row.updated_at = 1;
-        let identity = PartyIdentityFact {
-            party_id: "party-1".to_string(),
-            party_no: "P-1".to_string(),
-            legal_name: Some("示例".to_string()),
-            short_name: Some("示".to_string()),
-        };
-        let assignment = CustomerAssignment::new(
-            crate::entity::customer::CustomerAssignmentId::new("asg-1"),
-            crate::entity::customer::CustomerAssignmentData {
-                customer_id: crate::entity::customer::CustomerAccountId::new("customer-1"),
-                user_id: "actor-1".to_string(),
-                assignment_role: AssignmentRole::Owner,
-                valid_from: BusinessDate::from_ymd(2026, 1, 1).unwrap(),
-                valid_to: None,
-                change_reason: "首次指派".to_string(),
-            },
-        )
-        .unwrap();
-
-        let views = assemble_customer_views(
-            vec![row],
-            vec![identity],
-            vec![assignment],
-            "actor-1",
-            CustomerScope::Mine,
-            [("actor-1".to_string(), "张三".to_string())].into_iter().collect(),
-        );
-
-        assert_eq!(views[0].party_no.as_deref(), Some("P-1"));
-        assert_eq!(views[0].legal_name.as_deref(), Some("示例"));
-        assert_eq!(views[0].owner_user_name.as_deref(), Some("张三"));
-        assert!(views[0].scope_tags.contains(&CustomerScope::Mine));
     }
 }

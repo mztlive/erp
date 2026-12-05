@@ -64,9 +64,9 @@ pub(crate) fn handover_context(
     command: &CommandReceipt,
     action: AuditAction,
 ) -> Result<BusinessEventContext> {
-    Ok(BusinessEventContext::new(actor.clone(), action)?
+    BusinessEventContext::new(actor.clone(), action)?
         .with_command_id(Some(command.id().to_string()))?
-        .with_target(command.scope_id().map(str::to_string), None)?)
+        .with_target(command.scope_id().map(str::to_string), None)
 }
 
 // 提供执行后明确的交接完成事实，回放分支不调用本函数。
@@ -114,7 +114,7 @@ pub(crate) async fn target_qualified(
     // 交接目标只允许内部账号；统一资格检查负责重读账号并核验真实类型和状态。
     let actor = AuditActor::new(target.to_owned(), target.to_owned(), AccountKind::Admin);
     let authorization = rbac.clone();
-    Ok(authorization.has_permission(&actor, permission, executor).await?)
+    authorization.has_permission(&actor, permission, executor).await
 }
 
 // 通过统一功能资格取得交接目标展示候选。

@@ -2,10 +2,10 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Multipart, State};
-use erp_app::wiring::finance_posting_ports;
 use erp_file_assets::PendingFileAssets;
 use erp_finance::dto::payable::{PurchaseInvoiceRegisteredView, RegisterPurchaseInvoiceRequest};
 use erp_finance_posting::finance_posting::payable::PayableProcess;
+use erp_finance_posting::wiring::finance_posting_ports;
 use erp_finance_posting::{FinanceAttachmentService, FinanceAttachmentUpload};
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::handler::file_asset::{

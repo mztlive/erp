@@ -4,6 +4,8 @@ use std::sync::Arc;
 
 use application_core::AuditActor;
 use entity_core::BaseModel;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::contract;
 use mongodb::Database;
@@ -14,7 +16,7 @@ use crate::dto::template::{CreateTemplateRequest, TemplateStatusRequest, Templat
 use crate::entity::template::{CompanyNumbering, ContractTemplate, text};
 use crate::entity::template_docx;
 use crate::error::Result;
-use crate::ports::{ContractAuditPort, SigningCompanyPort};
+use crate::ports::SigningCompanyPort;
 use crate::repository::templates::ContractTemplateExt;
 
 mod application;
@@ -28,7 +30,7 @@ static DOCX_WORKERS: Semaphore = Semaphore::const_new(2);
 #[derive(Clone)]
 pub struct ContractTemplateService {
     db: Database,
-    audit: Arc<dyn ContractAuditPort>,
+
     companies: Arc<dyn SigningCompanyPort>,
     authorization: Arc<AuthorizationService>,
 }
@@ -36,15 +38,14 @@ pub struct ContractTemplateService {
 impl ContractTemplateService {
     /// 装配模板服务。
     /// 服务实例。
-    /// `db` 为合同领域数据库；`audit` 为审计写入 Port。
     /// `companies` 为公司主体事实 Port。
     pub fn new(
         db: Database,
-        audit: Arc<dyn ContractAuditPort>,
+
         companies: Arc<dyn SigningCompanyPort>,
         authorization: Arc<AuthorizationService>,
     ) -> Self {
-        Self { db, audit, companies, authorization }
+        Self { db, companies, authorization }
     }
 
     /// 校验模板字段并生成不可覆盖的存储身份，尚未写入数据库。
@@ -92,7 +93,7 @@ impl ContractTemplateService {
     pub async fn create(&self, template: ContractTemplate, actor: &AuditActor) -> Result<TemplateView> {
         let actor = actor.clone();
         let service = self.clone();
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "contract_template.create",
             "contract_template",
@@ -111,7 +112,7 @@ impl ContractTemplateService {
 
                     service.bind_group(&template, executor).await?;
                     service.db.contract_templates().create(&template, executor).await?;
-                    service.audit.persist(&audit, executor).await?;
+                    persist_prepared(&service.db, &audit, executor).await?;
                     Ok(template.into())
                 })
             })
@@ -151,7 +152,7 @@ impl ContractTemplateService {
         let actor = actor.clone();
         let service = self.clone();
         let id = id.to_string();
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "contract_template.status",
             "contract_template",
@@ -174,7 +175,7 @@ impl ContractTemplateService {
 
                     template.enabled = request.enabled;
                     service.db.contract_templates().update(&mut template, executor).await?;
-                    service.audit.persist(&audit, executor).await?;
+                    persist_prepared(&service.db, &audit, executor).await?;
                     Ok(template.into())
                 })
             })

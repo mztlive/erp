@@ -7,6 +7,7 @@ mod error;
 pub mod execution;
 mod identity;
 pub mod indexes;
+mod prepared;
 mod read;
 pub mod repository;
 mod service;
@@ -20,7 +21,8 @@ pub use entity::{
     BusinessEventResult,
 };
 pub use error::{Error, Result};
-pub use identity::identity_audit;
+pub use identity::{identity_audit, shared_rbac_service};
+pub use prepared::PreparedBusinessAudit;
 pub use read::AuditLogReadService;
 pub use repository::{AuditAttemptExt, AuditExt, AuditLogFilter, AuditLogRepository, AuditLogRepositoryExt};
 pub use service::{AuditActorLogs, AuditLogService, attempt_context, prepare_business_log};

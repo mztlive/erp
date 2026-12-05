@@ -21,7 +21,7 @@ use super::write::WorkItemWriteError;
 use crate::entity::work_item::WorkItem;
 use crate::entity::work_item_command::{WorkItemCommandReceipt, WorkItemCommandResult};
 use crate::error::{Error, Result};
-use crate::ports::{PreparedWorkflowAudit, WorkflowAuditOperation, WorkflowAuthorizationPort};
+use crate::ports::{PreparedWorkflowAudit, WorkflowAuditOperation};
 use crate::repository::prelude::*;
 use crate::repository::{WorkItemCommandExt, WorkItemExt};
 
@@ -40,7 +40,7 @@ struct ReassignmentContext {
     purchase_order_audit: Option<PreparedWorkflowAudit>,
 }
 
-impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
+impl WorkItemService {
     // 在同一事务内重验管理人、目标责任人及全部业务事实后执行转交与审计。
     // 事务内必须通过统一授权入口重验管理人和目标责任人，再提交任务与审计。
     //
@@ -289,8 +289,8 @@ struct AssignmentPolicyCheck<'a> {
 // 身份变化、授权不足或候选人非法时返回错误。
 //
 // `service`：保留已装配事实与授权 Port 的任务服务；`executor`：事务执行器。
-async fn ensure_assignment_policy<A: WorkflowAuthorizationPort>(
-    service: &WorkItemService<A>,
+async fn ensure_assignment_policy(
+    service: &WorkItemService,
     check: AssignmentPolicyCheck<'_>,
     executor: &mut dyn Executor,
 ) -> Result<()> {
@@ -327,8 +327,8 @@ struct ReassignPurchaseOrderFulfillmentInput<'a> {
 //
 // `service`：保留生产事实 Port 的任务服务；`input`：选中任务、目标责任人与授权快照。
 // `executor`：当前事务执行器。
-async fn reassign_purchase_order_fulfillment_responsibility<A: WorkflowAuthorizationPort>(
-    service: &WorkItemService<A>,
+async fn reassign_purchase_order_fulfillment_responsibility(
+    service: &WorkItemService,
     input: ReassignPurchaseOrderFulfillmentInput<'_>,
     executor: &mut dyn Executor,
 ) -> Result<WorkItem> {

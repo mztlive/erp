@@ -1,6 +1,8 @@
 //! 已选供应商商品的后续规格加入现有公司 SPU，沿用原规格实体规则。
 
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::common::time::BusinessDate;
 use erp_core::ids::{ProductId, SkuId};
 use erp_permissions::catalog as catalog_permissions;
@@ -77,8 +79,9 @@ impl CatalogService {
         self.db.catalog().create_sku_with_revision(&sku, &revision, &[], executor).await?;
         product.stable.updated_by = actor.id().into();
         self.db.products().update(&mut product, executor).await?;
-        let audit = self.audit.resource_log(actor.clone(), "product.update", "product", product.base.id)?;
-        self.audit.persist(&audit, executor).await?;
+        let audit =
+            PreparedBusinessAudit::resource(actor.clone(), "product.update", "product", product.base.id)?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(sku)
     }
 }

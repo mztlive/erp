@@ -98,7 +98,7 @@ async fn replay_from_store(
     }
     let receipt = match identity.classify(receipt.as_ref()) {
         ReceiptBranch::Fresh => return Ok(None),
-        ReceiptBranch::PayloadConflict => return Err(payload_conflict_error().into()),
+        ReceiptBranch::PayloadConflict => return Err(payload_conflict_error()),
         ReceiptBranch::SamePayload(receipt) => receipt,
     };
 

@@ -12,14 +12,14 @@ use std::time::Duration;
 
 use axum::Router;
 use background_runtime::BackgroundRunner;
-use erp_app::wiring::sales::sales_services;
-use erp_app::wiring::{Application, scoped_catalog_service};
+use erp_app::Application;
 use erp_import_wiring::{
     brand_import_process, customer_import_process, product_import_process, supplier_import_process,
 };
 use erp_order_to_cash::background::SalesSelectionTaskAdapter;
 use erp_order_to_cash::sales_selection::SalesSelectionProcess;
-use erp_runtime::Result;
+use erp_order_to_cash::wiring::sales_services;
+use erp_runtime::{ProcessServices, Result};
 use erp_supplier_catalog::background::{
     DeliveryCoverageRefreshAdapter, SellableProjectionRefreshAdapter, SupplierCatalogAdoptionTaskAdapter,
     SupplierCatalogTaskAdapter,
@@ -28,6 +28,8 @@ use erp_supplier_catalog::delivery_coverage_refresh::DeliveryCoverageRefreshProc
 use erp_supplier_catalog::sellable_projection_refresh::SellableProjectionRefresher;
 use erp_supplier_catalog::source_media::SourceMediaWorker;
 use erp_supplier_catalog::supplier_connection_execution::CatalogTaskControl;
+use erp_supplier_catalog::wiring::{CatalogServices, catalog_services};
+use erp_supplier_wiring::SupplierServices;
 pub use server::run;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -50,20 +52,29 @@ impl Workers {
     // 先完成所有可失败装配，再启动任何循环。
     // 进程唯一的常驻执行器集合。
     // 依赖装配或旧调度回执恢复失败时拒绝启动。
-    pub(crate) async fn start(state: Application) -> Result<Self> {
+    pub(crate) async fn start(state: Application, services: ProcessServices) -> Result<Self> {
+        let ProcessServices { suppliers, resource_grants, approval_outbox, .. } = services;
         let config = state.config_snapshot().xxl_job.ok_or(crate::errors::SCHEDULER_CONFIGURATION_MISSING)?;
         let catalog = CatalogTaskControl::default();
-        let source_media = state.supplier_source_media_preparer()?;
-        let runner = build_runner(&state)?;
-        let execution = state.supplier_connection_execution_process().with_source_media(source_media.clone());
+        let supplier_services = suppliers.services(&state);
+        let source_media = supplier_services.supplier_source_media_preparer()?;
+        let work_items = erp_approval_runtime::workflow::work_item_service(
+            state.db(),
+            state.rbac(),
+            state.authorization(),
+        );
+        let catalog_ports = catalog_services(state.db(), state.authorization(), Arc::new(work_items));
+        let runner = build_runner(&state, &supplier_services, catalog_ports.clone())?;
+        let execution =
+            supplier_services.supplier_connection_execution_process().with_source_media(source_media.clone());
         let catalog_adapter = Arc::new(SupplierCatalogTaskAdapter::new(
             state.db(),
             execution,
-            state.supplier_api_governance_process(),
+            supplier_services.supplier_api_governance_process(catalog_ports),
             catalog.clone(),
         ));
         let runner = runner.register_shared(catalog_adapter.clone());
-        let xxl = XxlExecutor::new(&state, config, catalog_adapter).await?;
+        let xxl = XxlExecutor::new(&state, &supplier_services, config, catalog_adapter).await?;
         tracing::info!("Worker 定时入口统一由 XXL-JOB 驱动");
         let (stop, receive) = watch::channel(false);
         let mut tasks = xxl.spawn(receive.clone());
@@ -71,7 +82,7 @@ impl Workers {
             let media = SourceMediaWorker::new(
                 state.db(),
                 preparer,
-                scoped_catalog_service(state.db(), state.authorization()),
+                erp_catalog::CatalogService::scoped(state.db(), state.authorization()),
             );
             let receive = receive.clone();
             tasks.push(tokio::spawn(async move {
@@ -82,8 +93,8 @@ impl Workers {
         tasks.push(tokio::spawn(async move {
             runner.run(runner_stop).await;
         }));
-        tasks.push(tokio::spawn(resource_grants::run(state.clone(), receive.clone())));
-        let health = Arc::new(state.supplier_connection_execution_process());
+        tasks.push(tokio::spawn(resource_grants::run(resource_grants, receive.clone())));
+        let health = Arc::new(supplier_services.supplier_connection_execution_process());
         tasks.push(tokio::spawn(background_runtime::periodic(
             receive.clone(),
             Duration::from_secs(2),
@@ -97,8 +108,8 @@ impl Workers {
             },
         )));
         tasks.push(tokio::spawn(data_transfer::run(state.clone(), receive)));
-        let orders = supplier_orders::spawn(state.clone());
-        let outbox = ApprovalOutboxWorker::start(state.approval_outbox_port());
+        let orders = supplier_orders::spawn(state.clone(), suppliers);
+        let outbox = ApprovalOutboxWorker::start(approval_outbox);
         Ok(Self { stop, tasks, catalog, orders, outbox, xxl })
     }
 
@@ -136,7 +147,11 @@ impl Workers {
 }
 
 // Worker 启动时按既有认领顺序注册导入、供应商目录采纳、选品及投影刷新适配器；目录流程装配失败时不启动消费循环。
-fn build_runner(state: &Application) -> Result<BackgroundRunner> {
+fn build_runner(
+    state: &Application,
+    supplier_services: &SupplierServices<'_>,
+    catalog: Arc<CatalogServices>,
+) -> Result<BackgroundRunner> {
     Ok(BackgroundRunner::new(Duration::from_secs(2))
         .register(product_import_process(state))
         .register(supplier_import_process(state))
@@ -144,7 +159,7 @@ fn build_runner(state: &Application) -> Result<BackgroundRunner> {
         .register(customer_import_process(state))
         .register(SupplierCatalogAdoptionTaskAdapter::new(
             state.db(),
-            state.supplier_catalog_adoption_process()?,
+            supplier_services.supplier_catalog_adoption_process(catalog)?,
         ))
         .register(SalesSelectionTaskAdapter::new(SalesSelectionProcess::new(
             state.db(),

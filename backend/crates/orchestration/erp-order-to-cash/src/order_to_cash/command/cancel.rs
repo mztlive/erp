@@ -70,7 +70,7 @@ impl SalesOrderCommandProcess {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         let ports = sales_approval_ports(order.business_type)?;
-        let binding = find_approval_binding(&self.db, id, executor).await.map_err(Error::from)?;
+        let binding = find_approval_binding(&self.db, id, executor).await?;
         let binding = require_frozen_binding(binding.as_ref())?.clone();
         let subject = subject_ref_for_sales_business(order.business_type, id)
             .map_err(|error| Error::ValidationError(error.to_string()))?;

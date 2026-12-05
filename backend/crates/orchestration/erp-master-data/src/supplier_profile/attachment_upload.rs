@@ -53,11 +53,7 @@ impl SupplierProfileProcess {
         permission: &Permission,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        self.authorization
-            .rbac
-            .require(actor, permission, AccessTarget::Operation, executor)
-            .await
-            .map_err(Into::into)
+        self.authorization.rbac.require(actor, permission, AccessTarget::Operation, executor).await
     }
 }
 

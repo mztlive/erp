@@ -7,6 +7,7 @@ mod facts;
 mod store;
 mod warehouse;
 
+use crate::errors::SupplierOrderErrorMessage;
 use erp_core::common::time::Instant;
 use erp_supply::api_order::{ApiOrderExecution, ReceiptActionState, receipts_due};
 use erp_supply::ports::connector::common::Lookup;

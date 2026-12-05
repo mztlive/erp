@@ -31,3 +31,54 @@ pub(crate) fn stock_adjustment_submission_snapshot_missing() -> Error {
 pub(crate) fn stock_adjustment_task_progress_mismatch() -> Error {
     Error::ConflictError("库存调整单的审批进度与当前待办不一致，请从待办列表重新打开".into())
 }
+
+pub(crate) fn inventory_not_found() -> erp_inventory::Error {
+    erp_inventory::Error::NotFound("库存余额不存在".into())
+}
+
+pub(crate) fn inventory_read_permission_forbidden() -> erp_inventory::Error {
+    erp_inventory::Error::Forbidden("当前账号无库存读取权限".into())
+}
+
+pub(crate) fn inventory_read_forbidden() -> erp_inventory::Error {
+    erp_inventory::Error::Forbidden("当前账号无库存流水读取权限".into())
+}
+
+pub(crate) fn stock_reservation_list_inventory_read_forbidden() -> erp_inventory::Error {
+    erp_inventory::Error::Forbidden("当前账号无库存预占读取权限".into())
+}
+
+pub(crate) fn search_stock_adjustments_inventory_read_forbidden() -> erp_inventory::Error {
+    erp_inventory::Error::Forbidden("当前账号无库存调整读取权限".into())
+}
+
+#[cfg(test)]
+pub(crate) fn inventory_staff_failed() -> erp_inventory::Error {
+    erp_inventory::Error::Internal("库存调整人员事实端口未接线".into())
+}
+
+pub(crate) fn matching_sku_ids_product_failed() -> erp_inventory::Error {
+    erp_inventory::Error::Internal("商品搜索端口未接线".into())
+}
+
+#[cfg(test)]
+pub(crate) fn product_failed() -> erp_inventory::Error {
+    erp_inventory::Error::Internal("商品事实端口未接线".into())
+}
+
+#[cfg(test)]
+pub(crate) fn fulfillment_failed() -> erp_inventory::Error {
+    erp_inventory::Error::Internal("履约入库事实端口未接线".into())
+}
+
+#[cfg(test)]
+pub(crate) fn warehouse_failed() -> erp_inventory::Error {
+    erp_inventory::Error::Internal("仓库事实端口未接线".into())
+}
+
+pub(crate) fn adjustment_people_limit_exceeded() -> erp_inventory::Error {
+    erp_inventory::Error::ValidationError(format!(
+        "库存范围超过 {} 个对象，请缩小人员筛选",
+        crate::inventory_center::people_facts::AdjustmentPeopleFact::MAX_CANDIDATES,
+    ))
+}

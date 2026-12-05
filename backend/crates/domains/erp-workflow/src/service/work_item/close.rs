@@ -18,7 +18,7 @@ use crate::entity::work_item_command::{WorkItemCommandReceipt, WorkItemCommandRe
 #[cfg(test)]
 use crate::error::Error;
 use crate::error::Result;
-use crate::ports::{PreparedWorkflowAudit, W29CloseFact, WorkflowAuditOperation, WorkflowAuthorizationPort};
+use crate::ports::{PreparedWorkflowAudit, W29CloseFact, WorkflowAuditOperation};
 use crate::repository::{WorkItemCommandExt, WorkItemExt};
 
 /// 服务端规范化的关闭命令；不保存事务外的任务或授权快照。
@@ -31,7 +31,7 @@ struct CloseCommand {
     audit: PreparedWorkflowAudit,
 }
 
-impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
+impl WorkItemService {
     /// 在同一事务授权并关闭重复、误派或已有有效替代任务。
     /// 成功或同载荷回放返回已应用结果；版本变化返回冲突结果。
     ///

@@ -246,7 +246,7 @@ async fn prepare_created_order_start(
     executor: &mut dyn Executor,
 ) -> Result<erp_workflow::service::approval::execution::PreparedExecution> {
     let organization_id = purchase_order_responsible_org_id(order)?;
-    let binding = find_approval_binding(db, &order.base.id, executor).await.map_err(crate::Error::from)?;
+    let binding = find_approval_binding(db, &order.base.id, executor).await?;
     let binding = require_frozen_binding(binding.as_ref())?.clone();
     let graph = load_bound_definition_graph_with_executor(db, &binding, executor).await?;
     let graph = resolve_approvers(db, identity, graph, actor.id(), executor).await?;
@@ -263,7 +263,7 @@ async fn prepare_created_order_start(
         receipt: None,
         now,
     })?;
-    prepare_start(start_input).map_err(Error::from)
+    prepare_start(start_input)
 }
 
 /// 冻结创建单启动持久化入参。
@@ -347,10 +347,10 @@ pub(super) fn create_submit_audit(
         order.base.id.clone(),
         None,
     )?;
-    Ok(audit
+    audit
         .with_command_id(Some(command_id.to_string()))?
         .with_resource_number(Some(order.purchase_no.clone()))?
-        .with_event_sequence(sequence.submitted())?)
+        .with_event_sequence(sequence.submitted())
 }
 
 // 回读提交后的采购单正式号与版本。

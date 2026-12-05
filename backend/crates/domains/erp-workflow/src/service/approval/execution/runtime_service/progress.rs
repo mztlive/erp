@@ -9,10 +9,9 @@ use persistence_core::{Executor, Transactional};
 use super::{ApprovalRuntimeService, hidden_not_found};
 use crate::entity::approval_progress::ViewedApprovalProgress;
 use crate::error::Result;
-use crate::ports::WorkflowAuthorizationPort;
 use crate::repository::BpmExt;
 
-impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
+impl ApprovalRuntimeService {
     /// 查询当前有效账号发起的未读审批数量。
     /// 按审批实例去重后的未读数量。
     ///

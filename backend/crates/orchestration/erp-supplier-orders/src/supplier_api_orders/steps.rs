@@ -1,3 +1,4 @@
+use crate::errors::SupplierOrderErrorMessage;
 use std::sync::Arc;
 
 use erp_core::common::time::Instant;
@@ -317,7 +318,7 @@ impl SupplierApiOrderProcess {
             if tree.root_order_no != snapshot.reference.external_order_no {
                 discovery_blocker = Some("供应商订单关系与原根单不一致，继续调查原订单".to_owned());
             } else if let Err(error) = execution.apply_observed_tree(tree, &request.lines) {
-                discovery_blocker = Some(Error::from(error).supplier_order_message());
+                discovery_blocker = Some(error.supplier_order_message());
             }
         }
 

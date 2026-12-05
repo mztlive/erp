@@ -1,5 +1,7 @@
 use std::collections::HashSet;
 
+use erp_support::FileAssetExt;
+use erp_support::repository::prelude::FileAssetRepositoryExt;
 use id_generator::next_id;
 use persistence_core::Executor;
 
@@ -57,7 +59,7 @@ impl CatalogService {
             .filter(|asset_id| !pending_assets.contains_id(asset_id))
             .cloned()
             .collect::<Vec<_>>();
-        if !self.file_assets.missing_ids(&asset_ids, executor).await?.is_empty() {
+        if !self.db.file_assets().missing_file_asset_ids(&asset_ids, executor).await?.is_empty() {
             return Err(
                 crate::error::messages::catalog::ensure_product_dictionaries_product_specification_not_found(
                 ),
@@ -105,7 +107,7 @@ impl CatalogService {
             .filter(|asset_id| !pending_assets.contains_id(asset_id))
             .cloned()
             .collect::<Vec<_>>();
-        if !self.file_assets.missing_ids(&asset_ids, executor).await?.is_empty() {
+        if !self.db.file_assets().missing_file_asset_ids(&asset_ids, executor).await?.is_empty() {
             return Err(crate::error::messages::catalog::file_not_found());
         }
 

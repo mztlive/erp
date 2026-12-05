@@ -29,7 +29,7 @@ pub async fn party_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<PartyListParams>,
 ) -> Result<PageView<PartyView>> {
-    let page = state.application().party_service().party_list(&actor, &params).await?;
+    let page = party_service(&state).party_list(&actor, &params).await?;
     Ok(ApiResponse::ok_with_data(page))
 }
 
@@ -40,7 +40,7 @@ pub async fn party_create(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<CreatePartyRequest>,
 ) -> Result<PartyView> {
-    let view = state.application().party_service().create_party(req, &actor).await?;
+    let view = party_service(&state).create_party(req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -51,7 +51,7 @@ pub async fn party_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<PartyDetailView> {
-    let view = state.application().party_service().party_detail(&actor, &id).await?;
+    let view = party_service(&state).party_detail(&actor, &id).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -64,7 +64,7 @@ pub async fn party_update(
     Path(id): Path<String>,
     Json(req): Json<UpdatePartyRequest>,
 ) -> Result<PartyView> {
-    let view = state.application().party_service().update_party(&id, req, &actor).await?;
+    let view = party_service(&state).update_party(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -74,7 +74,7 @@ pub async fn party_delete(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<()> {
-    delete_party(state.application().db(), state.application().party_service(), id, actor).await?;
+    delete_party(state.application().db(), party_service(&state), id, actor).await?;
     Ok(ApiResponse::ok())
 }
 
@@ -85,7 +85,7 @@ pub async fn party_revision_list(
     Path(id): Path<String>,
     Query(params): Query<PartyRevisionListParams>,
 ) -> Result<PageView<PartyRevisionView>> {
-    let page = state.application().party_service().party_revision_list(&actor, &id, &params).await?;
+    let page = party_service(&state).party_revision_list(&actor, &id, &params).await?;
     Ok(ApiResponse::ok_with_data(page))
 }
 
@@ -96,7 +96,7 @@ pub async fn party_contact_list(
     Path(id): Path<String>,
     Query(params): Query<PartyContactListParams>,
 ) -> Result<PageView<PartyContactView>> {
-    let page = state.application().party_contact_service().party_contact_list(&actor, &id, &params).await?;
+    let page = party_contact_service(&state).party_contact_list(&actor, &id, &params).await?;
     Ok(ApiResponse::ok_with_data(page))
 }
 
@@ -108,7 +108,7 @@ pub async fn party_contact_create(
     Path(id): Path<String>,
     Json(req): Json<CreatePartyContactRequest>,
 ) -> Result<PartyContactView> {
-    let view = state.application().party_contact_service().create_party_contact(&id, req, &actor).await?;
+    let view = party_contact_service(&state).create_party_contact(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -121,7 +121,7 @@ pub async fn party_contact_update(
     Path(id): Path<String>,
     Json(req): Json<UpdatePartyContactRequest>,
 ) -> Result<PartyContactView> {
-    let view = state.application().party_contact_service().update_party_contact(&id, req, &actor).await?;
+    let view = party_contact_service(&state).update_party_contact(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -132,7 +132,7 @@ pub async fn party_address_list(
     Path(id): Path<String>,
     Query(params): Query<PartyAddressListParams>,
 ) -> Result<PageView<PartyAddressView>> {
-    let page = state.application().party_address_service().party_address_list(&actor, &id, &params).await?;
+    let page = party_address_service(&state).party_address_list(&actor, &id, &params).await?;
     Ok(ApiResponse::ok_with_data(page))
 }
 
@@ -144,7 +144,7 @@ pub async fn party_address_create(
     Path(id): Path<String>,
     Json(req): Json<CreatePartyAddressRequest>,
 ) -> Result<PartyAddressView> {
-    let view = state.application().party_address_service().create_party_address(&id, req, &actor).await?;
+    let view = party_address_service(&state).create_party_address(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -157,7 +157,7 @@ pub async fn party_address_update(
     Path(id): Path<String>,
     Json(req): Json<UpdatePartyAddressRequest>,
 ) -> Result<PartyAddressView> {
-    let view = state.application().party_address_service().update_party_address(&id, req, &actor).await?;
+    let view = party_address_service(&state).update_party_address(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -168,8 +168,7 @@ pub async fn party_tax_profile_list(
     Path(id): Path<String>,
     Query(params): Query<PartyTaxProfileListParams>,
 ) -> Result<PageView<PartyTaxProfileView>> {
-    let page =
-        state.application().party_tax_profile_service().party_tax_profile_list(&actor, &id, &params).await?;
+    let page = party_tax_profile_service(&state).party_tax_profile_list(&actor, &id, &params).await?;
     Ok(ApiResponse::ok_with_data(page))
 }
 
@@ -181,8 +180,7 @@ pub async fn party_tax_profile_create(
     Path(id): Path<String>,
     Json(req): Json<CreatePartyTaxProfileRequest>,
 ) -> Result<PartyTaxProfileView> {
-    let view =
-        state.application().party_tax_profile_service().create_party_tax_profile(&id, req, &actor).await?;
+    let view = party_tax_profile_service(&state).create_party_tax_profile(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -195,8 +193,7 @@ pub async fn party_tax_profile_update(
     Path(id): Path<String>,
     Json(req): Json<UpdatePartyTaxProfileRequest>,
 ) -> Result<PartyTaxProfileView> {
-    let view =
-        state.application().party_tax_profile_service().update_party_tax_profile(&id, req, &actor).await?;
+    let view = party_tax_profile_service(&state).update_party_tax_profile(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -207,11 +204,7 @@ pub async fn party_bank_account_list(
     Path(id): Path<String>,
     Query(params): Query<PartyBankAccountListParams>,
 ) -> Result<PageView<PartyBankAccountView>> {
-    let page = state
-        .application()
-        .party_bank_account_service()
-        .party_bank_account_list(&actor, &id, &params)
-        .await?;
+    let page = party_bank_account_service(&state).party_bank_account_list(&actor, &id, &params).await?;
     Ok(ApiResponse::ok_with_data(page))
 }
 
@@ -223,8 +216,7 @@ pub async fn party_bank_account_create(
     Path(id): Path<String>,
     Json(req): Json<CreatePartyBankAccountRequest>,
 ) -> Result<PartyBankAccountView> {
-    let view =
-        state.application().party_bank_account_service().create_party_bank_account(&id, req, &actor).await?;
+    let view = party_bank_account_service(&state).create_party_bank_account(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -237,9 +229,37 @@ pub async fn party_bank_account_update(
     Path(id): Path<String>,
     Json(req): Json<UpdatePartyBankAccountRequest>,
 ) -> Result<PartyBankAccountView> {
-    let view =
-        state.application().party_bank_account_service().update_party_bank_account(&id, req, &actor).await?;
+    let view = party_bank_account_service(&state).update_party_bank_account(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
 pub mod directory;
+
+fn party_service(state: &HttpState) -> erp_party::PartyService {
+    let app = state.application();
+    erp_master_data::party_wiring::party_service(app.db(), app.authorization())
+}
+
+fn party_contact_service(state: &HttpState) -> erp_party::PartyContactService {
+    let app = state.application();
+    erp_master_data::party_wiring::party_contact_service(app.db(), app.sensitive_data(), app.authorization())
+}
+
+fn party_address_service(state: &HttpState) -> erp_party::PartyAddressService {
+    let app = state.application();
+    erp_master_data::party_wiring::party_address_service(app.db(), app.sensitive_data(), app.authorization())
+}
+
+fn party_bank_account_service(state: &HttpState) -> erp_party::PartyBankAccountService {
+    let app = state.application();
+    erp_master_data::party_wiring::party_bank_account_service(
+        app.db(),
+        app.sensitive_data(),
+        app.authorization(),
+    )
+}
+
+fn party_tax_profile_service(state: &HttpState) -> erp_party::PartyTaxProfileService {
+    let app = state.application();
+    erp_master_data::party_wiring::party_tax_profile_service(app.db(), app.authorization())
+}

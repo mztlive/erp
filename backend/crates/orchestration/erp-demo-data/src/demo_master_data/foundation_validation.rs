@@ -5,7 +5,6 @@ use application_core::AuditActor;
 use erp_core::AccountKind;
 use erp_identity::PermissionSet;
 use erp_permissions::Permission;
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use erp_workflow::service::approval::business_adapter::ensure_separation_of_duties;
 use erp_workflow::service::approval::policy::{
     ALL_DOCUMENT_TYPES, ApprovalRequirement, policy_of, require_process_required,
@@ -119,7 +118,7 @@ impl FoundationFile {
     }
 }
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     // 逐项核验已准备账号的启用角色是否授予演示动作；缺权限时指出账号和动作，不覆盖人工撤权，身份或策略读取失败立即停止。
     pub(super) async fn validate_demo_permissions(&self, accounts: &PreparedAccounts) -> Result<()> {
         let service = &self.authorization;

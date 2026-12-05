@@ -118,6 +118,6 @@ impl PurchaseAccess {
         entry: &Permission,
         executor: &mut dyn Executor,
     ) -> Result<(PurchaseResolvedScope, PurchaseReadScope)> {
-        self.inner.resolve(actor, entry, executor).await.map_err(crate::Error::from)
+        self.inner.resolve(actor, entry, executor).await
     }
 }

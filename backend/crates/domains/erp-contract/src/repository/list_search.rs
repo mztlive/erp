@@ -22,12 +22,12 @@ pub struct ContractCustomer {
 }
 
 impl ContractRow {
-    // 由行投影与已装配事实确定性组装列表视图（纯规则，无 I/O）。
-    // 同一客户事实供接口显示与搜索使用，防止搜索命中后展示另一套名称。
-    // `self` 为合同列表投影行；`current_revision` 为当前修订摘要。
-    // `customer` 为客户编号与当前主负责人。
-    // `owner_user_id` 只来自合同独立负责销售。
-    pub(crate) fn into_view(
+    /// 由行投影与已装配事实确定性组装列表视图（纯规则，无 I/O）。
+    /// 同一客户事实供接口显示与搜索使用，防止搜索命中后展示另一套名称。
+    /// `self` 为合同列表投影行；`current_revision` 为当前修订摘要。
+    /// `customer` 为客户编号与当前主负责人。
+    /// `owner_user_id` 只来自合同独立负责销售。
+    pub fn into_view(
         self,
         current_revision: Option<ContractRevisionView>,
         customer: Option<&ContractCustomer>,

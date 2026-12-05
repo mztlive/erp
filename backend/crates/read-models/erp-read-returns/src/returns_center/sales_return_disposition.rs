@@ -169,7 +169,7 @@ async fn allows(
     match authorization.require(actor, permission, target, executor).await {
         Ok(()) => Ok(true),
         Err(erp_identity::Error::Forbidden(_) | erp_identity::Error::NotFound(_)) => Ok(false),
-        Err(error) => Err(error.into()),
+        Err(error) => Err(error),
     }
 }
 

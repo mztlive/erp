@@ -10,7 +10,7 @@ use erp_identity::service::resource_access::{
     GrantEventService, GrantQueueHealth, GrantRecompute, ResourceGrantService,
 };
 use erp_identity::{AuthorizationService, Error, Result};
-use erp_workflow::ports::invoice_grants::InvoiceGrantFinance;
+use erp_runtime_ports::invoice_grants::InvoiceGrantFinance;
 use mongodb::Database;
 use persistence_core::Transactional;
 

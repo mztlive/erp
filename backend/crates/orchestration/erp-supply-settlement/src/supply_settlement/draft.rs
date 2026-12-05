@@ -10,7 +10,6 @@ use erp_supply::entity::supplier_settlement::SupplierSettlementStatement;
 use erp_supply::service::supplier_fulfillment::receipt::stable_digest;
 use erp_supply::service::supplier_settlement::draft::{PreparedStatement, StatementPreparation};
 use erp_supply::service::supplier_settlement::{SettlementAction, SupplierSettlementService};
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
@@ -18,10 +17,12 @@ use super::{
     CreateSettlementStatementRequest, RefreshSettlementStatementRequest, SettlementDraftAction,
     SettlementDraftCommandResult, SupplierSettlementProcess, command_audit_id, digest_parts,
 };
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::errors::messages::supply_settlement::DRAFT_REFRESH_COMMAND_CONFLICT;
-use crate::{Error, Result};
 
-impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
+impl SupplierSettlementProcess {
     /// 从服务端最新的不可变来源批次试算并创建供应商结算草稿，客户端不提供逐行金额。
     /// 草稿、明细、差异和审计同事务保存，并返回明细和差异计数。
     ///
@@ -104,7 +105,7 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
         executor: &mut dyn Executor,
     ) -> Result<StatementPreparation> {
         let org = self.domain().access().require_create(actor, actor.id(), executor).await?;
-        Ok(self.domain().prepare_statement(req, actor.id(), &org, executor).await?)
+        self.domain().prepare_statement(req, actor.id(), &org, executor).await
     }
 
     /// 为未提交复核的草稿按同一供应商、期间和冻结策略拉取最新来源，先核对路径、单据版本及旧来源摘要。
@@ -217,8 +218,7 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
             SupplyCommandResult::Refresh(receipt.clone()),
             executor,
         )
-        .await
-        .map_err(Error::from)?;
+        .await?;
         persist_log(&self.db, &audit, executor).await?;
         Ok(refresh_result(statement, receipt, "REFRESHED", "已按最新结算来源资料更新试算"))
     }
@@ -322,7 +322,7 @@ fn refresh_audit(
     statement: &SupplierSettlementStatement,
     actor: &AuditActor,
 ) -> Result<AuditLog> {
-    Ok(actor
+    actor
         .clone()
         .resource_log_with_id(
             audit_id.clone(),
@@ -332,7 +332,7 @@ fn refresh_audit(
             Some("结算来源资料刷新结果已登记".to_string()),
         )?
         .with_command_id(Some(audit_id))?
-        .with_resource_number(Some(statement.statement_no.clone()))?)
+        .with_resource_number(Some(statement.statement_no.clone()))
 }
 
 fn refresh_result(

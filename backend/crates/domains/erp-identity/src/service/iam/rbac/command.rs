@@ -228,7 +228,7 @@ impl RbacService {
         if actor.account() != "admin" {
             return Err(crate::error::messages::iam::data_forbidden());
         }
-        let permission = Permission::parse("*:*")?;
+        let permission = Permission::parse("*:*").map_err(erp_core::Error::from)?;
         let snapshot = self
             .role_permission_snapshot(actor.kind(), actor.id(), std::slice::from_ref(&permission))
             .await?;
@@ -250,7 +250,7 @@ impl RbacService {
 
 /// 启动或初始化超级管理员时，按固定 ID `role-root` 创建或修复角色及 `*:*` 策略，返回生效角色。
 pub async fn ensure_root_role(rbac: &SharedRbacService) -> Result<Role> {
-    let root_permission = Permission::parse("*:*")?;
+    let root_permission = Permission::parse("*:*").map_err(erp_core::Error::from)?;
     let mut attempts = 0;
     loop {
         attempts += 1;

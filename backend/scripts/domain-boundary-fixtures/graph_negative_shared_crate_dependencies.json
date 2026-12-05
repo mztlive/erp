@@ -1,0 +1,41 @@
+{
+  "packages": [
+    {
+      "name": "erp-app",
+      "deps": [
+        { "name": "erp-read-inventory", "kind": "normal" },
+        { "name": "erp-party", "kind": "normal" },
+        { "name": "erp-workflow", "kind": "build", "rename": "workflow" },
+        { "name": "erp-order-to-cash", "kind": "build" },
+        { "name": "erp-connector-jd-vop", "kind": "dev", "rename": "supplier_api" }
+      ]
+    },
+    {
+      "name": "erp-http-core",
+      "deps": [
+        { "name": "erp-sales", "kind": "normal" },
+        { "name": "erp-order-to-cash", "kind": "build" },
+        { "name": "erp-read-inventory", "kind": "dev" }
+      ]
+    },
+    {
+      "name": "erp-approval-runtime",
+      "deps": [{ "name": "erp-supplier-catalog", "kind": "normal" }]
+    },
+    {
+      "name": "erp-supplier-wiring",
+      "deps": [
+        { "name": "erp-approval-runtime", "kind": "normal" },
+        { "name": "erp-finance-posting", "kind": "normal" },
+        { "name": "erp-fulfillment-execution", "kind": "normal" },
+        { "name": "erp-read-supplier", "kind": "build", "rename": "supplier_view" }
+      ]
+    },
+    { "name": "erp-read-inventory", "deps": [] },
+    { "name": "erp-order-to-cash", "deps": [] },
+    { "name": "erp-connector-jd-vop", "deps": [] },
+    { "name": "erp-sales", "deps": [] },
+    { "name": "erp-party", "deps": [] },
+    { "name": "erp-workflow", "deps": [] }
+  ]
+}

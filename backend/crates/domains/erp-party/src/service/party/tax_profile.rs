@@ -7,6 +7,8 @@
 use std::sync::Arc;
 
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::field_update::FieldUpdate;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::party;
@@ -26,7 +28,7 @@ use crate::entity::party::{
 #[cfg(test)]
 use crate::error::Error;
 use crate::error::Result;
-use crate::ports::{PartyAuditPort, SupplierRolePort};
+use crate::ports::SupplierRolePort;
 use crate::repository::prelude::*;
 use crate::repository::{PartyExt, PartyTaxProfileFilter};
 
@@ -34,7 +36,7 @@ use crate::repository::{PartyExt, PartyTaxProfileFilter};
 #[derive(Clone)]
 pub struct PartyTaxProfileService {
     db: Database,
-    audit: Arc<dyn PartyAuditPort>,
+
     supplier_roles: Arc<dyn SupplierRolePort>,
     authorization: Arc<AuthorizationService>,
 }
@@ -43,15 +45,14 @@ impl PartyTaxProfileService {
     /// 装配往来主体的税务资料服务，供列表和写入入口共用授权、供应商档案边界及审计。
     ///
     /// # 参数
-    /// * `audit` - 审计写入端口
     /// * `supplier_roles` - 供应商角色事实端口
     pub fn new(
         db: Database,
-        audit: Arc<dyn PartyAuditPort>,
+
         supplier_roles: Arc<dyn SupplierRolePort>,
         authorization: Arc<AuthorizationService>,
     ) -> Self {
-        Self { db, audit, supplier_roles, authorization }
+        Self { db, supplier_roles, authorization }
     }
 
     /// 按条件分页读取主体税务资料，用于选择开票资料和维护主体税务档案。
@@ -204,7 +205,7 @@ impl PartyTaxProfileService {
         super::ensure_new_fact_guards(&self.db, self.supplier_roles.as_ref(), party_id, executor).await?;
 
         let profile = self.prepare_record(party_id, req, actor)?;
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "party_tax_profile.create",
             "party_tax_profile",
@@ -215,7 +216,7 @@ impl PartyTaxProfileService {
             self.db.party_tax_profiles().clear_other_default_marks(&profile.party_id, None, executor).await?;
         }
         self.db.party_tax_profiles().create(&profile, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(profile.into())
     }
 
@@ -277,7 +278,7 @@ impl PartyTaxProfileService {
             },
             actor.id(),
         )?;
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "party_tax_profile.update",
             "party_tax_profile",
@@ -291,7 +292,7 @@ impl PartyTaxProfileService {
                 .await?;
         }
         self.db.party_tax_profiles().update(&mut profile, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(profile.into())
     }
 }
@@ -303,19 +304,14 @@ mod authorization_tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
-    use crate::ports::{FailClosedAuditPort, FailClosedSupplierRolePort};
+    use crate::ports::FailClosedSupplierRolePort;
 
     async fn service() -> PartyTaxProfileService {
         let db = mongodb::Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1")
             .await
             .unwrap()
             .database("party_tax_profile_authorization");
-        PartyTaxProfileService::new(
-            db,
-            Arc::new(FailClosedAuditPort),
-            Arc::new(FailClosedSupplierRolePort),
-            unavailable_authorization(),
-        )
+        PartyTaxProfileService::new(db, Arc::new(FailClosedSupplierRolePort), unavailable_authorization())
     }
 
     #[tokio::test]

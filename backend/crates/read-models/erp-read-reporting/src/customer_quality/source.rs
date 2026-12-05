@@ -21,7 +21,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 use rust_decimal::Decimal;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 单次分析装载的订单上限；与销售域仓储的有界查询共用同一限额。
 pub(super) const QUALITY_ORDER_LIMIT: usize =
@@ -279,7 +279,7 @@ async fn owner_orgs(
     let now = erp_core::common::time::Instant::now();
     let mut result = BTreeMap::new();
     for user in users {
-        let org = state.own_org(&user, now).map_err(Error::from)?.map(str::to_string);
+        let org = state.own_org(&user, now)?.map(str::to_string);
         if let Some(org) = org {
             result.insert(user, org);
         }

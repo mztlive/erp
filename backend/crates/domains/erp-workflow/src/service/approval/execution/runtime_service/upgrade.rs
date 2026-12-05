@@ -33,7 +33,7 @@ pub struct UpgradeBindingCommand {
     pub idempotency_key: String,
 }
 
-impl<A: crate::ports::WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
+impl ApprovalRuntimeService {
     /// 升级未提交单据绑定到当前发布定义。
     /// 返回提交或回放得到的升级结果。
     ///
@@ -97,7 +97,7 @@ impl<A: crate::ports::WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
                         &authorization,
                         &identity_service,
                         &db,
-                        &rbac,
+                        rbac.as_ref(),
                         upgrade.as_ref(),
                         audit.as_ref(),
                         &command,

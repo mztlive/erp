@@ -3,11 +3,11 @@ use application_core::AuditActor;
 use application_core::directory::{DirectoryPage, DirectoryQuery, DirectorySelectedQuery};
 use axum::Extension;
 use axum::extract::State;
-use erp_app::wiring::warehouse_directory;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::Query;
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
+use erp_warehouse::service::directory::WarehouseDirectoryService;
 
 /// 按请求条件查询独立目录。
 /// 目录页。
@@ -17,9 +17,10 @@ pub async fn list(
     Extension(actor): Extension<AuditActor>,
     Query(query): Query<DirectoryQuery>,
 ) -> Result<DirectoryPage> {
-    let page = warehouse_directory(state.application().db(), state.application().authorization())
-        .list(actor, query)
-        .await?;
+    let page =
+        WarehouseDirectoryService::scoped(state.application().db(), state.application().authorization())
+            .list(actor, query)
+            .await?;
     Ok(ApiResponse::ok_with_data(page))
 }
 
@@ -32,8 +33,9 @@ pub async fn selected(
     Extension(actor): Extension<AuditActor>,
     Query(query): Query<DirectorySelectedQuery>,
 ) -> Result<DirectoryPage> {
-    let page = warehouse_directory(state.application().db(), state.application().authorization())
-        .list(actor, query.into())
-        .await?;
+    let page =
+        WarehouseDirectoryService::scoped(state.application().db(), state.application().authorization())
+            .list(actor, query.into())
+            .await?;
     Ok(ApiResponse::ok_with_data(page))
 }

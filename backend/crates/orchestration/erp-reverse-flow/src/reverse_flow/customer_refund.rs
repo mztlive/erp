@@ -373,8 +373,7 @@ async fn persist_created_customer_refund(
         context: BindingRevalidationContext::new(organization_id, actor.id().to_string()),
     };
     let document =
-        new_registered_document(&refund.base.id, DocumentType::CustomerRefund, refund.refund_no.clone())
-            .map_err(crate::Error::from)?;
+        new_registered_document(&refund.base.id, DocumentType::CustomerRefund, refund.refund_no.clone())?;
     let audit =
         actor.clone().resource_log("customer_refund.create", "customer_refund", refund.base.id.clone())?;
 
@@ -465,7 +464,7 @@ async fn apply_customer_refund_posting(
     } else {
         None
     };
-    Ok(erp_finance::service::receivable::customer_refund::persist_refund_offsets_and_reversals(
+    erp_finance::service::receivable::customer_refund::persist_refund_offsets_and_reversals(
         db,
         &erp_finance::service::receivable::customer_refund::CustomerRefundPosting {
             refund_id: refund.base.id.clone(),
@@ -477,7 +476,7 @@ async fn apply_customer_refund_posting(
         actor_id,
         executor,
     )
-    .await?)
+    .await
 }
 
 // 在原读取位置解释财务实体，仅投影退款消费的版本/金额/客户/状态事实。

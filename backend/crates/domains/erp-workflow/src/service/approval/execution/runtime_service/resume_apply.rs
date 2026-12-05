@@ -34,7 +34,7 @@ use crate::ports::WorkflowAuthorizationPort;
 use crate::repository::BpmExt;
 use crate::service::approval::ApprovalResumeCommand;
 
-impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
+impl ApprovalRuntimeService {
     /// 原审批人恢复资格后，对可恢复的受阻执行提交恢复命令。新命令按实例、当前执行、绑定及历史任务的期望版本，在同一事务重验管理者与原审批人。
     ///
     /// 核验通过后依次保存收据、实例、执行、任务、通知 outbox 与审计；同命令回放仍重验当前授权。主体、快照、版本、授权或持久化错误均拒绝。
@@ -182,7 +182,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
 
 // 恢复任务写入、授权重验和最终命令视图沿用同一执行器，不换事务提交部分结果。
 async fn apply_resume(
-    service: &ApprovalRuntimeService<impl WorkflowAuthorizationPort>,
+    service: &ApprovalRuntimeService,
     actor: &AuditActor,
     prepared: &PreparedResume,
     executor: &mut dyn Executor,
@@ -204,7 +204,7 @@ async fn apply_resume(
             &service.authorization,
             &service.db,
             &service.identity,
-            &service.auth,
+            service.auth.as_ref(),
             RevalidateDecisionApproverInput {
                 assignee_id: assignee.as_str(),
                 assignee_name: &prepared.assignee_name,
@@ -237,7 +237,7 @@ async fn revalidate_resume_with_executor(
     authorization: &AuthorizationService,
     db: &Database,
     identity_service: &SharedRbacService,
-    rbac: &impl WorkflowAuthorizationPort,
+    rbac: &dyn WorkflowAuthorizationPort,
     input: RevalidateDecisionApproverInput<'_>,
     executor: &mut dyn Executor,
 ) -> Result<()> {

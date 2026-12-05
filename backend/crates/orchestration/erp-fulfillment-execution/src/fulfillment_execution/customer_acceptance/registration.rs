@@ -110,7 +110,7 @@ async fn persist_unbound_customer_acceptance_document(
     ensure_customer_acceptance_has_no_adapter()?;
     let binding = workflow.bind_document(bind_command, actor, executor).await?;
     apply_customer_acceptance_create_binding(&mut document, binding)?;
-    persist_registered_document(db, &document, executor).await.map_err(crate::Error::from)
+    persist_registered_document(db, &document, executor).await
 }
 
 // 为已授权、已分配编号的客户验收登记 `BusinessDocument` 并调用统一绑定端口。
@@ -130,8 +130,7 @@ pub(super) async fn register_created_customer_acceptance_document(
         &acceptance.base.id,
         DocumentType::CustomerAcceptance,
         acceptance.acceptance_no.clone(),
-    )
-    .map_err(crate::Error::from)?;
+    )?;
     persist_unbound_customer_acceptance_document(db, workflow, document, &bind_command, actor, executor).await
 }
 

@@ -41,6 +41,6 @@ impl Deployment {
         if SupplierReferenceTarget::from(&*connection) != self.target {
             return Err(crate::errors::messages::supply_governance::apply_connection_changed());
         }
-        Ok(connection.apply_deployment(&self.config, actor)?)
+        connection.apply_deployment(&self.config, actor)
     }
 }

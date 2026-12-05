@@ -4,14 +4,15 @@ use std::sync::Arc;
 
 use application_core::AuditActor;
 use async_trait::async_trait;
-use erp_app::wiring::identity::shared_rbac_service;
-use erp_app::wiring::{approval_runtime, finance_responsibility};
+use erp_approval_runtime::workflow::approval_runtime;
+use erp_approval_runtime::workflow::finance::finance_responsibility;
+use erp_audit::shared_rbac_service;
 use erp_core::ids::SalesOrderId;
+use erp_fulfillment_execution::Result as FulfillmentResult;
 use erp_fulfillment_execution::fulfillment_execution::customer_acceptance::ReshipReturnCompletion;
-use erp_fulfillment_execution::{Error as FulfillmentError, Result as FulfillmentResult};
 use erp_identity::{AuthorizationService, SharedRbacService};
+use erp_reverse_flow::ReverseFlowPorts;
 use erp_reverse_flow::reverse_flow::sync_reship_return_completion;
-use erp_reverse_flow::{Error as ReturnError, ReverseFlowPorts};
 use mongodb::Database;
 use persistence_core::Executor;
 
@@ -51,31 +52,13 @@ impl ReshipReturnCompletion for MongoReshipReturnCompletion {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> FulfillmentResult<()> {
-        sync_reship_return_completion(&self.db, sales_order_id, actor, executor).await.map_err(|error| {
-            match error {
-                ReturnError::Internal(payload) => FulfillmentError::Internal(payload),
-                ReturnError::NotFound(payload) => FulfillmentError::NotFound(payload),
-                ReturnError::ValidationError(payload) => FulfillmentError::ValidationError(payload),
-                ReturnError::InvalidInput(payload) => FulfillmentError::InvalidInput(payload),
-                ReturnError::BusinessLogicError(payload) => FulfillmentError::BusinessLogicError(payload),
-                ReturnError::ConflictError(payload) => FulfillmentError::ConflictError(payload),
-                ReturnError::ReceiptDuplicate(payload) => FulfillmentError::ReceiptDuplicate(payload),
-                ReturnError::TransientTransaction(payload) => FulfillmentError::TransientTransaction(payload),
-                ReturnError::Forbidden(payload) => FulfillmentError::Forbidden(payload),
-                ReturnError::Unauthenticated(payload) => FulfillmentError::Unauthenticated(payload),
-                ReturnError::Logic(payload) => FulfillmentError::Logic(payload),
-                ReturnError::Rbac(payload) => FulfillmentError::Rbac(payload),
-                ReturnError::OutcomeUnknown(payload) => FulfillmentError::OutcomeUnknown(payload),
-                ReturnError::RepositoryError(payload) => FulfillmentError::RepositoryError(payload),
-                ReturnError::Coded(payload) => FulfillmentError::Coded(payload),
-            }
-        })
+        sync_reship_return_completion(&self.db, sales_order_id, actor, executor).await
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use erp_app::wiring::authorization::build;
+    use erp_auth_wiring::build;
 
     use super::*;
 

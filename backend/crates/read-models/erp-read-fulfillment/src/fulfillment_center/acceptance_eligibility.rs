@@ -325,7 +325,7 @@ pub(crate) fn build_line_eligibilities(
             quantity: line.quantity,
         })
         .collect::<Vec<_>>();
-    Ok(acceptance_eligibility::build_line_eligibilities_with_exceptions(
+    acceptance_eligibility::build_line_eligibilities_with_exceptions(
         &EligibilitySources {
             revision_lines: &revision_lines,
             goods_service_lines: &goods_service_lines,
@@ -337,7 +337,7 @@ pub(crate) fn build_line_eligibilities(
             service_allocations: sources.service_allocations,
         },
         sources.exception_released_by_fact,
-    )?)
+    )
 }
 
 // 生成客户验收工作台视图时，把销售行资格投影映射为验收工作台分组视图。

@@ -28,6 +28,18 @@ pub(crate) mod handover_receipt {
     }
 }
 
+pub(crate) mod profile {
+    use crate::Error;
+
+    pub(crate) fn attachment_invalid() -> Error {
+        Error::ValidationError("资质附件敏感级别不足，请按敏感资料重新上传".into())
+    }
+
+    pub(crate) fn attachment_not_found() -> Error {
+        Error::NotFound("资质附件不存在，请先上传文件".into())
+    }
+}
+
 pub(crate) mod import {
     use crate::Error;
 
@@ -214,14 +226,6 @@ pub(crate) mod portal {
     }
 }
 
-pub(crate) mod ports {
-    use crate::Error;
-
-    pub(crate) fn configuration_field_not_configured() -> Error {
-        Error::Internal("未配置敏感字段令牌能力".into())
-    }
-}
-
 pub(crate) mod supplier {
     use crate::Error;
 
@@ -250,10 +254,6 @@ pub(crate) mod supplier {
     pub(crate) const INITIAL_SCORE_INVALID: &str = "期初评分必须在 0–100 百分制区间内";
     pub(crate) const INPUT_REQUESTED_MAP_GET_INVALID: &str = "资质适用能力不存在";
     pub(crate) const INVOICE_REQUIRED: &str = "发票税点必须在 [0, 1) 区间内（如 0.13 表示 13%）";
-    pub(crate) fn load_detail_facts_supplier_not_found() -> Error {
-        Error::NotFound("供应商关联的企业主体不存在".into())
-    }
-
     pub(crate) const MAINTENANCE_INVALID: &str = "目标已是当前维护人，无需交接";
     pub(crate) fn maintenance_owner_invalid() -> Error {
         Error::ValidationError("请先维护负责人的有效主属组织".into())
@@ -279,10 +279,6 @@ pub(crate) mod supplier {
 
     pub(crate) const QUALIFICATION_CAPABILITY_CODES_ITER_INVALID: &str =
         "资质关联的供给能力尚未启用，请先启用或重新选择";
-    pub(crate) fn read_supplier_unreadable() -> Error {
-        Error::ValidationError("当前无法读取一致的供应商列表，请刷新后重试".into())
-    }
-
     pub(crate) const REASON_CHANGED: &str = "变更原因不能为空";
     pub(crate) const REASON_CHANGED_TOO_LONG: &str = "变更原因过长";
     pub(crate) const REVISION_DATE_REQUIRED: &str = "新评估版本生效日期必须晚于当前版本生效日期";
@@ -331,15 +327,7 @@ pub(crate) mod supplier {
     }
 
     pub(crate) const SUPPLIER_QUANTITY_MISMATCH: &str = "供应商资质与资质信息数量不一致，请核对后重试";
-    pub(crate) fn supplier_query_limit_exceeded() -> Error {
-        Error::ValidationError("供应商查询超过上限，请收窄搜索或负责人条件".into())
-    }
-
     pub(crate) const SUPPLIER_SAVE_MISSING: &str = "供应商资料保存结果不完整或缺少变更原因，请核对后重试";
-    pub(crate) fn system_time_invalid() -> Error {
-        Error::Internal("系统时间非法".into())
-    }
-
     pub(crate) const TAX_RATE_DISALLOWED: &str = "常用进项税率不能超过 32 项";
     pub(crate) const TAX_RATE_FIELD_MISMATCH: &str = "常用进项税率与旧税率字段不一致";
     pub(crate) const UPDATE_REVISION_CONFLICT: &str = "当前资料已有更新版本，请刷新核对后再试";

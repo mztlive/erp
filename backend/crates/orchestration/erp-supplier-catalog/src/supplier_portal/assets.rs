@@ -18,9 +18,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::SupplierPortalProcess;
-use super::authorization::request_readable;
 use super::command::scoped_command;
 use crate::{Error, Result};
+use erp_supplier_portal_access::request_readable;
 
 /// 供应商允许看到的上传结果，不返回对象存储键或内容指纹。
 #[derive(Debug, Clone, Serialize, Deserialize)]

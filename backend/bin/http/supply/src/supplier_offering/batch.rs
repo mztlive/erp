@@ -1,8 +1,8 @@
 //! 批量供给协议入口；权限与对应单条动作保持一致。
+
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::State;
-use erp_app::wiring::scoped_offering_process;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::Json;
 use erp_http_core::http::response::ApiResponse;
@@ -20,11 +20,7 @@ pub async fn revise(
     Extension(actor): Extension<AuditActor>,
     Json(request): Json<BatchRequest<Targeted<ReviseSupplierOfferingRequest>>>,
 ) -> Result<BatchResult> {
-    Ok(ApiResponse::ok_with_data(
-        scoped_offering_process(state.application().db(), state.application().authorization())
-            .batch(request, &actor)
-            .await?,
-    ))
+    Ok(ApiResponse::ok_with_data(super::offering_process(&state).batch(request, &actor).await?))
 }
 
 /// 批量校验或更新可供状态与数量。
@@ -35,9 +31,5 @@ pub async fn availability(
     Extension(actor): Extension<AuditActor>,
     Json(request): Json<BatchRequest<Targeted<UpdateSupplierOfferingAvailabilityRequest>>>,
 ) -> Result<BatchResult> {
-    Ok(ApiResponse::ok_with_data(
-        scoped_offering_process(state.application().db(), state.application().authorization())
-            .batch(request, &actor)
-            .await?,
-    ))
+    Ok(ApiResponse::ok_with_data(super::offering_process(&state).batch(request, &actor).await?))
 }

@@ -10,8 +10,7 @@ pub mod service_fulfillment;
 
 use std::sync::Arc;
 
-use erp_app::wiring::approval_runtime;
-use erp_app::wiring::workflow::work_item_service;
+use erp_approval_runtime::workflow::{approval_runtime, work_item_service};
 use erp_fulfillment::service::FulfillmentReadService;
 use erp_fulfillment_execution::fulfillment_execution::FulfillmentProcess;
 use erp_fulfillment_execution::workflow::FulfillmentWorkflowServices;

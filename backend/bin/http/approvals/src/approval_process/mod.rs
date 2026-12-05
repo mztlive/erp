@@ -8,7 +8,7 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
-use erp_app::wiring::workflow::workflow_audit;
+use erp_approval_runtime::workflow::workflow_audit;
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;

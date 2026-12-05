@@ -18,7 +18,7 @@ use erp_workflow::ports::{
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::errors::map_workflow_error as map_service;
+use crate::errors::workflow_port_error;
 use crate::{Error, Result};
 
 const CLOSED: &[AuditCode] = &[AuditCode { code: "CLOSED", label: "已关闭" }];
@@ -51,14 +51,14 @@ fn event_context(audit: &PreparedWorkflowAudit) -> Result<BusinessEventContext> 
     }
     let kind =
         AccountKind::parse(&audit.actor_type).map_err(|error| Error::ValidationError(error.to_string()))?;
-    Ok(BusinessEventContext::new(
+    BusinessEventContext::new(
         AuditActor::new(audit.actor_id.clone(), audit.actor_account.clone(), kind),
         AuditAction { code, resource_type, label, version: 1, allowed_fields: fields },
     )?
     .with_actor_name_snapshot(audit.actor_name_snapshot.clone())?
     .with_request_id(audit.request_id.clone())?
     .with_event_sequence(audit.event_sequence.get())?
-    .with_command_id(audit.command_id.clone())?)
+    .with_command_id(audit.command_id.clone())
 }
 
 // 按领域已冻结的上下文构造普通工作流事件，保留原事件序号。
@@ -72,7 +72,7 @@ fn resource_log_from_prepared(audit: &PreparedWorkflowAudit) -> Result<AuditLog>
         .with_actor_name_snapshot(audit.actor_name_snapshot.clone())
         .and_then(|actor| actor.with_request_id(audit.request_id.clone()))
         .map_err(|error| Error::ValidationError(error.to_string()))?;
-    Ok(actor
+    actor
         .resource_log_with_id(
             audit.id.clone(),
             &audit.action,
@@ -80,7 +80,7 @@ fn resource_log_from_prepared(audit: &PreparedWorkflowAudit) -> Result<AuditLog>
             audit.resource_id.clone(),
             audit.message.clone(),
         )?
-        .with_event_sequence(audit.event_sequence.get())?)
+        .with_event_sequence(audit.event_sequence.get())
 }
 
 fn event_content(audit: &PreparedWorkflowAudit) -> BusinessEventContent {
@@ -146,7 +146,7 @@ impl WorkflowAudit {
 #[async_trait]
 impl WorkflowAuditPort for WorkflowAudit {
     fn validate(&self, audit: &PreparedWorkflowAudit) -> WorkflowResult<()> {
-        event_context(audit).map(|_| ()).map_err(map_service)
+        event_context(audit).map(|_| ()).map_err(workflow_port_error)
     }
 
     async fn persist_attempt(
@@ -160,13 +160,13 @@ impl WorkflowAuditPort for WorkflowAudit {
             WorkflowAuditAttemptResult::Unknown => AuditAttemptResult::Unknown,
         };
         let context = event_context(audit)
-            .map_err(map_service)?
+            .map_err(workflow_port_error)?
             .with_target(Some(audit.resource_id.clone()), None)
-            .map_err(|error| map_service(error.into()))?;
+            .map_err(workflow_port_error)?;
         MongoAuditAttemptSink::new(&self.db)
             .persist_attempt(&context.attempt(result))
             .await
-            .map_err(|error| map_service(error.into()))?;
+            .map_err(workflow_port_error)?;
         Ok(())
     }
 
@@ -176,7 +176,7 @@ impl WorkflowAuditPort for WorkflowAudit {
         executor: &mut dyn Executor,
     ) -> WorkflowResult<()> {
         if audit.operation.is_some() {
-            let context = event_context(audit).map_err(map_service)?;
+            let context = event_context(audit).map_err(workflow_port_error)?;
             return execute_audited(
                 &context,
                 &WorkflowEventSink { db: &self.db, event_id: &audit.id },
@@ -184,10 +184,10 @@ impl WorkflowAuditPort for WorkflowAudit {
                 &WorkflowEventCommand(audit),
             )
             .await
-            .map_err(map_service);
+            .map_err(workflow_port_error);
         }
-        let log = resource_log_from_prepared(audit).map_err(map_service)?;
-        persist_log(&self.db, &log, executor).await.map_err(|error| map_service(Error::from(error)))?;
+        let log = resource_log_from_prepared(audit).map_err(workflow_port_error)?;
+        persist_log(&self.db, &log, executor).await.map_err(workflow_port_error)?;
         Ok(())
     }
 }

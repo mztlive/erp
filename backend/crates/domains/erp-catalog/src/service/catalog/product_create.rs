@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::common::time::BusinessDate;
 use erp_permissions::catalog;
 use id_generator::{DocumentNumberGenerator, DocumentNumberKind, next_id};
@@ -258,7 +260,7 @@ impl CatalogService {
 
         let draft = self.build_product_draft(draft.request, actor, pending_assets.as_ref(), executor).await?;
         let PreparedProduct { change_reason, product, revision, media, sku_items } = draft;
-        let audit = self.audit.resource_log_with_message(
+        let audit = PreparedBusinessAudit::resource_with_message(
             actor.clone(),
             "product.create",
             "product",
@@ -267,7 +269,6 @@ impl CatalogService {
         )?;
 
         let db = self.db.clone();
-        let audit_port = self.audit.clone();
         let access = self.access();
         let actor = actor.clone();
         access.require_create(&actor, &product, executor).await?;
@@ -279,7 +280,7 @@ impl CatalogService {
         for item in &sku_items {
             db.catalog().create_sku_with_revision(&item.sku, &item.revision, &[], executor).await?;
         }
-        audit_port.persist(&audit, executor).await?;
+        persist_prepared(&db, &audit, executor).await?;
         Ok(product)
     }
 }

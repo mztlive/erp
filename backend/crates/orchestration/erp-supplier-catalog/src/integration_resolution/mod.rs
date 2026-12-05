@@ -21,8 +21,6 @@ pub(crate) mod producer;
 mod reconciliation_difference;
 mod task_decision;
 mod transaction;
-pub mod w29_close;
-pub mod w29_reassign;
 mod work_item_factory;
 use std::sync::Arc;
 
@@ -41,6 +39,21 @@ pub struct IntegrationResolutionProcess {
     pub(super) data_scope: IntegrationAccess,
 }
 impl IntegrationResolutionProcess {
+    /// 绑定权威证据和范围，同时保留每次任务命令独立创建身份的工厂。
+    pub fn scoped(
+        db: Database,
+        authorization: Arc<AuthorizationService>,
+        work_items_factory: Arc<dyn Fn() -> Arc<dyn CatalogWorkItems> + Send + Sync>,
+    ) -> Self {
+        Self::new(
+            db.clone(),
+            Arc::new(evidence_adapter::MongoIntegrationEvidenceAuthority::new(db.clone())),
+            IntegrationAccess::new(db, authorization.clone()),
+            authorization,
+            work_items_factory,
+        )
+    }
+
     /// 绑定同一权威证据实例与范围 Port；不在构造时执行授权或读取。
     ///
     /// - `evidence`：权威证据端口。

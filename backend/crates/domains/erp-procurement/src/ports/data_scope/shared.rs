@@ -14,7 +14,7 @@ use persistence_core::Executor;
 use super::{PurchaseDataScopePort, PurchaseResolvedScope};
 use crate::authorization::PurchaseFacts;
 use crate::entity::purchase_order::PurchaseOrder;
-use crate::error::Result;
+use crate::error::{Result, authorization_failure};
 
 /// 绑定进程共享授权服务及采购筛选所需的组织事实读取。
 #[derive(Clone)]
@@ -42,7 +42,8 @@ impl PurchaseDataScopePort for PurchaseDataScope {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         purchase_entry(entry)?;
-        self.authorization.require(actor, entry, AccessTarget::record(id)?, executor).await?;
+        let target = AccessTarget::record(id).map_err(authorization_failure)?;
+        self.authorization.require(actor, entry, target, executor).await.map_err(authorization_failure)?;
         Ok(())
     }
 
@@ -56,7 +57,8 @@ impl PurchaseDataScopePort for PurchaseDataScope {
         purchase_entry(entry)?;
         self.authorization
             .require(actor, entry, AccessTarget::Candidate(PurchaseFacts::candidate(order)), executor)
-            .await?;
+            .await
+            .map_err(authorization_failure)?;
         Ok(())
     }
 
@@ -67,7 +69,8 @@ impl PurchaseDataScopePort for PurchaseDataScope {
         executor: &mut dyn Executor,
     ) -> Result<PurchaseResolvedScope> {
         purchase_entry(entry)?;
-        let compiled = Arc::new(self.authorization.query(actor, entry, executor).await?);
+        let compiled =
+            Arc::new(self.authorization.query(actor, entry, executor).await.map_err(authorization_failure)?);
         Ok(PurchaseResolvedScope {
             scope_version: compiled.version(),
             policy_version: compiled.policy_version(),
@@ -92,7 +95,10 @@ impl PurchaseDataScopePort for PurchaseDataScope {
         include_descendants: bool,
         executor: &mut dyn Executor,
     ) -> Result<BTreeSet<String>> {
-        Ok(self.directory.expand_org_units(ids, include_descendants, executor).await?)
+        self.directory
+            .expand_org_units(ids, include_descendants, executor)
+            .await
+            .map_err(authorization_failure)
     }
 
     async fn org_member_ids(
@@ -101,11 +107,11 @@ impl PurchaseDataScopePort for PurchaseDataScope {
         at: Instant,
         executor: &mut dyn Executor,
     ) -> Result<Vec<String>> {
-        Ok(self.directory.org_member_ids(ids, at, executor).await?)
+        self.directory.org_member_ids(ids, at, executor).await.map_err(authorization_failure)
     }
 
     async fn own_org(&self, user: &str, at: Instant, executor: &mut dyn Executor) -> Result<Option<String>> {
-        Ok(self.directory.own_org(user, at, executor).await?)
+        self.directory.own_org(user, at, executor).await.map_err(authorization_failure)
     }
 }
 

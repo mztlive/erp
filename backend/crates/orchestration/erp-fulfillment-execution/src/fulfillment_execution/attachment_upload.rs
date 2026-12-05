@@ -30,7 +30,7 @@ impl FulfillmentProcess {
             .clone()
             .with_transaction(move |executor| {
                 Box::pin(async move {
-                    Ok(authorization.require(&actor, &permission, AccessTarget::Operation, executor).await?)
+                    authorization.require(&actor, &permission, AccessTarget::Operation, executor).await
                 })
             })
             .await

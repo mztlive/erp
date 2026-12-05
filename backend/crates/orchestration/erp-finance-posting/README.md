@@ -24,7 +24,7 @@
 
 ### 权限与应用装配
 
-`PayableProcess`、`PurchasePaymentRequestProcess` 和 `ReceivableProcess` 接收应用注入的 `FinancePostingPorts`，不在编排内部构造身份、数据范围或工作流适配器。[服务端装配](../../../application/core/src/wiring/finance_posting.rs) 分别通过 `finance_posting_ports(db, rbac, authorization)` 和 `receivable_posting_ports(db, authorization)` 接入同一个进程共享的 `AuthorizationService`。共享服务不保存当前账号、事务或命令状态；用例在当前 `Executor` 上使用本次操作人的身份核对真实对象、完整来源或精确任务，菜单资格不能代替完整授权。
+`PayableProcess`、`PurchasePaymentRequestProcess` 和 `ReceivableProcess` 接收应用注入的 `FinancePostingPorts`，不在编排内部构造身份、数据范围或工作流适配器。[服务端装配](../../../crates/orchestration/erp-finance-posting/src/wiring.rs) 分别通过 `finance_posting_ports(db, rbac, authorization)` 和 `receivable_posting_ports(db, authorization)` 接入同一个进程共享的 `AuthorizationService`。共享服务不保存当前账号、事务或命令状态；用例在当前 `Executor` 上使用本次操作人的身份核对真实对象、完整来源或精确任务，菜单资格不能代替完整授权。
 
 [`ApprovalRuntimePort`](../erp-approval-runtime/src/runtime_port.rs) 提供审批材料授权、定义绑定与复验、启动快照和撤回抄送；`FinanceTaskPort` 提供工作项资格校验和财务责任人解析。实际付款和开票以正式任务为依据，核对任务关联、责任人和版本，不以客户端传来的任务或来源声明代替取证。
 

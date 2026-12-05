@@ -7,6 +7,7 @@ use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
+use erp_read_catalog::catalog_center::CatalogCenterReadService;
 use erp_read_catalog::catalog_center::inquiry_template::{
     InquiryTemplateProduct, InquiryTemplateProductsRequest,
 };
@@ -92,7 +93,9 @@ pub async fn sales_template_products(
     Json(request): Json<InquiryTemplateProductsRequest>,
 ) -> Result<Vec<InquiryTemplateProduct>> {
     Ok(ApiResponse::ok_with_data(
-        state.application().catalog_center().template_products(&actor, &request.sku_ids).await?,
+        CatalogCenterReadService::scoped(state.application().db(), state.application().authorization())
+            .template_products(&actor, &request.sku_ids)
+            .await?,
     ))
 }
 

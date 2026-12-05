@@ -497,8 +497,7 @@ pub(in crate::procure_to_pay) async fn write_prepared_draft(
         .bind_document(db, &bind_command, write.actor, executor)
         .await?
         .ok_or_else(crate::errors::messages::procure_to_pay::purchase_order_binding_required)?;
-    let mut document = new_registered_document(&write.order.base.id, DocumentType::PurchaseOrder, "")
-        .map_err(crate::Error::from)?;
+    let mut document = new_registered_document(&write.order.base.id, DocumentType::PurchaseOrder, "")?;
     attach_published_binding(&mut document, binding)?;
 
     db.purchase_orders().create(write.order, executor).await?;
@@ -553,7 +552,7 @@ pub(in crate::procure_to_pay) fn creation_audit(
     receipt: &CreationReceipt,
     sequence: PurchaseCreationEventSequence,
 ) -> Result<AuditLog> {
-    Ok(actor
+    actor
         .clone()
         .resource_log_with_id(
             next_id(),
@@ -564,7 +563,7 @@ pub(in crate::procure_to_pay) fn creation_audit(
         )?
         .with_command_id(Some(command_id.to_string()))?
         .with_resource_number(Some(receipt.purchase_no.clone()))?
-        .with_event_sequence(sequence.created())?)
+        .with_event_sequence(sequence.created())
 }
 
 // 校验采购单初始责任人可以完成其责任类型对应的后续履约操作。
@@ -590,9 +589,7 @@ async fn ensure_initial_purchase_order_owner(
         executor,
     )
     .await
-    .map_err(|error| {
-        contextualize_fulfillment_owner_error(Error::from(error), PURCHASE_OWNER_AUTHORIZATION_MISSING)
-    })
+    .map_err(|error| contextualize_fulfillment_owner_error(error, PURCHASE_OWNER_AUTHORIZATION_MISSING))
 }
 
 // 校验并解析采购单目标收货仓。
@@ -635,10 +632,7 @@ async fn resolve_target_warehouse(
             )
             .await
             .map_err(|error| {
-                contextualize_fulfillment_owner_error(
-                    Error::from(error),
-                    WAREHOUSE_RECEIVING_OWNER_AUTHORIZATION_MISSING,
-                )
+                contextualize_fulfillment_owner_error(error, WAREHOUSE_RECEIVING_OWNER_AUTHORIZATION_MISSING)
             })?;
             Ok(Some(id))
         },

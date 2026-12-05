@@ -8,7 +8,7 @@ use erp_workflow::service::approval::execution::idempotency::{
 };
 use erp_workflow::service::approval::process_kind::process_kind_of;
 
-use crate::{Error, Result};
+use crate::Result;
 
 const STOCK_ADJUSTMENT_START_VARIANT: &str = "STOCK_ADJUSTMENT_SUBMISSION";
 
@@ -28,7 +28,6 @@ pub(super) fn stock_adjustment_start_scopes(
         adjustment_id,
         target_subject_version,
     )
-    .map_err(Error::from)
 }
 
 // 构造库存调整完整提交载荷的当前 V3 身份。
@@ -54,7 +53,6 @@ pub(super) fn stock_adjustment_start_identity(
         STOCK_ADJUSTMENT_START_VARIANT,
         payload.fields(req, actor_id, binding_id, definition_version),
     )
-    .map_err(Error::from)
 }
 
 /// 规范化启动摘要所需的拥有数据；字段视图只负责序列化，不改变领域校验。
@@ -165,5 +163,5 @@ fn has_bare_sha256(value: &str) -> bool {
 pub fn build_adjustment_line_updates(
     updates: &[StockAdjustmentLineUpdateInput],
 ) -> Result<Vec<StockAdjustmentLineUpdate>> {
-    erp_inventory::build_adjustment_line_updates(updates).map_err(Error::from)
+    erp_inventory::build_adjustment_line_updates(updates)
 }

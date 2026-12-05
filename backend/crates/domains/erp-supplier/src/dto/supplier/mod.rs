@@ -45,7 +45,7 @@ pub use application_core::PageView;
 /// # 错误
 /// 字段不在白名单或方向不是 `asc`/`desc` 时返回 `ValidationError`。
 pub(crate) use application_core::normalize_sort;
-pub(crate) use list::SupplierListQuery;
+pub use list::SupplierListQuery;
 pub use list::{SupplierListParams, SupplierQualificationHealth};
 pub use profile_mutation::{
     SaveSupplierProfileRequest, SupplierProfileAddressInput, SupplierProfileBankAccountInput,
@@ -54,6 +54,6 @@ pub use profile_mutation::{
 };
 pub use reveal::{RevealSupplierSensitiveRequest, SupplierSensitiveFieldView, SupplierSensitiveRevealView};
 pub use views::{
-    CommercialProfileView, SupplierCapabilityView, SupplierDetailView, SupplierQualificationView,
-    SupplierRatingView, SupplierView,
+    CommercialProfileView, SupplierCapabilityView, SupplierQualificationView, SupplierRatingView,
+    SupplierView,
 };

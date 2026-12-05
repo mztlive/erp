@@ -14,8 +14,8 @@ use erp_workflow::service::approval::read;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::errors::messages::procure_to_pay::ORDER_APPROVAL_DEFINITION_MISSING;
-use crate::{Error, Result};
 
 // 使用调用方执行器加载绑定定义图，供创建并提交的同一事务复用。
 //
@@ -27,9 +27,7 @@ pub(crate) async fn load_bound_definition_graph_with_executor(
     binding: &ApprovalDefinitionBinding,
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    read::bound_definition_graph(db, binding, ORDER_APPROVAL_DEFINITION_MISSING, executor)
-        .await
-        .map_err(Error::from)
+    read::bound_definition_graph(db, binding, ORDER_APPROVAL_DEFINITION_MISSING, executor).await
 }
 
 // 在 fresh 事务快照内按完整 V3/legacy 身份回读已提交的采购启动结果。
@@ -67,5 +65,4 @@ pub(crate) async fn replay_purchase_order_start_with_executor(
         executor,
     )
     .await
-    .map_err(Error::from)
 }

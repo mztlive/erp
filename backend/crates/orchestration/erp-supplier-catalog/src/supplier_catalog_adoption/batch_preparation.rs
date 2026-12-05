@@ -223,7 +223,7 @@ mod tests {
     use std::sync::Arc;
 
     use async_trait::async_trait;
-    use erp_catalog::{CatalogAccess, CatalogService, EmptyFileAssetFacts, FailClosedAuditPort};
+    use erp_catalog::{CatalogAccess, CatalogService};
     use erp_core::AccountKind;
     use erp_identity::entity::access_control::ResolvedScope;
     use erp_identity::ports::{IdentityAuditPort, PreparedResourceAudit};
@@ -270,12 +270,7 @@ mod tests {
         let catalog_access = CatalogAccess::new(db.clone(), authorization.clone());
         let offering_access = OfferingAccess::new(db.clone(), authorization.clone());
         let services = CatalogServices {
-            catalog: CatalogService::new(
-                db.clone(),
-                Arc::new(FailClosedAuditPort),
-                Arc::new(EmptyFileAssetFacts),
-                catalog_access.clone(),
-            ),
+            catalog: CatalogService::new(db.clone(), catalog_access.clone()),
             catalog_access,
             offerings: SupplierOfferingService::new(db.clone()).with_data_scope(offering_access.clone()),
             offering_access,

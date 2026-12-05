@@ -3,7 +3,7 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 use axum::response::Response;
-use erp_app::wiring::funds_access;
+use erp_finance_posting::wiring::funds_access;
 use erp_http_core::http::errors::{Error, Result};
 use erp_http_core::http::handler::file_asset::{asset_download_response, read_asset, revalidate_asset};
 use erp_http_core::http::response::ApiResponse;

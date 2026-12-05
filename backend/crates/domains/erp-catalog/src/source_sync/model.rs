@@ -23,9 +23,8 @@ pub struct SourceImage {
 }
 
 impl SourceImage {
-    pub(crate) fn accepts_asset(asset: &crate::FileAssetFact) -> bool {
-        asset.usable
-            && matches!(asset.content_type.as_str(), "image/jpeg" | "image/png" | "image/webp" | "image/gif")
+    pub(crate) fn accepts_asset(content_type: &str, usable: bool) -> bool {
+        usable && matches!(content_type, "image/jpeg" | "image/png" | "image/webp" | "image/gif")
     }
 }
 

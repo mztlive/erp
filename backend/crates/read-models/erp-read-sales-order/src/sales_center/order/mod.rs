@@ -50,5 +50,5 @@ fn document_type_of_sales_business(business_type: BusinessType) -> DocumentType 
 }
 // 由销售身份构造审批取得主体；非法身份按原销售校验错误传播。
 fn subject_ref_for_sales_business(business_type: BusinessType, id: &str) -> Result<bpm::SubjectRef> {
-    read_subject_ref(document_type_of_sales_business(business_type), id).map_err(Into::into)
+    read_subject_ref(document_type_of_sales_business(business_type), id)
 }

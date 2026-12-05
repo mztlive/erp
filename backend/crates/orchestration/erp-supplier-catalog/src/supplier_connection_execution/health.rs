@@ -108,7 +108,7 @@ impl SupplierConnectionExecutionProcess {
                             Err(
                                 erp_identity::Error::Forbidden(_) | erp_identity::Error::Unauthenticated(_),
                             ) => None,
-                            Err(error) => return Err(error.into()),
+                            Err(error) => return Err(error),
                         },
                         None => None,
                     };

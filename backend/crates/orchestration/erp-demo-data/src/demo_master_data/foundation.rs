@@ -1,7 +1,6 @@
 //! 补齐演示用的岗位账号、部门、审批流程和默认责任规则。全库重置后重新创建这些；已有岗位账号会把姓名同步为演示人名。
 
 use application_core::AuditActor;
-use erp_workflow::ports::WorkflowAuthorizationPort;
 
 use super::{DemoMasterDataProcess, spec};
 use crate::{Error, Result};
@@ -27,7 +26,7 @@ pub struct DemoFoundationReport {
     pub notices: Vec<String>,
 }
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     /// 为演示业务准备岗位角色、账号、部门、业务范围、审批链和默认责任规则，并返回准备统计。
     /// 已有账号保留密码、同步姓名；已启用的默认采购或财务负责人不替换。
     ///

@@ -19,5 +19,16 @@ pub enum Error {
     Repository(#[from] persistence_core::Error),
 }
 
+impl From<Error> for erp_query_error::Error {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::Invalid(message) => Self::ValidationError(message.into()),
+            Error::NotFound => Self::NotFound(error.to_string()),
+            Error::Repository(source) => Self::RepositoryError(source),
+            other => Self::Internal(other.to_string()),
+        }
+    }
+}
+
 /// 通知域结果。
 pub type Result<T> = std::result::Result<T, Error>;

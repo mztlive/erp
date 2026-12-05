@@ -45,7 +45,7 @@ impl ReceivableReadService {
             .await?;
         let (allocated_total, views) = allocation_view(&allocations);
 
-        let binding = match find_approval_binding(&self.db, id, executor).await.map_err(crate::Error::from) {
+        let binding = match find_approval_binding(&self.db, id, executor).await {
             Ok(binding) => binding,
             Err(Error::NotFound(_)) => None,
             Err(error) => return Err(error),

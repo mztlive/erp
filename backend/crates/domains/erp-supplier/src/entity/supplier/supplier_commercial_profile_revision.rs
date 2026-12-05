@@ -238,7 +238,7 @@ impl SupplierCommercialProfileRevision {
 // 排序去重后映射为 [`PartyId`]，供列表/详情批量读取法定名称；Service 与仓储共用本实现，不再各自保留去重
 // 逻辑。
 // 返回去重后的主体 ID，供批量读取法定名称。
-pub(crate) fn commercial_party_ids(profiles: &[SupplierCommercialProfileRevision]) -> Vec<PartyId> {
+pub fn commercial_party_ids(profiles: &[SupplierCommercialProfileRevision]) -> Vec<PartyId> {
     let mut ids: Vec<&PartyId> = profiles
         .iter()
         .flat_map(|profile| [&profile.signing_entity_party_id, &profile.payment_entity_party_id])

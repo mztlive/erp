@@ -105,7 +105,7 @@ pub(super) async fn repository_page(
     query: &OfferingListQuery,
     executor: &mut dyn persistence_core::Executor,
 ) -> Result<SupplierOfferingListBundle> {
-    SupplierOfferingReadRepository::new(db).load_offering_list_page(query, executor).await.map_err(Into::into)
+    SupplierOfferingReadRepository::new(db).load_offering_list_page(query, executor).await
 }
 
 // 生成供应商供给视图时，把仓储页装配成供给视图页。

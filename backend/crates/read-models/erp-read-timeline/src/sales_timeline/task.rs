@@ -2,7 +2,7 @@ use application_core::AuditActor;
 use erp_permissions::sales_order as sales_order_permissions;
 use erp_sales::service::sales_order::access::SalesAccess;
 use erp_workflow::service::approval::execution::ApprovalRuntimeService;
-use erp_workflow::{BpmExt, DocumentType, WorkItemReadService, WorkflowAuthorizationPort};
+use erp_workflow::{BpmExt, DocumentType, WorkItemReadService};
 use persistence_core::{Executor, Transactional};
 
 use super::repository::TimelineRepository;
@@ -25,9 +25,9 @@ impl SalesTimelineReadService {
     ///
     /// # 错误
     /// 读取前后资格或审批主体变化时拒绝，底层故障继续传播。
-    pub async fn approval<A: WorkflowAuthorizationPort>(
+    pub async fn approval(
         &self,
-        runtime: &ApprovalRuntimeService<A>,
+        runtime: &ApprovalRuntimeService,
         actor: &AuditActor,
         id: &str,
         query: TimelineQuery,

@@ -14,12 +14,12 @@ use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, REFERRER_POLICY, X_CONTENT
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
 pub use copy::booklet_copy;
-use erp_app::wiring::sales::sales_services;
 use erp_http_core::http::errors::{Error, Result};
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
 use erp_order_to_cash::sales_selection::SalesSelectionProcess;
+use erp_order_to_cash::wiring::sales_services;
 use erp_read_sales::selection::{
     SalesSelectionReadService, SelectionBookletListView, SelectionProposalListView,
 };

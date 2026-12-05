@@ -3,13 +3,13 @@
 use application_core::{AuditActor, PageView};
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_app::wiring::purchase_access;
 use erp_catalog::portal::{CatalogPortalService, DictionaryCandidate, DictionaryKind};
 use erp_http_core::http::errors::{Error, Result};
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
 use erp_identity::{PortalAccountCreate, PortalAccountUpdate, PortalAccountView, PortalRole};
+use erp_procure_to_pay::wiring::purchase_access;
 use erp_read_supplier::supplier_portal::{
     PortalAdminListParams, PortalListParams, PortalOfferingImpactReadService, SupplierPortalReadService,
 };
@@ -175,9 +175,12 @@ pub async fn dictionaries(
     Path(kind): Path<DictionaryKind>,
     Query(params): Query<DictionaryParams>,
 ) -> Result<Vec<DictionaryCandidate>> {
-    let data = CatalogPortalService::new(state.application().db(), state.application().catalog_service())
-        .admin_dictionary_candidates(kind, params.q.as_deref(), params.product_kind, &actor)
-        .await?;
+    let data = CatalogPortalService::new(
+        state.application().db(),
+        erp_catalog::CatalogService::scoped(state.application().db(), state.application().authorization()),
+    )
+    .admin_dictionary_candidates(kind, params.q.as_deref(), params.product_kind, &actor)
+    .await?;
     Ok(ApiResponse::ok_with_data(data))
 }
 
@@ -196,7 +199,10 @@ pub async fn duplicates(
     Path(id): Path<String>,
     Query(params): Query<DuplicateParams>,
 ) -> Result<Value> {
-    let catalog = CatalogPortalService::new(state.application().db(), state.application().catalog_service());
+    let catalog = CatalogPortalService::new(
+        state.application().db(),
+        erp_catalog::CatalogService::scoped(state.application().db(), state.application().authorization()),
+    );
     let data = reads(&state).new_product_review_context(&id, params.q.as_deref(), &actor, &catalog).await?;
     ok_value(data)
 }

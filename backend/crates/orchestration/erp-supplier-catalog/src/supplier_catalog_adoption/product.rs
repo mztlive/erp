@@ -178,7 +178,7 @@ impl SupplierCatalogAdoptionProcess {
                 .await?
                 .map(|brand| brand.base.id)
                 .ok_or_else(crate::errors::messages::supplier_catalog_adoption::create_conflict),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(error),
         }
     }
 
@@ -310,7 +310,7 @@ impl SupplierCatalogAdoptionProcess {
                 .iter()
                 .find(|image| image.sort_order == 0)
                 .map(|image| image.file_asset_id.clone());
-            return Ok(service.append_source_sku(&mapping.product_id, input, actor, executor).await?);
+            return service.append_source_sku(&mapping.product_id, input, actor, executor).await;
         }
 
         let draft = prepared

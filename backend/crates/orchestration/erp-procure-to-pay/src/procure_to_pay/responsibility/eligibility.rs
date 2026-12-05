@@ -58,10 +58,10 @@ impl ProcurementInquiryEligibility {
                         account.login_account
                     ))
                 },
-                other => other.into(),
+                other => other,
             })?;
 
-        required_business_org(&self.db, owner, executor).await.map_err(Error::from)
+        required_business_org(&self.db, owner, executor).await
     }
 
     /// 在同一执行器证明当前询价处理动作权限。

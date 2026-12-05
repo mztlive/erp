@@ -9,7 +9,7 @@ pub mod reviewer_options;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_app::wiring::workflow::WorkflowAuth;
+use erp_approval_runtime::workflow::work_item_service;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::response::ApiResponse;
@@ -20,6 +20,7 @@ use erp_read_supplier::supplier_center::settlement::display_dto::{
     SettlementStatementDisplayList, SettlementStatementDisplayView,
 };
 use erp_read_supplier::supplier_center::settlement::dto::SettlementReviewDecisionResult;
+use erp_supply::SettlementAccess;
 use erp_supply::dto::supplier_settlement::{
     CreateSettlementStatementRequest, HandoverCandidateView, HandoverSettlementRequest,
     HandoverSettlementView, ReassignSettlementDifferenceHandlerRequest,
@@ -32,13 +33,23 @@ use erp_supply::dto::supplier_settlement::{
     SupplierSettlementItemListParams, SupplierSettlementSourceEvidenceQuery,
     SupplierSettlementSourceEvidenceView, SupplierSettlementStatementListParams, VoidSettlementRequest,
 };
+use erp_supply::service::supplier_settlement::SupplierSettlementService;
 use erp_supply_settlement::supply_settlement::SupplierSettlementProcess;
 
-fn settlement_process(state: &HttpState) -> SupplierSettlementProcess<WorkflowAuth> {
-    erp_app::wiring::scoped_settlement_process(
-        state.application().db(),
-        state.application().rbac(),
-        state.application().authorization(),
+fn settlement_service(state: &HttpState) -> SupplierSettlementService {
+    let app = state.application();
+    let db = app.db();
+    SupplierSettlementService::new(db.clone()).with_data_scope(SettlementAccess::new(db, app.authorization()))
+}
+
+fn settlement_process(state: &HttpState) -> SupplierSettlementProcess {
+    let app = state.application();
+    SupplierSettlementProcess::new(
+        app.db(),
+        SettlementAccess::new(app.db(), app.authorization()),
+        app.rbac(),
+        app.authorization(),
+        work_item_service(app.db(), app.rbac(), app.authorization()),
     )
 }
 
@@ -112,12 +123,7 @@ pub async fn supplier_settlement_source_evidence_latest(
     Extension(actor): Extension<AuditActor>,
     Query(query): Query<SupplierSettlementSourceEvidenceQuery>,
 ) -> Result<SupplierSettlementSourceEvidenceView> {
-    let view = erp_app::wiring::scoped_settlement_service(
-        state.application().db(),
-        state.application().authorization(),
-    )
-    .latest_source_evidence(&query, &actor)
-    .await?;
+    let view = settlement_service(&state).latest_source_evidence(&query, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -191,12 +197,7 @@ pub async fn supplier_settlement_item_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<SupplierSettlementItemListParams>,
 ) -> Result<SettlementPageView<SettlementItemDisplayView>> {
-    let page = erp_app::wiring::scoped_settlement_service(
-        state.application().db(),
-        state.application().authorization(),
-    )
-    .supplier_settlement_item_list(&params, &actor)
-    .await?;
+    let page = settlement_service(&state).supplier_settlement_item_list(&params, &actor).await?;
 
     let page =
         SupplierSettlementReadService::new(state.application().db(), state.application().authorization())
@@ -212,12 +213,7 @@ pub async fn supplier_settlement_difference_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<SupplierSettlementDifferenceListParams>,
 ) -> Result<SettlementPageView<SupplierSettlementDifferenceView<SettlementEvidenceDisplayView>>> {
-    let page = erp_app::wiring::scoped_settlement_service(
-        state.application().db(),
-        state.application().authorization(),
-    )
-    .supplier_settlement_difference_list(&params, &actor)
-    .await?;
+    let page = settlement_service(&state).supplier_settlement_difference_list(&params, &actor).await?;
 
     let page =
         SupplierSettlementReadService::new(state.application().db(), state.application().authorization())
@@ -290,4 +286,42 @@ pub async fn supplier_settlement_statement_reassign_difference_handler(
 ) -> Result<ReassignSettlementDifferenceHandlerView> {
     let view = settlement_process(&state).reassign_difference_handler(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
+}
+
+#[cfg(test)]
+mod http_error_tests {
+    use axum::body::to_bytes;
+    use axum::response::IntoResponse;
+    use erp_http_core::http::errors::Error;
+    use serde_json::Value;
+
+    #[tokio::test]
+    async fn supply_errors_keep_connection_and_settlement_recovery_instructions() {
+        for source in [
+            erp_supply::Error::from(erp_core::Error::LogicError(
+                "供应商 API 连接已停用，请先启用连接后重试".into(),
+            )),
+            erp_supply::Error::BusinessLogicError("供应商 API 连接不属于该供应商，请核对连接归属".into()),
+            erp_supply::Error::BusinessLogicError("供应商 API 连接已停用，请先启用连接后重试".into()),
+            erp_supply::Error::BusinessLogicError(
+                "供应商 API 连接处于故障状态，请先排查故障并恢复启用后重试".into(),
+            ),
+            erp_supply::Error::ConflictError("结算依据已变化，请刷新详情并重新核对结算明细".into()),
+        ] {
+            let error = Error::from(source);
+            let expected = match &error {
+                Error::Unprocessable(message) | Error::Conflict(message) => message.clone(),
+                Error::Logic(error) => error.to_string(),
+                _ => panic!("unexpected supply error mapping"),
+            };
+            let status = error.http_status();
+            let response = error.into_response();
+            assert_eq!(response.status(), status);
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["errorMessage"], expected);
+            assert_eq!(body["success"], false);
+            assert_eq!(body["retryable"], false);
+        }
+    }
 }

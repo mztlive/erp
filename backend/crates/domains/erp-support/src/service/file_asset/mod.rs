@@ -8,6 +8,8 @@ mod upload;
 use std::sync::Arc;
 
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::ids::BusinessDocumentId;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::{Permission, file_asset};
@@ -21,7 +23,7 @@ pub use crate::dto::file_asset::{
     RegisterFileAssetRequest,
 };
 use crate::error::Result;
-use crate::ports::{BusinessDocumentPort, SupportAuditPort};
+use crate::ports::BusinessDocumentPort;
 use crate::repository::FileAssetExt;
 use crate::repository::prelude::*;
 
@@ -37,19 +39,17 @@ enum AssetRegistrationOrigin {
 #[derive(Clone)]
 pub struct FileAssetService {
     db: Database,
-    audit: Arc<dyn SupportAuditPort>,
     documents: Arc<dyn BusinessDocumentPort>,
     authorization: Arc<AuthorizationService>,
 }
 impl FileAssetService {
-    /// 装配文件管理服务，接入文件库、审计和单据事实端口，并复用进程级授权服务；不执行 I/O 或缓存请求权限。
+    /// 装配文件管理服务，接入文件库与单据事实端口，并复用进程级授权服务。
     pub fn new(
         db: Database,
-        audit: Arc<dyn SupportAuditPort>,
         documents: Arc<dyn BusinessDocumentPort>,
         authorization: Arc<AuthorizationService>,
     ) -> Self {
-        Self { db, audit, documents, authorization }
+        Self { db, documents, authorization }
     }
     /// 管理端分页浏览文件时，在同一读取事务校验查询和固定列表权限，结果仅返回不含对象存储键的行投影。参数、授权或仓储失败时拒绝。
     pub async fn file_asset_list(
@@ -155,9 +155,13 @@ impl FileAssetService {
         executor: &mut dyn Executor,
     ) -> Result<FileAssetView> {
         let view = self.asset_view(id, executor).await?;
-        let audit =
-            self.audit.resource_log(actor.clone(), "file_asset.preview", "file_asset", id.to_string())?;
-        self.audit.persist(&audit, executor).await?;
+        let audit = PreparedBusinessAudit::resource(
+            actor.clone(),
+            "file_asset.preview",
+            "file_asset",
+            id.to_string(),
+        )?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(view)
     }
     /// 管理端在原快照检查固定附件列表权限，再按精确单据 ID 查询并按创建顺序返回附件关系；无资格或读取失败时拒绝。
@@ -225,13 +229,12 @@ mod tests {
         use erp_identity::testing::unavailable_authorization;
         use persistence_core::testing::SnapshotExecutor;
 
-        use crate::ports::{FailClosedAuditPort, FailClosedBusinessDocumentPort};
+        use crate::ports::FailClosedBusinessDocumentPort;
         use crate::{Error, FileAssetListParams};
         let client =
             mongodb::Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1").await.unwrap();
         let service = FileAssetService::new(
             client.database("file_management_authorization_test"),
-            Arc::new(FailClosedAuditPort),
             Arc::new(FailClosedBusinessDocumentPort),
             unavailable_authorization(),
         );

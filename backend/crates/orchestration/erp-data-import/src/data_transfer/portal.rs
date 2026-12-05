@@ -54,7 +54,6 @@ impl BusinessTransfers {
                 executor,
             )
             .await
-            .map_err(Into::into)
     }
     pub(super) async fn portal_authorize(&self, input: &Value, actor: &AuditActor) -> Result<()> {
         let portal = self.portal_actor(input, actor).await?;

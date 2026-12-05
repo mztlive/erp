@@ -42,13 +42,13 @@
 #### 分页与范围版本
 
 - **普通列表。** `normalize_paging` 补齐缺省值（第 1 页、每页 20 条、`created_at` 降序），检查显式排序字段是否在调用方白名单内，只接受 `asc`/`desc`，把页大小限制在 1–100，保留显式页码 `0` 供入口拒绝。[往来主体列表参数](../../domains/erp-party/src/dto/party/mod.rs)声明白名单和页码校验；[主体 Service](../../domains/erp-party/src/service/party/mod.rs)组织授权和查询，将[仓储](../../domains/erp-party/src/repository/party/record.rs)按同一过滤条件查得的当前页和总条数封装为 `PageView<PartyView>`（`items`、`total`、`page`、`page_size`）。只需要 `items` 和 `total` 时，使用轻量 `Page<T>`，例如[审计日志列表](../../domains/erp-audit/src/read.rs)。`total` 指符合筛选条件的总条数，不是当前页条数。
-- **跨页一致性。** `ScopeVersion` 不裁剪字符串、不生成版本，只检查后续页是否带版本和已提供的版本是否精确匹配。入口须显式选择空串是 `Missing` 还是 `Provided`。[客户列表](../../domains/erp-customer/src/service/customer/query.rs)从第二页起要求回传版本，在同一读取阶段取数并在交付前复核。[客户范围适配](../../domains/erp-customer/src/service/customer/scope.rs)在必填检查时将空串视为缺失，在精确比对时将空串视为已提供，并将失败映射成 `DATA_SCOPE_CHANGED` 冲突。授权范围解析、版本来源、业务错误码和交付前复核仍由客户用例负责。`QueryIds` 只规范化筛选身份，不能授予访问资格；消费方必须将它与授权范围求交。
+- **跨页一致性。** `ScopeVersion` 不裁剪字符串、不生成版本，只检查后续页是否带版本和已提供的版本是否精确匹配。入口须显式选择空串是 `Missing` 还是 `Provided`。[客户列表](../../read-models/erp-read-customer/src/directory/query.rs)从第二页起要求回传版本，在同一读取阶段取数并在交付前复核。[客户范围适配](../../read-models/erp-read-customer/src/directory/scope.rs)在必填检查时将空串视为缺失，在精确比对时将空串视为已提供，并将失败映射成 `DATA_SCOPE_CHANGED` 冲突。授权范围解析、版本来源、业务错误码和交付前复核仍由客户用例负责。`QueryIds` 只规范化筛选身份，不能授予访问资格；消费方必须将它与授权范围求交。
 
 #### 调用人和预制审计
 
 [管理端认证中间件](../../../bin/http/core/src/http/middleware/authentication.rs)验签并核实当前账号后，将 `AuditActor` 放入请求扩展，附上当时取得的显示名及已有追踪号。`AuditActor` 不是授权凭证，也不决定审计动作或目标。`AuditContext::from` 保留身份与可选快照，事件序号从 1 开始；没有名称或请求号就保持缺失，不查询账号补齐。
 
-[主体领域的预制审计](../../domains/erp-party/src/ports/audit.rs)保留自己的 `PreparedPartyAudit` 和 `PartyAuditPort`，用 `AuditContext` 与宏搬运操作人、名称、请求关联和序号。共享上下文不生成审计事件 ID 或持久化元数据，不替代安全校验；[组合层适配器](../../../application/core/src/wiring/audit_conversion.rs)还原事件时重新校验。业务动作、目标及事件顺序由用例按[审计合同](../../../docs/audit-logging.md)决定。
+身份和工作流端口通过 `AuditContext` 传递操作人、名称、请求关联和序号。普通业务命令通过审计域的 [PreparedBusinessAudit](../../domains/erp-audit/src/prepared.rs) 构造事件并校验快照。业务动作、目标及事件顺序由用例按[审计合同](../../../docs/audit-logging.md)决定。
 
 #### 命令回放与只读查证
 

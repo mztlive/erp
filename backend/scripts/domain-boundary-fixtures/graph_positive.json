@@ -99,6 +99,54 @@
       "deps": []
     },
     {
+      "name": "erp-catalog",
+      "deps": [
+        { "name": "erp-audit", "kind": "normal" },
+        { "name": "erp-support", "kind": "build" },
+        { "name": "erp-notification", "kind": "dev" }
+      ]
+    },
+    {
+      "name": "erp-audit",
+      "deps": [{ "name": "erp-identity", "kind": "normal" }]
+    },
+    {
+      "name": "erp-app",
+      "deps": [
+        { "name": "erp-audit", "kind": "normal" },
+        { "name": "erp-identity", "kind": "normal" },
+        { "name": "erp-runtime-ports", "kind": "normal" }
+      ]
+    },
+    {
+      "name": "erp-supplier-wiring",
+      "deps": [
+        { "name": "erp-supply", "kind": "normal" },
+        { "name": "erp-supplier-catalog", "kind": "normal" },
+        { "name": "erp-supplier-orders", "kind": "normal" },
+        { "name": "erp-integration", "kind": "dev" }
+      ]
+    },
+    {
+      "name": "erp-http-core",
+      "deps": [
+        { "name": "erp-app", "kind": "normal" },
+        { "name": "erp-permissions", "kind": "build" },
+        { "name": "tower", "kind": "dev" }
+      ]
+    },
+    {
+      "name": "erp-notification",
+      "deps": [{ "name": "erp-identity", "kind": "normal" }]
+    },
+    {
+      "name": "erp-support",
+      "deps": [
+        { "name": "erp-identity", "kind": "normal" },
+        { "name": "erp-audit", "kind": "normal" }
+      ]
+    },
+    {
       "name": "erp-contract-recognition",
       "deps": [
         {

@@ -4,7 +4,6 @@ use axum::extract::{Path, State};
 use axum::http::HeaderValue;
 use axum::http::header::CACHE_CONTROL;
 use axum::response::{IntoResponse, Response};
-use erp_app::wiring::errors::Error as ProcessError;
 use erp_data_import::data_transfer::{TransferKind, TransferRequest};
 use erp_http_core::http::errors::Error;
 use erp_http_core::http::extractor::{Json, Query};
@@ -83,7 +82,7 @@ pub async fn portal_submit(
     Json(mut request): Json<TransferRequest>,
 ) -> Result<Response, Error> {
     if request.kind != TransferKind::PortalBatch {
-        return Err(ProcessError::supplier_batch_scope_required().into());
+        return Err(crate::error::supplier_batch_scope_required().into());
     }
     request.input = json!({"request":request.input,"session":{"account":actor.account,"account_version":actor.account_version,"binding_version":actor.binding_version}});
     submit(State(state), Extension(actor.audit_actor()), Json(request)).await

@@ -84,10 +84,7 @@ pub(crate) async fn require_task(
     purpose: TaskPurpose,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    Ok(ports
-        .authorization
-        .require(actor, &purpose.permission(), purpose.target(actor, task)?, executor)
-        .await?)
+    ports.authorization.require(actor, &purpose.permission(), purpose.target(actor, task)?, executor).await
 }
 
 /// 提供财务办理动作的真实任务事实；由组合根复用工作项读取器。

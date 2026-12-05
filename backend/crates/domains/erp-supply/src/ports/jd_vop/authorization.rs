@@ -1,5 +1,6 @@
 //! 京东凭据提供与授权通信的窄合同；持久化实现由编排层提供。
 use async_trait::async_trait;
+use erp_query_error::Error as BusinessError;
 use serde::Deserialize;
 use url::Url;
 use uuid::Uuid;
@@ -33,6 +34,22 @@ pub enum AuthorizationError {
     Rejected,
     #[error("已有授权正在处理，请稍后查询结果")]
     Busy,
+}
+
+impl From<BusinessError> for AuthorizationError {
+    // 将内部授权失败转为固定脱敏分类，不把设施失败伪装成无权。
+    fn from(error: BusinessError) -> Self {
+        match error {
+            BusinessError::Forbidden(_) | BusinessError::NotFound(_) | BusinessError::Unauthenticated(_) => {
+                Self::Forbidden
+            },
+            BusinessError::ConflictError(_)
+            | BusinessError::ReceiptDuplicate(_)
+            | BusinessError::TransientTransaction(_) => Self::Conflict,
+            BusinessError::OutcomeUnknown(_) => Self::Unknown,
+            _ => Self::Unavailable,
+        }
+    }
 }
 
 /// 页面单次授权命令；密码及私钥退出作用域时清除，不实现 Debug 或 Serialize。

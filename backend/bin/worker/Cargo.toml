@@ -5,6 +5,10 @@ edition = "2024"
 autotests = false
 
 [dependencies]
+erp-approval-runtime = { workspace = true }
+erp-finance-posting = { workspace = true }
+erp-catalog = { workspace = true }
+erp-supplier-wiring = { workspace = true }
 async-trait = { workspace = true }
 axum = { workspace = true, features = ["macros"] }
 background-runtime = { workspace = true }
@@ -13,6 +17,7 @@ config = { workspace = true }
 erp-app = { workspace = true }
 erp-import-wiring = { workspace = true }
 erp-order-to-cash = { workspace = true }
+erp-resource-grants = { workspace = true }
 erp-runtime = { workspace = true }
 erp-supplier-catalog = { workspace = true }
 erp-supplier-orders = { workspace = true }

@@ -32,10 +32,6 @@ pub(crate) fn create_invalid() -> Error {
     Error::ValidationError("请先创建提报单，再上传关联素材".into())
 }
 
-pub(crate) fn current_matches_actor_actor_unauthenticated() -> Error {
-    Error::Unauthenticated("内部账号已失效".into())
-}
-
 pub(crate) fn data_content_type_application_invalid() -> Error {
     Error::ValidationError("门户资料须为 5 MiB 内的有效静态 PDF".into())
 }
@@ -70,10 +66,6 @@ pub(crate) fn image_source_not_found() -> Error {
 
 pub(crate) fn image_source_not_found_or_inaccessible() -> Error {
     Error::NotFound("图片来源不存在或无权访问".into())
-}
-
-pub(crate) fn internal_actor_unauthenticated() -> Error {
-    Error::Unauthenticated("内部账号不存在".into())
 }
 
 pub(crate) fn line_no_required() -> Error {
@@ -207,10 +199,6 @@ pub(crate) fn submission_required() -> Error {
 
 pub(crate) fn submission_supplier_forbidden() -> Error {
     Error::Forbidden("原始提交人供应商绑定已失效".into())
-}
-
-pub(crate) fn supplier_disallowed() -> Error {
-    Error::Forbidden("供应商身份不能操作内部审核".into())
 }
 
 pub(crate) const SUPPLIER_FORBIDDEN: &str = "供应商已停用";

@@ -1,5 +1,7 @@
 //! 审批提交资料的受限 HTTP 入口；不开放普通业务或文件目录访问。
 
+use std::sync::Arc;
+
 use application_core::AuditActor;
 use axum::Extension;
 use axum::body::Body;
@@ -15,6 +17,7 @@ use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
 use erp_read_workbench::workbench::document_materials::{ApprovalDocumentMaterials, materials};
 use erp_read_workbench::workbench::{InvoiceApprovalReview, invoice_approval_review};
+use erp_workflow::ApprovalRuntimeService;
 use erp_workflow::service::approval::execution::runtime_service::ApprovalMaterialsBatchQuery;
 use serde::Deserialize;
 
@@ -29,16 +32,12 @@ pub struct MaterialQuery {
 /// 未授权、非开票审批、申请版本或来源不匹配时拒绝。
 pub async fn invoice_review(
     State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> std::result::Result<Response, Error> {
-    let review: InvoiceApprovalReview = invoice_approval_review(
-        &state.application().db(),
-        &state.application().approval_runtime_service(),
-        &actor,
-        &id,
-    )
-    .await?;
+    let review: InvoiceApprovalReview =
+        invoice_approval_review(&state.application().db(), &runtime, &actor, &id).await?;
     let mut response = ApiResponse::ok_with_data(review).into_response();
     response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     Ok(response)
@@ -49,11 +48,11 @@ pub async fn invoice_review(
 /// 按输入顺序返回各条资料结果，并禁止缓存。
 /// 请求体非法或超过批量上限时拒绝请求。
 pub async fn batch(
-    State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     Json(query): Json<ApprovalMaterialsBatchQuery>,
 ) -> std::result::Result<Response, Error> {
-    let items = state.application().approval_runtime_service().batch_materials(&actor, query).await?;
+    let items = runtime.batch_materials(&actor, query).await?;
     let mut response = ApiResponse::ok_with_data(items).into_response();
     response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     Ok(response)
@@ -64,12 +63,12 @@ pub async fn batch(
 /// 无权或冻结资料缺失时拒绝。
 pub async fn list(
     State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> std::result::Result<Response, Error> {
     let result: ApprovalDocumentMaterials =
-        materials(&state.application().db(), &state.application().approval_runtime_service(), &actor, &id)
-            .await?;
+        materials(&state.application().db(), &runtime, &actor, &id).await?;
     let mut response = ApiResponse::ok_with_data(result).into_response();
     response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     Ok(response)
@@ -80,12 +79,14 @@ pub async fn list(
 /// 未授权、资产变化、安全检查失败或类型不支持时拒绝。
 pub async fn preview(
     State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     Path((id, file_id)): Path<(String, String)>,
     Query(query): Query<MaterialQuery>,
 ) -> std::result::Result<Response, Error> {
     content(
         &state,
+        &runtime,
         &actor,
         ApprovalMaterialTarget {
             copy_receipt_id: None,
@@ -103,12 +104,14 @@ pub async fn preview(
 /// 未授权、资产变化、安全检查失败或存储读取失败时拒绝。
 pub async fn download(
     State(state): State<HttpState>,
+    Extension(runtime): Extension<Arc<ApprovalRuntimeService>>,
     Extension(actor): Extension<AuditActor>,
     Path((id, file_id)): Path<(String, String)>,
     Query(query): Query<MaterialQuery>,
 ) -> std::result::Result<Response, Error> {
     content(
         &state,
+        &runtime,
         &actor,
         ApprovalMaterialTarget {
             copy_receipt_id: None,
@@ -124,14 +127,14 @@ pub async fn download(
 // 交付审批资料字节时先由组合层验证文件来源资格，随后在事务外读取对象存储。
 pub(super) async fn content(
     state: &HttpState,
+    runtime: &ApprovalRuntimeService,
     actor: &AuditActor,
     target: ApprovalMaterialTarget<'_>,
     download: bool,
 ) -> std::result::Result<Response, Error> {
-    let runtime = state.application().approval_runtime_service();
     let file = approval_materials::readable(
         &state.application().db(),
-        &runtime,
+        runtime,
         &state.application().file_asset_service(),
         actor,
         target,
@@ -149,7 +152,7 @@ pub(super) async fn content(
     verify_content(&file, &bytes, state.application().config_snapshot().app.secret.as_bytes())?;
     approval_materials::revalidate(
         &state.application().db(),
-        &runtime,
+        runtime,
         &state.application().file_asset_service(),
         actor,
         target,

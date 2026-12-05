@@ -72,10 +72,7 @@ impl SalesChangeProcess {
             })
             .await?;
 
-        self.read_model()
-            .command_detail(id, actor, &internal::SALES_CHANGE_APPLIED_RESULT_READ)
-            .await
-            .map_err(crate::Error::from)
+        self.read_model().command_detail(id, actor, &internal::SALES_CHANGE_APPLIED_RESULT_READ).await
     }
 
     /// 在审批运行时持有的事务内生效销售变更。

@@ -469,7 +469,7 @@ impl CompletionWritePort for MongoCompletionWrite<'_> {
         self.db.work_items().update(self.work_item, executor).await.map_err(Into::into)
     }
     async fn decision(&mut self, executor: &mut dyn Executor) -> Result<()> {
-        persist_log(self.db, self.decision, executor).await.map_err(Into::into)
+        persist_log(self.db, self.decision, executor).await
     }
     async fn receipt(&mut self, executor: &mut dyn Executor) -> Result<()> {
         let mut receipt = self.receipt.clone();

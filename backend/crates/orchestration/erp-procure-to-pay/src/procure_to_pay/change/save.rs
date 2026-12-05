@@ -84,9 +84,9 @@ async fn authorized_order(
     executor: &mut dyn Executor,
 ) -> Result<PurchaseOrder> {
     let access = ports.access(db.clone());
-    Ok(access
+    access
         .require_entry(actor, &internal::PURCHASE_CHANGE_SOURCE, change.purchase_order_id.as_ref(), executor)
-        .await?)
+        .await
 }
 
 // 同事务重验权限、原版本和来源后写入独立头行及精确保存回执。

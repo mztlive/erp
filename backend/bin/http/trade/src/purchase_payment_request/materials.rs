@@ -8,6 +8,7 @@ use axum::extract::{Path, State};
 use axum::http::HeaderValue;
 use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
 use axum::response::Response;
+use erp_approval_runtime::workflow::work_item_authorization::WorkItemAuthorizationAdapter;
 use erp_core::ids::FileAssetId;
 use erp_http_core::http::errors::{Error, Result};
 use erp_http_core::http::extractor::Query;
@@ -50,7 +51,15 @@ pub async fn task_context(
 ) -> Result<PurchasePaymentRequestView> {
     Ok(ApiResponse::ok_with_data(
         reads(&state)
-            .task_context(&actor, &id, Arc::new(state.application().work_item_authorization()))
+            .task_context(
+                &actor,
+                &id,
+                Arc::new(WorkItemAuthorizationAdapter::new(
+                    state.application().db(),
+                    state.application().rbac(),
+                    state.application().authorization(),
+                )),
+            )
             .await?,
     ))
 }
@@ -128,7 +137,11 @@ async fn material_reference(
                 actor,
                 task_id,
                 asset_id,
-                Arc::new(state.application().work_item_authorization()),
+                Arc::new(WorkItemAuthorizationAdapter::new(
+                    state.application().db(),
+                    state.application().rbac(),
+                    state.application().authorization(),
+                )),
             )
             .await?
     } else if let Some(version) = query.submission_version {

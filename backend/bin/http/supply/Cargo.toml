@@ -6,6 +6,10 @@ autotests = false
 
 
 [dependencies]
+erp-finance-posting = { workspace = true }
+erp-procure-to-pay = { workspace = true }
+erp-approval-runtime = { workspace = true }
+erp-supplier-wiring = { workspace = true }
 application-core = { workspace = true }
 async-trait = { workspace = true }
 axum = { workspace = true, features = ["macros"] }
@@ -13,7 +17,6 @@ config = { workspace = true }
 erp-app = { workspace = true }
 erp-http-core = { workspace = true }
 erp-http-import = { workspace = true }
-erp-import-wiring = { workspace = true }
 erp-audit = { workspace = true }
 erp-catalog = { workspace = true }
 erp-connector-dangaoshushu = { workspace = true }

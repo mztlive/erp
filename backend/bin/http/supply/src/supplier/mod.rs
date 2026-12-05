@@ -8,7 +8,6 @@ pub mod import;
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Multipart, Path, State};
-use erp_app::wiring::supplier_access;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::{Json, Query};
 use erp_http_core::http::handler::file_asset::{
@@ -20,13 +19,19 @@ use erp_master_data::{
     delete_supplier, supplier_profile_create_with_assets as create_supplier_profile_with_assets,
     supplier_profile_update_with_assets as update_supplier_profile_with_assets,
 };
+use erp_read_supplier::{SupplierDetailView, SupplierDirectoryReadService, SupplierListView};
 use erp_supplier::{
     HandoverCandidateView, HandoverSupplierCapabilityRequest, HandoverSupplierCapabilityView,
     HandoverSupplierRequest, HandoverSupplierView, RevealSupplierSensitiveRequest,
-    SaveSupplierProfileRequest, SupplierDetailView, SupplierListParams, SupplierListView,
-    SupplierProfileMutationView, SupplierSensitiveRevealView,
+    SaveSupplierProfileRequest, SupplierAccess, SupplierListParams, SupplierProfileMutationView,
+    SupplierSensitiveRevealView,
 };
 use erp_support::SensitivityClass;
+
+fn profile_process(state: &HttpState) -> erp_master_data::SupplierProfileProcess {
+    let app = state.application();
+    erp_master_data::SupplierProfileProcess::scoped(app.db(), app.sensitive_data(), app.authorization())
+}
 
 /// 接收完整供应商建档命令，交给主数据 Process 原子建立资料；带资质附件时使用专门的 multipart 入口。
 pub async fn supplier_profile_create(
@@ -34,7 +39,7 @@ pub async fn supplier_profile_create(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<SaveSupplierProfileRequest>,
 ) -> Result<SupplierProfileMutationView> {
-    let view = state.application().supplier_profile_process().create(req, &actor).await?;
+    let view = profile_process(&state).create(req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -46,16 +51,11 @@ pub async fn supplier_profile_create_with_assets(
     Extension(actor): Extension<AuditActor>,
     mut multipart: Multipart,
 ) -> Result<SupplierProfileMutationView> {
-    state.application().supplier_profile_process().prepare_create_attachment_upload(&actor).await?;
+    profile_process(&state).prepare_create_attachment_upload(&actor).await?;
     let (req, files) = extract_command_with_asset_files::<SaveSupplierProfileRequest>(&mut multipart).await?;
     let pending = store_pending_asset_files(&state, files, supplier_asset_sensitivity).await?;
-    let result = create_supplier_profile_with_assets(
-        &state.application().supplier_profile_process(),
-        req,
-        pending.clone(),
-        actor,
-    )
-    .await;
+    let result =
+        create_supplier_profile_with_assets(&profile_process(&state), req, pending.clone(), actor).await;
     let result = finish_asset_command(&state, &pending, result, |result| result.assets_committed).await?;
     Ok(ApiResponse::ok_with_data(result.view))
 }
@@ -67,7 +67,7 @@ pub async fn supplier_profile_update(
     Path(id): Path<String>,
     Json(req): Json<SaveSupplierProfileRequest>,
 ) -> Result<SupplierProfileMutationView> {
-    let view = state.application().supplier_profile_process().update(&id, req, &actor).await?;
+    let view = profile_process(&state).update(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -80,17 +80,11 @@ pub async fn supplier_profile_update_with_assets(
     Path(id): Path<String>,
     mut multipart: Multipart,
 ) -> Result<SupplierProfileMutationView> {
-    state.application().supplier_profile_process().prepare_update_attachment_upload(&actor).await?;
+    profile_process(&state).prepare_update_attachment_upload(&actor).await?;
     let (req, files) = extract_command_with_asset_files::<SaveSupplierProfileRequest>(&mut multipart).await?;
     let pending = store_pending_asset_files(&state, files, supplier_asset_sensitivity).await?;
-    let result = update_supplier_profile_with_assets(
-        &state.application().supplier_profile_process(),
-        id,
-        req,
-        pending.clone(),
-        actor,
-    )
-    .await;
+    let result =
+        update_supplier_profile_with_assets(&profile_process(&state), id, req, pending.clone(), actor).await;
     let result = finish_asset_command(&state, &pending, result, |result| result.assets_committed).await?;
     Ok(ApiResponse::ok_with_data(result.view))
 }
@@ -110,8 +104,7 @@ pub async fn supplier_profile_command_detail(
     Extension(actor): Extension<AuditActor>,
     Path(idempotency_key): Path<String>,
 ) -> Result<Option<SupplierProfileMutationView>> {
-    let view =
-        state.application().supplier_profile_process().command_result(&idempotency_key, &actor).await?;
+    let view = profile_process(&state).command_result(&idempotency_key, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -121,7 +114,7 @@ pub async fn supplier_sensitive_reveal(
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<RevealSupplierSensitiveRequest>,
 ) -> Result<SupplierSensitiveRevealView> {
-    let view = state.application().supplier_profile_process().reveal_sensitive(req, &actor).await?;
+    let view = profile_process(&state).reveal_sensitive(req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -132,7 +125,10 @@ pub async fn supplier_list(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<SupplierListParams>,
 ) -> Result<SupplierListView> {
-    let page = state.application().supplier_service().supplier_list(&params, &actor).await?;
+    let page =
+        SupplierDirectoryReadService::new(state.application().db(), state.application().authorization())
+            .supplier_list(&params, &actor)
+            .await?;
     Ok(ApiResponse::ok_with_data(page))
 }
 
@@ -143,7 +139,11 @@ pub async fn supplier_detail(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<SupplierDetailView> {
-    let view = state.application().supplier_service().supplier_detail(&id, &actor).await?;
+    let view =
+        SupplierDirectoryReadService::new(state.application().db(), state.application().authorization())
+            .with_sensitive_data(state.application().sensitive_data())
+            .supplier_detail(&id, &actor)
+            .await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -155,7 +155,7 @@ pub async fn supplier_delete(
 ) -> Result<()> {
     delete_supplier(
         state.application().db(),
-        supplier_access(state.application().db(), state.application().authorization()),
+        SupplierAccess::new(state.application().db(), state.application().authorization()),
         id,
         actor,
     )
@@ -172,7 +172,7 @@ pub async fn supplier_handover(
     Path(id): Path<String>,
     Json(req): Json<HandoverSupplierRequest>,
 ) -> Result<HandoverSupplierView> {
-    let view = state.application().supplier_profile_process().handover_supplier(&id, req, &actor).await?;
+    let view = profile_process(&state).handover_supplier(&id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -184,7 +184,7 @@ pub async fn supplier_handover_candidates(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<Vec<HandoverCandidateView>> {
-    let view = state.application().supplier_profile_process().handover_candidates(&id, &actor).await?;
+    let view = profile_process(&state).handover_candidates(&id, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 
@@ -197,11 +197,7 @@ pub async fn supplier_capability_handover(
     Path((id, capability_id)): Path<(String, String)>,
     Json(req): Json<HandoverSupplierCapabilityRequest>,
 ) -> Result<HandoverSupplierCapabilityView> {
-    let view = state
-        .application()
-        .supplier_profile_process()
-        .handover_capability(&id, &capability_id, req, &actor)
-        .await?;
+    let view = profile_process(&state).handover_capability(&id, &capability_id, req, &actor).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 

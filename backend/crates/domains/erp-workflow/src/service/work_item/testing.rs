@@ -33,7 +33,7 @@ impl IdentityAuditPort for NoAudit {
 }
 
 // 构造不连接数据库的任务服务，用于断言授权拒绝发生在业务事实读取之前。
-pub(super) fn unavailable_service() -> WorkItemService<FailClosedWorkflowAuthorizationPort> {
+pub(super) fn unavailable_service() -> WorkItemService {
     let options = ClientOptions::builder()
         .hosts(vec![ServerAddress::Tcp { host: "127.0.0.1".into(), port: Some(1) }])
         .server_selection_timeout(Duration::from_millis(1))

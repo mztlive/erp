@@ -8,7 +8,6 @@ use erp_identity::{
     AccessControlExt, AccountCoreRepositoryExt, AdminService, CreateAdminParams, UpdateAdminParams,
     UpdateAdminRoleParams,
 };
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use persistence_core::ReadExecutor;
 
 use super::roles::DemoRole;
@@ -24,7 +23,7 @@ pub(super) struct PreparedAccounts {
     pub by_login: HashMap<String, String>,
 }
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     // 按演示岗位规格创建账号，给已有账号补角色、同步姓名但不改密码。
     // 返回规格键和登录名到真实 ID 的映射，并记录创建、复用和改名统计；读写失败即停止。
     pub(super) async fn ensure_accounts(
@@ -81,7 +80,7 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
                 self.ensure_account_role(actor, spec).await?;
                 Ok(false)
             },
-            Err(error) => Err(error.into()),
+            Err(error) => Err(error),
         }
     }
 

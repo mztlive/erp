@@ -27,12 +27,12 @@ use erp_workflow::{BpmExt, Error as WorkflowError, Result as WorkflowResult};
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::errors::formatting::approver_directory as error_message;
-use crate::errors::map_workflow_error as map_service;
 use crate::errors::messages::approver_directory::{
     self as messages, CONFIGURATION_PROCUREMENT_NOT_CONFIGURED as PROCUREMENT_POLICY_MISSING,
 };
-use crate::{Error, Result};
+use crate::errors::workflow_port_error;
 
 const PROCUREMENT_SKIPPED_REASON: &str = "该售后单为自有库存履约，无关联原采购单，系统自动跳过采购审批";
 const PROCUREMENT_OWNER_INELIGIBLE: &str = "原采购负责人账号已停用或缺少审批权限，请联系管理员处理";
@@ -62,7 +62,7 @@ impl ApproverDirectory for RuntimeApprovers<'_> {
                 }
                 let procurement = resolve_sales_return_procurement_source(self.db, context.subject_id, ex)
                     .await
-                    .map_err(|error| map_service(Error::from(error)));
+                    .map_err(workflow_port_error);
                 return resolve_procurement_approver(context, at, procurement, move |user_id| {
                     self.approver_account(user_id, ex)
                 })
@@ -73,9 +73,8 @@ impl ApproverDirectory for RuntimeApprovers<'_> {
             },
         };
 
-        let unit = applicant_leader(self.db, context.applicant, kind, at, ex)
-            .await
-            .map_err(|error| map_service(Error::from(error)))?;
+        let unit =
+            applicant_leader(self.db, context.applicant, kind, at, ex).await.map_err(workflow_port_error)?;
         let leader = unit
             .leader
             .ok_or_else(|| WorkflowError::ValidationError(messages::ORGANIZATION_OWNER_INVALID.into()))?;
@@ -114,11 +113,8 @@ impl RuntimeApprovers<'_> {
     ) -> WorkflowResult<ApproverEligibility> {
         let actor = AuditActor::new(user_id.clone(), user_id, AccountKind::Admin);
         let required = [approval_instance::INSTANCE_LIST, approval_instance::SUBMIT_DECISION];
-        let qualified = self
-            .identity
-            .permissions(&actor, &required, ex)
-            .await
-            .map_err(|error| map_service(Error::from(error)))?;
+        let qualified =
+            self.identity.permissions(&actor, &required, ex).await.map_err(workflow_port_error)?;
         Ok(match qualified {
             Some(qualified) if qualified.same_role(&required) => {
                 ApproverEligibility::Eligible(qualified.account().clone())
@@ -237,8 +233,7 @@ pub async fn resolve_approvers_for_subject(
     subject_id: &str,
     ex: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    Ok(resolve_graph(&RuntimeApprovers { db, identity }, graph, applicant, subject_id, Instant::now(), ex)
-        .await?)
+    resolve_graph(&RuntimeApprovers { db, identity }, graph, applicant, subject_id, Instant::now(), ex).await
 }
 
 /// 写入审批实例前，在原事务重新核对动态指派、跳过状态和当前权限。
@@ -259,7 +254,7 @@ pub async fn revalidate_approvers(
         .load_definition_graph(&writes.instance.process_definition_id, ex)
         .await?
         .ok_or_else(messages::approval_missing)?;
-    Ok(revalidate_assignments(
+    revalidate_assignments(
         &RuntimeApprovers { db, identity },
         &writes.instance,
         &graph,
@@ -267,7 +262,7 @@ pub async fn revalidate_approvers(
         Instant::now(),
         ex,
     )
-    .await?)
+    .await
 }
 
 /// 加载原启动回放，或解析不依赖业务单据 ID 的动态审批人。

@@ -52,7 +52,7 @@ pub(super) async fn load_owned_open_procurement_task(
     .await
     .map_err(|error| match error {
         erp_identity::Error::Forbidden(_) => procurement_task_not_found(),
-        other => other.into(),
+        other => other,
     })?;
     validate_procurement_task_access(&item, sales_order_id)?;
     Ok(item)

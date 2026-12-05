@@ -8,12 +8,12 @@
 
 | 目录 | 职责与成员 |
 | --- | --- |
-| `domains/` | 20 个业务领域；保留原包名、实体、服务、仓储和集合归属 |
+| `domains/` | 4 个支撑域与 16 个核心业务域，各自拥有实体、服务、仓储和集合 |
 | `orchestration/` | 按业务链路执行跨域命令与事务，依赖必须逐项登记 |
 | `read-models/` | 按业务场景组合多域只读事实，具体归属见[读模型列表](#跨域读模型) |
 | `adapters/` | 具体外部协议和 `erp-contract-recognition` 等技术实现 |
-| `foundation/` | `erp-core`、`erp-permissions`、`application-core`、`persistence-core`、`erp-query-error` |
-| `platform/` | `bpm`、`storage`、`aliyun-ocr`、`entity-core`、`entity-macros`、`id-generator`、`background-runtime` |
+| `foundation/` | `erp-core`、`erp-permissions`、`application-core`、`persistence-core`、`erp-query-error`、`erp-runtime-ports` |
+| `platform/` | `bpm`、`storage`、`aliyun-ocr`、`entity-core`、`entity-macros`、`id-generator`、`background-runtime`、`erp-sensitive-data` |
 | `testing/` | `test-support`；仅在允许的 dev-dependency 中接入 |
 
 只使用上级 `backend/Cargo.toml` workspace。新增或迁移成员必须同步修改 workspace 路径、[层次与依赖登记](../scripts/crate-layers.json)、本导航和成员 README。跨层依赖统一通过 `workspace = true` 引用；不得以遗漏扫描目录、增加豁免或测试依赖绕过边界。
@@ -31,7 +31,9 @@
 | 多个仓储需要相同的数据库操作机制 | [persistence-core](foundation/persistence-core/README.md) | 通用 CRUD、分页、共享事务执行器 |
 | 接收 HTTP 请求、返回响应 | [web-api](../bin/http/) | 路由、JWT 中间件、请求参数提取 |
 | 执行后台任务 | [erp-worker](../bin/worker/) | 任务注册、启停与调度 |
+| 校验并注册全局业务授权 | [erp-auth-wiring](../application/auth-wiring/README.md) | 进程启动时统一绑定 Facts 与 Mapping |
 | 装配导入及持久化文件任务 | [erp-import-wiring](../application/import/README.md) | HTTP 和 worker 复用业务服务、授权与存储 |
+| 装配供应商外部协议 | [erp-supplier-wiring](../application/supplier-wiring/README.md) | HTTP 和 worker 复用启动时的连接器注册表 |
 
 普通的单领域查询仍放在该领域的 Service/Repository。新增列表接口时，先判断它是否真的需要跨领域组合，再决定是否使用 ReadModel。
 
@@ -80,6 +82,7 @@
 | --- | --- |
 | [erp-master-data](orchestration/erp-master-data/README.md) | 主体、客户、供应商、商品、仓库、合同及资料交接。 |
 | [erp-data-import](orchestration/erp-data-import/README.md) | 商品、供应商、合同、询价、历史数据导入与持久化文件任务。 |
+| [erp-supplier-portal-access](orchestration/erp-supplier-portal-access/README.md) | 供应商门户和工作流共享申请材料的真实来源、读取与审核资格。 |
 | [erp-supplier-catalog](orchestration/erp-supplier-catalog/README.md) | 供应目录、选品入库、供给治理、供应商门户、媒体与连接同步。 |
 | [erp-supplier-orders](orchestration/erp-supplier-orders/README.md) | 供应商 API 订单、资金保障、跟踪、回调、消息、售后及凭据用例。 |
 | [erp-order-to-cash](orchestration/erp-order-to-cash/README.md) | 销售、询价、选品与销售变更的跨域业务链路。 |
@@ -101,8 +104,8 @@
 | Crate | 用途 |
 | --- | --- |
 | [erp-read-catalog](read-models/erp-read-catalog/README.md) | 查询商品、供给和配送覆盖，校验询价模板的商品选择。 |
-| [erp-read-contract](read-models/erp-read-contract/README.md) | 校验合同权限、修订与附件的关系，返回附件元数据并记录预览审计。 |
-| [erp-read-customer](read-models/erp-read-customer/README.md) | 查询客户资料详情、关联合同与销售单摘要。 |
+| [erp-read-contract](read-models/erp-read-contract/README.md) | 查询合同列表、客户编号及负责人，校验附件可见性并记录预览审计。 |
+| [erp-read-customer](read-models/erp-read-customer/README.md) | 查询客户目录、主体与负责人、资料详情，以及关联合同和销售单摘要。 |
 | [erp-read-finance](read-models/erp-read-finance/README.md) | 查询应收应付、客户应收汇总、收付款、开票、成本台账和销售单附加费用。 |
 | [erp-read-fulfillment](read-models/erp-read-fulfillment/README.md) | 查询客户验收资格、履约进度、采购来源和退货占用数量。 |
 | [erp-read-import](read-models/erp-read-import/README.md) | 按导入批次补齐来源系统名称。 |
@@ -113,7 +116,7 @@
 | [erp-read-returns](read-models/erp-read-returns/README.md) | 查询销售退货、采购退货、退款及冲正详情，计算退货估值及客户结算覆盖。 |
 | [erp-read-sales](read-models/erp-read-sales/README.md) | 查询询价、选品册、销售方案、销售归属和应收进度。 |
 | [erp-read-sales-order](read-models/erp-read-sales-order/README.md) | 查询销售单及变更的列表、详情，并校验采购费用可选的来源销售单。 |
-| [erp-read-supplier](read-models/erp-read-supplier/README.md) | 查询供应商中心和门户的商品目录、供给、履约、结算、合作与申请。 |
+| [erp-read-supplier](read-models/erp-read-supplier/README.md) | 查询供应商目录、主体资料，以及供应商中心和门户的供给、履约、结算、合作与申请。 |
 | [erp-read-timeline](read-models/erp-read-timeline/README.md) | 查询销售单的业务事件、审批历史及关联任务动态。 |
 | [erp-read-workbench](read-models/erp-read-workbench/README.md) | 查询工作项、审批资料、审批跟踪和履约责任队列，在写流程中采集任务来源链路和审批快照。 |
 
@@ -122,7 +125,8 @@
 | Crate | 用途 |
 | --- | --- |
 | [erp-core](foundation/erp-core/README.md) | 提供整个 ERP 共用的基础业务值类型，例如金额、数量、税率、业务日期、ID 类型和字段更新方式。 |
-| [erp-query-error](foundation/erp-query-error/README.md) | 定义查询错误分类、审批稳定码与持久化冲突的公开错误合同。 |
+| [erp-query-error](foundation/erp-query-error/README.md) | 定义共享业务错误、审批稳定码和持久化冲突提示。 |
+| [erp-runtime-ports](foundation/erp-runtime-ports/README.md) | 定义退货财务同步与开票记录授权取证的共享端口。 |
 | [erp-permissions](foundation/erp-permissions/README.md) | 提供公共权限值、内置常量、资源标识和展示目录；授权判断由 identity 执行。 |
 | [application-core](foundation/application-core/README.md) | 提供多个业务用例共同使用的应用层约定：分页结果、调用人上下文、命令身份、重试匹配和错误分类。 |
 | [persistence-core](foundation/persistence-core/README.md) | 提供各业务仓储共用的 MongoDB 连接、通用数据操作、分页与事务执行机制。 |
@@ -151,7 +155,7 @@
 | Service | 组织本领域的用例步骤，调用规则和仓储 | 放在所属领域；跨域命令由命名 Process 协调 |
 | Repository | 封装集合查询和数据写入 | 业务集合及规则由所属领域拥有；跨域只读组装见 ReadModel |
 | Port | 消费方声明的接口，说明自己需要什么外部能力或事实 | 接口由消费方定义，实际实现由组合层或应用装配 |
-| Adapter | 将 Port 接到实际提供方的实现 | 组合层负责跨领域接线，避免业务领域直接相互依赖 |
+| Adapter | 将 Port 接到实际提供方的实现 | 组合层负责核心业务域之间及外部能力的接线 |
 | 事实 | 已保存且可作为判断依据的业务记录或其必要字段 | 从拥有领域获取，遵守其权限与版本语义 |
 | 投影 / ReadModel | 从业务事实中选择、组合或汇总出的读取结果 | 按场景选择 `read-models/` 下的业务 crate |
 | Executor | 仓储操作使用的执行上下文，决定是否加入调用方事务 | 同一原子用例沿用同一执行器 |
@@ -159,12 +163,19 @@
 
 ## 依赖与接入要求
 
-1. 业务领域的 normal、build、dev 依赖允许指向 erp-identity 的公开身份与授权服务；其余领域之间及领域到组合层仍禁止直接依赖。erp-identity 禁止反向依赖业务领域、组合层或应用。基础库和通用技术组件不得依赖 identity。其余外域事实通过窄 Port 或输入事实接入。
+1. 领域的 normal、build、dev 依赖遵循下表。核心业务域之间通过窄 Port 或显式传入的事实协作。支撑域及核心业务域均不得依赖组合层。基础库和通用技术组件不得依赖领域。审计写入使用当前事务的 `Executor`，业务状态和命令回执从事实拥有方读取。审计日志的展示与时间线读取遵循[审计合同](../docs/audit-logging.md)。
 2. 编排库只依赖实际消费的领域、读模型和明确下层能力；编排之间仅允许 [crate-layers.json](../scripts/crate-layers.json) 登记的单向依赖。读模型直接组合各领域的公开读取接口。禁止把一个读模型作为另一个读模型的事实提供方。应用和编排库直接依赖所用读模型，读模型不得反向依赖编排库。共享基础 crate 不得持有业务实体或依赖业务领域。
 3. HTTP、Worker、CLI 的专属代码归 `bin/` 下对应入口。共享服务和适配器由 `application/` 装配。入口间保持独立，均不得直接依赖 `bpm`。test-support 仅作为 dev-dependency 使用。
 4. bpm 只接收调用方提供的模型、人员资格、ID 和时间；ERP 政策与持久化由 erp-workflow 接入。
 5. 不得恢复 entities、database、services 旧三层 crate 或兼容转发层，历史归档不得接入活动 Cargo target。
 6. 新增 crate 时同步更新 workspace 成员、依赖、层次及编排直接依赖登记、边界检查配置、本索引及该 crate 的 README。
+
+| 依赖发起方 | 允许依赖的领域 |
+| --- | --- |
+| `erp-identity` | 无 |
+| `erp-audit`、`erp-notification` | `erp-identity` |
+| `erp-support` | `erp-identity`、`erp-audit` |
+| 核心业务域 | `erp-identity`、`erp-audit`、`erp-notification`、`erp-support` |
 
 ## 修改执行顺序
 

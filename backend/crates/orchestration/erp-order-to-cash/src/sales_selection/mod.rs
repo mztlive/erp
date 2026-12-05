@@ -63,7 +63,12 @@ impl SalesSelectionProcess {
         let password_hash = public_access::password_hash(req.access_password.clone()).await?;
 
         let db = self.db.clone();
-        let customer = CustomerAdapter { service: self.services.customers.clone() };
+        let customer = CustomerAdapter {
+            service: erp_read_customer::CustomerReadService::new(
+                db.clone(),
+                self.services.authorization.clone(),
+            ),
+        };
         let selection = self.services.selections.clone();
         let client = db.client().clone();
         client

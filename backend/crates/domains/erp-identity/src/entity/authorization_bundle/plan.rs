@@ -243,7 +243,8 @@ impl PolicyPlan {
         let existing = || facts.scopes.iter().filter(|s| s.user_id == scope.user_id);
 
         for action in &scope.actions {
-            let required = Permission::parse(format!("{}:{action}", scope.resource))?;
+            let required =
+                Permission::parse(format!("{}:{action}", scope.resource)).map_err(erp_core::Error::from)?;
             if !permissions.covers_one(&required) {
                 return Err(Error::ValidationError(crate::error::formatting::authorization_bundle!(
                     staff_batch_missing,

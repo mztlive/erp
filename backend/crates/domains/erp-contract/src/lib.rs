@@ -22,10 +22,9 @@ pub use entity::contract::{
 };
 pub use error::{Error, Result, known_duplicate_index_message};
 pub use ports::{
-    ContractAuditPort, ContractParticipantPort, ContractResolvedScope, CustomerAccountFact,
-    CustomerFactsPort, EmptyContractParticipants, EmptyCustomers, EmptyFileAssetFacts, FailClosedAuditPort,
-    FailClosedContractParticipantPort, FailClosedCustomerFactsPort, FailClosedFileAssetFacts, FileAssetFact,
-    FileAssetFactsPort, PreparedContractAudit,
+    ContractParticipantPort, ContractResolvedScope, CustomerFactsPort, EmptyContractParticipants,
+    EmptyCustomers, EmptyFileAssetFacts, FailClosedContractParticipantPort, FailClosedCustomerFactsPort,
+    FailClosedFileAssetFacts, FileAssetFact, FileAssetFactsPort,
 };
 pub use repository::recognition::{ContractImportSummaryRow, find_summary_owned, list_summaries_by_owner};
 pub use repository::{

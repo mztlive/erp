@@ -6,6 +6,8 @@
 use std::collections::HashMap;
 
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::ids::ProductId;
 use erp_permissions::catalog as catalog_permissions;
 use persistence_core::{Executor, Transactional};
@@ -147,7 +149,7 @@ impl CatalogService {
         executor: &mut dyn Executor,
     ) -> Result<ProductListingView> {
         let ProductListingChange { product_id, mut changed, view } = change;
-        let audit = self.audit.resource_log_with_message(
+        let audit = PreparedBusinessAudit::resource_with_message(
             actor.clone(),
             "product.listing.update",
             "product",
@@ -158,7 +160,7 @@ impl CatalogService {
         for sku in &mut changed {
             self.db.skus().update(sku, executor).await?;
         }
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(view)
     }
 
@@ -216,7 +218,7 @@ impl CatalogService {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<Sku> {
-        let audit = self.audit.resource_log_with_message(
+        let audit = PreparedBusinessAudit::resource_with_message(
             actor.clone(),
             "sku.listing.update",
             "sku",
@@ -225,7 +227,7 @@ impl CatalogService {
         )?;
 
         self.db.skus().update(&mut sku, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(sku)
     }
 

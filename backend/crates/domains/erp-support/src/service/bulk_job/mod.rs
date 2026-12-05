@@ -18,6 +18,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::common::time::Instant;
 use erp_core::ids::{BulkSelectionItemId, FileAssetId};
 use erp_identity::{AccessTarget, AuthorizationService};
@@ -43,7 +45,7 @@ use crate::entity::bulk_job::{
     BulkSelectionSnapshotAggregate, BulkSelectionSnapshotAggregateData, BulkSelectionSnapshotId,
 };
 use crate::error::{Error, Result};
-use crate::ports::{BusinessDocumentPort, SupportAuditPort, is_business_document_type};
+use crate::ports::{BusinessDocumentPort, is_business_document_type};
 use crate::repository::bulk_job::authorized_background_page;
 use crate::repository::prelude::*;
 use crate::repository::{BackgroundJobRegistration, BulkJobExt};
@@ -59,23 +61,21 @@ type BackgroundJobFilter = <mongodb::Database as BulkJobExt>::BackgroundJobFilte
 #[derive(Clone)]
 pub struct BulkJobService {
     db: Database,
-    audit: Arc<dyn SupportAuditPort>,
     documents: Arc<dyn BusinessDocumentPort>,
     authorization: BackgroundAuthorization,
 }
 
 impl BulkJobService {
     /// 创建批量任务服务实例。
-    /// `audit` 为审计写入端口；`documents` 为业务单据注册端口。
+    /// `documents` 为业务单据注册端口。
     /// `authorization` 为完成启动绑定的共享授权服务。
     pub fn new(
         db: Database,
-        audit: Arc<dyn SupportAuditPort>,
         documents: Arc<dyn BusinessDocumentPort>,
         authorization: Arc<AuthorizationService>,
     ) -> Self {
         let authorization = BackgroundAuthorization::new(authorization);
-        Self { db, audit, documents, authorization }
+        Self { db, documents, authorization }
     }
 
     /// 分页查询选择快照列表。
@@ -203,14 +203,14 @@ impl BulkJobService {
             .await?;
         Self::ensure_items_registered(self.documents.as_ref(), &items, executor).await?;
 
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "bulk_selection_snapshot.create",
             "bulk_selection_snapshot",
             snapshot.base.id.clone(),
         )?;
         self.db.bulk_job().create_snapshot_with_items(&snapshot, items, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(snapshot)
     }
 
@@ -455,7 +455,7 @@ impl BulkJobService {
     ) -> Result<BackgroundJobView> {
         req.validate()?;
         let (job, items) = build_job_parts(req, actor)?;
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             "background_job.create",
             "background_job",
@@ -465,7 +465,6 @@ impl BulkJobService {
         let db = self.db.clone();
         let client = db.client().clone();
         let job_for_tx = job.clone();
-        let audit_port = self.audit.clone();
         let authorization = self.authorization.service.clone();
         let transaction_actor = actor.clone();
         let created = client
@@ -484,7 +483,7 @@ impl BulkJobService {
                         .create_job_with_items(&job_for_tx, items, executor)
                         .await
                         .map_err(Error::RepositoryError)?;
-                    audit_port.persist(&audit, executor).await?;
+                    persist_prepared(&db, &audit, executor).await?;
                     Ok::<_, Error>(())
                 })
             })
@@ -566,10 +565,14 @@ impl BulkJobService {
                     check_expected_version(job.base.version, req.version)?;
                     job.cancel(Instant::now())?;
 
-                    let audit =
-                        service.audit.resource_log(actor, "background_job.cancel", "background_job", id)?;
+                    let audit = PreparedBusinessAudit::resource(
+                        actor,
+                        "background_job.cancel",
+                        "background_job",
+                        id,
+                    )?;
                     service.db.background_jobs().update(&mut job, executor).await?;
-                    service.audit.persist(&audit, executor).await?;
+                    persist_prepared(&service.db, &audit, executor).await?;
                     Ok(job.into())
                 })
             })
@@ -597,10 +600,14 @@ impl BulkJobService {
                     check_expected_version(job.base.version, req.version)?;
                     job.cancel(Instant::now())?;
 
-                    let audit =
-                        service.audit.resource_log(actor, "background_job.cancel", "background_job", id)?;
+                    let audit = PreparedBusinessAudit::resource(
+                        actor,
+                        "background_job.cancel",
+                        "background_job",
+                        id,
+                    )?;
                     service.db.background_jobs().update(&mut job, executor).await?;
-                    service.audit.persist(&audit, executor).await?;
+                    persist_prepared(&service.db, &audit, executor).await?;
                     Ok(job.into())
                 })
             })
@@ -752,14 +759,14 @@ impl BulkJobService {
             },
         }
 
-        let audit = self.audit.resource_log(
+        let audit = PreparedBusinessAudit::resource(
             actor.clone(),
             &format!("bulk_selection_snapshot.{}", permission.action()),
             "bulk_selection_snapshot",
             id.to_owned(),
         )?;
         self.db.bulk_selection_snapshots().update(&mut snapshot, executor).await?;
-        self.audit.persist(&audit, executor).await?;
+        persist_prepared(&self.db, &audit, executor).await?;
         Ok(snapshot.into())
     }
 }
@@ -849,13 +856,12 @@ mod tests {
 
         use super::BulkJobService;
         use crate::error::Error;
-        use crate::ports::{FailClosedAuditPort, FailClosedBusinessDocumentPort};
+        use crate::ports::FailClosedBusinessDocumentPort;
 
         let client =
             mongodb::Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1").await.unwrap();
         let service = BulkJobService::new(
             client.database("background_job_original_authorization"),
-            Arc::new(FailClosedAuditPort),
             Arc::new(FailClosedBusinessDocumentPort),
             unavailable_authorization(),
         );
@@ -881,13 +887,12 @@ mod tests {
 
         use super::*;
         use crate::entity::bulk_job::{BackgroundJobData, JobType};
-        use crate::ports::{FailClosedAuditPort, FailClosedBusinessDocumentPort};
+        use crate::ports::FailClosedBusinessDocumentPort;
 
         let client =
             mongodb::Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1").await.unwrap();
         let service = BulkJobService::new(
             client.database("creation_race_authorization"),
-            Arc::new(FailClosedAuditPort),
             Arc::new(FailClosedBusinessDocumentPort),
             unavailable_authorization(),
         );
@@ -934,13 +939,12 @@ mod tests {
 
         use super::{BulkJobService, BulkSelectionSnapshotListParams};
         use crate::error::Error;
-        use crate::ports::{FailClosedAuditPort, FailClosedBusinessDocumentPort};
+        use crate::ports::FailClosedBusinessDocumentPort;
 
         let client =
             mongodb::Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1").await.unwrap();
         let service = BulkJobService::new(
             client.database("selection_authorization_test"),
-            Arc::new(FailClosedAuditPort),
             Arc::new(FailClosedBusinessDocumentPort),
             unavailable_authorization(),
         );

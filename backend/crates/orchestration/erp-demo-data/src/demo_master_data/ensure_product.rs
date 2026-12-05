@@ -8,7 +8,6 @@ use erp_core::ids::{ProductBrandId, ProductCategoryId, UnitOfMeasureId};
 use erp_master_data::handover_product;
 use erp_master_data::product_handover::CatalogHandoverPorts;
 use erp_permissions::catalog as catalog_permissions;
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use persistence_core::{ReadExecutor, Transactional};
 
 use super::ensure_dictionary::EnsureOutcome;
@@ -17,7 +16,7 @@ use super::record::{self, DemoMasterRecord};
 use super::{DemoMasterDataProcess, lifecycle, spec};
 use crate::{Error, Result};
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     // 将商品种子的字典引用解析为真实 ID，再走正式创建或恢复流程，使商品及 SKU 可供后续补图、供给和上架复用。引用、编号归属或写入无效时停止。
     pub(super) async fn ensure_product(
         &self,

@@ -221,7 +221,7 @@ async fn coverage(
             quantity: line.quantity,
         });
     }
-    complete_delivery_coverage(sources, &facts).map_err(Into::into)
+    complete_delivery_coverage(sources, &facts)
 }
 
 async fn apply_one_delivery(

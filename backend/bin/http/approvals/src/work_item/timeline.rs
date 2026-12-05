@@ -22,12 +22,8 @@ pub async fn task_timeline(
     Query(query): Query<TimelineQuery>,
 ) -> Result<TaskTimeline> {
     let workbench = WorkItemReadService::new(state.application().db(), state.application().authorization());
-    let view = sales_timeline_service(
-        state.application().db(),
-        state.application().rbac(),
-        state.application().authorization(),
-    )
-    .task(workbench, &actor, &id, query)
-    .await?;
+    let view = sales_timeline_service(state.application().db(), state.application().authorization())
+        .task(workbench, &actor, &id, query)
+        .await?;
     Ok(ApiResponse::ok_with_data(view))
 }

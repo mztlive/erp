@@ -48,7 +48,7 @@ pub struct SupplierListParams {
 
 /// 归一化后的供应商角色列表查询参数。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SupplierListQuery {
+pub struct SupplierListQuery {
     /// 当前整体维护人。
     pub owner_user_ids: Option<application_core::QueryIds>,
     /// 供给能力负责人。
@@ -70,10 +70,10 @@ pub(crate) struct SupplierListQuery {
 }
 
 impl SupplierListParams {
-    // 将客户端输入规整为可用于筛选的供应商角色列表查询参数。
-    // 返回不依赖仓储类型的规范化查询参数。
-    // 排序字段不在白名单、排序方向非法，或供应能力、资质类型代码无法识别时返回 `ValidationError`。
-    pub(crate) fn normalized(&self) -> Result<SupplierListQuery> {
+    /// 将客户端输入规整为可用于筛选的供应商角色列表查询参数。
+    /// 返回不依赖仓储类型的规范化查询参数。
+    /// 排序字段不在白名单、排序方向非法，或供应能力、资质类型代码无法识别时返回 `ValidationError`。
+    pub fn normalized(&self) -> Result<SupplierListQuery> {
         let (sort_by, sort_dir) = normalize_sort(&self.sort_by, &self.sort_dir, SUPPLIER_SORT_FIELDS)?;
         Ok(SupplierListQuery {
             owner_user_ids: self.owner_user_ids.clone(),
@@ -133,7 +133,7 @@ impl SupplierQualificationHealth {
     // 映射为仓储侧健康筛选（erp-supplier-008）。
     // 两枚举变体一一对应；新增健康态时只改此处与上方的 `From`，调用处的 5 分支 `match` 已收敛为一句转换。
     // 返回仓储侧同名筛选枚举。
-    pub(crate) fn to_repository_filter(self) -> crate::repository::SupplierQualificationHealthFilter {
+    pub fn to_repository_filter(self) -> crate::repository::SupplierQualificationHealthFilter {
         type HealthFilter = crate::repository::SupplierQualificationHealthFilter;
         match self {
             Self::Unverified => HealthFilter::Unverified,

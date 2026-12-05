@@ -6,13 +6,12 @@ use application_core::AuditActor;
 use erp_identity::access_control::DataScopeType;
 #[cfg(test)]
 use erp_identity::access_control::{ScopeDimension, ScopeTargetMode};
-use erp_workflow::ports::WorkflowAuthorizationPort;
 
 use super::DemoMasterDataProcess;
 use super::spec::DemoPersonScope;
 use crate::Result;
 
-impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
+impl DemoMasterDataProcess {
     // 只为明确的演示岗位追加未配置的准入动作，保留人工授权、撤权和旧表达式。岗位、范围校验或版本写入失败时立即停止。
     pub(super) async fn ensure_person_scopes(
         &self,

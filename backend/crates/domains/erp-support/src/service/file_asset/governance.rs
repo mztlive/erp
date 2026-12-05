@@ -1,5 +1,7 @@
 //! 文件治理在同一事务检查功能资格、实际版本及状态迁移。
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_core::common::time::Instant;
 use erp_permissions::{Permission, file_asset};
 use persistence_core::Transactional;
@@ -82,14 +84,14 @@ impl FileAssetService {
                     check_expected_version(asset.base.version, version)?;
                     mutation.apply(&mut asset)?;
 
-                    let audit = this.audit.resource_log(
+                    let audit = PreparedBusinessAudit::resource(
                         actor,
                         mutation.action(),
                         "file_asset",
                         asset.base.id.clone(),
                     )?;
                     this.db.file_assets().update(&mut asset, executor).await?;
-                    this.audit.persist(&audit, executor).await?;
+                    persist_prepared(&this.db, &audit, executor).await?;
                     Ok(asset.into())
                 })
             })

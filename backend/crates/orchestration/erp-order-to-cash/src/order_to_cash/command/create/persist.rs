@@ -21,6 +21,7 @@ use persistence_core::Executor;
 
 use super::replay_creation_event;
 use super::submission::{CreationDraft, CreationPlan, CreationSubmit};
+use crate::Result;
 use crate::order_to_cash::SalesOrderCommandProcess;
 use crate::order_to_cash::adapters::catalog::CatalogQualificationAdapter;
 use crate::order_to_cash::authorization::SalesCommandAccess;
@@ -31,7 +32,6 @@ use crate::order_to_cash::start_approval::{
     load_bound_definition_graph_with_executor, persist_runtime_writes,
 };
 use crate::services::SalesServices;
-use crate::{Error, Result};
 
 /// 本次写入的认证、授权和引用；进入事务后按原顺序重新校验。
 pub(super) struct CreationWriteContext {
@@ -228,7 +228,7 @@ async fn prepare_bound_submission(
         receipt: None,
         now: approval.now,
     })?;
-    Ok(prepare_start(start_input)?)
+    prepare_start(start_input)
 }
 
 // 原子保存销售单、稳定行及锁定副本、冻结提交、工作流动作。
@@ -318,7 +318,5 @@ async fn ensure_creation_ready(
 
 // 在对应分支的原事务位置重验该单责任组织。
 async fn ensure_creation_org(db: &Database, order: &SalesOrder, executor: &mut dyn Executor) -> Result<()> {
-    ensure_order_creation_org(db, &order.sales_owner_user_id, &order.business_org_unit_id, executor)
-        .await
-        .map_err(Error::from)
+    ensure_order_creation_org(db, &order.sales_owner_user_id, &order.business_org_unit_id, executor).await
 }

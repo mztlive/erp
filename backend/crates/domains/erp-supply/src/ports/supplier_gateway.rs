@@ -4,7 +4,7 @@
 //! 供应商 API 调用必须在事务之外完成；调用前先可靠保存动作身份、请求快照及执行意图，
 //! 结果按领域规则落地，未知结果通过原动作调查恢复。禁止在事务闭包内触发网关。
 //!
-//! 生产默认使用失败关闭网关；`SimulatedSupplierGateway` 只允许明确
+//! 生产使用失败关闭网关；离线测试的 `SimulatedSupplierGateway` 只允许明确
 //! `sim://` 地址在测试中产生模拟结果。任何普通 URL 都不得被伪造为供应商成功。
 
 use serde::{Deserialize, Serialize};

@@ -5,6 +5,8 @@ edition = "2024"
 autotests = false
 
 [dependencies]
+erp-supplier-orders = { workspace = true }
+erp-runtime-ports = { workspace = true }
 application-core = { workspace = true }
 async-trait = { workspace = true }
 bpm = { workspace = true }

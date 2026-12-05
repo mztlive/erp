@@ -51,9 +51,9 @@ impl ReturnsProcess {
         executor: &mut dyn Executor,
     ) -> Result<CustomerRefundView> {
         self.rbac.identity.require(actor, permission, target, executor).await?;
-        Ok(ReturnsReadService::new(self.db.clone(), self.rbac.identity.clone())
+        ReturnsReadService::new(self.db.clone(), self.rbac.identity.clone())
             .load_customer_refund_view(id, executor)
-            .await?)
+            .await
     }
     // 在同一快照按原命令权限重验后读取精确结果，不追加详情菜单资格。
     //
@@ -94,9 +94,9 @@ impl ReturnsProcess {
         executor: &mut dyn Executor,
     ) -> Result<SupplierRefundView> {
         self.rbac.identity.require(actor, permission, target, executor).await?;
-        Ok(ReturnsReadService::new(self.db.clone(), self.rbac.identity.clone())
+        ReturnsReadService::new(self.db.clone(), self.rbac.identity.clone())
             .load_supplier_refund_view(id, executor)
-            .await?)
+            .await
     }
     // 在同一快照按原命令权限重验后读取精确结果，不追加详情菜单资格。
     //
@@ -137,9 +137,9 @@ impl ReturnsProcess {
         executor: &mut dyn Executor,
     ) -> Result<ReceiptReversalView> {
         self.rbac.identity.require(actor, permission, target, executor).await?;
-        Ok(ReturnsReadService::new(self.db.clone(), self.rbac.identity.clone())
+        ReturnsReadService::new(self.db.clone(), self.rbac.identity.clone())
             .load_receipt_reversal_view(id, executor)
-            .await?)
+            .await
     }
     // 在同一快照按原命令权限重验后读取精确结果，不追加详情菜单资格。
     //
@@ -180,8 +180,8 @@ impl ReturnsProcess {
         executor: &mut dyn Executor,
     ) -> Result<PaymentReversalView> {
         self.rbac.identity.require(actor, permission, target, executor).await?;
-        Ok(ReturnsReadService::new(self.db.clone(), self.rbac.identity.clone())
+        ReturnsReadService::new(self.db.clone(), self.rbac.identity.clone())
             .load_payment_reversal_view(id, executor)
-            .await?)
+            .await
     }
 }

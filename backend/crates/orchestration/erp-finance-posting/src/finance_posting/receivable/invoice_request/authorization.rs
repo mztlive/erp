@@ -97,7 +97,6 @@ impl RequestAccess for MongoAccess<'_> {
             .authorization
             .require(actor, &action.source_permission(), AccessTarget::record(id)?, executor)
             .await
-            .map_err(Error::from)
         {
             Ok(()) => Ok(true),
             Err(Error::Forbidden(_) | Error::NotFound(_)) => Ok(false),
@@ -280,7 +279,7 @@ mod tests {
         }
         async fn committed(&self, cmd: &CommandReceipt, _: &mut dyn Executor) -> Result<Option<String>> {
             self.record("receipt");
-            self.receipt.as_ref().map(|r| r.resource_id(cmd).map_err(Error::from)).transpose()
+            self.receipt.as_ref().map(|receipt| receipt.resource_id(cmd)).transpose()
         }
         async fn view(&self, id: &str, _: &mut dyn Executor) -> Result<String> {
             self.record("view");

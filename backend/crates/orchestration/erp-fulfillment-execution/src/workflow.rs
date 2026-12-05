@@ -9,6 +9,7 @@ use erp_approval_runtime::ApprovalRuntimePort;
 use erp_inventory::StockAdjustment;
 use erp_support::FileAsset;
 use erp_support::authorization::files::require_asset_transfer;
+use erp_workflow::WorkItemService;
 use erp_workflow::entity::approval_integration::ApprovalSubjectSnapshot;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
 use erp_workflow::entity::work_item::WorkItem;
@@ -17,7 +18,6 @@ use erp_workflow::service::approval::binding::{
     BindPublishedDefinitionCommand, bind_published_definition_on_document_create,
 };
 use erp_workflow::service::approval::execution::PlannedWrites;
-use erp_workflow::{WorkItemService, WorkflowAuthorizationPort};
 use persistence_core::Executor;
 
 use crate::Result;
@@ -107,27 +107,24 @@ pub trait FulfillmentWorkflow: Send + Sync {
 /// 已装配的工作项服务与审批运行能力。
 ///
 /// 身份服务由应用统一注入，业务步骤沿用调用方执行器。
-pub struct FulfillmentWorkflowServices<A> {
-    service: WorkItemService<A>,
+pub struct FulfillmentWorkflowServices {
+    service: WorkItemService,
     runtime: Arc<dyn ApprovalRuntimePort>,
 }
 
-impl<A> FulfillmentWorkflowServices<A> {
+impl FulfillmentWorkflowServices {
     /// 绑定调用方工作流服务和原材料步骤使用的审批运行能力。
     ///
     /// `service` 为已注入原授权、业务事实和审计提供者的工作项服务；`runtime` 为已注入共享身份和业务来源授权的审批运行能力。
     ///
     /// 返回不执行读取或写入的履约工作流能力。
-    pub fn new(service: WorkItemService<A>, runtime: Arc<dyn ApprovalRuntimePort>) -> Self {
+    pub fn new(service: WorkItemService, runtime: Arc<dyn ApprovalRuntimePort>) -> Self {
         Self { service, runtime }
     }
 }
 
 #[async_trait]
-impl<A> FulfillmentWorkflow for FulfillmentWorkflowServices<A>
-where
-    A: WorkflowAuthorizationPort + Send + Sync + 'static,
-{
+impl FulfillmentWorkflow for FulfillmentWorkflowServices {
     async fn bind_document(
         &self,
         command: &BindPublishedDefinitionCommand,

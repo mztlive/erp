@@ -160,8 +160,7 @@ impl PurchaseOrderProcess {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<(PreparedExecution, Vec<WorkItem>, Instant)> {
-        let binding =
-            find_approval_binding(&self.db, &order.base.id, executor).await.map_err(crate::Error::from)?;
+        let binding = find_approval_binding(&self.db, &order.base.id, executor).await?;
         let binding = require_frozen_binding(binding.as_ref())?.clone();
         let runtime =
             load_cancel_runtime(&self.db, &binding, subject, order.approval_subject_version, executor)
@@ -336,7 +335,7 @@ pub fn build_purchase_order_cancel_input(
 fn map_cancel_plan_error(error: bpm::engine::EngineError) -> Error {
     match error {
         bpm::engine::EngineError::Model(error) => Error::ConflictError(error.to_string()),
-        other => Error::from(map_engine_error(other)),
+        other => map_engine_error(other),
     }
 }
 

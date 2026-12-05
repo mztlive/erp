@@ -161,9 +161,9 @@ impl ReturnsProcess {
                             .await?
                             .is_some()
                     {
-                        return Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                        return ReturnsReadService::new(db.clone(), rbac.identity.clone())
                             .load_purchase_return_order_view(&order_id, executor)
-                            .await?);
+                            .await;
                     }
 
                     order
@@ -313,9 +313,9 @@ impl ReturnsProcess {
                             .await?;
                     }
 
-                    Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                    ReturnsReadService::new(db.clone(), rbac.identity.clone())
                         .load_purchase_return_order_view(&order.base.id, executor)
-                        .await?)
+                        .await
                 })
             })
             .await
@@ -381,9 +381,9 @@ impl ReturnsProcess {
                         .await?
                         .is_some()
                     {
-                        return Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                        return ReturnsReadService::new(db.clone(), rbac.identity.clone())
                             .load_purchase_return_order_view(&order_id, executor)
-                            .await?);
+                            .await;
                     }
 
                     conflict_if_stale_version(order.matches_version(req.expected_version))?;
@@ -458,9 +458,9 @@ impl ReturnsProcess {
                     )
                     .await?;
 
-                    Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                    ReturnsReadService::new(db.clone(), rbac.identity.clone())
                         .load_purchase_return_order_view(&order_id, executor)
-                        .await?)
+                        .await
                 })
             })
             .await
@@ -523,9 +523,9 @@ impl ReturnsProcess {
                         .await?
                         .is_some()
                     {
-                        return Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                        return ReturnsReadService::new(db.clone(), rbac.identity.clone())
                             .load_purchase_return_order_view(&order_id, executor)
-                            .await?);
+                            .await;
                     }
                     conflict_if_stale_version(order.matches_version(req.expected_version))?;
 
@@ -589,9 +589,9 @@ impl ReturnsProcess {
                         .save_resource(&cmd_receipt, order_id.clone(), audit_id, executor)
                         .await?;
 
-                    Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                    ReturnsReadService::new(db.clone(), rbac.identity.clone())
                         .load_purchase_return_order_view(&order_id, executor)
-                        .await?)
+                        .await
                 })
             })
             .await
@@ -646,9 +646,9 @@ impl ReturnsProcess {
                             .committed_resource_id(cmd, executor)
                             .await?
                     {
-                        return Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                        return ReturnsReadService::new(db.clone(), rbac.identity.clone())
                             .load_purchase_return_order_view(&committed_id, executor)
-                            .await?);
+                            .await;
                     }
                     order
                         .ensure_outbound_executable(req.expected_version)
@@ -831,9 +831,9 @@ impl ReturnsProcess {
                             .await?;
                     }
 
-                    Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                    ReturnsReadService::new(db.clone(), rbac.identity.clone())
                         .load_purchase_return_order_view(&order.base.id, executor)
-                        .await?)
+                        .await
                 })
             })
             .await
@@ -883,9 +883,9 @@ impl ReturnsProcess {
                             .committed_resource_id(cmd, executor)
                             .await?
                     {
-                        return Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                        return ReturnsReadService::new(db.clone(), rbac.identity.clone())
                             .load_purchase_return_order_view(&committed_id, executor)
-                            .await?);
+                            .await;
                     }
                     if order.debit_posted_at.is_some() {
                         return Err(Error::BusinessLogicError(
@@ -945,9 +945,9 @@ impl ReturnsProcess {
                             .await?;
                     }
 
-                    Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                    ReturnsReadService::new(db.clone(), rbac.identity.clone())
                         .load_purchase_return_order_view(&order.base.id, executor)
-                        .await?)
+                        .await
                 })
             })
             .await
@@ -1001,9 +1001,9 @@ impl ReturnsProcess {
                             .committed_resource_id(cmd, executor)
                             .await?
                     {
-                        return Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                        return ReturnsReadService::new(db.clone(), rbac.identity.clone())
                             .load_purchase_return_order_view(&committed_id, executor)
-                            .await?);
+                            .await;
                     }
                     order
                         .ensure_voidable(req.expected_version)
@@ -1028,9 +1028,9 @@ impl ReturnsProcess {
                             .await?;
                     }
 
-                    Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                    ReturnsReadService::new(db.clone(), rbac.identity.clone())
                         .load_purchase_return_order_view(&order.base.id, executor)
-                        .await?)
+                        .await
                 })
             })
             .await
@@ -1763,8 +1763,7 @@ pub(super) async fn register_created_purchase_return_document(
         &order.base.id,
         DocumentType::PurchaseReturnOrder,
         order.purchase_return_no.clone(),
-    )
-    .map_err(crate::Error::from)?;
+    )?;
     persist_bound_purchase_return_document(db, rbac, document, &bind_command, actor, executor).await
 }
 
@@ -2088,9 +2087,9 @@ async fn persist_created_purchase_return_order(
         && let Some(committed_id) =
             ReturnsCommandReceiptService::new(db.clone()).committed_resource_id(cmd, executor).await?
     {
-        return Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+        return ReturnsReadService::new(db.clone(), rbac.identity.clone())
             .load_purchase_return_order_view(&committed_id, executor)
-            .await?);
+            .await;
     }
 
     let mut po =
@@ -2252,9 +2251,9 @@ async fn persist_created_purchase_return_order(
         .await?;
     }
 
-    Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+    ReturnsReadService::new(db.clone(), rbac.identity.clone())
         .load_purchase_return_order_view(&order.base.id, executor)
-        .await?)
+        .await
 }
 
 #[async_trait::async_trait]

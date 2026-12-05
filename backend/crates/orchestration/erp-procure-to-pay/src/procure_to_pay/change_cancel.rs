@@ -151,7 +151,7 @@ pub fn build_purchase_change_cancel_input(
 fn map_cancel_plan_error(error: bpm::engine::EngineError) -> Error {
     match error {
         bpm::engine::EngineError::Model(error) => Error::ConflictError(error.to_string()),
-        other => Error::from(map_engine_error(other)),
+        other => map_engine_error(other),
     }
 }
 

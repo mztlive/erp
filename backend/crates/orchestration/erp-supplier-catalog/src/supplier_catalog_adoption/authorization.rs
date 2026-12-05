@@ -28,10 +28,9 @@ impl SupplierCatalogAdoptionProcess {
         id: &str,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(self
-            .authorization
+        self.authorization
             .require(actor, &internal::CATALOG_PREVIEW_DETAIL, AccessTarget::record(id)?, executor)
-            .await?)
+            .await
     }
 }
 

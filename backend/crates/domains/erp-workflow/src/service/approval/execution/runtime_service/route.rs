@@ -9,7 +9,7 @@ use crate::entity::document_registry::DocumentType;
 use crate::error::Result;
 use crate::repository::BpmExt;
 
-impl<A: crate::ports::WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
+impl ApprovalRuntimeService {
     // 为销售类审批首页读取完整冻结路线。
     // 销售单、卡券销售单、销售变更单和销售售后单返回本轮完整链条。
     //

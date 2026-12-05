@@ -67,7 +67,7 @@ pub async fn sales_basis(
         SalesOrderCommandProcess::new(
             state.application().db(),
             state.application().authorization(),
-            erp_app::wiring::sales::sales_services(
+            erp_order_to_cash::wiring::sales_services(
                 state.application().db(),
                 state.application().rbac(),
                 state.application().authorization(),
@@ -87,7 +87,7 @@ pub async fn fee_sales(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<Vec<InquiryFeeSalesView>> {
-    Ok(ApiResponse::ok_with_data(state.application().sales_inquiry_process().fee_sales(&id, &actor).await?))
+    Ok(ApiResponse::ok_with_data(super::inquiry_process(&state).fee_sales(&id, &actor).await?))
 }
 
 /// 按金额明确费用在来源销售间的分配，跨反馈版本累计核算。
@@ -100,7 +100,5 @@ pub async fn allocate_fees(
     Path(id): Path<String>,
     Json(request): Json<AllocateInquiryFeesCommand>,
 ) -> Result<InquiryMutationView> {
-    Ok(ApiResponse::ok_with_data(
-        state.application().sales_inquiry_process().allocate_fees(&actor, &id, request).await?,
-    ))
+    Ok(ApiResponse::ok_with_data(super::inquiry_process(&state).allocate_fees(&actor, &id, request).await?))
 }

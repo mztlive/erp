@@ -23,10 +23,7 @@ pub use entity::warehouse::{
     WarehouseRevisionId, WarehouseSkuPolicy, WarehouseSkuPolicyId, WarehouseSkuPolicyPeriod,
 };
 pub use error::{Error, Result};
-pub use ports::{
-    AttachmentFingerprintPort, FailClosedAuditPort, FailClosedFingerprintPort, FailClosedIdentityFactPort,
-    HandlerDuty, HandlerIdentityFact, IdentityFactPort, PreparedWarehouseAudit, WarehouseAuditPort,
-};
+pub use ports::{FailClosedIdentityFactPort, HandlerDuty, HandlerIdentityFact, IdentityFactPort};
 pub use repository::{
     WarehouseDomainRepository, WarehouseExt, WarehouseFilter, WarehouseRepository, WarehouseRevisionFilter,
     WarehouseRevisionRepository, WarehouseRevisionRow, WarehouseRow, WarehouseSkuPolicyFilter,

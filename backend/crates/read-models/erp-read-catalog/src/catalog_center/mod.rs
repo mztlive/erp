@@ -34,6 +34,16 @@ pub struct CatalogCenterReadService {
 }
 
 impl CatalogCenterReadService {
+    /// 使用进程共享授权构造商品中心。
+    pub fn scoped(db: Database, authorization: Arc<AuthorizationService>) -> Self {
+        Self::new(
+            db.clone(),
+            CatalogAccess::new(db.clone(), authorization.clone()),
+            MongoProductProcurementOwners::shared(db),
+            authorization,
+        )
+    }
+
     /// 装配商品中心时，注入查询、范围与采购负责人解析；构造不读取事实。
     ///
     /// # 参数

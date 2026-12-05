@@ -106,8 +106,8 @@ impl PreparedInstanceListQuery {
             effective_limit,
             query.q,
         )
-        .map_err(|error| match erp_app::wiring::errors::Error::from(error) {
-            erp_app::wiring::errors::Error::ValidationError(message) => {
+        .map_err(|error| match error {
+            erp_query_error::Error::ValidationError(message) => {
                 ApprovalHttpError::unprocessable(message, headers)
             },
             error => ApprovalHttpError::from_service(error, headers),

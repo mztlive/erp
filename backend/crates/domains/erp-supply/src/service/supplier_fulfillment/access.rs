@@ -52,7 +52,7 @@ impl FulfillmentOrderAccess {
         permission: &Permission,
         executor: &mut dyn Executor,
     ) -> Result<CompiledScope> {
-        Ok(self.authorization()?.resolve(actor, permission, executor).await?)
+        self.authorization()?.resolve(actor, permission, executor).await
     }
 
     /// 在调用方事务内重验订单对象资格。
@@ -84,8 +84,7 @@ impl FulfillmentOrderAccess {
         order: &SupplierFulfillmentOrder,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        Ok(self
-            .authorization()?
+        self.authorization()?
             .service
             .require(
                 actor,
@@ -102,7 +101,7 @@ impl FulfillmentOrderAccess {
                 },
                 executor,
             )
-            .await?)
+            .await
     }
 
     /// 展开请求组织及其可选下级，与授权用同一执行器。
@@ -114,9 +113,9 @@ impl FulfillmentOrderAccess {
         include_descendants: bool,
         executor: &mut dyn Executor,
     ) -> Result<std::collections::BTreeSet<String>> {
-        Ok(OrganizationDirectoryService::new(self.db.clone())
+        OrganizationDirectoryService::new(self.db.clone())
             .expand_org_units(org_unit_ids, include_descendants, executor)
-            .await?)
+            .await
     }
 
     /// 检查共享资料当前动作的功能资格；对象操作另行检查完整目标。

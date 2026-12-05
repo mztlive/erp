@@ -6,7 +6,7 @@
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_app::wiring::workflow::{workflow_audit, workflow_object_facts};
+use erp_approval_runtime::workflow::{workflow_audit, workflow_object_facts};
 use erp_core::ids::BusinessDocumentId;
 use erp_http_core::http::errors::Result;
 use erp_http_core::http::extractor::{Json, Query};

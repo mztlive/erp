@@ -1,6 +1,8 @@
 //! 停用商品：范围重验、不可变修订与审计。
 
 use application_core::AuditActor;
+use erp_audit::PreparedBusinessAudit;
+use erp_audit::execution::persist_prepared;
 use erp_permissions::catalog as catalog_permissions;
 use id_generator::next_id;
 use mongodb::Database;
@@ -13,7 +15,6 @@ use crate::dto::{DisableProductRequest, ProductView};
 use crate::entity::catalog::product::Product;
 use crate::entity::catalog::{ProductRevisionId, ProductRevisionMediaId, next_revision_no};
 use crate::error::{Error, Result};
-use crate::ports::{CatalogAuditPort, PreparedCatalogAudit};
 use crate::repository::CatalogExt;
 
 impl CatalogService {
@@ -31,7 +32,7 @@ impl CatalogService {
         actor: &AuditActor,
     ) -> Result<ProductView> {
         req.validate()?;
-        let audit = self.audit.resource_log_with_message(
+        let audit = PreparedBusinessAudit::resource_with_message(
             actor.clone(),
             "product.disable",
             "product",
@@ -41,7 +42,6 @@ impl CatalogService {
 
         let db = self.db.clone();
         let client = db.client().clone();
-        let audit_port = self.audit.clone();
         let access = self.access();
         let actor = actor.clone();
         let id = id.to_string();
@@ -53,7 +53,6 @@ impl CatalogService {
                         DisableWrite {
                             db: &db,
                             access: &access,
-                            audit_port: audit_port.as_ref(),
                             id: &id,
                             req: &req,
                             actor: &actor,
@@ -72,11 +71,10 @@ impl CatalogService {
 struct DisableWrite<'a> {
     db: &'a Database,
     access: &'a CatalogAccess,
-    audit_port: &'a dyn CatalogAuditPort,
     id: &'a str,
     req: &'a DisableProductRequest,
     actor: &'a AuditActor,
-    audit: &'a PreparedCatalogAudit,
+    audit: &'a PreparedBusinessAudit,
 }
 
 // 在调用方事务内重验范围并写入停用修订。不可见、缺责任、版本冲突或已经停用时整事务回滚。
@@ -86,7 +84,7 @@ async fn write_disabled_product(
     input: DisableWrite<'_>,
     session: &mut dyn persistence_core::Executor,
 ) -> Result<Product> {
-    let DisableWrite { db, access, audit_port, id, req, actor, audit } = input;
+    let DisableWrite { db, access, id, req, actor, audit } = input;
     let scoped =
         access.require_product(actor, &catalog_permissions::PRODUCT_PRODUCT_UPDATE, id, session).await?;
     scoped.ensure_has_responsibility()?;
@@ -124,6 +122,6 @@ async fn write_disabled_product(
 
     db.products().update(&mut product, session).await?;
     db.catalog().create_product_revision_with_media(&revision, &media, session).await?;
-    audit_port.persist(audit, session).await?;
+    persist_prepared(db, audit, session).await?;
     Ok(product)
 }

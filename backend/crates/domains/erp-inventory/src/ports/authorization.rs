@@ -1,12 +1,11 @@
 //! 按仓库范围计算库存授权事实的消费端口。
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_identity::entity::authorization::QueryOutput;
-use erp_identity::{AuthorizationService, CompiledAccess};
+use erp_identity::{AccessTarget, AuthorizationService, CompiledAccess};
 use erp_permissions::{Permission, internal, inventory};
 use mongodb::bson::Document;
 use persistence_core::Executor;
@@ -75,7 +74,7 @@ pub trait WarehouseAvailability: Send + Sync {
     ) -> erp_identity::Result<bool>;
 }
 
-/// 库存用来从身份事实计算仓库范围授权的端口。
+/// 在库存调整单的读写快照中复用完整对象授权。
 #[async_trait]
 pub trait AuthorizationPort: Send + Sync {
     /// 在读取库存调整单之前执行统一详情对象授权。
@@ -99,41 +98,27 @@ pub trait AuthorizationPort: Send + Sync {
         id: &str,
         executor: &mut dyn Executor,
     ) -> Result<()>;
+}
 
-    /// 在调用方执行器快照上返回 `actor` 的库存仓库范围。
-    /// 返回该操作者的库存授权快照。
-    /// `action` 为当前读取阶段唯一使用的动作；沿用调用方执行器 `executor`。
-    /// 身份、策略或数据范围查询失败时返回对应错误。
-    async fn authorize(
+#[async_trait]
+impl AuthorizationPort for AuthorizationService {
+    async fn require_adjustment(
         &self,
         actor: &AuditActor,
-        action: InventoryAction,
+        id: &str,
         executor: &mut dyn Executor,
-    ) -> Result<InventoryAuthorization>;
+    ) -> Result<()> {
+        self.require(actor, &inventory::STOCK_ADJUSTMENT_DETAIL, AccessTarget::record(id)?, executor).await
+    }
 
-    /// 在原执行器检查实际仓库的动作资格。
-    /// 功能、同角色附加资格和仓库范围均成立时成功。
-    /// actor、action、warehouse 为真实账号、固定动作及实际仓库；executor 为原执行器。
-    /// 无权、仓库缺失或设施读取失败时拒绝。
-    async fn require_warehouse(
+    async fn require_adjustment_update(
         &self,
         actor: &AuditActor,
-        action: InventoryAction,
-        warehouse: &str,
+        id: &str,
         executor: &mut dyn Executor,
-    ) -> Result<()>;
-
-    /// 查询当前展示批次内有动作资格的仓库。
-    /// 已授权的候选子集；不枚举账号全部授权仓库。
-    /// actor、action 为真实账号及固定动作，ids 只含当前页仓库，executor 为原读取执行器。
-    /// 设施或授权版本变化失败；普通无权返回空集合。
-    async fn allowed_warehouses(
-        &self,
-        actor: &AuditActor,
-        action: InventoryAction,
-        ids: &[String],
-        executor: &mut dyn Executor,
-    ) -> Result<BTreeSet<String>>;
+    ) -> Result<()> {
+        self.require(actor, &inventory::STOCK_ADJUSTMENT_UPDATE, AccessTarget::record(id)?, executor).await
+    }
 }
 
 /// 列表动作的授权指纹；不含内部证明或全量人员集合。
@@ -238,7 +223,7 @@ impl InventoryQuery {
         if self.compiled.model().output != QueryOutput::Object {
             return Err(crate::error::messages::ports::inventory_query_required());
         }
-        self.compiled.ensure_current(executor).map_err(Into::into)
+        self.compiled.ensure_current(executor)
     }
 
     /// 在读取用例交付前复验本次真实授权依赖。
@@ -247,7 +232,7 @@ impl InventoryQuery {
     /// 任一依赖失效时拒绝交付。
     pub async fn validate(&self, executor: &mut dyn Executor) -> Result<()> {
         self.ensure_current(executor)?;
-        self.authorization.validate(&self.compiled, executor).await.map_err(Into::into)
+        self.authorization.validate(&self.compiled, executor).await
     }
 }
 
@@ -275,7 +260,7 @@ impl InventoryAuthorization {
         let has_warehouse = match warehouses.has_warehouse(actor, action, executor).await {
             Ok(exists) => exists,
             Err(erp_identity::Error::Forbidden(_)) => return Ok(Self::new(true, None)),
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
         match authorization.query(actor, &action.permission(), executor).await {
             Ok(compiled) => {
@@ -283,7 +268,7 @@ impl InventoryAuthorization {
                 Ok(Self::new(true, Some((action, query))))
             },
             Err(erp_identity::Error::Forbidden(_)) => Ok(Self::new(true, None)),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(error),
         }
     }
 

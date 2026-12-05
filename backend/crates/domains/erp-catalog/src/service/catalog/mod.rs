@@ -3,12 +3,11 @@
 //! 公开写入口开启一个快照事务；授权、决定写入的事实、版本检查、写入和审计
 //! 必须使用原执行器。跨域命令通过草稿写入步骤加入所属 Process 的事务。
 //! 草稿准备只规范化输入及临时附件引用，不读取数据库或签发授权结果。
-//! 文件与审计事实由本域窄 Port 提供；实体维护状态及修订不变式。
+//! 文件元数据和审计由对应支撑域提供；实体维护状态及修订不变式。
+
 use std::sync::Arc;
 
 use mongodb::Database;
-
-use crate::ports::{CatalogAuditPort, FileAssetFactsPort};
 
 mod access;
 mod attachment_upload;
@@ -55,24 +54,23 @@ pub use crate::dto::{
 ///
 /// 提供商品字典、SPU/SKU 与卡券类目的创建、查询、更新编排。
 /// 商品修订规则留在本域；跨域附件原子编排的根事务由所属 Process 持有，本服务
-/// 只通过 [`crate::ports::PendingAttachmentBatch`] 与 [`FileAssetFactsPort`] 消费附件事实。
+/// 通过 [`crate::ports::PendingAttachmentBatch`] 接入待登记附件。
 #[derive(Clone)]
 pub struct CatalogService {
     db: Database,
-    audit: Arc<dyn CatalogAuditPort>,
-    file_assets: Arc<dyn FileAssetFactsPort>,
     data_scope: CatalogAccess,
 }
 
 impl CatalogService {
+    /// 将数据库和进程共享授权接入商品领域服务。
+    pub fn scoped(db: Database, authorization: Arc<erp_identity::AuthorizationService>) -> Self {
+        let access = CatalogAccess::new(db.clone(), authorization);
+        Self::new(db, access)
+    }
+
     /// 创建商品域服务实例。返回已装配授权能力的服务实例。
-    pub fn new(
-        db: Database,
-        audit: Arc<dyn CatalogAuditPort>,
-        file_assets: Arc<dyn FileAssetFactsPort>,
-        data_scope: CatalogAccess,
-    ) -> Self {
-        Self { data_scope, db, audit, file_assets }
+    pub fn new(db: Database, data_scope: CatalogAccess) -> Self {
+        Self { data_scope, db }
     }
 
     // 构造本域范围访问器。返回绑定当前数据库与授权能力 的访问器。
@@ -99,7 +97,6 @@ pub(super) mod testing {
     use mongodb::Client;
 
     use super::*;
-    use crate::ports::{EmptyFileAssetFacts, FailClosedAuditPort};
     use crate::{Error, Result};
 
     pub(super) async fn service() -> CatalogService {
@@ -107,12 +104,7 @@ pub(super) mod testing {
             .await
             .unwrap()
             .database("catalog_authorization_unit");
-        CatalogService::new(
-            db.clone(),
-            Arc::new(FailClosedAuditPort),
-            Arc::new(EmptyFileAssetFacts),
-            CatalogAccess::new(db, unavailable_authorization()),
-        )
+        CatalogService::new(db.clone(), CatalogAccess::new(db, unavailable_authorization()))
     }
 
     pub(super) fn actor() -> AuditActor {

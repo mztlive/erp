@@ -236,7 +236,7 @@ async fn ensure_customer_acceptance_owner_eligible(
         Err(IdentityError::Forbidden(_)) => {
             return Err(crate::errors::messages::fulfillment_execution::customer_acceptance_invalid());
         },
-        Err(error) => return Err(error.into()),
+        Err(error) => return Err(error),
     }
 
     rbac.permissions(&actor, &[], executor).await?.map(|qualified| qualified.account().clone()).ok_or_else(

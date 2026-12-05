@@ -1090,7 +1090,7 @@ async fn ensure_acceptance_owner_eligible(
         Err(IdentityError::Forbidden(_)) => {
             Err(crate::errors::messages::reverse_flow::customer_acceptance_permission_invalid_missing())
         },
-        Err(error) => Err(error.into()),
+        Err(error) => Err(error),
     }
 }
 
@@ -1138,7 +1138,7 @@ pub(super) async fn has_sales_order_detail_access(
     {
         Ok(()) => Ok(true),
         Err(IdentityError::Forbidden(_)) => Ok(false),
-        Err(err) => Err(err.into()),
+        Err(err) => Err(err),
     }
 }
 

@@ -1,5 +1,8 @@
 //! 单个销售事实翻译；不组合权限规则。
 
+mod quality;
+pub use quality::QualitySalesMapping;
+
 use async_trait::async_trait;
 use erp_identity::Result;
 use erp_identity::entity::authorization::{

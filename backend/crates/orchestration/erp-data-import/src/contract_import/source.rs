@@ -48,7 +48,7 @@ impl ContractImportProcess {
             .client()
             .clone()
             .with_transaction(move |executor| {
-                Box::pin(async move { access.require_import(&actor, executor).await.map_err(Error::from) })
+                Box::pin(async move { access.require_import(&actor, executor).await })
             })
             .await
     }

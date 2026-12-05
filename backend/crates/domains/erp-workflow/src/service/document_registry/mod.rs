@@ -698,3 +698,5 @@ impl DocumentRegistryService {
 
 #[cfg(test)]
 mod read_tests;
+
+pub mod support_documents;

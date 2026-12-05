@@ -8,10 +8,12 @@ use std::sync::Arc;
 
 use application_core::AuditActor;
 use erp_finance_posting::finance_posting;
-use erp_fulfillment_execution::inventory_adjustment;
+use erp_finance_posting::wiring::finance_posting_ports;
+use erp_fulfillment_execution::inventory_adjustment::{self, InventoryAdjustmentProcess};
 use erp_identity::{AuthorizationService, SharedRbacService};
 use erp_order_to_cash::{order_to_cash, sales_change};
 use erp_procure_to_pay::procure_to_pay;
+use erp_procure_to_pay::wiring::{purchase_formalization_process, purchase_ports};
 use erp_reverse_flow::reverse_flow;
 use erp_workflow::service::approval::policy::ApprovalDomainAction;
 use erp_workflow::{ApprovalActionContext, ApprovalActionFuture, ApprovalDomainActionPort};
@@ -20,14 +22,11 @@ use persistence_core::Executor;
 
 mod rejection;
 
-use erp_app::wiring::sales::sales_services;
-use erp_app::wiring::{
-    finance_posting_ports, inventory_adjustment_process, purchase_formalization_process, purchase_ports,
-};
 use erp_flow_wiring::{return_finance, reverse_flow_ports};
+use erp_order_to_cash::wiring::sales_services;
 
 use super::PaymentRequestRestoration;
-use super::error::{DispatchError as ServiceError, Result as ServiceResult, map_service_error};
+use super::error::{self, Result as ServiceResult, dispatch_failure};
 
 /// 审批强类型领域动作注册表。
 pub struct ApprovalActionRegistry {
@@ -54,8 +53,8 @@ impl ApprovalDomainActionPort for ApprovalActionRegistry {
         executor: &'a mut dyn Executor,
     ) -> ApprovalActionFuture<'a> {
         Box::pin(async move {
-            validate_context(action, context, actor).map_err(map_service_error)?;
-            dispatch_action(self, action, context, actor, executor).await.map_err(map_service_error)
+            validate_context(action, context, actor).map_err(dispatch_failure)?;
+            dispatch_action(self, action, context, actor, executor).await.map_err(dispatch_failure)
         })
     }
 }
@@ -160,7 +159,6 @@ async fn dispatch_sales(
             )
             .formalize_approved_submission_apply(context.business_object_id(), actor, executor)
             .await
-            .map_err(Into::into)
         },
         ApprovalDomainAction::SalesChangeOrderApplyEffectiveChange => {
             require_transaction(executor)?;
@@ -177,22 +175,21 @@ async fn dispatch_sales(
                 executor,
             )
             .await
-            .map_err(Into::into)
         },
         ApprovalDomainAction::SalesOrderCancelApprovalSubmission
-        | ApprovalDomainAction::VoucherSalesOrderCancelApprovalSubmission => order_to_cash::cancel_approval(
-            &registry.db,
-            context.business_object_id(),
-            action,
-            actor,
-            executor,
-        )
-        .await
-        .map_err(Into::into),
+        | ApprovalDomainAction::VoucherSalesOrderCancelApprovalSubmission => {
+            order_to_cash::cancel_approval(
+                &registry.db,
+                context.business_object_id(),
+                action,
+                actor,
+                executor,
+            )
+            .await
+        },
         ApprovalDomainAction::SalesChangeOrderCancelApproval => {
             sales_change::cancel_approval(&registry.db, context.business_object_id(), action, actor, executor)
                 .await
-                .map_err(Into::into)
         },
         _ => rejected_action(action),
     }
@@ -215,7 +212,6 @@ async fn dispatch_procurement(
             )
             .formalize_approved_order_apply(context.business_object_id(), actor, executor)
             .await
-            .map_err(Into::into)
         },
         ApprovalDomainAction::PurchaseChangeOrderApplyEffectiveChange => {
             require_transaction(executor)?;
@@ -232,17 +228,17 @@ async fn dispatch_procurement(
                 executor,
             )
             .await
-            .map_err(Into::into)
         },
-        ApprovalDomainAction::PurchaseOrderCancelApproval => procure_to_pay::cancel_order_approval(
-            &registry.db,
-            context.business_object_id(),
-            action,
-            actor,
-            executor,
-        )
-        .await
-        .map_err(Into::into),
+        ApprovalDomainAction::PurchaseOrderCancelApproval => {
+            procure_to_pay::cancel_order_approval(
+                &registry.db,
+                context.business_object_id(),
+                action,
+                actor,
+                executor,
+            )
+            .await
+        },
         ApprovalDomainAction::PurchaseChangeOrderCancelApproval => {
             procure_to_pay::cancel_change_approval_apply(
                 &registry.db,
@@ -252,7 +248,6 @@ async fn dispatch_procurement(
                 executor,
             )
             .await
-            .map_err(Into::into)
         },
         _ => rejected_action(action),
     }
@@ -266,15 +261,14 @@ async fn dispatch_inventory(
     executor: &mut dyn Executor,
 ) -> ServiceResult<()> {
     match action {
-        ApprovalDomainAction::StockAdjustmentPost => inventory_adjustment_process(
+        ApprovalDomainAction::StockAdjustmentPost => InventoryAdjustmentProcess::scoped(
             registry.db.clone(),
             registry.rbac.clone(),
             registry.authorization.clone(),
         )
         .post_stock_adjustment(context, actor, executor)
         .await
-        .map(|_| ())
-        .map_err(Into::into),
+        .map(|_| ()),
         ApprovalDomainAction::StockAdjustmentCancelApproval => {
             inventory_adjustment::cancel_approval::cancel_stock_adjustment_approval_apply(
                 &registry.db,
@@ -284,7 +278,6 @@ async fn dispatch_inventory(
                 executor,
             )
             .await
-            .map_err(Into::into)
         },
         _ => rejected_action(action),
     }
@@ -309,7 +302,6 @@ async fn dispatch_finance(
                 executor,
             )
             .await
-            .map_err(Into::into)
         },
         ApprovalDomainAction::CustomerReceiptPost => {
             require_transaction(executor)?;
@@ -320,7 +312,6 @@ async fn dispatch_finance(
                 executor,
             )
             .await
-            .map_err(Into::into)
         },
         ApprovalDomainAction::CustomerReceiptCancelApproval => {
             finance_posting::receivable::cancel_customer_receipt_approval_apply(
@@ -331,7 +322,6 @@ async fn dispatch_finance(
                 executor,
             )
             .await
-            .map_err(Into::into)
         },
         _ => rejected_action(action),
     }
@@ -358,7 +348,6 @@ async fn approve_invoice_request(
         executor,
     )
     .await
-    .map_err(Into::into)
 }
 
 async fn dispatch_reverse(
@@ -368,10 +357,8 @@ async fn dispatch_reverse(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> ServiceResult<()> {
-    let expected_subject_version = context
-        .subject_version()
-        .parse::<u32>()
-        .map_err(|_| ServiceError::invalid_approval_submission_version())?;
+    let expected_subject_version =
+        context.subject_version().parse::<u32>().map_err(|_| error::invalid_approval_submission_version())?;
     match action {
         ApprovalDomainAction::CustomerRefundPost
         | ApprovalDomainAction::SupplierRefundPost
@@ -392,7 +379,6 @@ async fn dispatch_reverse(
                 executor,
             )
             .await
-            .map_err(Into::into)
         },
         ApprovalDomainAction::ReceiptReversalPost => {
             require_transaction(executor)?;
@@ -404,7 +390,6 @@ async fn dispatch_reverse(
                     executor,
                 )
                 .await
-                .map_err(Into::into)
         },
         ApprovalDomainAction::PaymentReversalPost => {
             post_payment_reversal(registry, context, expected_subject_version, actor, executor).await
@@ -414,17 +399,18 @@ async fn dispatch_reverse(
         | ApprovalDomainAction::ReceiptReversalCancelApproval
         | ApprovalDomainAction::PaymentReversalCancelApproval
         | ApprovalDomainAction::SalesReturnCaseCancelApproval
-        | ApprovalDomainAction::PurchaseReturnOrderCancelApproval => reverse_flow::cancel_approval(
-            &registry.db,
-            action.document_type(),
-            context.business_object_id(),
-            expected_subject_version,
-            action,
-            actor,
-            executor,
-        )
-        .await
-        .map_err(Into::into),
+        | ApprovalDomainAction::PurchaseReturnOrderCancelApproval => {
+            reverse_flow::cancel_approval(
+                &registry.db,
+                action.document_type(),
+                context.business_object_id(),
+                expected_subject_version,
+                action,
+                actor,
+                executor,
+            )
+            .await
+        },
         _ => rejected_action(action),
     }
 }
@@ -451,7 +437,6 @@ async fn post_payment_reversal(
     )
     .post_payment_reversal_apply(context.business_object_id(), expected_subject_version, actor, executor)
     .await
-    .map_err(Into::into)
 }
 
 async fn dispatch_payment_request(
@@ -464,38 +449,39 @@ async fn dispatch_payment_request(
     use finance_posting::payable::payment_request;
     require_transaction(executor)?;
     match action {
-        ApprovalDomainAction::PurchasePaymentRequestApprove => payment_request::approve(
-            &registry.db,
-            &finance_posting_ports(
-                registry.db.clone(),
-                registry.rbac.clone(),
-                registry.authorization.clone(),
-                return_finance(registry.db.clone()),
-            ),
-            context,
-            actor,
-            executor,
-        )
-        .await
-        .map_err(Into::into),
+        ApprovalDomainAction::PurchasePaymentRequestApprove => {
+            payment_request::approve(
+                &registry.db,
+                &finance_posting_ports(
+                    registry.db.clone(),
+                    registry.rbac.clone(),
+                    registry.authorization.clone(),
+                    return_finance(registry.db.clone()),
+                ),
+                context,
+                actor,
+                executor,
+            )
+            .await
+        },
         ApprovalDomainAction::PurchasePaymentRequestReject => {
-            payment_request::reject(&registry.db, context, actor, executor).await.map_err(Into::into)
+            payment_request::reject(&registry.db, context, actor, executor).await
         },
         ApprovalDomainAction::PurchasePaymentRequestCancelApproval => {
-            payment_request::cancel_approval(&registry.db, context, actor, executor).await.map_err(Into::into)
+            payment_request::cancel_approval(&registry.db, context, actor, executor).await
         },
         _ => rejected_action(action),
     }
 }
 
 fn rejected_action(action: ApprovalDomainAction) -> ServiceResult<()> {
-    Err(ServiceError::action_requires_business_submission(action))
+    Err(error::action_requires_business_submission(action))
 }
 
 // 借用原始会话会清除边界；领域动作继续复用调用方的受管事务。
 fn require_transaction(executor: &dyn Executor) -> ServiceResult<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(ServiceError::dispatch_transaction_missing());
+        return Err(error::dispatch_transaction_missing());
     }
     Ok(())
 }
@@ -508,16 +494,17 @@ fn validate_context(
 ) -> ServiceResult<()> {
     let expected = action.document_type();
     if context.business_object_type() != expected.as_str() {
-        return Err(ServiceError::dispatch_document_type_mismatch());
+        return Err(error::dispatch_document_type_mismatch());
     }
     if context.actor_id() != actor.id() {
-        return Err(ServiceError::dispatch_actor_mismatch());
+        return Err(error::dispatch_actor_mismatch());
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use super::error::Error as ServiceError;
     use erp_core::AccountKind;
     use erp_workflow::DocumentType;
     use erp_workflow::service::approval::action::DecisionActionParams;

@@ -7,7 +7,7 @@ pub fn purchase_change_not_found() -> Error {
 }
 
 pub fn purchase_order_not_found() -> Error {
-    purchase_order::load_order_by_id_purchase_order_not_found().into()
+    purchase_order::load_order_by_id_purchase_order_not_found()
 }
 
 pub fn purchase_order_not_visible() -> Error {

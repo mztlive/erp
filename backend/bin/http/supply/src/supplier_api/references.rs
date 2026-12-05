@@ -8,6 +8,7 @@ use erp_http_core::http::errors::Error;
 use erp_http_core::http::extractor::Query;
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
+use erp_supplier_wiring::SupplierWiring;
 use erp_supply::ports::supplier_reference_registry::{
     SupplierReferenceOption, SupplierReferenceOptionsQuery,
 };
@@ -17,15 +18,13 @@ use erp_supply::ports::supplier_reference_registry::{
 /// 缺少绑定权限、连接不存在、参数无效或目录不可用时返回错误。
 pub async fn options(
     State(state): State<HttpState>,
+    Extension(suppliers): Extension<SupplierWiring>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
     Query(query): Query<SupplierReferenceOptionsQuery>,
 ) -> Result<Response, Error> {
-    let options = state
-        .application()
-        .supplier_api_read_service()
-        .reference_options_for_actor(&id, query.kind, &actor)
-        .await?;
+    let options =
+        super::read_service(&state, &suppliers).reference_options_for_actor(&id, query.kind, &actor).await?;
     Ok(options_response(options))
 }
 

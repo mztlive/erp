@@ -7,9 +7,10 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::request_access::{RequestKind, RequestTarget};
 use super::{PortalReview, PortalTransition, SupplierPortalProcess};
 use crate::{Error, Result};
+use erp_permissions::internal::PortalMaterialKind as RequestKind;
+use erp_supplier_portal_access::RequestTarget;
 
 impl SupplierPortalProcess {
     /// 按拥有领域修改当前供应商可编辑申请。

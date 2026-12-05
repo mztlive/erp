@@ -42,7 +42,7 @@ impl ContractImportProcess {
         executor: &mut dyn Executor,
     ) -> Result<ContractImport> {
         self.services.contract_access.require_import(actor, executor).await?;
-        Ok(recognition::owned(&self.db, actor.id(), id, executor).await?)
+        recognition::owned(&self.db, actor.id(), id, executor).await
     }
 
     /// 查询本人识别历史，功能资格、分页和计数使用同一快照。

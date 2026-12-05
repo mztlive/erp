@@ -7,6 +7,7 @@ use mongodb::Database;
 
 use crate::ports::BulkJobFactsPort;
 
+mod bulk_jobs;
 mod query;
 
 /// 旧数据导入查询服务。
@@ -20,6 +21,11 @@ pub struct LegacyImportService {
 }
 
 impl LegacyImportService {
+    /// 装配统一授权及同快照后台任务事实。
+    pub fn scoped(db: Database, authorization: Arc<AuthorizationService>) -> Self {
+        let bulk_jobs = bulk_jobs::MongoImportBulkJobs::shared(db.clone());
+        Self::new(db, bulk_jobs, authorization)
+    }
     /// 装配历史导入查询所需数据库、后台任务事实端口和应用共享授权服务，供在原快照内验权及补齐关联。
     pub fn new(
         db: Database,

@@ -5,6 +5,7 @@ edition = "2024"
 autotests = false
 
 [dependencies]
+erp-runtime-ports = { workspace = true }
 erp-query-error = { workspace = true }
 bson = { workspace = true }
 sha2 = { workspace = true }

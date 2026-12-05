@@ -157,9 +157,9 @@ impl ReturnsProcess {
                             .await?
                             .is_some()
                     {
-                        return Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                        return ReturnsReadService::new(db.clone(), rbac.identity.clone())
                             .load_sales_return_case_approval_view(&case_id, executor)
-                            .await?);
+                            .await;
                     }
 
                     case.ensure_editable_draft(req.expected_version)
@@ -287,9 +287,9 @@ impl ReturnsProcess {
                             .await?;
                     }
 
-                    Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                    ReturnsReadService::new(db.clone(), rbac.identity.clone())
                         .load_sales_return_case_approval_view(&case.base.id, executor)
-                        .await?)
+                        .await
                 })
             })
             .await
@@ -353,9 +353,9 @@ impl ReturnsProcess {
                         .await?
                         .is_some()
                     {
-                        return Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                        return ReturnsReadService::new(db.clone(), rbac.identity.clone())
                             .load_sales_return_case_approval_view(&case_id, executor)
-                            .await?);
+                            .await;
                     }
 
                     conflict_if_stale_version(case.matches_version(req.expected_version))?;
@@ -402,9 +402,9 @@ impl ReturnsProcess {
                     )
                     .await?;
 
-                    Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                    ReturnsReadService::new(db.clone(), rbac.identity.clone())
                         .load_sales_return_case_approval_view(&case_id, executor)
-                        .await?)
+                        .await
                 })
             })
             .await
@@ -466,9 +466,9 @@ impl ReturnsProcess {
                         .await?
                         .is_some()
                     {
-                        return Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                        return ReturnsReadService::new(db.clone(), rbac.identity.clone())
                             .load_sales_return_case_approval_view(&case_id, executor)
-                            .await?);
+                            .await;
                     }
                     conflict_if_stale_version(case.matches_version(req.expected_version))?;
 
@@ -532,9 +532,9 @@ impl ReturnsProcess {
                         .save_resource(&cmd_receipt, case_id.clone(), audit_id, executor)
                         .await?;
 
-                    Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                    ReturnsReadService::new(db.clone(), rbac.identity.clone())
                         .load_sales_return_case_approval_view(&case_id, executor)
-                        .await?)
+                        .await
                 })
             })
             .await
@@ -973,8 +973,7 @@ pub(super) async fn register_created_sales_return_document(
 ) -> Result<()> {
     let bind_command = sales_return_case_bind_command(case, order, actor.id())?;
     let document =
-        new_registered_document(&case.base.id, DocumentType::SalesReturnCase, case.return_no.clone())
-            .map_err(crate::Error::from)?;
+        new_registered_document(&case.base.id, DocumentType::SalesReturnCase, case.return_no.clone())?;
     persist_bound_sales_return_document(db, rbac, document, &bind_command, actor, executor).await
 }
 
@@ -1131,9 +1130,9 @@ async fn persist_created_sales_return_case(
                         .committed_resource_id(cmd, executor)
                         .await?
                 {
-                    return Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                    return ReturnsReadService::new(db.clone(), rbac.identity.clone())
                         .load_sales_return_case_approval_view(&committed_id, executor)
-                        .await?);
+                        .await;
                 }
 
                 let validated =
@@ -1196,9 +1195,9 @@ async fn persist_created_sales_return_case(
                     .await?;
                 }
 
-                Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                ReturnsReadService::new(db.clone(), rbac.identity.clone())
                     .load_sales_return_case_approval_view(&case.base.id, executor)
-                    .await?)
+                    .await
             })
         })
         .await

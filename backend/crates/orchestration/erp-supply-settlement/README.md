@@ -25,7 +25,7 @@
 
 ### 授权、装配与事务
 
-[服务端组合根](../../../application/core/src/wiring/mod.rs) 为 Process 注入数据库、结算范围访问器 [`SettlementAccess`](../../domains/erp-supply/src/service/supplier_settlement/access.rs)、共享 `SharedRbacService`、`AuthorizationService` 和 `WorkItemService<A>`。HTTP 传递认证所得的 `AuditActor`；用例按真实对象核对功能权限、对账负责人、差异处理人及组织范围，复核则按正式任务核对当前指派与办理资格。见 [业务授权 API](../../domains/erp-identity/README.md#业务授权-api)。身份策略变更及其授权版本复验仍由 [identity 策略事务](../../domains/erp-identity/src/service/iam/rbac/transaction.rs) 负责，结算事务不更新 RBAC 策略。
+[服务端组合根](../../../bin/http/supply/src/supplier_settlement/mod.rs) 为 Process 注入数据库、结算范围访问器 [`SettlementAccess`](../../domains/erp-supply/src/service/supplier_settlement/access.rs)、共享 `SharedRbacService`、`AuthorizationService` 和 `WorkItemService`。HTTP 传递认证所得的 `AuditActor`；用例按真实对象核对功能权限、对账负责人、差异处理人及组织范围，复核则按正式任务核对当前指派与办理资格。见 [业务授权 API](../../domains/erp-identity/README.md#业务授权-api)。身份策略变更及其授权版本复验仍由 [identity 策略事务](../../domains/erp-identity/src/service/iam/rbac/transaction.rs) 负责，结算事务不更新 RBAC 策略。
 
 Process 为每条跨域写命令开启事务。决定写入的授权、事实读取与复验、领域仓储、工作项、财务写入、适用的回执及成功审计复用同一 `Executor`；事务内步骤不另开事务，也不调用供应商 HTTP 或对象存储。独立读取遵循[读取边界](../../foundation/persistence-core/README.md#读取边界)。
 

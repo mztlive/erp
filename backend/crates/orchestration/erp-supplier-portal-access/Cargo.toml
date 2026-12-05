@@ -1,0 +1,18 @@
+[package]
+name = "erp-supplier-portal-access"
+version = "0.1.0"
+edition = "2024"
+autotests = false
+
+[dependencies]
+application-core = { workspace = true }
+async-trait = { workspace = true }
+erp-catalog = { workspace = true }
+erp-core = { workspace = true }
+erp-identity = { workspace = true }
+erp-permissions = { workspace = true }
+erp-query-error = { workspace = true }
+erp-supplier = { workspace = true }
+erp-supply = { workspace = true }
+mongodb = { workspace = true }
+persistence-core = { workspace = true }

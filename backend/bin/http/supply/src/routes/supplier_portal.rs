@@ -1,9 +1,9 @@
 //! 门户独立身份接口与内部采购确认接口；凭证和权限链分别装配。
 
+use crate::supplier_portal::authentication::authenticate_portal;
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{get, post, put};
 use axum::{Extension, Router, middleware};
-use erp_http_core::http::middleware::supplier_portal::authenticate_portal;
 use erp_http_core::http::state::HttpState;
 use erp_http_core::http::{permission_route, upload};
 use erp_http_import::http::data_transfer as transfers;

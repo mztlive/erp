@@ -18,8 +18,8 @@ use erp_core::validation::{
 use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
-use super::sensitive::{hmac_sha256_hex, normalize_mobile};
 use super::status::EffectiveRecordStatus;
+use erp_sensitive_data::mobile_fingerprint;
 
 /// 联系人姓名最大长度。
 const CONTACT_NAME_MAX_LEN: usize = 100;
@@ -167,7 +167,7 @@ impl PartyContact {
     ///
     /// 返回指纹字符串。
     pub fn mobile_fingerprint(plain: &str, key: &[u8]) -> String {
-        hmac_sha256_hex(key, normalize_mobile(plain).as_bytes())
+        mobile_fingerprint(plain, key)
     }
 
     /// 校验姓名、联系方式和有效期，构造带手机号指纹的联系人实体，供保存往来联系人档案。

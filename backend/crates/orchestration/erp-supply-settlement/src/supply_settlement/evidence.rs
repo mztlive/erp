@@ -10,13 +10,12 @@ use erp_supply::dto::supplier_settlement::*;
 use erp_supply::entity::supplier_settlement::SupplierSettlementDifferenceEvidence;
 use erp_supply::service::supplier_settlement::evidence::{evidence_command_hash, evidence_result};
 use erp_supply::service::supplier_settlement::{SettlementAction, SupplierSettlementService};
-use erp_workflow::ports::WorkflowAuthorizationPort;
 use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::SupplierSettlementProcess;
 use crate::Result;
-impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
+impl SupplierSettlementProcess {
     /// 为指定差异追加不可变证据引用和业务意见，供后续财务判断，不直接改变差异结论。
     /// 请求 ID 全局唯一；同 ID 同载荷返回原结果，摘要不符时拒绝。
     ///
@@ -96,10 +95,9 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
         executor: &mut dyn Executor,
     ) -> Result<Option<SettlementDifferenceEvidenceResult>> {
         self.require_evidence_access(req, actor, executor).await?;
-        Ok(self
-            .domain()
+        self.domain()
             .replay_difference_evidence(&req.request_id, req, &evidence_command_hash(req), executor)
-            .await?)
+            .await
     }
 
     // 补证与读取回执共用功能权限和实际结算单范围校验，防止持有请求 ID 的无权账号绕过授权。
@@ -112,10 +110,9 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
         self.authorization
             .require(actor, &supplier_settlement::DIFFERENCE_DECIDE, AccessTarget::Operation, executor)
             .await?;
-        Ok(self
-            .data_scope
+        self.data_scope
             .require_action(actor, SettlementAction::AppendEvidence, &req.statement_id, executor)
-            .await?)
+            .await
     }
 
     // 用入口事务写入不可变补证和审计，保证两者同时提交；写入失败后的原命令查证由入口处理。
