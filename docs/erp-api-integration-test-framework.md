@@ -1,6 +1,6 @@
 # ERP Rust API 集成测试框架设计
 
-访问控制试点的实现与运行说明见 [erp-it](../backend/crates/testing/erp-it/README.md)。下文定义全量接入后的标准，覆盖范围与耗时应以实际执行报告为准。
+访问控制试点位于 `backend/tests/integration/`。下文定义全量接入后的标准，覆盖范围与耗时以实际执行报告为准。[试点运行说明](../backend/tests/integration/README.md)
 
 所有业务模块共用一个 Rust 入口、同一套夹具生命周期、增量规则和报告格式。本地和 CI 默认执行新增、上次失败或输入已变的用例。已通过且输入一致的用例复用结果。首次运行没有可信基线时，执行所选范围内的全部用例。
 
@@ -8,7 +8,7 @@
 
 ## 统一入口
 
-拟把轻量规划器、结果存储、执行器和用例注册放在 `backend/crates/testing/` 下的独立测试包中。调用方使用同一个已安装的版本化 Rust CLI。规划器独立于业务编译，执行器按需要选用稳定的 Cargo 目标。CI 使用同一入口。
+轻量规划器、结果存储、用例注册、夹具和执行器集中在 `backend/tests/integration/`。本地和 CI 都运行同一个 Rust CLI。Cargo 使用独立清单编译规划入口，规划完成后按需通过 `erp-server` 的 `erp-it-router` example 目标编译测试驱动 `backend/tests/integration/driver/erp-it-router.rs`。
 
 试点用 `erp-it run --pilot` 增量执行已接入的用例。下表的全模块与全目录命令用于对应范围完成映射后的验收。
 

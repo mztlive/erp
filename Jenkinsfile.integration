@@ -42,7 +42,7 @@ fi
 TIMEFORMAT='CI end-to-end elapsed %3R s'
 {
     time cargo run --locked \\
-        --manifest-path backend/crates/testing/erp-it/Cargo.toml \\
+        --manifest-path backend/tests/integration/Cargo.toml \\
         --target-dir "$ERP_IT_CI_CACHE/erp-it/launcher-target" \\
         -- "${runner_args[@]}"
 } 2>&1 | tee "$report_dir/$BUILD_NUMBER.log"

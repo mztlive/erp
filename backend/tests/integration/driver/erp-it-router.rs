@@ -1,7 +1,7 @@
 //! Execute Rust cases against the production Axum router in this process.
 //! Each batch owns its databases. The router needs no HTTP listener or API child process.
 
-#[path = "../../../crates/testing/erp-it/src/access_control.rs"]
+#[path = "../src/access_control.rs"]
 mod access_control;
 
 use std::collections::{BTreeMap, BTreeSet};

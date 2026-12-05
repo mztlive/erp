@@ -14,9 +14,11 @@
 | `adapters/` | 具体外部协议和 `erp-contract-recognition` 等技术实现 |
 | `foundation/` | `erp-core`、`erp-permissions`、`application-core`、`persistence-core`、`erp-query-error`、`erp-runtime-ports` |
 | `platform/` | `bpm`、`storage`、`aliyun-ocr`、`entity-core`、`entity-macros`、`id-generator`、`background-runtime`、`erp-sensitive-data` |
-| `testing/` | `test-support` 与 `erp-it`，后端仅通过 dev-dependency 接入 |
+| `testing/` | `test-support`，后端仅通过 dev-dependency 接入 |
 
-后端业务 crate 使用上级 `backend/Cargo.toml` workspace，跨层依赖通过 `workspace = true` 引用。集成测试规划入口 `erp-it` 使用独立 workspace，零用例时可以在业务构建前结束。它以路径 dev-dependency 提供 CSV 和夹具给测试执行器。新增或迁移 crate 必须同步更新 [层次与依赖登记](../scripts/crate-layers.json)、本导航和 crate README。
+后端业务 crate 使用上级 `backend/Cargo.toml` workspace，跨层依赖通过 `workspace = true` 引用。新增或迁移 crate 必须同步更新层次与依赖登记、本导航和 crate README。[层次与依赖登记](../scripts/crate-layers.json)
+
+API 集成测试代码位于 `backend/tests/integration/`。Cargo 使用独立 workspace 编译规划入口 `erp-it`，按需以 `erp-server` 的 example 目标编译测试驱动。驱动通过路径 dev-dependency 使用用例目录和夹具。[API 集成测试](../tests/integration/README.md)
 
 ## 先按工作内容选择位置
 
@@ -145,7 +147,6 @@
 | [id-generator](platform/id-generator/README.md) | 为业务对象生成内部主键，并为正式单据分配可展示的业务编号。 |
 | [storage](platform/storage/README.md) | 将文件字节保存到 S3 或兼容服务，提供读取、删除、公开 URL 和大文件分片上传能力。 |
 | [test-support](testing/test-support/README.md) | 提供后端测试共用的请求调用、测试 JWT、账号种子和索引断言辅助，并保留历史数据库测试夹具。 |
-| [erp-it](testing/erp-it/README.md) | 用例编目、增量选择、MongoDB 夹具和生产 Router 集成测试入口。 |
 
 ## 代码中常见名称的含义
 
@@ -203,7 +204,7 @@ env -u ERP_TEST_MONGO_URI cargo test --workspace --lib --locked
 git diff --check
 ```
 
-测试仅运行库单元测试。不得新增、修改或执行集成测试，不运行 `--test`、`--include-ignored` 或真实 MongoDB、S3 等外部服务测试。上述命令是执行要求，不代表当前工作区已完成验证。
+上述库测试命令仅运行库单元测试。API 集成测试使用独立入口及本地夹具，历史集成目标和被忽略的验收例程按后端开发规则管理。[API 集成测试](../tests/integration/README.md) · [后端开发规则](../AGENTS.md#验证)
 
 ## 外部 OCR 技术客户端
 

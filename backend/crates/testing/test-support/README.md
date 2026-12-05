@@ -36,7 +36,7 @@
 
 1. 消费方只能在 `[dev-dependencies]` 声明 `test-support = { workspace = true }`，例如 [erp-read-supplier 的清单](../../read-models/erp-read-supplier/Cargo.toml)。本 crate 不进入生产依赖链，也不得反向依赖 `erp-server`（包含 `web-api`）或历史 `database`、`services` crate，以免形成依赖环。
 2. 路由及其状态由调用方装配；历史夹具直接使用 `mongodb` 驱动，种子角色使用 `erp-identity` 类型。`mint_jwt` 与种子共用登录名派生规则和账号版本，签名与声明须和[服务端 JWT 实现](../../../bin/http/core/src/http/auth/jwt.rs)保持同步。它签发后台管理员令牌，采用 HMAC-SHA256；密钥至少 32 字节，用于路由测试时须与测试应用的 `app.secret` 一致。
-3. 新的 API 集成测试通过 [erp-it](../erp-it/README.md) 统一运行。这里继续保留 `autotests = false`，历史数据库夹具和被忽略的验收例程继续按[后端开发规则](../../../AGENTS.md#验证)管理。
+3. 新的 API 集成测试在 `backend/tests/integration/` 统一管理和运行。这里继续保留 `autotests = false`，历史数据库夹具和被忽略的验收例程按后端开发规则管理。[API 集成测试](../../../tests/integration/README.md) · [后端开发规则](../../../AGENTS.md#验证)
 
 ## 验证要求
 

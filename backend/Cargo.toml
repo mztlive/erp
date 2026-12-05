@@ -1,5 +1,5 @@
 [workspace]
-exclude = ["crates/testing/erp-it"]
+exclude = ["tests/integration"]
 members = [
   # 进程入口
   "bin/cli",

@@ -1,16 +1,18 @@
 # ERP Rust API 集成测试试点
 
-当前用 [access_control.csv](../../../../docs/api-integration-cases/access_control.csv) 接入 28 条用例。包括 24 条未登录请求、`TC_001` 人员范围、`TC_002` 已登录权限拒绝、`TC_006` 组织树和 `TC_1599` 空审计查询。清单共 156 条。`--pilot` 明确选择已经实现的子集，完整模块运行会为其余 128 条报错。
+本目录放置 ERP API 集成测试的运行器、用例和数据库夹具。`driver/` 中的执行器由后端的 `integration-test` Cargo 目标构建，在测试进程内调用生产 Router。
+
+当前用 [access_control.csv](../../../docs/api-integration-cases/access_control.csv) 接入 28 条用例。包括 24 条未登录请求、`TC_001` 人员范围、`TC_002` 已登录权限拒绝、`TC_006` 组织树和 `TC_1599` 空审计查询。清单共 156 条。`--pilot` 明确选择已经实现的子集，完整模块运行会为其余 128 条报错。
 
 ## 运行
 
 从仓库根目录运行。需要 Rust 1.97、Cargo、Git 和本地 MongoDB 夹具。默认通过 Docker 启动，首次运行会下载锁定的 MongoDB 7 镜像。轻量入口先选择用例，再构建并调用测试执行器。执行器在自身进程内装配生产 Axum Router，通过 Tower `oneshot` 传入请求，走真实认证、授权和业务逻辑。登录请求带入环回连接信息。访问控制用例使用本轮独立的 MongoDB 副本集，修改授权的场景使用独立数据库。每轮在移除数据库夹具后才提交结果。
 
 ```sh
-cargo run --locked --manifest-path backend/crates/testing/erp-it/Cargo.toml -- list --module access_control
-cargo run --locked --manifest-path backend/crates/testing/erp-it/Cargo.toml -- run --case TC_001 --all
-cargo run --locked --manifest-path backend/crates/testing/erp-it/Cargo.toml -- run --pilot --all
-cargo run --locked --manifest-path backend/crates/testing/erp-it/Cargo.toml -- run --pilot
+cargo run --locked --manifest-path backend/tests/integration/Cargo.toml -- list --module access_control
+cargo run --locked --manifest-path backend/tests/integration/Cargo.toml -- run --case TC_001 --all
+cargo run --locked --manifest-path backend/tests/integration/Cargo.toml -- run --pilot --all
+cargo run --locked --manifest-path backend/tests/integration/Cargo.toml -- run --pilot
 ```
 
 默认结果账本位于 `backend/target/erp-it/ledger`。可通过 `ERP_IT_STATE_DIR` 为不同环境指定独立账本。使用 `plan --pilot --explain` 查看每条选择原因。通过记录只在输入内容相同且夹具清理成功后复用。失败、中断和构建或夹具故障涉及的记录在下次运行重新选择。试点对后端业务输入使用保守的共享依赖范围，单独修改 CSV 行只失效对应记录。
@@ -23,12 +25,12 @@ cargo run --locked --manifest-path backend/crates/testing/erp-it/Cargo.toml -- r
 
 ```sh
 # 终端一
-cargo run --locked --manifest-path backend/crates/testing/erp-it/Cargo.toml -- mongo serve
+cargo run --locked --manifest-path backend/tests/integration/Cargo.toml -- mongo serve
 
 # 终端二
-cargo run --locked --manifest-path backend/crates/testing/erp-it/Cargo.toml -- run --case TC_001 --all --reuse-mongo
-cargo run --locked --manifest-path backend/crates/testing/erp-it/Cargo.toml -- run --pilot --reuse-mongo
-cargo run --locked --manifest-path backend/crates/testing/erp-it/Cargo.toml -- mongo stop
+cargo run --locked --manifest-path backend/tests/integration/Cargo.toml -- run --case TC_001 --all --reuse-mongo
+cargo run --locked --manifest-path backend/tests/integration/Cargo.toml -- run --pilot --reuse-mongo
+cargo run --locked --manifest-path backend/tests/integration/Cargo.toml -- mongo stop
 ```
 
 套件通过私有 Unix socket 取得租约，每次使用新数据库名，仍执行真实索引和身份数据初始化。运行结束后会删除并核对本次数据库，再释放租约并提交结果。服务有活动租约时会拒绝停止。若执行器被强制终止，后续租约也会取得独立的数据库，残留数据随副本集停止清理。
@@ -42,8 +44,8 @@ cargo run --locked --manifest-path backend/crates/testing/erp-it/Cargo.toml -- m
 在 `mongo serve` 就绪后可用 `--reuse-indexes` 启用预建索引库。
 
 ```sh
-cargo run --locked --manifest-path backend/crates/testing/erp-it/Cargo.toml -- run --case TC_001 --all --reuse-indexes
-cargo run --locked --manifest-path backend/crates/testing/erp-it/Cargo.toml -- run --pilot --all --reuse-indexes
+cargo run --locked --manifest-path backend/tests/integration/Cargo.toml -- run --case TC_001 --all --reuse-indexes
+cargo run --locked --manifest-path backend/tests/integration/Cargo.toml -- run --pilot --all --reuse-indexes
 ```
 
 首次租用会通过生产代码建索引。之后的租约独占一个已经清理的库，每轮重新构造 Router 和身份种子。执行结束后用 `DatabaseReset` 在真实事务中清空应用文档，提交后复核数据，再归还库及其索引。断开或清理失败时隔离该库，由后续租约删除。两个并发执行器只能拿到不同的库。
@@ -52,9 +54,9 @@ cargo run --locked --manifest-path backend/crates/testing/erp-it/Cargo.toml -- r
 
 ## CI 与计时
 
-在 Jenkins 配置 [独立试点流水线](../../../../Jenkinsfile.integration)。默认增量，`FORCE_PILOT` 强制实际执行已接入的用例。账本随分支或 PR 的持久工作区保留。工作区被清理或在其他 Agent 上首次运行时，缺失的结果会重新执行。需要跨 Agent 保持零执行时，为每个 Job 固定持久工作区或接入可信共享账本。流水线归档包含外层墙钟和阶段耗时的日志。
+在 Jenkins 配置 [独立试点流水线](../../../Jenkinsfile.integration)。默认增量，`FORCE_PILOT` 强制实际执行已接入的用例。账本随分支或 PR 的持久工作区保留。工作区被清理或在其他 Agent 上首次运行时，缺失的结果会重新执行。需要跨 Agent 保持零执行时，为每个 Job 固定持久工作区或接入可信共享账本。流水线归档包含外层墙钟和阶段耗时的日志。
 
-基准从运行上述命令开始计时。首轮安装 Rust 工具链可单独记录。每次运行实际发生的 launcher 构建、业务编译、镜像启动、夹具准备、HTTP 用例和清理都纳入墙钟。全量模块和常规 CI 的验收口径见 [框架设计](../../../../docs/erp-api-integration-test-framework.md)。
+基准从运行上述命令开始计时。首轮安装 Rust 工具链可单独记录。每次运行实际发生的 launcher 构建、业务编译、镜像启动、夹具准备、HTTP 用例和清理都纳入墙钟。全量模块和常规 CI 的验收口径见 [框架设计](../../../docs/erp-api-integration-test-framework.md)。
 
 ## 预建索引实测
 

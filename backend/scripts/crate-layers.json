@@ -960,7 +960,7 @@
     "erp-it": {
       "layer": "testing",
       "paths": [
-        "crates/testing/erp-it"
+        "tests/integration"
       ]
     },
     "erp-app": {

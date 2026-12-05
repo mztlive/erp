@@ -381,6 +381,7 @@ fn run(options: Options, started: Instant) -> Result<()> {
         "backend/bin",
         "backend/config",
         "backend/crates",
+        "backend/tests/integration",
         "backend/.cargo/config.toml",
         "backend/.cargo/config",
         "backend/rust-toolchain.toml",

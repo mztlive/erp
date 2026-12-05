@@ -14,6 +14,7 @@ integration-test = ["erp-runtime/test-support"]
 
 [[example]]
 name = "erp-it-router"
+path = "../../tests/integration/driver/erp-it-router.rs"
 required-features = ["integration-test"]
 
 [dependencies]
@@ -50,7 +51,7 @@ serde_json = { workspace = true }
 syn = { workspace = true, features = ["full", "visit"] }
 
 [dev-dependencies]
-erp-it = { path = "../../crates/testing/erp-it" }
+erp-it = { path = "../../tests/integration" }
 erp-runtime = { workspace = true, features = ["test-support"] }
 application-core = { workspace = true }
 erp-core = { workspace = true }
