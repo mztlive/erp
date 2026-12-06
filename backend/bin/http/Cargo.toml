@@ -9,6 +9,14 @@ default-run = "web-api"
 name = "web-api"
 path = "src/main.rs"
 
+[features]
+integration-test = ["erp-runtime/test-support"]
+
+[[example]]
+name = "erp-test-host"
+path = "examples/erp-test-host.rs"
+required-features = ["integration-test"]
+
 [dependencies]
 erp-master-data = { workspace = true }
 erp-supplier-wiring = { workspace = true }
@@ -43,10 +51,14 @@ serde_json = { workspace = true }
 syn = { workspace = true, features = ["full", "visit"] }
 
 [dev-dependencies]
-erp-runtime = { workspace = true, features = ["test-support"] }
 application-core = { workspace = true }
 erp-core = { workspace = true }
+erp-runtime = { workspace = true, features = ["test-support"] }
+futures-util = { workspace = true }
+id-generator = { workspace = true }
 mongodb = { workspace = true }
+persistence-core = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 storage = { workspace = true }
 syn = { workspace = true, features = ["full", "visit"] }

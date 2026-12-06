@@ -3,6 +3,8 @@ pub mod http;
 mod server;
 
 pub use server::run;
+#[cfg(feature = "integration-test")]
+pub use server::{IntegrationApp, build_slot_app, prepare_slot_database, validate_integration_target};
 
 #[cfg(test)]
 #[path = "../build_catalog.rs"]

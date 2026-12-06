@@ -14,9 +14,11 @@
 | `adapters/` | 具体外部协议和 `erp-contract-recognition` 等技术实现 |
 | `foundation/` | `erp-core`、`erp-permissions`、`application-core`、`persistence-core`、`erp-query-error`、`erp-runtime-ports` |
 | `platform/` | `bpm`、`storage`、`aliyun-ocr`、`entity-core`、`entity-macros`、`id-generator`、`background-runtime`、`erp-sensitive-data` |
-| `testing/` | `test-support`；仅在允许的 dev-dependency 中接入 |
+| `testing/` | `test-support`，后端仅通过 dev-dependency 接入 |
 
-只使用上级 `backend/Cargo.toml` workspace。新增或迁移成员必须同步修改 workspace 路径、[层次与依赖登记](../scripts/crate-layers.json)、本导航和成员 README。跨层依赖统一通过 `workspace = true` 引用；不得以遗漏扫描目录、增加豁免或测试依赖绕过边界。
+后端业务 crate 使用上级 `backend/Cargo.toml` workspace，跨层依赖通过 `workspace = true` 引用。新增或迁移 crate 必须同步更新层次与依赖登记、本导航和 crate README。[层次与依赖登记](../scripts/crate-layers.json)
+
+API 集成测试代码位于 `backend/tests/integration/`。测试用例使用独立 Cargo workspace 编译并通过回环 HTTP 连接 `erp-server` 的多槽位宿主 `erp-test-host`，生产 crate 不反向依赖测试包。[API 集成测试](../tests/integration/README.md)
 
 ## 先按工作内容选择位置
 
@@ -202,7 +204,7 @@ env -u ERP_TEST_MONGO_URI cargo test --workspace --lib --locked
 git diff --check
 ```
 
-测试仅运行库单元测试。不得新增、修改或执行集成测试，不运行 `--test`、`--include-ignored` 或真实 MongoDB、S3 等外部服务测试。上述命令是执行要求，不代表当前工作区已完成验证。
+上述库测试命令仅运行库单元测试。API 集成测试使用独立入口及本地夹具，历史集成目标和被忽略的验收例程按后端开发规则管理。[API 集成测试](../tests/integration/README.md) · [后端开发规则](../AGENTS.md#验证)
 
 ## 外部 OCR 技术客户端
 

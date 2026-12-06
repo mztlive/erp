@@ -1,4 +1,5 @@
 [workspace]
+exclude = ["tests/integration"]
 members = [
   # 进程入口
   "bin/cli",

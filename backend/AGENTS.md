@@ -16,6 +16,7 @@
 | HTTP 参数提取、路由、响应、错误映射            | 业务接口放 `bin/http/` 对应业务包，公共协议和 HTTP 状态放 `bin/http/core/`，总路由放 `bin/http/src/http/routes/`。复用用例 DTO，数据库访问经业务入口                                      |
 | 共享资源、服务装配和进程任务                   | 进程启动放 `application/runtime/`，共享句柄放 `application/core/`。后台消费和调度协议放 `bin/worker/`，运维命令放 `bin/cli/` |
 | 共享类型与基础合同、通用技术组件               | 分别放 `crates/foundation/`、`crates/platform/`。ERP 审批政策和工作项归 `erp-workflow`，通用流程计算归 `bpm` |
+| API 集成测试用例、夹具和测试驱动               | `tests/integration/`，对应仓库根目录 `docs/api-integration-cases/` 的 CSV |
 
 核心业务域可直接使用 `erp-identity`、`erp-audit`、`erp-notification` 和 `erp-support` 的公开支撑能力。核心业务域之间通过 Port 或显式传入的事实协作。支撑域的依赖方向及审计读写约束见 [Crate 指南](crates/README.md#依赖与接入要求)。ReadModel 可被编排库调用，编排库之间只允许已登记的单向依赖。新增或迁移 crate 时同步更新登记和入口文档。
 
@@ -47,7 +48,7 @@ env -u ERP_TEST_MONGO_URI cargo test -p <crate> --lib --locked
 git diff --check
 ```
 
-库单测覆盖改动的生产行为及相关失败边界，测试模块可随源码内联或拆文件。禁止新增、修改或运行集成测试，禁止运行历史验收例程、`--include-ignored` 或依赖真实 MongoDB 和外部服务的测试。
+库单测覆盖改动的生产行为及相关失败边界，测试模块可随源码内联或拆文件。[API 集成测试](tests/integration/README.md)使用独立工作区与 `libtest-mimic` / `cargo-nextest` 运行器，按需编译并连接多槽位生产路由宿主 `erp-test-host` 与本地隔离 MongoDB 副本集。日常库测试与历史验收规则仍按上述入口执行，禁止恢复工作区内历史 `tests/` 集成目标、使用 `--include-ignored` 跑历史夹具或连接部署环境的数据服务运行测试。
 
 | 改动范围                                                                         | 追加检查                                                                                                                                  |
 | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |

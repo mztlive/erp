@@ -1,0 +1,66 @@
+// ERP API 集成测试试点流水线，从仓库根运行。
+pipeline {
+    agent { label 'selfhost' }
+    options {
+        disableConcurrentBuilds()
+        skipDefaultCheckout(true)
+        timeout(time: 30, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '20'))
+    }
+    stages {
+        stage('Checkout') {
+            steps {
+                script {
+                    // Docker Agent 只运行受信任分支的代码。
+                    if (env.CHANGE_FORK) {
+                        error('ERP 集成试点不在 Docker Agent 上运行 fork PR。')
+                    }
+                    checkout scm
+                }
+                sh 'git clean -ffd -e backend/target -e backend/tests/integration/target'
+            }
+        }
+        stage('Rust API 集成测试试点') {
+            steps {
+                sh '''#!/usr/bin/env bash
+set -euo pipefail
+
+report_dir="$WORKSPACE/.local/erp-it/reports"
+mkdir -p "$report_dir"
+export ERP_IT_STATE_DIR="$WORKSPACE/.local/erp-it/state-$BUILD_NUMBER"
+
+manifest="backend/tests/integration/Cargo.toml"
+cleanup() {
+    cargo run --quiet --locked --manifest-path "$manifest" --bin erp-it -- host stop >/dev/null 2>&1 || true
+    rm -rf "$ERP_IT_STATE_DIR"
+}
+trap cleanup EXIT
+
+TIMEFORMAT='CI end-to-end elapsed %3R s'
+{
+    time (
+        cargo fmt --manifest-path "$manifest" --all -- --check
+        cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
+        if command -v cargo-nextest >/dev/null 2>&1; then
+            cargo nextest run --profile ci --locked --manifest-path "$manifest"
+            junit_src="backend/tests/integration/target/nextest/ci/junit.xml"
+            if [[ -f "$junit_src" ]]; then
+                cp "$junit_src" "$report_dir/junit-$BUILD_NUMBER.xml"
+            fi
+        else
+            cargo run --locked --manifest-path "$manifest" --bin erp-it -- host ensure
+            cargo test --locked --manifest-path "$manifest"
+        fi
+    )
+} 2>&1 | tee "$report_dir/$BUILD_NUMBER.log"
+'''
+            }
+        }
+    }
+    post {
+        always {
+            junit(testResults: ".local/erp-it/reports/junit-${env.BUILD_NUMBER}.xml", allowEmptyResults: true)
+            archiveArtifacts(artifacts: ".local/erp-it/reports/*${env.BUILD_NUMBER}*", allowEmptyArchive: true)
+        }
+    }
+}

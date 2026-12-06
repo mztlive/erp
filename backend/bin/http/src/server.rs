@@ -1,7 +1,6 @@
 //! 业务 HTTP 进程启动和请求排空。
 use std::net::SocketAddr;
 
-use config::Config;
 use erp_app::Application;
 use erp_identity::service::iam::ensure_identity_foundation;
 use erp_identity::{AdminService, InitializeSuperAdminParams};
@@ -21,8 +20,116 @@ pub async fn run() -> Result<()> {
     let config = cfg.snapshot();
     let (state, services) = erp_runtime::connect(cfg, &config).await?;
     erp_http_platform::demo_master_data::ensure_indexes(&state.db()).await?;
-    initialize_identity(&state, &config).await?;
+    initialize_identity(&state, config.bootstrap.initial_admin_password()).await?;
     erp_runtime::serve(state, &config, async move |state, port| serve(state, port, services).await).await
+}
+
+/// 集成测试单槽位持有的生产路由、后台任务句柄与运行时服务。
+#[cfg(feature = "integration-test")]
+pub struct IntegrationApp {
+    pub router: axum::Router,
+    pub resource_grants: erp_resource_grants::ResourceGrantRuntime,
+    state: HttpState,
+    suppliers: erp_supplier_wiring::SupplierWiring,
+}
+
+#[cfg(feature = "integration-test")]
+impl IntegrationApp {
+    /// 排空本槽位在请求期间派生的异步任务与外部授权后台协程，确保清库前无并发写入。
+    pub async fn drain(self) {
+        let Self { state, suppliers, .. } = self;
+        tokio::join!(state.tasks().drain(), async {
+            let _ = suppliers.shutdown_jd_vop_authorization().await;
+        });
+    }
+}
+
+/// 校验集成测试仅直连本机回环 MongoDB 副本集与专用 `erp_it` 前缀数据库。
+#[cfg(feature = "integration-test")]
+pub fn validate_integration_target(mongo_uri: &str, db_name: &str) -> Result<()> {
+    let loopback_target = mongo_uri
+        .strip_prefix("mongodb://127.0.0.1:")
+        .and_then(|uri| uri.split_once('/'))
+        .and_then(|(port, _)| port.parse::<u16>().ok())
+        .is_some_and(|port| port != 0);
+    let direct_connection = mongo_uri
+        .split_once('?')
+        .is_some_and(|(_, options)| options.split('&').any(|option| option == "directConnection=true"));
+    if !loopback_target || !direct_connection {
+        return Err("集成测试 MongoDB 必须直连本机副本集".into());
+    }
+    let valid_db_name = db_name == "erp_it"
+        || db_name.strip_prefix("erp_it_").is_some_and(|suffix| {
+            !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        });
+    if !valid_db_name {
+        return Err("集成测试数据库名须为 erp_it 或以 erp_it_ 开头".into());
+    }
+    Ok(())
+}
+
+/// 为首次启用的集成测试槽位建立全部生产索引、初始化根角色与管理员种子并返回应用实例。
+#[cfg(feature = "integration-test")]
+pub async fn prepare_slot_database(
+    db: &erp_runtime::TestDatabase,
+    mongo_uri: &str,
+    admin_password: &str,
+) -> Result<IntegrationApp> {
+    validate_integration_target(mongo_uri, db.name())?;
+    erp_runtime::ensure_live_indexes(db).await?;
+    erp_http_platform::demo_master_data::ensure_indexes(db).await?;
+    let (app, application) = build_slot_components(db.clone(), mongo_uri, admin_password)?;
+    initialize_identity(&application, Some(admin_password)).await?;
+    Ok(app)
+}
+
+/// 在已就绪并恢复基础种子的槽位数据库上同步重建全新内存状态与生产路由（耗时 < 1ms，清空 RBAC 内存快照等缓存）。
+#[cfg(feature = "integration-test")]
+pub fn build_slot_app(
+    db: erp_runtime::TestDatabase,
+    mongo_uri: &str,
+    admin_password: &str,
+) -> Result<IntegrationApp> {
+    validate_integration_target(mongo_uri, db.name())?;
+    let (app, _) = build_slot_components(db, mongo_uri, admin_password)?;
+    Ok(app)
+}
+
+#[cfg(feature = "integration-test")]
+fn build_slot_components(
+    db: erp_runtime::TestDatabase,
+    mongo_uri: &str,
+    admin_password: &str,
+) -> Result<(IntegrationApp, Application)> {
+    use config::{AppConfig, Config, DatabaseConfig, S3Config, SafeConfig};
+
+    let config = Config {
+        xxl_job: None,
+        app: AppConfig { port: 0, secret: format!("erp-it-in-process-jwt-signing-key:{admin_password}") },
+        database: DatabaseConfig { uri: mongo_uri.to_owned(), db_name: db.name().to_owned() },
+        s3: S3Config::new(
+            "erp-integration",
+            "us-east-1",
+            "erp-it-storage-access-key",
+            "erp-it-storage-secret",
+            "http://127.0.0.1:1/erp-integration",
+        )
+        .with_endpoint("http://127.0.0.1:1")
+        .with_force_path_style(true),
+        bootstrap: Default::default(),
+        demo: Default::default(),
+        aliyun_ocr: None,
+        contract_ai: None,
+        purchase_mail: None,
+        dangaoshushu: None,
+        jd_vop: None,
+    };
+    let cfg = SafeConfig::new(config.clone());
+    let (application, services) = erp_runtime::assemble_live(db, cfg, &config)?;
+    let ProcessServices { suppliers, resource_grants, approval_runtime, .. } = services;
+    let state = HttpState::from_application(application.clone());
+    let router = routes::create(state.clone(), suppliers.clone(), resource_grants.clone(), approval_runtime);
+    Ok((IntegrationApp { router, resource_grants, state, suppliers }, application))
 }
 
 async fn serve(state: Application, port: u16, services: ProcessServices) -> Result<()> {
@@ -62,11 +169,11 @@ async fn serve(state: Application, port: u16, services: ProcessServices) -> Resu
     .await
 }
 
-// 在 API 启动阶段初始化 root 与身份基础数据，按需引导管理员并同步内建公司；Worker 不重复这些操作。
-async fn initialize_identity(state: &Application, config: &Config) -> Result<()> {
+// 初始化身份基础，按需引导管理员并同步内建公司。
+async fn initialize_identity(state: &Application, admin_password: Option<&str>) -> Result<()> {
     erp_identity::ensure_root_role(&state.rbac()).await?;
     ensure_identity_foundation(&state.rbac()).await?;
-    bootstrap_initial_admin(state, config.bootstrap.initial_admin_password()).await?;
+    bootstrap_initial_admin(state, admin_password).await?;
     let changed = erp_master_data::party_wiring::party_service(state.db(), state.authorization())
         .sync_builtin_companies(state.sensitive_data())
         .await?;

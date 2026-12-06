@@ -17,6 +17,8 @@ use erp_supplier_wiring::SupplierWiring;
 use erp_workflow::service::document_registry::support_documents::MongoBusinessDocument;
 use erp_workflow::{ApprovalDomainActionPort, ApprovalNotificationOutboxPort, ApprovalRuntimeService};
 use mongodb::Database;
+#[cfg(feature = "test-support")]
+pub use mongodb::Database as TestDatabase;
 pub use shutdown::{drain, shutdown_signal};
 use storage::{S3Storage, S3StorageConfig};
 use telemetry::{TracingConfig, TracingGuard, init_tracing};
@@ -140,8 +142,34 @@ pub fn assemble_fail_closed(
 
 /// 连接共享资源，验证事务支持并建立各领域索引。
 pub async fn connect(cfg: SafeConfig, config: &Config) -> Result<(Application, ProcessServices)> {
-    let storage = build_storage(&config.s3)?;
     let (_, db) = persistence_core::connect(&config.database.uri, &config.database.db_name).await?;
+    let (state, services) = build_live_application(db, cfg, config)?;
+    ensure_database_ready(&state.db()).await?;
+    Ok((state, services))
+}
+
+/// 在给定隔离数据库句柄上装配完整生产业务服务，供集成测试槽位在毫秒级重置后重建内存状态。
+#[cfg(feature = "test-support")]
+pub fn assemble_live(
+    db: Database,
+    cfg: SafeConfig,
+    config: &Config,
+) -> Result<(Application, ProcessServices)> {
+    build_live_application(db, cfg, config)
+}
+
+/// 验证测试数据库副本集事务能力并建立全部领域索引。
+#[cfg(feature = "test-support")]
+pub async fn ensure_live_indexes(db: &Database) -> Result<()> {
+    ensure_database_ready(db).await
+}
+
+fn build_live_application(
+    db: Database,
+    cfg: SafeConfig,
+    config: &Config,
+) -> Result<(Application, ProcessServices)> {
+    let storage = build_storage(&config.s3)?;
     let suppliers = SupplierWiring::from_database(config, db.clone())?;
     let (authorization, resource_grants) = authorization(db.clone())?;
     let actions = LiveApprovalActions::build(
@@ -162,10 +190,14 @@ pub async fn connect(cfg: SafeConfig, config: &Config) -> Result<(Application, P
         return_finance(db),
         authorization,
     );
-    persistence_core::ensure_transaction_support(&state.db()).await?;
-    crate::indexes::ensure_indexes(&state.db()).await?;
     ensure_registered_approval_policies()?;
     Ok((state, ProcessServices { suppliers, resource_grants, approval_runtime, approval_outbox }))
+}
+
+async fn ensure_database_ready(db: &Database) -> Result<()> {
+    persistence_core::ensure_transaction_support(db).await?;
+    crate::indexes::ensure_indexes(db).await?;
+    Ok(())
 }
 
 /// 预热存储并监听配置，进程服务结束时停止监听。
