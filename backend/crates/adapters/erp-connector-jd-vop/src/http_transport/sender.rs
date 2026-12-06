@@ -12,6 +12,17 @@ pub(super) struct ReqwestSender {
     client: Client,
 }
 impl ReqwestSender {
+    #[cfg(feature = "test-support")]
+    pub(super) fn loopback(timeout_seconds: u64) -> Result<Self, HttpFailure> {
+        let client = Client::builder()
+            .no_proxy()
+            .redirect(Policy::none())
+            .retry(never())
+            .timeout(Duration::from_secs(timeout_seconds))
+            .build()
+            .map_err(|_| HttpFailure::Transport)?;
+        Ok(Self { client })
+    }
     // 装配生产发送器时应用已校验的请求超时，关闭重定向和隐式重试，防止已签名的写请求被再次发送。
     // TLS 或客户端初始化失败仅返回传输分类，不携带敏感正文。
     pub(super) fn new(timeout_seconds: u64) -> Result<Self, HttpFailure> {

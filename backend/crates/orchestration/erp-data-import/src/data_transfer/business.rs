@@ -93,6 +93,8 @@ pub struct BusinessTransfers {
     pub(super) reader: Arc<dyn TransferReader>,
     pub(super) storage: S3Storage,
     pub(super) services: BusinessTransferServices,
+    #[cfg(feature = "test-support")]
+    fixture_customer_no_scope: bool,
 }
 impl BusinessTransfers {
     /// 装配当前身份源及固定业务查询适配器。
@@ -107,7 +109,21 @@ impl BusinessTransfers {
         storage: S3Storage,
         services: BusinessTransferServices,
     ) -> Self {
-        Self { db, authorization, reader, storage, services }
+        Self {
+            db,
+            authorization,
+            reader,
+            storage,
+            services,
+            #[cfg(feature = "test-support")]
+            fixture_customer_no_scope: false,
+        }
+    }
+
+    #[cfg(feature = "test-support")]
+    pub fn with_customer_no_scope_fixture(mut self) -> Self {
+        self.fixture_customer_no_scope = true;
+        self
     }
     // 在独立快照中预检当前功能或门户会话资格。
     //
@@ -269,7 +285,19 @@ impl BusinessTransfers {
                 })
                 .await;
         }
-        self.reader.page(kind, query, actor).await
+        let page = self.reader.page(kind, query, actor).await?;
+        #[cfg(feature = "test-support")]
+        if self.fixture_customer_no_scope && kind == TransferKind::Customers {
+            if page["total"] != 0 || page["items"].as_array().is_none_or(|items| !items.is_empty()) {
+                return Err(Error::ValidationError(
+                    "customer scope fixture requires an empty visible page".into(),
+                ));
+            }
+            let mut page = page;
+            page["empty_reason"] = serde_json::json!("no_scope");
+            return Ok(page);
+        }
+        Ok(page)
     }
 
     pub(super) async fn check_final_scope(

@@ -16,18 +16,27 @@ use serde_json::json;
 
 use crate::http_error;
 
+#[cfg(feature = "integration-test")]
+#[derive(Clone, Copy)]
+pub struct CustomerExportNoScopeFixture;
+
 /// 登记已认证用户在当前业务权限内发起的固定类型导入导出任务，返回持久化任务 ID 供轮询；越权、输入非法或登记失败时拒绝。
 pub async fn submit(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
+    #[cfg(feature = "integration-test")] no_scope: Option<Extension<CustomerExportNoScopeFixture>>,
     Json(request): Json<TransferRequest>,
 ) -> Result<Response, Error> {
-    Ok(private(
-        ApiResponse::ok_with_data(
-            data_transfer_process(state.application()).submit(request, &actor).await.map_err(http_error)?,
-        )
-        .into_response(),
-    ))
+    #[cfg(feature = "integration-test")]
+    let process = if no_scope.is_some() {
+        erp_import_wiring::data_transfer_process_no_customer_scope(state.application())
+    } else {
+        data_transfer_process(state.application())
+    };
+    #[cfg(not(feature = "integration-test"))]
+    let process = data_transfer_process(state.application());
+    let task = process.submit(request, &actor).await.map_err(http_error)?;
+    Ok(private(ApiResponse::ok_with_data(task).into_response()))
 }
 /// 根据任务 ID 查询该操作人自己提交的任务进度；非本人或任务不存在时拒绝。
 pub async fn status(
@@ -85,7 +94,14 @@ pub async fn portal_submit(
         return Err(crate::error::supplier_batch_scope_required().into());
     }
     request.input = json!({"request":request.input,"session":{"account":actor.account,"account_version":actor.account_version,"binding_version":actor.binding_version}});
-    submit(State(state), Extension(actor.audit_actor()), Json(request)).await
+    submit(
+        State(state),
+        Extension(actor.audit_actor()),
+        #[cfg(feature = "integration-test")]
+        None,
+        Json(request),
+    )
+    .await
 }
 /// 供应商门户轮询时，用认证身份查本人任务进度；不交付其他人的任务。
 pub async fn portal_status(

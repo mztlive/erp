@@ -51,6 +51,8 @@ pub struct JdVopHttpTransport {
     tokens: Arc<dyn JdVopTokenProvider>,
     sender: Arc<dyn HttpSender>,
     clock: Arc<dyn Clock>,
+    #[cfg(feature = "test-support")]
+    read_fixture_endpoint: Option<String>,
 }
 
 impl JdVopHttpTransport {
@@ -64,7 +66,30 @@ impl JdVopHttpTransport {
         let context = JdVopRequestContext::new(settings.source_type)?;
         let sender = ReqwestSender::new(settings.timeout_seconds)
             .map_err(|_| crate::errors::protocol::connection_unavailable())?;
-        Ok(Self { settings, context, tokens, sender: Arc::new(sender), clock: Arc::new(SystemClock) })
+        Ok(Self {
+            settings,
+            context,
+            tokens,
+            sender: Arc::new(sender),
+            clock: Arc::new(SystemClock),
+            #[cfg(feature = "test-support")]
+            read_fixture_endpoint: None,
+        })
+    }
+
+    /// Route signed read requests to an isolated loopback vendor. The fixture cannot send writes.
+    #[cfg(feature = "test-support")]
+    pub fn with_read_fixture(
+        settings: JdVopConfig,
+        tokens: Arc<dyn JdVopTokenProvider>,
+        port: u16,
+    ) -> ConnectorResult<Self> {
+        let mut transport = Self::new(settings, tokens)?;
+        let sender = ReqwestSender::loopback(transport.settings.timeout_seconds)
+            .map_err(|_| crate::errors::protocol::connection_unavailable())?;
+        transport.sender = Arc::new(sender);
+        transport.read_fixture_endpoint = Some(format!("http://127.0.0.1:{port}/routerjson"));
+        Ok(transport)
     }
 
     async fn execute(&self, method: &str, payload: Box<RawValue>, write: bool) -> ConnectorResult<Vec<u8>> {
@@ -89,7 +114,14 @@ impl JdVopHttpTransport {
         ]);
         let encoded = encode_raw(parameters, payload.as_ref(), &self.settings.app_secret)?;
 
-        let reply = self.sender.send(&self.settings.gateway_url, encoded.into_string()).await;
+        let endpoint = self.settings.gateway_url.as_str();
+        #[cfg(feature = "test-support")]
+        let endpoint = match self.read_fixture_endpoint.as_deref() {
+            Some(_) if write => return Err(crate::errors::protocol::connection_unavailable()),
+            Some(loopback) => loopback,
+            None => endpoint,
+        };
+        let reply = self.sender.send(endpoint, encoded.into_string()).await;
         Self::response(reply).map_err(|failure| if write { unknown_write(failure) } else { failure })
     }
 

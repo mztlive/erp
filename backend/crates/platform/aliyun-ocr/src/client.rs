@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use chrono::{SecondsFormat, Utc};
 use reqwest::redirect::Policy;
-use reqwest::{Client as HttpClient, Request, Response, retry};
+use reqwest::{Client as HttpClient, ClientBuilder, Request, Response, retry};
 use uuid::Uuid;
 
 use crate::{
@@ -17,22 +17,41 @@ const QUERY: &str = "NeedRotate=true&NeedSortPage=true&NoStamp=false&OutputCharI
 pub struct Client {
     http: HttpClient,
     credentials: Credentials,
+    #[cfg(feature = "test-support")]
+    loopback_port: Option<u16>,
 }
 impl Client {
     /// 在装配图片 OCR 时，用部署配置提供的 AK/SK 和可选 STS token 创建可复用的 HTTPS 客户端。
     /// 连接限时 5 秒，单次调用限时 30 秒；不跟随重定向，也不自动重试计费请求。
     /// 凭据格式不合法或 TLS 客户端无法初始化时返回 [`Error::Configuration`]。
     pub fn new(credentials: Credentials) -> Result<Self> {
+        Self::build(credentials, HttpClient::builder())
+    }
+
+    fn build(credentials: Credentials, http: ClientBuilder) -> Result<Self> {
         credentials.validate()?;
 
-        let http = HttpClient::builder()
+        let http = http
             .connect_timeout(Duration::from_secs(5))
             .timeout(Duration::from_secs(30))
             .redirect(Policy::none())
             .retry(retry::never())
             .build()
             .map_err(|_| Error::Configuration)?;
-        Ok(Self { http, credentials })
+        Ok(Self {
+            http,
+            credentials,
+            #[cfg(feature = "test-support")]
+            loopback_port: None,
+        })
+    }
+
+    /// Exercise the normal protocol against a fixture on the local test host.
+    #[cfg(feature = "test-support")]
+    pub fn for_loopback_test(credentials: Credentials, port: u16) -> Result<Self> {
+        let mut client = Self::build(credentials, HttpClient::builder().no_proxy())?;
+        client.loopback_port = Some(port);
+        Ok(client)
     }
 
     /// 识别一张图片的完整文字，保留签章，返回文字及供应商版本信息。
@@ -60,12 +79,10 @@ impl Client {
         let nonce = Uuid::new_v4().to_string();
         let headers = signing::headers(&self.credentials, image, QUERY, &date, &nonce)?;
 
-        self.http
-            .post(format!("https://{ENDPOINT}/?{QUERY}"))
-            .headers(headers)
-            .body(image.to_vec())
-            .build()
-            .map_err(|_| Error::Configuration)
+        let url = format!("https://{ENDPOINT}/?{QUERY}");
+        #[cfg(feature = "test-support")]
+        let url = self.loopback_port.map_or(url, |port| format!("http://127.0.0.1:{port}/?{QUERY}"));
+        self.http.post(url).headers(headers).body(image.to_vec()).build().map_err(|_| Error::Configuration)
     }
 }
 

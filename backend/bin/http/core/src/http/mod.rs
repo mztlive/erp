@@ -32,6 +32,8 @@ pub mod auth;
 pub mod errors;
 pub mod extractor;
 pub mod handler;
+#[cfg(feature = "integration-test")]
+pub mod login_fixture;
 pub mod middleware;
 pub mod rate_limit;
 pub mod response;

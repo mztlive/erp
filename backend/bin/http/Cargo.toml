@@ -10,7 +10,15 @@ name = "web-api"
 path = "src/main.rs"
 
 [features]
-integration-test = ["erp-runtime/test-support"]
+integration-test = [
+  "erp-http-commerce/integration-test",
+  "erp-http-core/integration-test",
+  "erp-http-import/integration-test",
+  "erp-http-platform/integration-test",
+  "erp-import-wiring/test-support",
+  "erp-runtime/test-support",
+  "erp-supplier-wiring/test-support",
+]
 
 [[example]]
 name = "erp-test-host"
@@ -52,13 +60,40 @@ syn = { workspace = true, features = ["full", "visit"] }
 
 [dev-dependencies]
 application-core = { workspace = true }
+async-trait = { workspace = true }
+background-runtime = { workspace = true }
+entity-core = { workspace = true }
+erp-approval-runtime = { workspace = true }
+erp-audit = { workspace = true }
+erp-catalog = { workspace = true }
+erp-connector-dangaoshushu = { workspace = true }
+erp-connector-jd-vop = { workspace = true }
+erp-finance = { workspace = true }
+erp-fulfillment = { workspace = true }
+erp-http-import = { workspace = true }
+erp-integration = { workspace = true }
+erp-supply = { workspace = true }
+erp-support = { workspace = true }
 erp-core = { workspace = true }
+erp-import-wiring = { workspace = true }
+erp-inventory = { workspace = true }
+erp-notification = { workspace = true }
+erp-party = { workspace = true }
+erp-returns = { workspace = true }
+erp-sales = { workspace = true }
+erp-supplier = { workspace = true }
+erp-supplier-catalog = { workspace = true }
 erp-runtime = { workspace = true, features = ["test-support"] }
+erp-warehouse = { workspace = true }
+erp-workflow = { workspace = true }
 futures-util = { workspace = true }
 id-generator = { workspace = true }
+md5 = { workspace = true }
 mongodb = { workspace = true }
 persistence-core = { workspace = true }
+quick-xml = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha1 = { workspace = true }
 storage = { workspace = true }
 syn = { workspace = true, features = ["full", "visit"] }

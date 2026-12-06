@@ -20,6 +20,54 @@ const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(20);
 const HEARTBEAT_RETRY_INTERVAL: Duration = Duration::from_secs(2);
 
 impl DataTransferProcess {
+    /// Materialize a prior unknown acknowledgement for the integration fixture's own pending supply row.
+    #[cfg(feature = "test-support")]
+    pub async fn integration_materialize_unknown_supply(&self, id: &str, owner: &str) -> Result<()> {
+        use erp_support::JobStatus;
+        use serde_json::json;
+
+        let invalid = || Error::ValidationError("expected a new fixture-owned supply batch row".into());
+        let mut read = ReadExecutor::default();
+        let mut job = self
+            .db
+            .background_jobs()
+            .find_by_id(id, &mut read)
+            .await?
+            .filter(|job| {
+                job.requested_by == owner
+                    && job.status == JobStatus::Pending
+                    && job.domain_job_type.as_deref() == Some(DOMAIN)
+                    && job.result_file_asset_id.is_none()
+                    && job.total_count == 1
+            })
+            .ok_or_else(invalid)?;
+        let source = self.source(&job).await?;
+        let [row] = source.input["rows"].as_array().map(Vec::as_slice).ok_or_else(invalid)? else {
+            return Err(invalid());
+        };
+        if source.kind != TransferKind::SupplyBatch
+            || source.input["mode"] != "availability"
+            || row["row_id"] != "it-unknown-supply-row"
+            || row["input"]["command"]["idempotency_key"] != "it-unknown-supply-command"
+        {
+            return Err(invalid());
+        }
+        if !job.claim_execution(Instant::now())? {
+            return Err(invalid());
+        }
+        self.db.background_jobs().update(&mut job, &mut read).await?;
+        let bytes = serde_json::to_vec(&json!({"rows":[{"row_id":row["row_id"],"status":"UNKNOWN",
+            "message":"提交结果待核对"}]}))
+        .map_err(|_| invalid())?;
+        let result = TransferResult::file(
+            "供给批量办理结果.json".to_owned(),
+            "application/json",
+            bytes,
+            serde_json::Value::Null,
+        )?;
+        self.complete(job, None, source.kind, result).await
+    }
+
     /// 独立执行循环每轮最多读取八条、并发执行两条，不阻塞其他业务 worker。
     ///
     /// 扫描到的任务数。

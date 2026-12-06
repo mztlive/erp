@@ -26,24 +26,45 @@ const RESPONSE_LIMIT: usize = 1024 * 1024;
 pub struct ReqwestAuthorizationHttp {
     client: Result<Client>,
     binding: ConnectorResult<JdVopRuntime>,
+    #[cfg(feature = "test-support")]
+    loopback_port: Option<u16>,
 }
 
 impl ReqwestAuthorizationHttp {
     /// 应用装配京东页面授权流程时，用同一份启动配置创建限时、不重定向也不重试的 HTTP 客户端，并建立连接绑定核验器。
     /// 构造不发请求；通过 `ensure_available` 单独检查客户端初始化结果，不以它代替连接绑定核验。
     pub fn new(settings: &JdVopConfig) -> Self {
-        let client = Client::builder()
-            .redirect(Policy::none())
-            .retry(never())
-            .timeout(Duration::from_secs(settings.timeout_seconds))
-            .build()
-            .map_err(|_| AuthorizationError::Unavailable);
-        Self { client, binding: JdVopRuntime::new(settings.clone()) }
+        Self {
+            client: client_builder(settings).build().map_err(|_| AuthorizationError::Unavailable),
+            binding: JdVopRuntime::new(settings.clone()),
+            #[cfg(feature = "test-support")]
+            loopback_port: None,
+        }
+    }
+
+    /// Run the ordinary OAuth protocol against a vendor listening on the test host's loopback interface.
+    #[cfg(feature = "test-support")]
+    pub fn with_loopback_fixture(settings: &JdVopConfig, port: u16) -> Self {
+        Self {
+            client: client_builder(settings).no_proxy().build().map_err(|_| AuthorizationError::Unavailable),
+            binding: JdVopRuntime::new(settings.clone()),
+            loopback_port: Some(port),
+        }
     }
 
     async fn get(&self, endpoint: &'static str, parameters: &str) -> Result<Reply> {
         let client = self.client.as_ref().map_err(|error| *error)?;
         let url = Zeroizing::new(format!("{endpoint}?{parameters}"));
+        #[cfg(feature = "test-support")]
+        let url = match self.loopback_port {
+            Some(port) => {
+                let path = endpoint
+                    .strip_prefix("https://open-oauth.jd.com")
+                    .ok_or(AuthorizationError::Unavailable)?;
+                Zeroizing::new(format!("http://127.0.0.1:{port}{path}?{parameters}"))
+            },
+            None => url,
+        };
         let mut response = client.get(url.as_str()).send().await.map_err(|_| AuthorizationError::Unknown)?;
 
         let status = response.status().as_u16();
@@ -68,6 +89,13 @@ impl ReqwestAuthorizationHttp {
         }
         Ok(Reply { status, location, body })
     }
+}
+
+fn client_builder(settings: &JdVopConfig) -> reqwest::ClientBuilder {
+    Client::builder()
+        .redirect(Policy::none())
+        .retry(never())
+        .timeout(Duration::from_secs(settings.timeout_seconds))
 }
 
 struct Reply {
@@ -229,8 +257,12 @@ mod tests {
         let runtime = JdVopRuntime::new(settings()).unwrap();
         let mut connection = connection(&runtime);
         // Inject only HTTP initialization failure; exercise the production binding implementation.
-        let protocol =
-            ReqwestAuthorizationHttp { client: Err(AuthorizationError::Unavailable), binding: Ok(runtime) };
+        let protocol = ReqwestAuthorizationHttp {
+            client: Err(AuthorizationError::Unavailable),
+            binding: Ok(runtime),
+            #[cfg(feature = "test-support")]
+            loopback_port: None,
+        };
         assert_eq!(protocol.verify_binding(&connection), Ok(()));
         assert_eq!(protocol.ensure_available(), Err(AuthorizationError::Unavailable));
 

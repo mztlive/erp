@@ -46,6 +46,12 @@ fn process(state: &HttpState) -> SalesSelectionProcess {
     )
 }
 
+/// Advances the same selection preparation process that the worker runs.
+#[cfg(feature = "integration-test")]
+pub async fn tick_integration_worker(state: &HttpState) -> std::result::Result<u32, String> {
+    process(state).run_due_prepare_tasks().await.map_err(|error| error.to_string())
+}
+
 // 选品列表和选品册详情共用当前销售授权。
 fn read_service(state: &HttpState) -> SalesSelectionReadService {
     let app = state.application();

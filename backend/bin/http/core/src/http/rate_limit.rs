@@ -31,6 +31,47 @@ struct WindowState {
 }
 
 impl RateLimiter {
+    #[cfg(feature = "integration-test")]
+    pub(crate) fn seed_global_login_window(&self) -> Result<(), Error> {
+        let mut state = self.state.lock().map_err(|_| Error::Unavailable)?;
+        let [source_limit] = self.policy.key_limits.as_ref() else {
+            return Err(Error::Unavailable);
+        };
+        if !state.global.is_empty() {
+            return Err(Error::Unavailable);
+        }
+        let now = Instant::now();
+        state.global.extend(std::iter::repeat_n(now, self.policy.max_global));
+        for start in (0..self.policy.max_global).step_by(*source_limit) {
+            let count = (self.policy.max_global - start).min(*source_limit);
+            state.keyed.insert(
+                format!("erp-it-historical-source-{start}"),
+                std::iter::repeat_n(now, count).collect(),
+            );
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "integration-test")]
+    pub(crate) fn age_integration_window(&self) -> Result<(), Error> {
+        let mut state = self.state.lock().map_err(|_| Error::Unavailable)?;
+        let elapsed = self.policy.window + Duration::from_secs(1);
+        for started in &mut state.global {
+            *started -= elapsed;
+        }
+        for events in state.keyed.values_mut() {
+            for started in events {
+                *started -= elapsed;
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "integration-test")]
+    pub(super) fn same_counters(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.state, &other.state)
+    }
+
     // 创建滑动窗口限流器。
     // `max_per_key` 为单个 key 在窗口内允许的请求数，`max_global` 为全部 key 在窗口内允许的请求总数。
     // `window` 为统计窗口。

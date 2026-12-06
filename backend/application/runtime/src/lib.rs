@@ -119,6 +119,27 @@ pub fn assemble_fail_closed(
     config: SafeConfig,
     storage: S3Storage,
 ) -> Result<(Application, ProcessServices)> {
+    assemble_probe_application(db, config, storage, erp_app::ExternalConnectorReadiness::FAIL_CLOSED)
+}
+
+/// 为就绪探针集成用例装配独立的连接器配置状态。
+#[cfg(feature = "test-support")]
+pub fn assemble_readiness_fixture(
+    db: Database,
+    config: SafeConfig,
+    readiness: erp_app::ExternalConnectorReadiness,
+) -> Result<(Application, ProcessServices)> {
+    let storage = build_storage(&config.snapshot().s3)?;
+    assemble_probe_application(db, config, storage, readiness)
+}
+
+#[cfg(any(test, feature = "test-support"))]
+fn assemble_probe_application(
+    db: Database,
+    config: SafeConfig,
+    storage: S3Storage,
+    readiness: erp_app::ExternalConnectorReadiness,
+) -> Result<(Application, ProcessServices)> {
     use erp_runtime_ports::FailClosedReturnFinance;
     use erp_workflow::FailClosedApprovalActionPort;
 
@@ -132,7 +153,7 @@ pub fn assemble_fail_closed(
         db,
         config,
         storage,
-        suppliers.readiness(),
+        readiness,
         support,
         Arc::new(FailClosedReturnFinance),
         authorization,

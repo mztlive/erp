@@ -135,15 +135,26 @@ mod tests {
     use super::*;
     use crate::xxl::admin::XxlAdmin;
 
+    mod scheduler_cases {
+        include!("scheduler_cases.rs");
+    }
+
     #[derive(Default)]
-    struct Store(Mutex<Option<ScheduledRun>>);
+    struct Store {
+        run: Mutex<Option<ScheduledRun>>,
+        fail_find: bool,
+        fail_busy: bool,
+    }
     #[async_trait]
     impl ScheduledRunStore for Store {
         async fn find(&self, key: &str) -> StoreResult<Option<ScheduledRun>> {
-            Ok(self.0.lock().unwrap().clone().filter(|r| r.base.id == key))
+            if self.fail_find {
+                return Err(Error::OptimisticLockingError);
+            }
+            Ok(self.run.lock().unwrap().clone().filter(|r| r.base.id == key))
         }
         async fn insert(&self, run: &ScheduledRun) -> StoreResult<()> {
-            let mut slot = self.0.lock().unwrap();
+            let mut slot = self.run.lock().unwrap();
             if slot.is_some() {
                 return Err(Error::OptimisticLockingError);
             }
@@ -151,7 +162,10 @@ mod tests {
             Ok(())
         }
         async fn job_busy(&self, app: &str, job_id: i32) -> StoreResult<bool> {
-            Ok(self.0.lock().unwrap().as_ref().is_some_and(|r| {
+            if self.fail_busy {
+                return Err(Error::OptimisticLockingError);
+            }
+            Ok(self.run.lock().unwrap().as_ref().is_some_and(|r| {
                 r.request.app == app && r.request.job_id == job_id && r.state != ScheduledState::Completed
             }))
         }
@@ -186,6 +200,9 @@ mod tests {
         }
     }
     fn executor() -> Arc<XxlExecutor> {
+        executor_with_store(Arc::new(Store::default()))
+    }
+    fn executor_with_store(store: Arc<Store>) -> Arc<XxlExecutor> {
         let config = XxlJobConfig {
             access_token: "test-token-123456".into(),
             app_name: "erp-test".into(),
@@ -195,7 +212,7 @@ mod tests {
         let process = Arc::new(ScheduledExecutionProcess::new(
             config.app_name.clone(),
             "owner".into(),
-            Arc::new(Store::default()),
+            store,
             Arc::new(Work),
             Arc::new(Callback),
         ));

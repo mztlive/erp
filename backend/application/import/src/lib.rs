@@ -14,6 +14,8 @@ use erp_supplier_catalog::catalog_supply_query::MongoCatalogSupplyQuery;
 mod data_transfer;
 
 pub use data_transfer::data_transfer_process;
+#[cfg(feature = "test-support")]
+pub use data_transfer::data_transfer_process_no_customer_scope;
 
 /// 装配持久化品牌导入流程。
 /// 供 HTTP 与 worker 共用的流程。

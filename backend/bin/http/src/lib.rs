@@ -2,9 +2,15 @@
 pub mod http;
 mod server;
 
+#[cfg(feature = "integration-test")]
+pub use server::build_purchase_mail_fixture_app;
 pub use server::run;
 #[cfg(feature = "integration-test")]
-pub use server::{IntegrationApp, build_slot_app, prepare_slot_database, validate_integration_target};
+pub use server::{
+    IntegrationApp, build_contract_provider_fixture_app, build_demo_fixture_app, build_jd_fixture_app,
+    build_readiness_probe_router, build_slot_app, build_supplier_fixture_app, prepare_slot_database,
+    validate_integration_target,
+};
 
 #[cfg(test)]
 #[path = "../build_catalog.rs"]

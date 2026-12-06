@@ -6,6 +6,8 @@ use erp_http_core::http::auth::jwt::TokenPayload;
 use erp_http_core::http::errors::requests::INVALID_CREDENTIALS_MESSAGE;
 use erp_http_core::http::errors::{Error, Result};
 use erp_http_core::http::extractor::Json;
+#[cfg(feature = "integration-test")]
+use erp_http_core::http::login_fixture::IntegrationLoginFixture;
 use erp_http_core::http::rate_limit::RateLimiter;
 use erp_http_core::http::response::ApiResponse;
 use erp_http_core::http::state::HttpState;
@@ -13,15 +15,24 @@ use erp_identity::{AuthRequest, AuthResponse, BackofficeAuthResult, BackofficeAu
 use tracing::{info, instrument, warn};
 
 // 处理后台登录：先按 TCP 连接来源检查准入，再由身份域校验密码、账号类型和状态；HTTP 层负责签发 JWT、生成响应及写登录审计。
-#[instrument(skip(state, limiter, peer, request), fields(account_kind = ?request.account_kind))]
+#[instrument(skip_all, fields(account_kind = ?request.account_kind))]
 pub async fn login(
     State(state): State<HttpState>,
     Extension(limiter): Extension<RateLimiter>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    #[cfg(feature = "integration-test")] integration: Option<Extension<IntegrationLoginFixture>>,
     Json(request): Json<AuthRequest>,
 ) -> Result<AuthResponse> {
     let source_key = super::login_source_key(super::BACKOFFICE_LOGIN_REALM, peer.ip());
+    #[cfg(feature = "integration-test")]
+    if let Some(Extension(fixture)) = &integration {
+        fixture.before_admission(&limiter)?;
+    }
     let _permit = limiter.admit(&source_key)?;
+    #[cfg(feature = "integration-test")]
+    if let Some(Extension(fixture)) = &integration {
+        fixture.before_authenticate().await?;
+    }
     info!("Backoffice login attempt");
 
     let authentication = BackofficeAuthService::new(state.application().db()).authenticate(&request).await;

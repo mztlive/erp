@@ -5,6 +5,8 @@ pub mod dto;
 pub mod entity;
 mod error;
 pub mod indexes;
+#[cfg(feature = "test-support")]
+pub mod integration_gate;
 pub mod ports;
 pub mod repository;
 pub mod service;

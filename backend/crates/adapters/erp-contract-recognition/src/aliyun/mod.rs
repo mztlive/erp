@@ -19,12 +19,34 @@ type Result<T> = std::result::Result<T, ImportFailure>;
 pub struct AliyunContractOcr {
     credentials: Credentials,
     pdftoppm_path: PathBuf,
+    #[cfg(feature = "test-support")]
+    loopback_port: Option<u16>,
 }
 impl AliyunContractOcr {
     /// 应用从当前 SafeConfig 快照取出阿里云凭据与 Poppler 路径，用于装配合同逐页识别。
     /// 这里仅保存配置；HTTP 客户端在识别任务中创建，配置或运行环境有问题也在任务执行时报告。
     pub fn new(credentials: Credentials, pdftoppm_path: PathBuf) -> Self {
-        Self { credentials, pdftoppm_path }
+        Self {
+            credentials,
+            pdftoppm_path,
+            #[cfg(feature = "test-support")]
+            loopback_port: None,
+        }
+    }
+
+    /// Route only the provider call to a loopback fixture during integration tests.
+    #[cfg(feature = "test-support")]
+    pub fn with_loopback_test_endpoint(mut self, port: u16) -> Self {
+        self.loopback_port = Some(port);
+        self
+    }
+
+    fn client(&self) -> aliyun_ocr::Result<Client> {
+        #[cfg(feature = "test-support")]
+        if let Some(port) = self.loopback_port {
+            return Client::for_loopback_test(self.credentials.clone(), port);
+        }
+        Client::new(self.credentials.clone())
     }
 }
 
@@ -39,7 +61,7 @@ impl ContractOcr for AliyunContractOcr {
             return Err(crate::errors::ocr::page_coverage());
         }
 
-        let client = Client::new(self.credentials.clone()).map_err(crate::errors::ocr::provider_error)?;
+        let client = self.client().map_err(crate::errors::ocr::provider_error)?;
         let pdf = PdfFile::create(pdf, &self.pdftoppm_path).await?;
         collect_pages(&LivePages { client, pdf }, page_count).await
     }
