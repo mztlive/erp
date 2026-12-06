@@ -322,7 +322,7 @@ async fn run() -> Result<()> {
         None
     };
     let cases = select_cases(&directory, args)?;
-    // TC_002 provisions a role and account, which advance DB-global policy revisions.
+    // TC_002 has its own database. TC_001 uses the other database after all read cases finish.
     let (write_cases, read_cases): (Vec<_>, Vec<_>) =
         cases.into_iter().partition(|(_, case)| case.id == "TC_002");
     let password = admin_password()?;
@@ -405,8 +405,16 @@ async fn run_cases(
     eprintln!("database_prepare_seconds={:.3}", database_started.elapsed().as_secs_f64());
     eprintln!("prepare_seconds={:.3}", preparation.elapsed().as_secs_f64());
     let execution_started = Instant::now();
+    let read_router = read_router?;
+    let read_password = Arc::clone(&password);
+    let (managed_scope, read_only): (Vec<_>, Vec<_>) =
+        read_cases.into_iter().partition(|(_, case)| case.id == "TC_001");
     let (read, write) = tokio::join!(
-        execute(read_cases, read_router?, Arc::clone(&password)),
+        async move {
+            let mut outcomes = execute(read_only, read_router.clone(), Arc::clone(&read_password)).await?;
+            outcomes.extend(execute(managed_scope, read_router, read_password).await?);
+            Result::Ok(outcomes)
+        },
         execute(write_cases, write_router?, password),
     );
     eprintln!("execute_seconds={:.3}", execution_started.elapsed().as_secs_f64());

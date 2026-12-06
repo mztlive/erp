@@ -8,6 +8,7 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::ConnectInfo;
 use axum::http::{Request, header};
+use erp_it::access_control_assertions::{expect_field, verify_managed_scope};
 use erp_it::access_control_catalog::supports;
 use erp_it::catalog::Case;
 use serde_json::{Value, json};
@@ -44,7 +45,8 @@ pub async fn run_with_fixture(case: &Case, router: &Router, admin_password: &str
     }
 
     match case.id.as_str() {
-        "TC_001" | "TC_002" => person_scope(case, router, admin_password).await,
+        "TC_001" => managed_person_scope(case, router, admin_password).await,
+        "TC_002" => denied_person_scope(case, router, admin_password).await,
         "TC_006" | "TC_1599" => read_management_data(case, router, admin_password).await,
         _ => missing_identity(case, router).await,
     }
@@ -67,66 +69,97 @@ async fn missing_identity(case: &Case, router: &Router) -> Result<()> {
     Ok(())
 }
 
-/// Log in through the same route as an ERP operator and read the production registry.
-async fn person_scope(case: &Case, router: &Router, admin_password: &str) -> Result<()> {
-    let admin = login(router, "admin", admin_password).await?;
-    let admins = request(router, "GET", "/admin/admins", Some(&admin), None, 200).await?;
-    let managed_id = admins["data"]
+async fn managed_person_scope(case: &Case, router: &Router, password: &str) -> Result<()> {
+    let admin = login(router, "admin", password).await?;
+    let account = "erp-it-managed-person";
+    provision_account(router, &admin, password, account, "ERP IT 工作项范围", &["work_item:manage"]).await?;
+    let target_id = account_id(router, &admin, account).await?;
+    let setup_path = format!("/admin/person-data-scopes/{target_id}");
+    let before = request(router, "GET", &setup_path, Some(&admin), None, 200).await?;
+    let version = before["data"]["policy_version"].as_u64().ok_or("missing fixture policy version")?;
+    let term = json!({
+        "scope_type": "organization",
+        "target_dimension": "internal_org",
+        "target_mode": "own_org",
+        "include_descendants": false,
+        "scope_targets": [],
+    });
+    let saved = request(
+        router,
+        "PUT",
+        &setup_path,
+        Some(&admin),
+        Some(&json!({
+            "resource": "work_item",
+            "actions": ["manage"],
+            "grants": [{"actions": ["manage"], "terms": [term]}],
+            "expected_policy_version": version,
+        })),
+        200,
+    )
+    .await?;
+    expect_field(&saved, "success", &json!(true))?;
+
+    let path = bind_path(&case.url, &target_id)?;
+    let response = request(router, &case.method, &path, Some(&admin), None, case.expected_status).await?;
+    expect_field(&response, "success", &json!(true))?;
+    verify_managed_scope(&response["data"], &target_id, &term, version)
+}
+
+async fn denied_person_scope(case: &Case, router: &Router, password: &str) -> Result<()> {
+    let admin = login(router, "admin", password).await?;
+    let target_id = account_id(router, &admin, "admin").await?;
+    let account = "erp-it-person-scope-denied";
+    provision_account(router, &admin, password, account, "ERP IT 无人员范围查看资格", &[]).await?;
+    let viewer = login(router, account, password).await?;
+    let path = bind_path(&case.url, &target_id)?;
+    let response = request(router, &case.method, &path, Some(&viewer), None, case.expected_status).await?;
+    expect_field(&response, "success", &json!(false))?;
+    expect_field(&response, "code", &json!("PERMISSION_DENIED"))
+}
+
+async fn account_id(router: &Router, admin: &str, account: &str) -> Result<String> {
+    let admins = request(router, "GET", "/admin/admins", Some(admin), None, 200).await?;
+    admins["data"]
         .as_array()
-        .and_then(|accounts| accounts.iter().find(|entry| entry["account"] == "admin"))
-        .and_then(|account| account["id"].as_str())
-        .filter(|id| id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')))
-        .ok_or("ERP fixture's bootstrap account is missing from the administrator list")?;
-    let path = bind_path(&case.url, managed_id)?;
+        .and_then(|accounts| accounts.iter().find(|entry| entry["account"] == account))
+        .and_then(|entry| entry["id"].as_str())
+        .filter(|id| {
+            !id.is_empty()
+                && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        })
+        .map(str::to_owned)
+        .ok_or_else(|| format!("missing ID for fixture account {account}").into())
+}
 
-    if case.id == "TC_001" {
-        let response = request(router, &case.method, &path, Some(&admin), None, case.expected_status).await?;
-        expect_field(&response, "success", &json!(true))?;
-        let scope = &response["data"];
-        if !scope["items"].is_array()
-            || !scope["retired_items"].is_array()
-            || !scope["businesses"].is_array()
-            || !scope["policy_version"].is_u64()
-        {
-            return Err(
-                "person data scope must include all three arrays and an unsigned policy version".into()
-            );
-        }
-        return Ok(());
-    }
-
+async fn provision_account(
+    router: &Router,
+    admin: &str,
+    password: &str,
+    account: &str,
+    name: &str,
+    permissions: &[&str],
+) -> Result<()> {
     let role = request(
         router,
         "POST",
         "/admin/roles",
-        Some(&admin),
-        Some(&json!({
-            "name": "ERP IT 无人员范围查看资格",
-            "permissions": [],
-        })),
+        Some(admin),
+        Some(&json!({"name": name, "permissions": permissions})),
         200,
     )
     .await?;
-    let role_id = role["data"].as_str().ok_or("creating the restricted role did not return its ID")?;
-    let account = "erp-it-person-scope-denied";
-    request(
+    let role_id = role["data"].as_str().ok_or("creating the fixture role did not return its ID")?;
+    let response = request(
         router,
         "POST",
         "/admin/admins",
-        Some(&admin),
-        Some(&json!({
-            "account": account,
-            "name": "ERP IT 人员范围受限账号",
-            "password": admin_password,
-            "role_ids": [role_id],
-        })),
+        Some(admin),
+        Some(&json!({"account": account, "name": name, "password": password, "role_ids": [role_id]})),
         200,
     )
     .await?;
-    let viewer = login(router, account, admin_password).await?;
-    let response = request(router, &case.method, &path, Some(&viewer), None, case.expected_status).await?;
-    expect_field(&response, "success", &json!(false))?;
-    expect_field(&response, "code", &json!("PERMISSION_DENIED"))
+    expect_field(&response, "success", &json!(true))
 }
 
 async fn read_management_data(case: &Case, router: &Router, admin_password: &str) -> Result<()> {
@@ -225,11 +258,4 @@ async fn request(
     let actual = serde_json::from_slice(&bytes)?;
     expect_field(&actual, "status", &json!(expected_status))?;
     Ok(actual)
-}
-
-fn expect_field(body: &Value, field: &str, expected: &Value) -> Result<()> {
-    if body.get(field) != Some(expected) {
-        return Err(format!("expected response field {field} to equal {expected}").into());
-    }
-    Ok(())
 }

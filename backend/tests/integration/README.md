@@ -56,6 +56,8 @@ cargo run --locked --manifest-path backend/tests/integration/Cargo.toml -- run -
 
 在 Jenkins 配置 [独立试点流水线](../../../Jenkinsfile.integration)。默认增量，`FORCE_PILOT` 强制实际执行已接入的用例。账本随分支或 PR 的持久工作区保留。工作区被清理或在其他 Agent 上首次运行时，缺失的结果会重新执行。需要跨 Agent 保持零执行时，为每个 Job 固定持久工作区或接入可信共享账本。流水线归档包含外层墙钟和阶段耗时的日志。
 
+下文实测数据对应提交 `c91735e` 及当时的 `TC_001`（管理员读取自身范围）；现版会创建独立账号、保存范围并回查，耗时须重新测量。
+
 基准从运行上述命令开始计时。首轮安装 Rust 工具链可单独记录。每次运行实际发生的 launcher 构建、业务编译、镜像启动、夹具准备、HTTP 用例和清理都纳入墙钟。全量模块和常规 CI 的验收口径见 [框架设计](../../../docs/erp-api-integration-test-framework.md)。
 
 ## 预建索引实测

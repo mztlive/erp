@@ -40,11 +40,15 @@ if [[ "$FORCE_PILOT" == true ]]; then
 fi
 
 TIMEFORMAT='CI end-to-end elapsed %3R s'
+launcher_args=(
+    --locked --manifest-path backend/tests/integration/Cargo.toml
+    --target-dir "$ERP_IT_CI_CACHE/erp-it/launcher-target"
+)
 {
-    time cargo run --locked \\
-        --manifest-path backend/tests/integration/Cargo.toml \\
-        --target-dir "$ERP_IT_CI_CACHE/erp-it/launcher-target" \\
-        -- "${runner_args[@]}"
+    time (
+        cargo test "${launcher_args[@]}" &&
+        cargo run "${launcher_args[@]}" -- "${runner_args[@]}"
+    )
 } 2>&1 | tee "$report_dir/$BUILD_NUMBER.log"
 '''
             }

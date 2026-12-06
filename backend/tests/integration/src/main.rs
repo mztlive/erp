@@ -3,6 +3,7 @@ mod planner;
 use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
@@ -171,13 +172,17 @@ fn mongo_command(mut args: impl Iterator<Item = String>) -> Result<()> {
     }
 }
 
-fn execution_profile(repo: &Path, mongo: &str) -> Result<String> {
+fn execution_profile(
+    repo: &Path,
+    mongo: &str,
+    environment: impl Iterator<Item = (OsString, OsString)>,
+) -> Result<String> {
     let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let output = Command::new(rustc).arg("-vV").current_dir(repo).output()?;
     if !output.status.success() {
         return Err("could not identify the Rust toolchain with rustc -vV".into());
     }
-    let mut build_env: Vec<_> = env::vars_os()
+    let mut build_env: Vec<_> = environment
         .filter(|(k, _)| {
             let key = k.to_string_lossy();
             key.starts_with("RUST")
@@ -185,7 +190,7 @@ fn execution_profile(repo: &Path, mongo: &str) -> Result<String> {
                 || key.starts_with("CARGO_BUILD_")
                 || key.starts_with("CARGO_TARGET_")
                 || key.starts_with("ERP_PERMISSION_")
-                || matches!(key.as_ref(), "CC" | "CXX" | "CFLAGS" | "CXXFLAGS")
+                || matches!(key.as_ref(), "CARGO_ENCODED_RUSTFLAGS" | "CC" | "CXX" | "CFLAGS" | "CXXFLAGS")
         })
         .collect();
     build_env.sort();
@@ -321,6 +326,7 @@ fn run(options: Options, started: Instant) -> Result<()> {
     let repo = repo_root()?;
     let catalog_dir = repo.join("docs/api-integration-cases");
     let cases = catalog::load(&catalog_dir)?;
+    access_control_catalog::validate(&cases)?;
     let scope: Vec<_> = cases.iter().filter(|case| options.matches(case)).collect();
     if scope.is_empty() {
         return Err("no catalog cases match this scope".into());
@@ -365,7 +371,7 @@ fn run(options: Options, started: Instant) -> Result<()> {
             (image, format!("disposable:{identity}"))
         },
     };
-    let profile = execution_profile(&repo, &mongo)?;
+    let profile = execution_profile(&repo, &mongo, env::vars_os())?;
     let mut state = env::var_os("ERP_IT_STATE_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| repo.join("backend/target/erp-it/ledger"));
@@ -510,4 +516,42 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn changing_encoded_rustflags_reruns_a_passing_case() -> Result<()> {
+        struct Scratch(PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let directory = env::temp_dir().join(format!("erp-it-rustflags-test-{}", std::process::id()));
+        fs::create_dir(&directory)?;
+        let repo = Scratch(directory);
+        assert!(Command::new("git").args(["init", "-q"]).current_dir(&repo.0).status()?.success());
+        let ledger = repo.0.join("ledger");
+        let open = |flags: &str| -> Result<Planner> {
+            let environment = [(OsString::from("CARGO_ENCODED_RUSTFLAGS"), OsString::from(flags))];
+            let profile = execution_profile(&repo.0, "test-mongo", environment.into_iter())?;
+            Planner::open(&repo.0, &ledger, &[], &profile)
+        };
+        let cases = [CaseInput { id: "TC_001".into(), catalog_row: b"row".to_vec(), paths: vec![] }];
+        let original = "--cfg\x1foriginal";
+        let mut planner = open(original)?;
+        let first = planner.plan(&cases, false)?;
+        planner.begin(&first)?;
+        planner.record_many(&[(&first[0], Verdict::Passed)])?;
+        drop(planner);
+
+        assert_eq!(open(original)?.plan(&cases, false)?[0].reason, planner::Reason::Reused);
+        assert_eq!(open("--cfg\x1fchanged")?.plan(&cases, false)?[0].reason, planner::Reason::Changed);
+        Ok(())
+    }
 }
