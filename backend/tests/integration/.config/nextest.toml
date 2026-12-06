@@ -1,0 +1,32 @@
+# cargo-nextest 配置（见 https://nexte.st/docs/configuration/reference/）
+# 在启动 API 集成测试前自动通过 setup script 确保常驻 MongoDB + erp-test-host 就绪并导出连接凭据。
+
+experimental = ["setup-scripts"]
+
+[scripts.setup.erp-test-host]
+command = [
+    "sh",
+    "-eu",
+    "-c",
+    "bin=\"${CARGO_TARGET_DIR:-target}/debug/erp-it\"; if [ -x \"$bin\" ]; then exec \"$bin\" host ensure; else exec cargo run --quiet --locked --bin erp-it -- host ensure; fi",
+]
+slow-timeout = { period = "180s", terminate-after = 4 }
+
+[[profile.default.scripts]]
+filter = "binary(api)"
+setup = ["erp-test-host"]
+
+[profile.default]
+slow-timeout = { period = "30s", terminate-after = 2 }
+fail-fast = false
+
+[profile.ci]
+slow-timeout = { period = "30s", terminate-after = 2 }
+fail-fast = false
+retries = 0
+
+[profile.ci.junit]
+path = "junit.xml"
+report-name = "erp-api-integration"
+store-success-output = false
+store-failure-output = true

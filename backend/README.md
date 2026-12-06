@@ -25,7 +25,7 @@ Build ERP HTTP, worker and CLI entrypoints from domain crates, named processes, 
 - `crates/platform/` – Shared technical libraries (`bpm`, `aliyun-ocr`, `id-generator`, `storage`, `entity-*`).
 - `crates/adapters/` – Concrete external protocol and contract recognition adapters.
 - `crates/testing/` – Shared test support, restricted to permitted dev-dependencies.
-- `tests/integration/` – Rust API integration cases, fixtures, launcher, and test driver. Cargo builds the launcher and driver for test runs.
+- `tests/integration/` – Rust API integration cases, CSV catalog rules, fixture supervisor, and `libtest-mimic` / `cargo-nextest` harness targeting `erp-server`'s `erp-test-host`.
 - `crates/orchestration/` – Business-specific cross-domain coordination; retired `erp-processes` must not be restored.
 - `config.toml.example` – Minimal local configuration template.
 

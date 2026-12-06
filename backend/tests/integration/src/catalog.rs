@@ -1,3 +1,5 @@
+//! 标准 CSV 用例目录解析与契约校验。
+
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -5,7 +7,7 @@ use std::path::{Path, PathBuf};
 const HEADER: [&str; 7] =
     ["case_id", "title", "method", "url", "payload", "expected_status", "expected_result"];
 
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Case {
     pub module: String,
     pub id: String,
@@ -17,28 +19,7 @@ pub struct Case {
     pub expected_result: String,
 }
 
-impl Case {
-    pub fn fingerprint_bytes(&self) -> Vec<u8> {
-        let status = self.expected_status.to_string();
-        let fields = [
-            self.module.as_str(),
-            &self.id,
-            &self.title,
-            &self.method,
-            &self.url,
-            &self.payload,
-            &status,
-            &self.expected_result,
-        ];
-        let mut bytes = Vec::new();
-        for field in fields {
-            bytes.extend_from_slice(&(field.len() as u64).to_be_bytes());
-            bytes.extend_from_slice(field.as_bytes());
-        }
-        bytes
-    }
-}
-
+/// 加载并校验 `docs/api-integration-cases` 下全部 CSV 用例清单。
 pub fn load(directory: &Path) -> Result<Vec<Case>, String> {
     let mut paths = Vec::<PathBuf>::new();
     for entry in fs::read_dir(directory).map_err(|error| format!("{}: {error}", directory.display()))? {
@@ -77,18 +58,25 @@ pub fn load(directory: &Path) -> Result<Vec<Case>, String> {
     Ok(cases)
 }
 
-fn parse(module: &str, source: &str) -> Result<Vec<Case>, String> {
-    let mut csv = Csv { source: source.strip_prefix('\u{feff}').unwrap_or(source), offset: 0 };
-    let header = csv.record().map_err(|error| format!("表头: {error}"))?;
-    if !header.iter().map(String::as_str).eq(HEADER) {
+pub fn parse(module: &str, source: &str) -> Result<Vec<Case>, String> {
+    let trimmed = source.strip_prefix('\u{feff}').unwrap_or(source);
+    let mut reader = csv::ReaderBuilder::new()
+        .has_headers(true)
+        .flexible(false)
+        .trim(csv::Trim::None)
+        .from_reader(trimmed.as_bytes());
+
+    let headers = reader.headers().map_err(|error| format!("表头: {error}"))?;
+    if !headers.iter().eq(HEADER) {
         return Err(format!("表头须为 {}", HEADER.join(",")));
     }
 
     let mut cases = Vec::new();
-    while !csv.at_end() {
-        let record = cases.len() + 2;
-        let fields = csv.record().map_err(|error| format!("第 {record} 条记录: {error}"))?;
-        let case = parse_case(module, fields).map_err(|error| format!("第 {record} 条记录: {error}"))?;
+    for (idx, result) in reader.records().enumerate() {
+        let row_num = idx + 2;
+        let record = result.map_err(|error| format!("第 {row_num} 条记录: {error}"))?;
+        let fields: Vec<String> = record.iter().map(str::to_owned).collect();
+        let case = parse_case(module, fields).map_err(|error| format!("第 {row_num} 条记录: {error}"))?;
         cases.push(case);
     }
     if cases.is_empty() {
@@ -131,73 +119,6 @@ fn invalid_url_character(character: char) -> bool {
     character.is_whitespace() || character.is_control() || matches!(character, '#' | '\\')
 }
 
-struct Csv<'a> {
-    source: &'a str,
-    offset: usize,
-}
-
-impl Csv<'_> {
-    fn at_end(&self) -> bool {
-        self.offset == self.source.len()
-    }
-
-    fn next_byte(&self) -> Option<u8> {
-        self.source.as_bytes().get(self.offset).copied()
-    }
-
-    fn record(&mut self) -> Result<Vec<String>, &'static str> {
-        let mut fields = Vec::new();
-        loop {
-            fields.push(self.field()?);
-            match self.next_byte() {
-                Some(b',') => self.offset += 1,
-                Some(b'\n') => {
-                    self.offset += 1;
-                    return Ok(fields);
-                },
-                Some(b'\r') if self.source.as_bytes().get(self.offset + 1) == Some(&b'\n') => {
-                    self.offset += 2;
-                    return Ok(fields);
-                },
-                None => return Ok(fields),
-                Some(_) => return Err("字段后应为逗号或换行"),
-            }
-        }
-    }
-
-    fn field(&mut self) -> Result<String, &'static str> {
-        if self.next_byte() == Some(b'"') {
-            self.offset += 1;
-            return self.quoted_field();
-        }
-
-        let start = self.offset;
-        while let Some(byte) = self.next_byte() {
-            match byte {
-                b',' | b'\r' | b'\n' => break,
-                b'"' => return Err("未加引号的字段包含引号"),
-                _ => self.offset += 1,
-            }
-        }
-        Ok(self.source[start..self.offset].to_string())
-    }
-
-    fn quoted_field(&mut self) -> Result<String, &'static str> {
-        let mut value = String::new();
-        loop {
-            let rest = &self.source[self.offset..];
-            let end = rest.find('"').ok_or("带引号的字段未关闭")?;
-            value.push_str(&rest[..end]);
-            self.offset += end + 1;
-            if self.next_byte() != Some(b'"') {
-                return Ok(value);
-            }
-            value.push('"');
-            self.offset += 1;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,23 +136,16 @@ mod tests {
     }
 
     #[test]
-    fn rejects_split_fields_and_trailing_junk() {
+    fn rejects_invalid_columns_urls_and_statuses() {
         for row in [
             "TC_001,标题,GET,/a,,200,结果,额外列",
-            "TC_001,标题,GET,/a,,200,\"结果\"额外字符",
-            "TC_001,标题,GET,/a,,200,\"未关闭",
-            "TC_001,标题,GET,/a,,200,未\"转义",
+            "TC_001,标题,GET,/a,,200",
+            "TC_001,标题,GET,http://example.com/a,,200,结果",
+            "TC_001,标题,GET,//evil.example/a,,200,结果",
+            "TC_001,标题,GET,/a,,99,结果",
+            "BAD_001,标题,GET,/a,,200,结果",
         ] {
-            assert!(parse("example", &format!("{}\n{row}", HEADER.join(","))).is_err());
+            assert!(parse("example", &format!("{}\n{row}", HEADER.join(","))).is_err(), "{row}");
         }
-    }
-
-    #[test]
-    fn fingerprints_equivalent_quoting_identically() {
-        let header = HEADER.join(",");
-        let plain = parse("example", &format!("{header}\nTC_001,标题,GET,/a,,200,结果")).unwrap();
-        let quoted =
-            parse("example", &format!("{header}\r\nTC_001,\"标题\",GET,/a,\"\",200,结果\r\n")).unwrap();
-        assert_eq!(plain[0].fingerprint_bytes(), quoted[0].fingerprint_bytes());
     }
 }

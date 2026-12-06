@@ -1,5 +1,6 @@
-pub mod access_control_assertions;
-pub mod access_control_catalog;
+pub mod cases;
 pub mod catalog;
+pub mod client;
 pub mod fixture;
-pub mod resident;
+pub mod host;
+pub mod spec;

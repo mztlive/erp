@@ -18,7 +18,7 @@
 
 后端业务 crate 使用上级 `backend/Cargo.toml` workspace，跨层依赖通过 `workspace = true` 引用。新增或迁移 crate 必须同步更新层次与依赖登记、本导航和 crate README。[层次与依赖登记](../scripts/crate-layers.json)
 
-API 集成测试代码位于 `backend/tests/integration/`。Cargo 使用独立 workspace 编译规划入口 `erp-it`，按需以 `erp-server` 的 example 目标编译测试驱动。驱动通过路径 dev-dependency 使用用例目录和夹具。[API 集成测试](../tests/integration/README.md)
+API 集成测试代码位于 `backend/tests/integration/`。测试用例使用独立 Cargo workspace 编译并通过回环 HTTP 连接 `erp-server` 的多槽位宿主 `erp-test-host`，生产 crate 不反向依赖测试包。[API 集成测试](../tests/integration/README.md)
 
 ## 先按工作内容选择位置
 

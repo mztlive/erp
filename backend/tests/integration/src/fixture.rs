@@ -1,16 +1,25 @@
-//! Disposable, transaction-capable MongoDB for ERP integration tests.
+//! 一次性或常驻共用的本地 MongoDB 7 单节点副本集夹具。
+//!
+//! 通过管道 EOF 守护子进程保证宿主收到 `SIGINT`、`SIGTERM` 甚至 `SIGKILL` 时自动回收容器或 `mongod` 进程。
 
+use std::env;
 use std::error::Error;
+use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, ChildStdin, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
+use sha2::{Digest, Sha256};
+
+pub type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
+
+pub const DEFAULT_MONGO_IMAGE: &str =
+    "docker.io/library/mongo:7@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1";
 
 const STARTUP_LIMIT: Duration = Duration::from_secs(45);
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
@@ -32,10 +41,67 @@ const INIT_REPLICA_SET: &str = r#"
     if (!db.hello().isWritablePrimary) quit(1);
 "#;
 
+const WIREDTIGER_TEST_ARGS: &[&str] = &[
+    "--syncdelay",
+    "2",
+    "--setParameter",
+    "minSnapshotHistoryWindowInSeconds=5",
+    "--wiredTigerEngineConfigString",
+    "file_manager=(close_idle_time=1,close_scan_interval=1,close_handle_minimum=100)",
+];
+
+pub fn resolve_mongo_image() -> Result<String> {
+    let image = env::var("ERP_IT_MONGO_IMAGE").unwrap_or_else(|_| DEFAULT_MONGO_IMAGE.to_owned());
+    let valid = image.rsplit_once("@sha256:").is_some_and(|(name, digest)| {
+        !name.is_empty() && digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+    });
+    if !valid {
+        return Err("ERP_IT_MONGO_IMAGE must specify an immutable @sha256:<64-hex> digest".into());
+    }
+    Ok(image)
+}
+
+pub fn mongo_identity(image: &str) -> Result<String> {
+    let mut digest = Sha256::new();
+    digest.update(include_bytes!("fixture.rs"));
+    digest.update(env::consts::ARCH.as_bytes());
+    if let Some(dir) = env::var_os("ERP_IT_MONGO_BIN_DIR").map(PathBuf::from) {
+        digest.update(b"\0native\0");
+        let mut buffer = [0_u8; 64 * 1024];
+        for program in ["mongod", "mongosh"] {
+            let mut file = File::open(dir.join(program))?;
+            let mut hash = Sha256::new();
+            loop {
+                let read = file.read(&mut buffer)?;
+                if read == 0 {
+                    break;
+                }
+                hash.update(&buffer[..read]);
+            }
+            digest.update(hash.finalize());
+        }
+    } else {
+        digest.update(b"\0docker\0");
+        digest.update(image.as_bytes());
+        for key in ["ERP_IT_DOCKER_HOST", "DOCKER_DEFAULT_PLATFORM"] {
+            digest.update(b"\0");
+            if let Some(value) = env::var_os(key) {
+                digest.update(value.as_encoded_bytes());
+            }
+        }
+    }
+    Ok(encode_hex(digest.finalize().as_slice()))
+}
+
+pub fn encode_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 pub struct Fixture {
     uri: String,
     temp: PathBuf,
     mongo: Option<Mongo>,
+    _watchdog_pipe: Option<ChildStdin>,
 }
 
 enum Mongo {
@@ -45,43 +111,21 @@ enum Mongo {
 
 impl Fixture {
     pub fn start(image: &str) -> Result<Self> {
-        Self::start_with(image, &[])
-    }
-
-    pub(crate) fn start_resident(image: &str) -> Result<Self> {
-        // Fresh schemas churn through thousands of WiredTiger files per batch.
-        // Use a short history window and let the local fixture close idle handles promptly.
-        Self::start_with(
-            image,
-            &[
-                "--syncdelay",
-                "2",
-                "--setParameter",
-                "minSnapshotHistoryWindowInSeconds=5",
-                "--wiredTigerEngineConfigString",
-                "file_manager=(close_idle_time=1,close_scan_interval=1,close_handle_minimum=100)",
-            ],
-        )
-    }
-
-    fn start_with(image: &str, mongo_args: &[&str]) -> Result<Self> {
-        let started = Instant::now();
         let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let name = format!("erp-it-{}-{nonce}", std::process::id());
-        let temp = std::env::temp_dir().join(&name);
+        let temp = env::temp_dir().join(&name);
         DirBuilder::new().mode(0o700).create(&temp)?;
-        let mut fixture = Self { uri: String::new(), temp, mongo: None };
+        let mut fixture = Self { uri: String::new(), temp, mongo: None, _watchdog_pipe: None };
 
-        let start = match std::env::var_os("ERP_IT_MONGO_BIN_DIR") {
-            Some(directory) => fixture.start_native_mongo(Path::new(&directory), mongo_args),
-            None => fixture.start_container_mongo(image, &name, mongo_args),
+        let start = match env::var_os("ERP_IT_MONGO_BIN_DIR") {
+            Some(directory) => fixture.start_native_mongo(Path::new(&directory)),
+            None => fixture.start_container_mongo(image, &name),
         };
         match start {
             Ok(port) => {
                 fixture.uri = format!(
                     "mongodb://127.0.0.1:{port}/?replicaSet=erp-it&directConnection=true&serverSelectionTimeoutMS=5000"
                 );
-                eprintln!("mongo_prepare_seconds={:.3}", started.elapsed().as_secs_f64());
                 Ok(fixture)
             },
             Err(error) => match fixture.cleanup() {
@@ -99,21 +143,12 @@ impl Fixture {
         self.cleanup()
     }
 
-    pub(crate) fn check_running(&mut self) -> Result<()> {
-        if let Some(Mongo::Native(process)) = &mut self.mongo
-            && let Some(status) = process.try_wait()?
-        {
-            let error = format!("MongoDB exited ({status})").into();
-            return Err(native_error(error, &self.temp.join("mongod.log")));
-        }
-        Ok(())
-    }
-
-    fn start_container_mongo(&mut self, image: &str, name: &str, mongo_args: &[&str]) -> Result<u16> {
-        if !docker_host().to_string_lossy().starts_with("unix:///") {
+    fn start_container_mongo(&mut self, image: &str, name: &str) -> Result<u16> {
+        let host = docker_host();
+        if !host.to_string_lossy().starts_with("unix:///") {
             return Err("ERP_IT_DOCKER_HOST must identify a local Unix socket".into());
         }
-        let output = docker()
+        let output = docker(&host)
             .args([
                 "run",
                 "--detach",
@@ -140,22 +175,29 @@ impl Fixture {
                 "--wiredTigerCacheSizeGB",
                 "0.25",
             ])
-            .args(mongo_args)
+            .args(WIREDTIGER_TEST_ARGS)
             .output()?;
         let container = checked_text(output, "start MongoDB")?.trim().to_owned();
         self.mongo = Some(Mongo::Container(container.clone()));
-        let port =
-            checked_text(docker().args(["port", &container, "27017/tcp"]).output()?, "obtain MongoDB port")?;
+        self._watchdog_pipe = Some(spawn_pipe_watchdog(
+            "cat >/dev/null; DOCKER_CONTEXT= docker --host \"$1\" rm --force --volumes \"$2\" >/dev/null 2>&1",
+            &[host.as_os_str(), container.as_ref()],
+        )?);
+
+        let port = checked_text(
+            docker(&host).args(["port", &container, "27017/tcp"]).output()?,
+            "obtain MongoDB port",
+        )?;
         let mongo: SocketAddr = port.trim().parse()?;
         if !mongo.ip().is_loopback() {
             return Err("MongoDB fixture port is not bound to loopback".into());
         }
 
-        wait_for_mongo(docker().args(["exec", &container, "mongosh"]), 27017)?;
+        wait_for_mongo(docker(&host).args(["exec", &container, "mongosh"]), 27017)?;
         Ok(mongo.port())
     }
 
-    fn start_native_mongo(&mut self, directory: &Path, mongo_args: &[&str]) -> Result<u16> {
+    fn start_native_mongo(&mut self, directory: &Path) -> Result<u16> {
         let directory = directory.canonicalize()?;
         let db_path = self.temp.join("db");
         fs::create_dir(&db_path)?;
@@ -163,17 +205,22 @@ impl Fixture {
         let log_path = self.temp.join("mongod.log");
         let log = File::create(&log_path)?;
         let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?.local_addr()?.port();
-        self.mongo = Some(Mongo::Native(
-            Command::new(directory.join("mongod"))
-                .args(["--bind_ip", "127.0.0.1", "--port", &port.to_string()])
-                .args(["--nounixsocket", "--replSet", "erp-it", "--oplogSize", "32"])
-                .args(["--wiredTigerCacheSizeGB", "0.25", "--dbpath"])
-                .arg(&db_path)
-                .args(mongo_args)
-                .stdout(log.try_clone()?)
-                .stderr(log)
-                .spawn()?,
-        ));
+        let child = Command::new(directory.join("mongod"))
+            .args(["--bind_ip", "127.0.0.1", "--port", &port.to_string()])
+            .args(["--nounixsocket", "--replSet", "erp-it", "--oplogSize", "32"])
+            .args(["--wiredTigerCacheSizeGB", "0.25", "--dbpath"])
+            .arg(&db_path)
+            .args(WIREDTIGER_TEST_ARGS)
+            .stdout(log.try_clone()?)
+            .stderr(log)
+            .spawn()?;
+        let pid_str = child.id().to_string();
+        self.mongo = Some(Mongo::Native(child));
+        self._watchdog_pipe = Some(spawn_pipe_watchdog(
+            "cat >/dev/null; kill -TERM \"$1\" 2>/dev/null; sleep 1; kill -KILL \"$1\" 2>/dev/null; rm -rf \"$2\"",
+            &[pid_str.as_ref(), self.temp.as_os_str()],
+        )?);
+
         wait_for_mongo(
             Command::new(directory.join("mongosh"))
                 .env("MONGOSH_FORCE_DISABLE_TELEMETRY", "1")
@@ -185,31 +232,30 @@ impl Fixture {
     }
 
     fn cleanup(&mut self) -> Result<()> {
-        let started = Instant::now();
-        let stopped = match self.mongo.as_mut() {
+        let host = docker_host();
+        let stopped = match self.mongo.take() {
             Some(Mongo::Container(container)) => {
-                let output = docker().args(["rm", "--force", "--volumes", container]).output()?;
-                checked_text(output, "remove MongoDB fixture")?;
-                Ok(())
-            },
-            Some(Mongo::Native(process)) => {
-                let log_path = self.temp.join("mongod.log");
-                let result = stop_mongo(process).map_err(|error| native_error(error, &log_path));
-                if result.is_err() && process.try_wait()?.is_none() {
-                    return result;
+                let output = docker(&host).args(["rm", "--force", "--volumes", &container]).output()?;
+                if output.status.success()
+                    || String::from_utf8_lossy(&output.stderr).contains("No such container")
+                {
+                    Ok(())
+                } else {
+                    checked_text(output, "remove MongoDB fixture").map(|_| ())
                 }
-                result
+            },
+            Some(Mongo::Native(mut process)) => {
+                let log_path = self.temp.join("mongod.log");
+                stop_mongo(&mut process).map_err(|error| native_error(error, &log_path))
             },
             None => Ok(()),
         };
+        self._watchdog_pipe.take();
         let removed = match fs::remove_dir_all(&self.temp) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error.into()),
         };
-        if self.mongo.take().is_some() {
-            eprintln!("mongo_cleanup_seconds={:.3}", started.elapsed().as_secs_f64());
-        }
         stopped.and(removed)
     }
 }
@@ -220,14 +266,27 @@ impl Drop for Fixture {
     }
 }
 
-fn docker() -> Command {
+fn spawn_pipe_watchdog(script: &str, args: &[&std::ffi::OsStr]) -> io::Result<ChildStdin> {
+    let mut child = Command::new("sh")
+        .arg("-c")
+        .arg(script)
+        .arg("erp-it-watchdog")
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    child.stdin.take().ok_or_else(|| io::Error::other("missing watchdog stdin pipe"))
+}
+
+fn docker(host: &OsString) -> Command {
     let mut command = Command::new("docker");
-    command.env_remove("DOCKER_CONTEXT").arg("--host").arg(docker_host());
+    command.env_remove("DOCKER_CONTEXT").arg("--host").arg(host);
     command
 }
 
-fn docker_host() -> std::ffi::OsString {
-    std::env::var_os("ERP_IT_DOCKER_HOST").unwrap_or_else(|| "unix:///var/run/docker.sock".into())
+fn docker_host() -> OsString {
+    env::var_os("ERP_IT_DOCKER_HOST").unwrap_or_else(|| "unix:///var/run/docker.sock".into())
 }
 
 fn checked_text(output: Output, operation: &str) -> Result<String> {
