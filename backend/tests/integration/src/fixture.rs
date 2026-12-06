@@ -282,11 +282,10 @@ fn stop_mongo(child: &mut Child) -> Result<()> {
             thread::sleep(POLL_INTERVAL);
         }
     }
-    let kill = child.kill();
-    if let Err(error) = kill {
-        if child.try_wait()?.is_none() {
-            return Err(error.into());
-        }
+    if let Err(error) = child.kill()
+        && child.try_wait()?.is_none()
+    {
+        return Err(error.into());
     }
     child.wait()?;
     Err("MongoDB did not shut down gracefully".into())

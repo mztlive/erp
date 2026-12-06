@@ -389,7 +389,7 @@ fn valid_mongo_uri(uri: &str) -> bool {
 }
 
 fn lower_hex(text: &str, count: usize) -> bool {
-    text.len() == count && text.bytes().all(|byte| byte.is_ascii_digit() || b'a' <= byte && byte <= b'f')
+    text.len() == count && text.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn connect(socket: &Path, request: u8, timeout: Duration) -> Result<UnixStream> {
