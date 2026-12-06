@@ -33,6 +33,9 @@ impl BackofficeAuthService {
         let current = self.db.accounts().find_by_id(identity.account_id(), &mut NoTransaction).await?;
         let current = ensure_account_matches_identity(current, identity)?;
         let secret = prepare_changed_secret(&current, identity, request).await?;
+        #[cfg(feature = "test-support")]
+        crate::integration_gate::pause_at(crate::integration_gate::IdentityTestPhase::PasswordSecretPrepared)
+            .await?;
 
         let prepared_audit =
             audit.resource_log(actor, "auth.change_password", "auth", identity.account_id().to_string())?;

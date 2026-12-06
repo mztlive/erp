@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 autotests = false
 
+[features]
+integration-test = ["erp-contract-recognition/test-support"]
+
 [dependencies]
 erp-finance-posting = { workspace = true }
 erp-read-contract = { workspace = true }

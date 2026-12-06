@@ -80,6 +80,10 @@ fn probes(ready: Arc<AtomicBool>) -> Router {
 
 #[cfg(test)]
 mod tests {
+    mod scheduler_cases {
+        include!("scheduler_probe_cases.rs");
+    }
+
     use axum::body::Body;
     use axum::http::Request;
     use tower::ServiceExt;

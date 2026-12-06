@@ -84,12 +84,31 @@ fn new_limiter() -> RateLimiter {
     )
 }
 
+/// The loopback test host starts each lease with fresh production upload quotas.
+#[cfg(feature = "integration-test")]
+#[derive(Clone)]
+pub struct IntegrationUploadLimits {
+    uploads: RateLimiter,
+    transfers: RateLimiter,
+}
+
+#[cfg(feature = "integration-test")]
+impl Default for IntegrationUploadLimits {
+    fn default() -> Self {
+        Self { uploads: new_limiter(), transfers: new_data_transfer_limiter() }
+    }
+}
+
 // 认证后的上传路由在解析 Multipart 之前校验主体配额和并发；后台和门户共用准入，缺少认证主体即拒绝。
 pub async fn enforce_admission(
     State(admission): State<RateLimiter>,
     request: Request,
     next: Next,
 ) -> Response {
+    #[cfg(feature = "integration-test")]
+    let admission = request.extensions().get::<IntegrationUploadLimits>().map_or(&admission, |limits| {
+        if admission.same_counters(&data_transfer_limiter()) { &limits.transfers } else { &limits.uploads }
+    });
     let Some(subject) = upload_subject(&request) else {
         warn!("Upload denied without authenticated subject");
         return ApiResponse::<()>::unauthorized().into_response();

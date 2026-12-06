@@ -13,18 +13,27 @@ pub(crate) fn password_change_key(account_id: &str) -> String {
 }
 
 /// 当前后台已登录账号自助修改自己的登录密码；成功后原账号版本递增，旧会话自动失效。
-#[instrument(skip(state, limiter, identity, actor, request), fields(account_id = %identity.account_id()))]
+#[instrument(skip_all, fields(account_id = %identity.account_id()))]
 pub async fn change_password(
     State(state): State<HttpState>,
     Extension(limiter): Extension<RateLimiter>,
     Extension(identity): Extension<BackofficeAuthResult>,
     Extension(actor): Extension<AuditActor>,
+    #[cfg(feature = "integration-test")] gate: Option<
+        Extension<erp_identity::integration_gate::IdentityTestGate>,
+    >,
     Json(request): Json<ChangePasswordRequest>,
 ) -> Result<()> {
     let _permit = limiter.admit(&password_change_key(identity.account_id()))?;
-    let updated = BackofficeAuthService::new(state.application().db())
-        .change_password(&identity, actor, &request, state.application().identity_audit())
-        .await?;
+    let service = BackofficeAuthService::new(state.application().db());
+    let change = service.change_password(&identity, actor, &request, state.application().identity_audit());
+    #[cfg(feature = "integration-test")]
+    let updated = match gate {
+        Some(Extension(gate)) => gate.scope(change).await?,
+        None => change.await?,
+    };
+    #[cfg(not(feature = "integration-test"))]
+    let updated = change.await?;
     info!(account_id = %updated.account_id(), account_version = updated.account_version(), "Backoffice account password changed");
     Ok(ApiResponse::<()>::ok())
 }

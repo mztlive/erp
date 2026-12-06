@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2024"
 autotests = false
 
+[features]
+integration-test = ["erp-http-core/integration-test", "erp-identity/test-support"]
 
 [dependencies]
 erp-catalog = { workspace = true }

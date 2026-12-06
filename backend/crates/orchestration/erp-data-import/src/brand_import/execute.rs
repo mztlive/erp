@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use background_runtime::{BackgroundTaskAdapter, TaskResult};
+use background_runtime::{BackgroundTaskAdapter, ExecutionBudget, TaskResult};
 use erp_catalog::dto::BrandImportJobRequest;
 use erp_core::common::time::Instant;
 use erp_support::repository::prelude::*;
@@ -24,10 +24,28 @@ impl BackgroundTaskAdapter for BrandImportProcess {
     }
 
     async fn run_due(&self) -> TaskResult<usize> {
+        self.run_due_with_budget(import_budget).await
+    }
+}
+
+impl BrandImportProcess {
+    /// Advance the production importer to a deterministic committed-row boundary in integration tests.
+    #[cfg(feature = "test-support")]
+    pub async fn run_integration_slice(&self, max_rows: usize) -> TaskResult<usize> {
+        if !(1..=10).contains(&max_rows) {
+            return Err("integration brand import slice must contain between one and ten rows".into());
+        }
+        self.run_due_with_budget(|| ExecutionBudget::new(max_rows, Duration::from_secs(60))).await
+    }
+
+    async fn run_due_with_budget(
+        &self,
+        budget: impl Fn() -> ExecutionBudget + Send + Sync,
+    ) -> TaskResult<usize> {
         let jobs = self.sources.poll_jobs(&self.db, BRAND_IMPORT_DOMAIN).await?;
         let count = jobs.len();
         for mut job in jobs {
-            if let Err(error) = self.execute(&mut job).await
+            if let Err(error) = self.execute(&mut job, &budget).await
                 && !matches!(error, Error::ConflictError(_) | Error::TransientTransaction(_))
             {
                 tracing::error!(job_id = %job.base.id, account = %job.requested_by, "品牌导入暂未完成，将按原任务恢复");
@@ -35,11 +53,12 @@ impl BackgroundTaskAdapter for BrandImportProcess {
         }
         Ok(count)
     }
-}
-
-impl BrandImportProcess {
     // worker 用版本比较认领可恢复的品牌任务，再从不可变来源读取输入，逐行核验取消、提交人权限和任务版本。
-    async fn execute(&self, job: &mut BackgroundJob) -> Result<()> {
+    async fn execute(
+        &self,
+        job: &mut BackgroundJob,
+        budget: impl FnOnce() -> ExecutionBudget + Send,
+    ) -> Result<()> {
         if !job.can_resume_import(Instant::now(), 120) {
             return Ok(());
         }
@@ -60,7 +79,7 @@ impl BrandImportProcess {
             .await?;
 
         let mut execution = BrandRows { process: self, request: &request };
-        let result = execute_rows(&mut execution, job, items, import_budget()).await;
+        let result = execute_rows(&mut execution, job, items, budget()).await;
 
         if matches!(result, Err(Error::Forbidden(_) | Error::Unauthenticated(_))) {
             return self.fail_job(job, CREATOR_PERMISSION_REVOKED).await;

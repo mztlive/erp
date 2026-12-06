@@ -20,12 +20,23 @@ type Result<T> = std::result::Result<T, Error>;
 static CAPACITY: OnceLock<Arc<Semaphore>> = OnceLock::new();
 
 // 启动或重试合同识别时，把领取与识别交给有并发上限的后台任务，返回已领取或已成功的持久状态；掉线不取消识别。容量、权限、文件状态或领取失败时返回错误。
-pub(crate) async fn start(state: HttpState, actor: AuditActor, id: String) -> Result<ImportView> {
+pub(crate) async fn start(
+    state: HttpState,
+    actor: AuditActor,
+    id: String,
+    #[cfg(feature = "integration-test")] ocr_endpoint: Option<super::ContractOcrTestEndpoint>,
+) -> Result<ImportView> {
     let permit = CAPACITY
         .get_or_init(|| Arc::new(Semaphore::new(4)))
         .clone()
         .try_acquire_owned()
         .map_err(|_| Error::RateLimited(RateLimitError::ConcurrencyExceeded))?;
+    #[cfg(feature = "integration-test")]
+    let process = match ocr_endpoint {
+        Some(endpoint) => super::assemble_contract_import(state.application(), Some(endpoint)),
+        None => contract_import_process(state.application()),
+    };
+    #[cfg(not(feature = "integration-test"))]
     let process = contract_import_process(state.application());
     let claiming = process.clone();
     let claimant = actor.clone();

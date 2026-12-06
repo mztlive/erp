@@ -2,7 +2,7 @@
 
 本目录是独立的 Cargo workspace（`erp-it`），承载 ERP API 集成测试的 CSV 目录解析、声明式规则引擎、类型化 Rust 场景与本地夹具监督器；被测应用通过 `erp-server` 的多槽位宿主目标 `erp-test-host` 提供进程内生产路由与毫秒级脏集合重置。
 
-当前接入 [access_control.csv](../../../docs/api-integration-cases/access_control.csv) 首批 28 条试点用例（24 条未登录鉴权边界、`TC_001` 保存并回读人员数据范围、`TC_002` 无权限账号拒绝读取、`TC_006` 组织树、`TC_1599` 空审计查询），其余尚未实现的 CSV 用例以标准 `ignored` 状态登记。
+测试入口按 [CSV 目录](../../../docs/api-integration-cases) 中的用例编号运行。具备完整夹具和断言的用例以独立场景或 HTTP 契约执行。仅能检查请求和部分响应的用例报告 `CSV_PARTIAL`，需要额外数据、角色或依赖配置的用例报告 `CSV_BLOCKED`，两类均计入未完成。
 
 ## 快速运行
 
@@ -34,13 +34,16 @@ cargo run --locked --manifest-path backend/tests/integration/Cargo.toml --bin er
 # 一次性托管模式：未启动常驻宿主时自动拉起 MongoDB 与宿主，跑完立即销毁容器
 cargo test --locked --manifest-path backend/tests/integration/Cargo.toml
 
+# Worker 调度 API 使用独立的 Worker 路由和调度收据夹具
+cargo test --locked --manifest-path backend/Cargo.toml -p erp-worker --lib scheduler_cases
+
 # 热循环模式：先启动常驻宿主，随后反复修改或单跑测试（无需重编 erp-server）
 cargo run --locked --manifest-path backend/tests/integration/Cargo.toml --bin erp-it -- host start
 cargo test --locked --manifest-path backend/tests/integration/Cargo.toml --test api TC_001
 cargo run --locked --manifest-path backend/tests/integration/Cargo.toml --bin erp-it -- host stop
 ```
 
-查看 CSV 目录与模块接入状态：
+查看模块中的场景、HTTP 契约和所需夹具：
 
 ```sh
 cargo run --locked --manifest-path backend/tests/integration/Cargo.toml --bin erp-it -- list --module access_control

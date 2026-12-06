@@ -40,6 +40,8 @@ pub struct SupplierWiring {
     order_connectors: Option<Arc<SupplierConnectorRegistry>>,
     jd_vop_credentials: Option<Arc<JdVopCredentialMaintenance>>,
     jd_vop_authorization: Arc<JdVopAuthorizationTasks>,
+    #[cfg(feature = "test-support")]
+    jd_vop_oauth_loopback_port: Option<u16>,
 }
 
 impl SupplierWiring {
@@ -62,6 +64,8 @@ impl SupplierWiring {
             order_connectors: None,
             jd_vop_credentials: None,
             jd_vop_authorization: Arc::new(JdVopAuthorizationTasks::default()),
+            #[cfg(feature = "test-support")]
+            jd_vop_oauth_loopback_port: None,
         }
     }
 
@@ -106,7 +110,54 @@ impl SupplierWiring {
             order_connectors: None,
             jd_vop_credentials: None,
             jd_vop_authorization: Arc::new(JdVopAuthorizationTasks::default()),
+            #[cfg(feature = "test-support")]
+            jd_vop_oauth_loopback_port: None,
         }
+    }
+
+    /// 装配真实回调协议与测试传输，供隔离的 API 测试宿主使用。
+    #[cfg(feature = "test-support")]
+    pub fn dangaoshushu_fixture(
+        runtime: Arc<DangaoshushuRuntime>,
+    ) -> Result<Self, erp_supply::ports::supplier_api_gateway::ClassifiedError> {
+        let mut registry = SupplierConnectorRegistry::default();
+        registry.register(
+            erp_supply::entity::supplier_api::SupplierConnectorType::Dangaoshushu,
+            runtime.clone(),
+        )?;
+        let registry = Arc::new(registry);
+        let mut wiring = Self::fail_closed();
+        wiring.supplier_api = registry.clone();
+        wiring.supplier_reference_registry = registry.clone();
+        wiring.order_connectors = Some(registry);
+        wiring.dangaoshushu = Some(runtime);
+        wiring.readiness.supplier_api = ConnectorMode::Configured;
+        wiring.readiness.supplier_reference_registry = ConnectorMode::Configured;
+        Ok(wiring)
+    }
+
+    /// Keep the production OAuth protocol and bind its vendor HTTP requests to the test server.
+    #[cfg(feature = "test-support")]
+    pub fn with_jd_vop_oauth_fixture(mut self, port: u16) -> Self {
+        self.jd_vop_oauth_loopback_port = Some(port);
+        self
+    }
+
+    /// Register the ordinary JD read adapter against the isolated integration vendor.
+    #[cfg(feature = "test-support")]
+    pub fn jd_vop_read_fixture(
+        runtime: Arc<erp_connector_jd_vop::JdVopRuntime>,
+    ) -> Result<Self, erp_supply::ports::supplier_api_gateway::ClassifiedError> {
+        let mut registry = SupplierConnectorRegistry::default();
+        registry.register(erp_supply::entity::supplier_api::SupplierConnectorType::JdVop, runtime)?;
+        let registry = Arc::new(registry);
+        let mut wiring = Self::fail_closed();
+        wiring.supplier_api = registry.clone();
+        wiring.supplier_reference_registry = registry.clone();
+        wiring.order_connectors = Some(registry);
+        wiring.readiness.supplier_api = ConnectorMode::Configured;
+        wiring.readiness.supplier_reference_registry = ConnectorMode::Configured;
+        Ok(wiring)
     }
 }
 

@@ -63,6 +63,9 @@ impl AccountProfileService {
     /// 账号缺失或类型不符返回 `NotFound`，已失效返回 `Forbidden`，策略版本变化返回 `ConflictError`；读取失败沿用原错误。
     pub async fn account_profile(&self, user_id: &str, account_kind: AccountKind) -> Result<AccountProfile> {
         let policy_version = self.rbac.current_policy_revision().await?;
+        #[cfg(feature = "test-support")]
+        crate::integration_gate::pause_at(crate::integration_gate::IdentityTestPhase::ProfilePolicyRead)
+            .await?;
         let account = account_of_kind(
             self.db.accounts().find_by_id(user_id, &mut NoTransaction).await?,
             account_kind,

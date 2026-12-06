@@ -43,7 +43,13 @@ impl SupplierServices<'_> {
                 .jd_vop
                 .as_ref()
                 .ok_or(AuthorizationError::Unavailable)
-                .map(ReqwestAuthorizationHttp::new)
+                .map(|settings| {
+                    #[cfg(feature = "test-support")]
+                    if let Some(port) = self.wiring.jd_vop_oauth_loopback_port {
+                        return ReqwestAuthorizationHttp::with_loopback_fixture(settings, port);
+                    }
+                    ReqwestAuthorizationHttp::new(settings)
+                })
                 .map(|http| Arc::new(http) as Arc<dyn AuthorizationHttp>),
         )
     }

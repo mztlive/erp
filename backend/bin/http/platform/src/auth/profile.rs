@@ -21,10 +21,19 @@ pub async fn account_profile(
     State(state): State<HttpState>,
     Extension(UserID(user_id)): Extension<UserID>,
     Extension(account_kind): Extension<AccountKind>,
+    #[cfg(feature = "integration-test")] gate: Option<
+        Extension<erp_identity::integration_gate::IdentityTestGate>,
+    >,
 ) -> Result<AccountProfile> {
-    let profile = AccountProfileService::new(state.application().db(), state.application().rbac())
-        .account_profile(&user_id, account_kind)
-        .await?;
+    let service = AccountProfileService::new(state.application().db(), state.application().rbac());
+    let load = service.account_profile(&user_id, account_kind);
+    #[cfg(feature = "integration-test")]
+    let profile = match gate {
+        Some(Extension(gate)) => gate.scope(load).await?,
+        None => load.await?,
+    };
+    #[cfg(not(feature = "integration-test"))]
+    let profile = load.await?;
 
     Ok(ApiResponse::ok_with_data(profile))
 }

@@ -37,10 +37,31 @@ use tracing::error;
 
 /// 按当前配置快照装配阿里云 OCR 和 OpenAI 兼容提取端。
 fn contract_import_process(application: &Application) -> ContractImportProcess {
+    assemble_contract_import(
+        application,
+        #[cfg(feature = "integration-test")]
+        None,
+    )
+}
+
+#[cfg(feature = "integration-test")]
+#[derive(Clone, Copy)]
+pub struct ContractOcrTestEndpoint(pub u16);
+
+fn assemble_contract_import(
+    application: &Application,
+    #[cfg(feature = "integration-test")] ocr_endpoint: Option<ContractOcrTestEndpoint>,
+) -> ContractImportProcess {
     let mut providers = RecognitionProviders::default();
     let snapshot = application.config_snapshot();
     if let Some(ocr) = snapshot.aliyun_ocr {
-        providers.ocr = Arc::new(AliyunContractOcr::new(ocr.credentials, ocr.pdftoppm_path));
+        let adapter = AliyunContractOcr::new(ocr.credentials, ocr.pdftoppm_path);
+        #[cfg(feature = "integration-test")]
+        let adapter = match ocr_endpoint {
+            Some(ContractOcrTestEndpoint(port)) => adapter.with_loopback_test_endpoint(port),
+            None => adapter,
+        };
+        providers.ocr = Arc::new(adapter);
     }
     if let Some(ai) = snapshot.contract_ai {
         providers.extractor = Arc::new(OpenAiContractExtractor::new(

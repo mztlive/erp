@@ -164,6 +164,14 @@ impl TryFrom<BTreeMap<String, Value>> for TokenPayload {
 }
 
 impl Engine {
+    #[cfg(feature = "integration-test")]
+    pub fn expire_integration_token(&self, token: &str) -> Result<String, Error> {
+        let mut claims: Claims = token.verify_with_key(&self.key)?;
+        self.verify_token(token)?;
+        claims.registered.expiration = Some(1);
+        Ok(claims.sign_with_key(&self.key)?)
+    }
+
     /// 为当前 JWT 密钥初始化签发与验签共用的 HMAC 引擎；密钥少于 32 字节或 HMAC 初始化失败时返回错误。
     pub fn new(secret: String) -> Result<Self, Error> {
         if secret.len() < 32 {

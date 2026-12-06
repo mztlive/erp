@@ -1,8 +1,8 @@
 //! 基于 `libtest-mimic` 的统一 API 集成测试入口。
 //!
 //! 同时兼容 `cargo nextest run`（多进程隔离、JUnit 报告、分片与重试）与原生 `cargo test`（单进程多线程）：
-//! - 已注册的用例作为默认启用的独立测试项（如 `access_control::TC_001`）执行；
-//! - 尚未接入的 CSV 用例注册为 `ignored`，在显式传入 `--include-ignored` / `--run-ignored all` 做全量验收时报错提醒未实现。
+//! - 按 CSV 注册独立测试项，如 `access_control::TC_001`。
+//! - Worker 调度用例通过 `erp-worker` 的独立测试入口运行。
 
 use std::env;
 use std::path::PathBuf;
@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
 use erp_it::cases::ALL_REGISTERED;
+use erp_it::cases::csv_http::{Coverage, HttpCase};
 use erp_it::catalog::{self, Case};
 use erp_it::client::HostClient;
 use erp_it::fixture::Result;
@@ -29,6 +30,7 @@ struct SharedHarness {
 enum ActiveBackend {
     External(HostClient),
     Ephemeral(EphemeralHost),
+    Unavailable(String),
 }
 
 impl SharedHarness {
@@ -38,28 +40,28 @@ impl SharedHarness {
 
     fn client(&self) -> Result<HostClient> {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(active) = guard.as_ref() {
-            return Ok(match active {
-                ActiveBackend::External(client) => client.clone(),
-                ActiveBackend::Ephemeral(ephemeral) => ephemeral.client().clone(),
-            });
+        let active = guard.get_or_insert_with(|| match self.start() {
+            Ok(active) => active,
+            Err(error) => ActiveBackend::Unavailable(error.to_string()),
+        });
+        match active {
+            ActiveBackend::External(client) => Ok(client.clone()),
+            ActiveBackend::Ephemeral(ephemeral) => Ok(ephemeral.client().clone()),
+            ActiveBackend::Unavailable(error) => Err(error.clone().into()),
         }
+    }
 
+    fn start(&self) -> Result<ActiveBackend> {
         if let Some(existing) = host::try_connect_existing(&self.repo)? {
-            *guard = Some(ActiveBackend::External(existing.clone()));
-            return Ok(existing);
+            return Ok(ActiveBackend::External(existing));
         }
 
         if env::var_os("NEXTEST").is_some() {
             let resident = host::ensure_resident(&self.repo)?;
-            *guard = Some(ActiveBackend::External(resident.clone()));
-            return Ok(resident);
+            return Ok(ActiveBackend::External(resident));
         }
 
-        let ephemeral = EphemeralHost::start(&self.repo)?;
-        let client = ephemeral.client().clone();
-        *guard = Some(ActiveBackend::Ephemeral(ephemeral));
-        Ok(client)
+        Ok(ActiveBackend::Ephemeral(EphemeralHost::start(&self.repo)?))
     }
 
     fn shutdown(&self) -> Result<()> {
@@ -100,20 +102,19 @@ fn main() -> ExitCode {
     let mut trials = Vec::with_capacity(cases.len());
 
     for case in cases {
+        if case.module == "worker_scheduler" {
+            continue;
+        }
         let trial_name = format!("{}::{}", case.module, case.id);
+        let harness = Arc::clone(&harness);
         if let Some(&entry) = registry_map.get(case.id.as_str()) {
-            let harness = Arc::clone(&harness);
             let entry_copy: RegisteredCase = *entry;
-            trials.push(Trial::test(trial_name, move || run_registered_trial(&harness, &case, &entry_copy)));
+            trials.push(Trial::test(trial_name, move || {
+                with_session(&harness, |session| execute_case(&case, &entry_copy, session))
+                    .map_err(Failed::from)
+            }));
         } else {
-            let id = case.id;
-            let module = case.module;
-            trials.push(
-                Trial::test(trial_name, move || {
-                    Err(Failed::from(format!("{module}::{id} has no Rust implementation yet")))
-                })
-                .with_ignored_flag(true),
-            );
+            trials.push(Trial::test(trial_name, move || run_csv_trial(&harness, &case)));
         }
     }
 
@@ -125,22 +126,38 @@ fn main() -> ExitCode {
     conclusion.exit_code()
 }
 
-fn run_registered_trial(
+fn run_csv_trial(harness: &SharedHarness, case: &Case) -> std::result::Result<(), Failed> {
+    let test = HttpCase::prepare(case).map_err(|reason| Failed::from(format!("CSV_BLOCKED {reason}")))?;
+    let outcome = with_session(harness, |session| test.execute(session));
+    if test.coverage() == Coverage::Contract {
+        return outcome.map_err(Failed::from);
+    }
+    match outcome {
+        Ok(()) => Err(Failed::from(format!(
+            "CSV_PARTIAL request and response assertions matched; business contract needs an explicit scenario: {}",
+            case.expected_result
+        ))),
+        Err(error) if error.starts_with("HARNESS_BLOCKED") => Err(Failed::from(error)),
+        Err(error) => Err(Failed::from(format!(
+            "CSV_PARTIAL_MISMATCH clean-lease request did not match: {error}\nCSV contract: {}",
+            case.expected_result
+        ))),
+    }
+}
+
+fn with_session(
     harness: &SharedHarness,
-    case: &Case,
-    entry: &RegisteredCase,
-) -> std::result::Result<(), Failed> {
-    let client = harness.client().map_err(|e| Failed::from(e.to_string()))?;
-    let session = client.acquire_session().map_err(|e| Failed::from(e.to_string()))?;
-    let exec_result = execute_case(case, entry, &session);
+    execute: impl FnOnce(&erp_it::client::TestSession) -> Result<()>,
+) -> std::result::Result<(), String> {
+    let client = harness.client().map_err(|e| format!("HARNESS_BLOCKED {e}"))?;
+    let session = client.acquire_session().map_err(|e| format!("HARNESS_BLOCKED {e}"))?;
+    let exec_result = execute(&session);
     let reset_result = session.finish();
 
     match (exec_result, reset_result) {
         (Ok(()), Ok(_)) => Ok(()),
-        (Err(exec_err), Ok(_)) => Err(Failed::from(exec_err.to_string())),
-        (Ok(()), Err(reset_err)) => Err(Failed::from(reset_err.to_string())),
-        (Err(exec_err), Err(reset_err)) => {
-            Err(Failed::from(format!("{exec_err}\nslot reset also failed: {reset_err}")))
-        },
+        (Err(exec_err), Ok(_)) => Err(exec_err.to_string()),
+        (Ok(()), Err(reset_err)) => Err(format!("HARNESS_BLOCKED slot reset failed: {reset_err}")),
+        (Err(exec_err), Err(reset_err)) => Err(format!("{exec_err}\nslot reset also failed: {reset_err}")),
     }
 }

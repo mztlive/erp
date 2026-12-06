@@ -117,12 +117,21 @@ pub async fn run(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
+    #[cfg(feature = "integration-test")] ocr_endpoint: Option<Extension<super::ContractOcrTestEndpoint>>,
     body: axum::body::Bytes,
 ) -> Result<ImportView> {
     if !body.is_empty() {
         return Err(Error::manual_recognition_fields());
     }
-    Ok(ApiResponse::ok_with_data(import_execution::start(state, actor, id).await?))
+    let result = import_execution::start(
+        state,
+        actor,
+        id,
+        #[cfg(feature = "integration-test")]
+        ocr_endpoint.map(|Extension(endpoint)| endpoint),
+    )
+    .await?;
+    Ok(ApiResponse::ok_with_data(result))
 }
 
 /// 用户核对识别结果后提交补充或修正字段，将本人任务交给归档流程；业务字段、主数据、权限、并发或事务校验失败时不归档。

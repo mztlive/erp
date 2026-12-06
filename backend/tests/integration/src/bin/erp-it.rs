@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use erp_it::cases::ALL_REGISTERED;
+use erp_it::cases::csv_http::{self, Coverage};
 use erp_it::catalog;
 use erp_it::client::HostClient;
 use erp_it::fixture::Result;
@@ -63,11 +64,30 @@ fn run_list(mut args: impl Iterator<Item = String>) -> Result<()> {
     if scope.is_empty() {
         return Err("no catalog cases match this scope".into());
     }
-    let implemented = scope.iter().filter(|case| registered_ids.contains(case.id.as_str())).count();
-    let pending = scope.len() - implemented;
-    println!("catalog={} registered={implemented} unimplemented={pending}", scope.len());
+    let status = |case: &catalog::Case| {
+        if case.module == "worker_scheduler" {
+            "worker"
+        } else if registered_ids.contains(case.id.as_str()) {
+            "registered"
+        } else {
+            match csv_http::coverage(case) {
+                Coverage::Contract => "http-contract",
+                Coverage::Request => "http-partial",
+                Coverage::Blocked => "fixture-required",
+            }
+        }
+    };
+    let mut counts = std::collections::BTreeMap::<&str, usize>::new();
+    for case in &scope {
+        *counts.entry(status(case)).or_default() += 1;
+    }
+    print!("catalog={}", scope.len());
+    for (category, count) in counts {
+        print!(" {category}={count}");
+    }
+    println!();
     for case in scope {
-        let status = if registered_ids.contains(case.id.as_str()) { "registered" } else { "unimplemented" };
+        let status = status(case);
         println!("{} {} {status} {}", case.module, case.id, case.title);
     }
     Ok(())

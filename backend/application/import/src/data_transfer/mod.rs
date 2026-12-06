@@ -20,6 +20,22 @@ use erp_read_supplier::supplier_center::SupplierFulfillmentListReadService;
 use erp_supplier_catalog::supplier_portal::SupplierPortalProcess;
 
 pub fn data_transfer_process(state: &Application) -> DataTransferProcess {
+    assemble_data_transfer(
+        state,
+        #[cfg(feature = "test-support")]
+        false,
+    )
+}
+
+#[cfg(feature = "test-support")]
+pub fn data_transfer_process_no_customer_scope(state: &Application) -> DataTransferProcess {
+    assemble_data_transfer(state, true)
+}
+
+fn assemble_data_transfer(
+    state: &Application,
+    #[cfg(feature = "test-support")] fixture_customer_no_scope: bool,
+) -> DataTransferProcess {
     let db = state.db();
     let authorization = state.authorization();
     let reader = Arc::new(TransferReads {
@@ -66,18 +82,15 @@ pub fn data_transfer_process(state: &Application) -> DataTransferProcess {
             ),
         )),
     };
-    let handler = Arc::new(BusinessTransfers::new(
-        state.db(),
-        state.authorization(),
-        reader,
-        state.storage().clone(),
-        services,
-    ));
+    let handler =
+        BusinessTransfers::new(state.db(), state.authorization(), reader, state.storage().clone(), services);
+    #[cfg(feature = "test-support")]
+    let handler = if fixture_customer_no_scope { handler.with_customer_no_scope_fixture() } else { handler };
     DataTransferProcess::new(
         state.db(),
         state.authorization(),
         state.storage().clone(),
         state.sensitive_data(),
-        handler,
+        Arc::new(handler),
     )
 }

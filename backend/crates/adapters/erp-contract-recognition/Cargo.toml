@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 autotests = false
 
+[features]
+test-support = ["aliyun-ocr/test-support"]
+
 [dependencies]
 aliyun-ocr = { workspace = true }
 async-trait = { workspace = true }

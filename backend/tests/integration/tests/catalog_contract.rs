@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use erp_it::cases::ALL_REGISTERED;
+use erp_it::cases::csv_http::{Coverage, coverage};
 use erp_it::catalog;
 use erp_it::spec::{Check, bind_template, evaluate_check, validate_registry};
 use serde_json::json;
@@ -23,7 +24,9 @@ fn validates_full_repository_catalog_and_pilot_registrations() {
     assert_eq!(cases.len(), 3492);
 
     let registered = validate_registry(&cases, &ALL_REGISTERED).expect("pilot registry matches CSV catalog");
-    assert_eq!(registered.len(), 28);
+    assert!(registered.len() >= 28);
+    assert!(registered.contains_key("TC_001"));
+    assert!(registered.contains_key("TC_1599"));
 }
 
 #[test]
@@ -37,6 +40,14 @@ fn cli_detects_missing_moved_or_drifted_catalog_rows() -> io::Result<()> {
     fs::create_dir_all(root.join("backend"))?;
     fs::write(root.join("backend/Cargo.toml"), "")?;
 
+    let real_repo = erp_it::host::repo_root().expect("locate ERP repo root");
+    for entry in fs::read_dir(real_repo.join("docs/api-integration-cases"))? {
+        let entry = entry?;
+        if entry.path().extension().is_some_and(|extension| extension == "csv") {
+            fs::copy(entry.path(), catalog_dir.join(entry.file_name()))?;
+        }
+    }
+
     let csv_source = include_str!("../../../../docs/api-integration-cases/access_control.csv");
     let access_csv = catalog_dir.join("access_control.csv");
     fs::write(&access_csv, csv_source)?;
@@ -47,7 +58,9 @@ fn cli_detects_missing_moved_or_drifted_catalog_rows() -> io::Result<()> {
 
     let ok_list = run_cli(&["list", "--module", "access_control"])?;
     assert!(ok_list.status.success(), "{}", String::from_utf8_lossy(&ok_list.stderr));
-    assert!(String::from_utf8_lossy(&ok_list.stdout).contains("catalog=156 registered=28 unimplemented=128"));
+    let listing = String::from_utf8_lossy(&ok_list.stdout);
+    assert!(listing.starts_with("catalog=156 "));
+    assert!(listing.contains("access_control TC_001 registered"));
 
     // 1. 删除已注册用例行时立即报错。
     let row = csv_source.split_inclusive('\n').find(|line| line.starts_with("TC_001,")).unwrap();
@@ -105,4 +118,25 @@ fn declarative_template_binding_and_json_pointer_checks_work() {
         evaluate_check(&payload, &Check::PointersEq("/data/organization_version", "/data/version")).is_ok()
     );
     assert!(evaluate_check(&payload, &Check::Eq("/data/version", json!(2))).is_err());
+}
+
+#[test]
+fn csv_http_coverage_requires_the_documented_preconditions_and_assertions() {
+    let repo = erp_it::host::repo_root().expect("locate ERP repo root");
+    let cases = catalog::load(&repo.join("docs/api-integration-cases")).unwrap();
+    let from_csv = |id| cases.iter().find(|case| case.id == id).unwrap().clone();
+
+    assert!(coverage(&from_csv("TC_3379")) == Coverage::Contract);
+    assert!(coverage(&from_csv("TC_1504")) == Coverage::Contract);
+    assert!(coverage(&from_csv("TC_627")) == Coverage::Contract);
+    assert!(coverage(&from_csv("TC_1508")) == Coverage::Blocked);
+    assert!(coverage(&from_csv("TC_1512")) == Coverage::Request);
+
+    let mut query_with_side_effect = from_csv("TC_1504");
+    query_with_side_effect.expected_result.push_str("，回查持久化状态与原值相同");
+    assert!(coverage(&query_with_side_effect) == Coverage::Request);
+
+    let mut expired_token = from_csv("TC_3379");
+    expired_token.expected_result = "使用正常签发且已过有效期的测试 JWT，code=UNAUTHENTICATED".into();
+    assert!(coverage(&expired_token) == Coverage::Blocked);
 }

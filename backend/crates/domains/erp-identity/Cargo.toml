@@ -5,7 +5,7 @@ edition = "2024"
 autotests = false
 
 [features]
-test-support = []
+test-support = ["tokio/time"]
 
 [dependencies]
 erp-query-error = { workspace = true }
